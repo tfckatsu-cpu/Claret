@@ -1,9 +1,11 @@
 local current
 local controls, director
+local pendingOwner, pendingRecover
 local path = '/mods/ClaretCinema/modules/Runtime.lua'
 local listeners = {}
 local preference = 'ClaretCinemaBindings'
 local settings = {actions = {hud = 'H'}}
+local autoHideHud = false
 local defaults = {
     move_origin = 'Ctrl-Q', move_target = 'Ctrl-W',
     move_jump_origin = 'Ctrl-A', move_jump_target = 'Ctrl-S', move_play = 'Ctrl-Z',
@@ -44,6 +46,26 @@ function Subscribe(owner, callback) listeners[owner] = callback end
 function Unsubscribe(owner) listeners[owner] = nil end
 function GetChoices() return choices end
 function GetDirector() return director end
+function GetAutoHideHud() return autoHideHud end
+function GetCommandChanged(id) return controls and controls.GetChanged(id) or false end
+
+function ToggleAutoHideHud()
+    local prefs = import('/lua/user/prefs.lua')
+    local previous = prefs.GetFromCurrentProfile('ClaretCinemaAutoHideHud')
+    local value = not autoHideHud
+    local ok, message = pcall(function()
+        prefs.SetToCurrentProfile('ClaretCinemaAutoHideHud', value)
+        SavePreferences()
+    end)
+    if not ok then
+        pcall(prefs.SetToCurrentProfile, 'ClaretCinemaAutoHideHud', previous)
+        WARN('[ClaretCinema] Auto-hide save failed: ' .. tostring(message))
+        return false, 'cinema.save_failed'
+    end
+    autoHideHud = value
+    Changed()
+    return true
+end
 function GetChord(id)
     local chord = settings.actions[id]
     if not chord or chord == '' then return nil end
@@ -151,7 +173,9 @@ function RunDrawer(id)
     elseif id == 'move_play' or id == 'pan_play' or id == 'spin_play' then
         return director.Play(id == 'move_play' and 'move' or id == 'pan_play' and 'pan' or 'spin', false)
     elseif id == 'motion_stop' then
-        return director.Stop()
+        local ok, message = director.Stop()
+        if not ok then return false, message end
+        return controls.EndFlight()
     elseif id == 'move_jump_origin' or id == 'move_jump_target' then
         return director.Jump('move', id == 'move_jump_origin' and 'origin' or 'target')
     end
@@ -194,6 +218,13 @@ end
 
 function Start(isReplay)
     if current then return end
+    if pendingOwner then
+        if not pendingOwner.EndFlight() and not pendingRecover(pendingOwner) then
+            WARN('[ClaretCinema] Previous cursor or HUD cleanup is still pending; Cinema was not started.')
+            return
+        end
+        pendingOwner, pendingRecover = nil, nil
+    end
     local mapper = import('/lua/keymap/keymapper.lua')
     choices = import('/mods/ClaretCinema/modules/NativeActions.lua').Build(
         commands.Choices, mapper, isReplay, SessionIsMultiplayer(), DebugFacilitiesEnabled()
@@ -202,6 +233,7 @@ function Start(isReplay)
     for _, choice in ipairs(choices) do choicesById[choice.id] = choice end
     local layout = import('/mods/ClaretCinema/modules/KeyboardLayout.lua')
     local prefs = import('/lua/user/prefs.lua')
+    autoHideHud = prefs.GetFromCurrentProfile('ClaretCinemaAutoHideHud') == true
     local saved = prefs.GetFromCurrentProfile(preference)
     local legacy = prefs.GetFromCurrentProfile('ClaretCinemaHudKey')
     settings = {actions = {}}
@@ -239,7 +271,35 @@ function Start(isReplay)
             WARN('[ClaretCinema] Default binding initialization failed: ' .. tostring(message))
         end
     end
-    controls = commands.Create()
+    local ownedCursor
+    controls = commands.Create({
+        Hide = function()
+            local world = import('/lua/ui/game/worldview.lua')
+            if world.IsInputLocked() then return false end
+            ownedCursor = GetCursor()
+            ownedCursor:Hide()
+            return true
+        end,
+        Show = function()
+            local world = import('/lua/ui/game/worldview.lua')
+            if not world.IsInputLocked() and GetCursor() == ownedCursor then ownedCursor:Show() end
+        end,
+    })
+    local function RestoreFlight(owner)
+        local ok = owner.EndFlight()
+        if not ok then
+            local generation = owner.GetFlightGeneration()
+            Changed('action', false, 'cinema.hud_restore_failed')
+            ForkThread(function()
+                for attempt = 1, 2 do
+                    WaitFrames(1)
+                    if controls ~= owner or owner.GetFlightGeneration() ~= generation then return end
+                    if owner.EndFlight() then return end
+                end
+            end)
+        end
+        return ok
+    end
     director = import('/mods/ClaretCinema/modules/Director.lua').Create(
         function() return GetCamera('WorldCamera') end,
         function(seconds, callback)
@@ -254,7 +314,18 @@ function Start(isReplay)
                 end
             end)
         end,
-        function() return GetSystemTimeSeconds() end
+        function() return GetSystemTimeSeconds() end,
+        function(starting)
+            if starting then
+                if autoHideHud then
+                    local ok, message = controls.BeginFlight()
+                    if not ok then RestoreFlight(controls) end
+                    return ok, message
+                end
+                return false
+            end
+            RestoreFlight(controls)
+        end
     )
     local original = {Clear = IN_ClearKeyMap, Add = IN_AddKeyMapTable, Remove = IN_RemoveKeyMapTable}
     local mode = import('/mods/ClaretCinema/modules/InputMode.lua').Create(
@@ -305,7 +376,11 @@ function Start(isReplay)
     return function()
         if closed then return end
         director.Destroy()
+        controls.InvalidateRetries()
         controls.Restore()
+        if not RestoreFlight(controls) then
+            pendingOwner, pendingRecover = controls, RestoreFlight
+        end
         local ok, message = mode.Disable(true)
         if not ok then
             WARN('[ClaretCinema] Could not restore the keyboard on teardown: ' .. tostring(message))

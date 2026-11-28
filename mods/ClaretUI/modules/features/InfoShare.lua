@@ -476,7 +476,8 @@ function Start(self, scope, isReplay, options)
             end
             if advertised[id] then
                 SendTis(clients, { exp = experimental, nuke = silo, id = id,
-                    progress = work.fraction, eta = Remaining(work.deadline, gameTime) or -1, silo = work.stock })
+                    progress = work.fraction, eta = Remaining(work.deadline, gameTime) or -1, silo = work.stock,
+                    pos = Position(work.position), blueprint = experimental and work.blueprint or nil })
             end
         end
         for _, work in pairs(construction) do
@@ -619,8 +620,17 @@ function Start(self, scope, isReplay, options)
                 return
             end
             if not row then
-                LogTisOnce('progress arrived before position: ' .. kind)
-                return
+                local position = Position(data.pos, true)
+                if position then
+                    OnTis(sender, { id = id, exp = data.exp, nuke = data.nuke, init = true,
+                        pos = position, blueprint = data.blueprint })
+                    rows = tis[army]
+                    row = rows and rows[id]
+                end
+                if not row then
+                    LogTisOnce('progress arrived before position: ' .. kind)
+                    return
+                end
             end
             LogTisOnce('progress received: ' .. kind
                 .. '; sender ETA=' .. tostring(IsNumber(eta, 0.001, protocol.maxEta)))
@@ -735,7 +745,7 @@ function Start(self, scope, isReplay, options)
             return
         end
         if not display then display = import('/mods/ClaretUI/modules/InfoShareDisplay.lua').Create(scope, options) end
-        local rows, listRows, silos, legacyExperimentals = {}, {}, {}, {}
+        local rows, listRows, silos, legacyExperimentals, usedTis = {}, {}, {}, {}, {}
         local gameTime = GetGameTimeSeconds()
         local showWorld = options.infoShareWorld:Get()
         local showList = options.infoShareList:Get()
@@ -746,6 +756,31 @@ function Start(self, scope, isReplay, options)
                 if visible and SamePosition(work.position, position) then return true end
             end
             return false
+        end
+        local function HasExperimentalLabel(snapshot, legacy)
+            if not snapshot or not snapshot.enabled.experimental or not legacy.position then return false end
+            for _, work in pairs(snapshot.rows) do
+                if work.kind == 'experimental' and work.phase == 'active'
+                    and SamePosition(work.position, legacy.position)
+                    and (not work.blueprint or not legacy.blueprint or work.blueprint == legacy.blueprint)
+                    and work.progress ~= nil then
+                    return true
+                end
+            end
+            return false
+        end
+        local function BetterTis(work)
+            if work.kind ~= 'experimental' or work.phase ~= 'active' or not work.position then return nil end
+            local lastIncrease = work.advancedAt or work.progressSince
+            for _, legacy in pairs(tis[work.army] or {}) do
+                if not usedTis[legacy] and legacy.kind == 'experimental' and legacy.progress ~= nil
+                    and SamePosition(work.position, legacy.position)
+                    and (not legacy.blueprint or legacy.blueprint == work.blueprint)
+                    and (work.progress == nil or lastIncrease and gameTime - lastIncrease >= constructionIdleTime
+                        and legacy.advancedAt and gameTime - legacy.advancedAt < constructionIdleTime) then
+                    return legacy
+                end
+            end
         end
         local function Add(work, matchedBlueprint, approximate)
             local army = armies[work.army]
@@ -803,18 +838,25 @@ function Start(self, scope, isReplay, options)
             if options.infoShareAllies:Get() then
                 for army, snapshot in pairs(remote) do
                     if armies[army] and IsAlly(own, army) then
-                        for _, work in pairs(snapshot.rows) do Add(work) end
+                        for _, work in pairs(snapshot.rows) do
+                            local legacy = BetterTis(work)
+                            if legacy then
+                                usedTis[legacy] = true
+                                Add(legacy, work.blueprint, true)
+                            else
+                                Add(work)
+                            end
+                        end
                     end
                 end
                 for army, works in pairs(tis) do
                     local snapshot = remote[army]
                     if armies[army] and not armies[army].outOfGame and IsAlly(own, army) then
-                        local experimentalFallback = not (snapshot and snapshot.enabled.experimental)
-                            and NotifyBlueprint(army, works) or nil
+                        local experimentalFallback = NotifyBlueprint(army, works)
                         for _, work in pairs(works) do
                             if work.kind == 'silo' then
                                 if showWorld and not HasSiloLabel(snapshot, work.position) then Add(work) end
-                            elseif not (snapshot and snapshot.enabled.experimental) then
+                            elseif not usedTis[work] and not HasExperimentalLabel(snapshot, work) then
                                 legacyExperimentals[army] = true
                                 Add(work, experimentalFallback, true)
                             end

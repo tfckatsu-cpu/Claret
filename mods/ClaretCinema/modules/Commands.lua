@@ -20,8 +20,11 @@ Choices = {
 
 local console = {free = 'cam_Free', decals = 'ren_IgnoreDecalLOD', boxes = 'ren_SelectBoxes'}
 
-function Create()
+function Create(cursor)
     local changed = {}
+    local flightOwnsHud = false
+    local flightOwnsCursor = false
+    local flightGeneration = 0
     local controls = {}
 
     local function Run(id)
@@ -45,14 +48,69 @@ function Create()
 
     function controls.Run(id)
         local ok, message = pcall(Run, id)
+        if ok and id == 'hud' then
+            flightOwnsHud = false
+        end
         if not ok then WARN('[ClaretCinema] Command ' .. id .. ' failed: ' .. tostring(message)) end
         return ok, not ok and 'cinema.camera_unavailable' or nil
     end
 
-    function controls.Restore()
-        for _, choice in ipairs(Choices) do
-            if changed[choice.id] then controls.Run(choice.id) end
+    function controls.GetChanged(id)
+        return changed[id] == true
+    end
+    function controls.GetFlightGeneration() return flightGeneration end
+    function controls.InvalidateRetries() flightGeneration = flightGeneration + 1 end
+
+    function controls.BeginFlight()
+        if flightOwnsHud or flightOwnsCursor then
+            local ok, message = controls.EndFlight()
+            if not ok then return false, message end
         end
+        flightGeneration = flightGeneration + 1
+        if not changed.hud then
+            local ok, message = controls.Run('hud')
+            flightOwnsHud = ok
+            if not ok then return false, message end
+        end
+        if cursor then
+            flightOwnsCursor = true
+            local ok, hidden = pcall(cursor.Hide)
+            if not ok then
+                WARN('[ClaretCinema] Cursor hide failed: ' .. tostring(hidden))
+                controls.EndFlight()
+                return false, 'cinema.camera_unavailable'
+            end
+            flightOwnsCursor = hidden == true
+        end
+        return true
+    end
+
+    function controls.EndFlight()
+        local ok = true
+        if flightOwnsCursor then
+            local success, message = pcall(cursor.Show)
+            if success then flightOwnsCursor = false
+            else
+                ok = false
+                WARN('[ClaretCinema] Cursor restore failed: ' .. tostring(message))
+            end
+        end
+        if flightOwnsHud then
+            local success = controls.Run('hud')
+            if not success then ok = false end
+        end
+        return ok, not ok and 'cinema.camera_unavailable' or nil
+    end
+
+    function controls.Restore()
+        local ok = controls.EndFlight()
+        for _, choice in ipairs(Choices) do
+            if changed[choice.id] then
+                local success = controls.Run(choice.id)
+                if not success then ok = false end
+            end
+        end
+        return ok
     end
 
     return controls

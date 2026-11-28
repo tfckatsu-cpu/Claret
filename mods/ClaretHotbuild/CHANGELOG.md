@@ -1,5 +1,50 @@
 # История изменений
 
+## Сборка 20261128-207 — 2026-11-28
+- Move the Ctrl move-order lock to Claret QoL.
+
+## Сборка 20261128-206 — 2026-11-28
+- Register the Hotbuild launcher module with Core's module registry, with fallback for older Core versions.
+
+## Сборка 20261128-205 — 2026-11-28
+- Include SACUs in both land army selectors while keeping ordinary engineers and Scathis excluded.
+
+## Сборка 20261128-204 — 2026-11-28
+- Let the ordinary cursor-upgrade action use FAF's native upgrade eligibility for queued tiers.
+- Remove the temporary cursor-upgrade diagnostics.
+
+## Сборка 20261128-203 — 2026-11-28
+- Remove the unrun temporary extractor experiment and retain the queue diagnostic.
+
+## Сборка 20261127-202 — 2026-11-27
+- Add a temporary single-use Cybran extractor queue experiment for local testing.
+
+## Сборка 20261127-201 — 2026-11-27
+- Extend the temporary cursor-upgrade probe with FAF's hovered-factory queue peek.
+
+## Сборка 20261127-200 — 2026-11-27
+- Add temporary opt-in diagnostics for cursor upgrade queues; order behavior is unchanged.
+
+## Сборка 20261127-199 — 2026-11-27
+- Accept identified enemy rollovers that do not expose an entity ID; remove temporary diagnostics.
+
+## Сборка 20261127-198 — 2026-11-27
+- Add temporary bind-press diagnostics for object-marker rollover rejection.
+
+## Сборка 20261127-197 — 2026-11-27
+- Allow static markers for recognized enemy rollovers without a UserUnit handle.
+
+## Сборка 20261127-196 — 2026-11-27
+- Use short community terms and English unit names on static object markers.
+
+## Сборка 20261127-195 — 2026-11-27
+- Add an English static ally marker for the identified unit under the cursor.
+- Show construction progress only for own or allied units when available.
+
+## Сборка 20261127-194 — 2026-11-27
+- Add idle engineer accumulation and context-filtered building-template cycling.
+- Show a factory queue template's key on its first produced unit when the unit has no direct key.
+
 ## Сборка 20261127-193 — 2026-11-27
 - Roll back the Ctrl+A search changes in builds 191 and 192; the other changes remain.
 

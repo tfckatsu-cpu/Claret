@@ -4,6 +4,7 @@ local getCommandMode = import('/lua/ui/game/commandmode.lua').GetCommandMode
 local shapeId = 'ClaretUI.AllRings'
 local builders = categories.REPAIR + categories.RECLAIM + categories.xrl0403
 local reclaimers = categories.ENGINEER + categories.FACTORY
+local transportCargo = categories.ENGINEER + categories.COMMAND + categories.SUBCOMMANDER
 local empty = {}
 local filters = {
     AllMilitary = 'ringsDirectFire', IndirectFire = 'ringsIndirectFire',
@@ -122,8 +123,22 @@ local function Update(state, settings, cache)
     local reclaim = atCursor and IsKeyDown(18)
     local build = atCursor and IsKeyDown(PreviewKey(settings.ringBuildKey))
     local anchored = not atCursor and (state.buildPosition or mode == 'build' or (mode == 'order' and buildOrders[name]))
-    local selection = (selected or reclaim or build or anchored) and GetSelectedUnits() or empty
+    local selection = (selected or reclaim or build or anchored or settings.ringsTransportTest) and GetSelectedUnits() or empty
     local cursor = (hover or selected or reclaim or build) and GetMouseWorldPos()
+
+    state.transport = nil
+    if settings.ringsTransportTest then
+        for _, unit in ipairs(selection) do
+            if EntityCategoryContains(transportCargo, unit) then
+                local info = GetRolloverInfo()
+                local target = info and info.userUnit
+                if target and EntityCategoryContains(categories.TRANSPORTATION, target) then
+                    state.transport = target
+                end
+                break
+            end
+        end
+    end
 
     state.cursor = cursor
     state.hover = hover and cursor and HoverRings(cache) or empty
@@ -179,7 +194,7 @@ function Start(self, scope, isReplay, options)
         scope:Bind(option.OnChanged, function() settings[key] = option:Get() end)
     end
     for _, key in pairs(filters) do Observe(key) end
-    for _, key in ipairs({ 'ringSelectionKey', 'ringBuildKey', 'ringsActualBuild', 'ringsMinimap' }) do
+    for _, key in ipairs({ 'ringSelectionKey', 'ringBuildKey', 'ringsActualBuild', 'ringsMinimap', 'ringsTransportTest' }) do
         Observe(key)
     end
 
@@ -215,6 +230,14 @@ function Start(self, scope, isReplay, options)
             if frame.buildPosition then
                 local style = frame.buildStyle
                 UI_DrawCircle(frame.buildPosition, frame.buildRadius, style.color, style.thickness)
+            end
+            local target = frame.transport
+            if settings.ringsTransportTest and target and not IsDestroyed(target) then
+                local position = target:GetInterpolatedPosition()
+                if position then
+                    local style = Data.Style('Miscellaneous')
+                    UI_DrawCircle(position, 11, 'ffaa55ff', style.thickness)
+                end
             end
         end
         -- FAF's WorldView owns the registered shape in its trash bag.

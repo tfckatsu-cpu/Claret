@@ -84,13 +84,13 @@ local function Add(chordsById, id, chord)
     if not byChord[chord.chord] then byChord[chord.chord] = chord end
 end
 
-function Build(model, assignments)
-    local chordsById = {}
+function Build(model, assignments, resolveTemplate)
+    local chordsById, templateChordsById = {}, {}
     if type(model) ~= 'table' or type(model.Get) ~= 'function' or type(assignments) ~= 'table' then
         return {}
     end
 
-    local bindingCache = {}
+    local bindingCache, templateCache = {}, {}
     for _, assignment in ipairs(assignments) do
         local presetId, chord = ReadChord(assignment)
         if presetId then
@@ -102,11 +102,37 @@ function Build(model, assignments)
             end
             if binding then
                 for _, blueprintId in ipairs(CopyEntries(binding)) do Add(chordsById, blueprintId, chord) end
+                if type(resolveTemplate)=='function' and type(binding.entries)=='table' then
+                    for _,entry in ipairs(binding.entries) do
+                        if type(entry)=='table' and entry.kind=='blueprint' and type(entry.id)=='string'
+                            and string.find(string.lower(entry.id),'^claret_unit_template_') then
+                            local record=templateCache[entry.id]
+                            if record==nil then
+                                local ok,result=pcall(resolveTemplate,entry.id)
+                                record=ok and result or false
+                                templateCache[entry.id]=record or false
+                            end
+                            if type(record)=='table' and record.unitTemplate==true
+                                and type(record.queueData)=='table' then
+                                for _,item in ipairs(record.queueData) do
+                                    if type(item)=='table' and not item[3] and ValidId(item[1]) then
+                                        Add(templateChordsById,string.lower(item[1]),chord)
+                                        break
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
             end
         end
     end
 
     local relations = {}
+    local fallbacks = {}
+    for id,byChord in pairs(templateChordsById) do
+        if not chordsById[id] then chordsById[id]=byChord; fallbacks[id]=true end
+    end
     for blueprintId, byChord in pairs(chordsById) do
         local chords = {}
         for chord in pairs(byChord) do table.insert(chords, chord) end
@@ -148,6 +174,7 @@ function Build(model, assignments)
                 ambiguous = true,
             }
         end
+        if fallbacks[blueprintId] then relations[blueprintId].templateFallback=true end
     end
     return relations
 end
@@ -157,11 +184,11 @@ function Merge(nativeRelations, claretRelations)
     local merged, collisions = {}, {}
     for id, relation in pairs(nativeRelations) do merged[id] = relation end
     for id, relation in pairs(type(claretRelations) == 'table' and claretRelations or {}) do
-        if merged[id] ~= nil then
+        if merged[id] ~= nil and not relation.templateFallback then
             table.insert(collisions, { id = id, native = merged[id], claret = relation })
         end
         -- The panel has one label per blueprint; prefer the user's Claret key.
-        merged[id] = relation
+        if not relation.templateFallback or merged[id]==nil then merged[id] = relation end
     end
     table.sort(collisions, function(first, second) return first.id < second.id end)
     return merged, collisions

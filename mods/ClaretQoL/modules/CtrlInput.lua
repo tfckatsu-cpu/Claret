@@ -42,4 +42,8 @@ function Install(reui, canUse)
             commands.StartCommandMode('order',{name=MOVE_ORDER})
         end)
     end)
+    return function()
+        issuedMove=nil
+        generation=generation+1
+    end
 end

@@ -22,6 +22,24 @@ Motion = {
     },
 }
 
+CurvePresets = {
+    smooth = {0, 1},
+    linear = {1 / 3, 2 / 3},
+    easeIn = {0, 1 / 3},
+    easeOut = {2 / 3, 1},
+}
+
+function CurveValue(progress, first, second)
+    if progress <= 0 then return 0 end
+    if progress >= 1 then return 1 end
+    if first == 0 and second == 1 then
+        return progress * progress * (3 - 2 * progress)
+    end
+    local inverse = 1 - progress
+    return 3 * inverse * inverse * progress * first
+        + 3 * inverse * progress * progress * second + progress * progress * progress
+end
+
 local function Validate(spec, value)
     return type(value) == 'number' and value == value and value >= spec.min and value <= spec.max
 end
@@ -43,11 +61,18 @@ local function Snap(camera, pose)
         {pose.Heading, pose.Pitch, 0}, pose.Zoom)
 end
 
-function Create(cameraFor, schedule, execute, startFrames, clock)
+function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
     local service = {}
     local tabs = {move = {}, pan = {}, spin = {}}
+    local curve = {first = 0, second = 1, preset = 'smooth'}
     local visual, touched = {}, {}
     local active, listener, closed
+    local function EndFlight(run)
+        if run and run.hudOwned then
+            run.hudOwned = false
+            if flightChange then flightChange(false) end
+        end
+    end
     for _, spec in ipairs(Visual) do visual[spec.id] = spec.initial end
     for name, specs in pairs(Motion) do
         for _, spec in ipairs(specs) do tabs[name][spec.id] = spec.initial end
@@ -79,6 +104,23 @@ function Create(cameraFor, schedule, execute, startFrames, clock)
     function service.GetVisual(id) return visual[id] end
     function service.Get(tab, id) return tabs[tab][id] end
     function service.IsActive() return active ~= nil end
+    function service.GetCurve() return curve.first, curve.second, curve.preset end
+
+    function service.SetCurve(first, second)
+        if type(first) ~= 'number' or type(second) ~= 'number'
+            or first ~= first or second ~= second or first < 0 or second > 1 or first > second then
+            return false
+        end
+        curve = {first = first, second = second, preset = 'custom'}
+        return true
+    end
+
+    function service.SetCurvePreset(id)
+        local preset = CurvePresets[id]
+        if not preset then return false end
+        curve = {first = preset[1], second = preset[2], preset = id}
+        return true
+    end
 
     function service.SetVisual(spec, value)
         if not Validate(spec, value) then return false end
@@ -126,6 +168,7 @@ function Create(cameraFor, schedule, execute, startFrames, clock)
         local run = active
         if run.kind == 'move' then
             active = nil
+            EndFlight(run)
             Notify()
             return true
         end
@@ -155,12 +198,18 @@ function Create(cameraFor, schedule, execute, startFrames, clock)
                 run.start = CopyPose(entry.useOrigin and entry.origin or run.previous)
                 run.target = CopyPose(entry.target)
                 run.duration = entry.seconds
+                run.curveFirst, run.curveSecond = curve.first, curve.second
                 run.started = clock()
                 run.heading = math.mod(run.target.Heading - run.start.Heading, 2 * math.pi)
                 if run.heading > math.pi then run.heading = run.heading - 2 * math.pi end
                 if run.heading < -math.pi then run.heading = run.heading + 2 * math.pi end
             end)
             if not ok then return false, message end
+            if flightChange then
+                local started, startError = flightChange(true)
+                if startError then return false, startError end
+                run.hudOwned = started == true
+            end
             active = run
             local setupOk, setupError = Guard(function()
                 startFrames(function()
@@ -173,7 +222,7 @@ function Create(cameraFor, schedule, execute, startFrames, clock)
                             return
                         end
                         local progress = math.max(0, math.min(1, (clock() - run.started) / run.duration))
-                        local t = progress * progress * (3 - 2 * progress)
+                        local t = CurveValue(progress, run.curveFirst, run.curveSecond)
                         local a, b = run.start, run.target
                         local pose = progress >= 1 and b or {
                             Focus = {x = a.Focus.x + (b.Focus.x - a.Focus.x) * t,
@@ -190,6 +239,7 @@ function Create(cameraFor, schedule, execute, startFrames, clock)
                     end)
                     if not frameOk or done then
                         active = nil
+                        EndFlight(run)
                         Notify(not frameOk and 'cinema.camera_unavailable' or nil)
                         return false
                     end
@@ -197,7 +247,7 @@ function Create(cameraFor, schedule, execute, startFrames, clock)
                 end)
                 if entry.useOrigin and entry.origin then Snap(run.camera, run.start) end
             end)
-            if not setupOk then active = nil; return false, setupError end
+            if not setupOk then active = nil; EndFlight(run); return false, setupError end
             Notify()
             return true
         end
@@ -238,6 +288,7 @@ function Create(cameraFor, schedule, execute, startFrames, clock)
     function service.Destroy()
         listener = nil
         service.Stop()
+        EndFlight(active)
         active = nil
         closed = true
     end

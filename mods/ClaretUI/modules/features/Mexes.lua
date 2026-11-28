@@ -710,8 +710,10 @@ function Start(self, scope, isReplay, options)
             self.tracedCensus = census
             Trace('sample ' .. census)
         end
-        ApplyPanelLayout(self, groups)
-        UpdatePanel(self, groups)
+        if self.enabled then
+            ApplyPanelLayout(self, groups)
+            UpdatePanel(self, groups)
+        end
         if changed then
             Trace('applied cells=' .. tostring(table.getsize(self.cells)) .. ' hidden=' .. tostring(panel:IsHidden()))
         end
@@ -729,7 +731,7 @@ function Start(self, scope, isReplay, options)
             tracedBeat = true
             Trace('first beat enabled=' .. tostring(owner.enabled) .. ' panelDestroyed=' .. tostring(IsDestroyed(panel)))
         end
-        if owner.enabled and not IsDestroyed(panel) then
+        if owner.tracking and not IsDestroyed(panel) then
             local now = GetSystemTimeSeconds()
             if now >= owner.nextSample then
                 owner.nextSample = now + 0.1
@@ -752,6 +754,26 @@ function Start(self, scope, isReplay, options)
             self.drag = nil
         end
     end
+    function owner:ApplyDemand()
+        local markers = options.mexOverlay:Get() or options.mexNumbers:Get()
+        local tracking = self.enabled or markers
+        local wasTracking = self.tracking
+        self.tracking = tracking
+        self.updater:SetNeedsFrameUpdate(markers)
+        if not tracking then
+            self.groups, self.rows = nil, {}
+            ClearMarkers(self)
+        elseif not wasTracking then
+            self.nextDiscovery, self.nextSample = 0, GetSystemTimeSeconds() + 0.1
+            self:Sample()
+        end
+        if markers then UpdateMarkers(self) else ClearMarkers(self) end
+    end
+    local function ApplyMarkers()
+        if not IsDestroyed(panel) then owner:ApplyDemand() end
+    end
+    options.mexOverlay.OnChanged:Add(ApplyMarkers)
+    options.mexNumbers.OnChanged:Add(ApplyMarkers)
     local transparency = options.mexPanelTransparency
     local function ApplyTransparency()
         local value = transparency:Get()
@@ -772,6 +794,8 @@ function Start(self, scope, isReplay, options)
     end
     lockOption.OnChanged:Add(ApplyPanelLock)
     scope:Defer(function()
+        options.mexOverlay.OnChanged:Remove(ApplyMarkers)
+        options.mexNumbers.OnChanged:Remove(ApplyMarkers)
         lockOption.OnChanged:Remove(ApplyPanelLock)
         transparency.OnChanged:Remove(ApplyTransparency)
         session = nil
@@ -796,17 +820,16 @@ function SetVisible(self, visible)
     if not owner or IsDestroyed(owner.panel) then return end
     owner.tracedCensus, owner.tracedArmy = nil, nil
     owner.enabled = visible
-    owner.updater:SetNeedsFrameUpdate(visible)
     if visible then
-        owner.nextDiscovery, owner.nextSample = 0, 0
-        owner:Sample()
-        UpdateMarkers(owner)
+        if owner.tracking then
+            owner.nextDiscovery, owner.nextSample = 0, GetSystemTimeSeconds() + 0.1
+            owner:Sample()
+        end
     else
         owner:DismissInput()
         owner.panel:Hide()
         owner.resizePanel(0)
         owner.layoutSignature = nil
-        owner.groups, owner.units, owner.rows = nil, {}, {}
-        ClearMarkers(owner)
     end
+    owner:ApplyDemand()
 end

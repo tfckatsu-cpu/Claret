@@ -1,57 +1,193 @@
 -- Session-owned Claret settings. Registration creates no Maui controls.
+local function ReportFailure(message, err)
+    pcall(function() WARN('[Claret] '..message..': '..tostring(err)) end)
+end
+
+local function SafeTitle(registry, section)
+    local title
+    local ok, err=pcall(function() title=registry:Title(section.id) end)
+    if ok and type(title)=='string' and title~='' then return title end
+    if type(section.title)=='string' and section.title~='' then
+        return section.title,ok and 'empty or invalid title' or err
+    end
+    if type(section.id)=='string' and section.id~='' then
+        return section.id,ok and 'empty or invalid title' or err
+    end
+    return '?',ok and 'empty or invalid title' or err
+end
+
+local function FallbackTitle(value, capacity, forceShorten)
+    if capacity<=0 then return '' end
+    local cursor,count=1,0
+    local length=string.len(value)
+    while cursor<=length and count<capacity do
+        cursor=cursor+1
+        while cursor<=length and string.byte(value,cursor)>=128 and string.byte(value,cursor)<192 do
+            cursor=cursor+1
+        end
+        count=count+1
+    end
+    if cursor>length and not forceShorten then return value end
+    if capacity==1 then return '…' end
+    local limit=capacity-1
+    if cursor>length then limit=math.min(limit,math.max(0,count-1)) end
+    if limit==0 then return '…' end
+    cursor,count=1,0
+    while cursor<=length and count<limit do
+        cursor=cursor+1
+        while cursor<=length and string.byte(value,cursor)>=128 and string.byte(value,cursor)<192 do
+            cursor=cursor+1
+        end
+        count=count+1
+    end
+    return string.sub(value,1,cursor-1)..'…'
+end
+
+local function MeasureTitle(label, value)
+    local width
+    local ok,err=pcall(function() width=label:GetStringAdvance(value) end)
+    if not ok then return nil,err end
+    if type(width)~='number' or width<0 or width-width~=0 then return nil,'invalid text advance' end
+    return width
+end
+
+local function TruncateTitle(label, fullTitle, available, capacity)
+    if available<=0 then return '',nil end
+    local width,err=MeasureTitle(label,fullTitle)
+    if width==nil then return FallbackTitle(fullTitle,capacity),err end
+    if width<=available then return fullTitle end
+    local shown=fullTitle
+    for attempt=1,24 do
+        if string.len(shown)==0 then break end
+        local finish=string.len(shown)
+        while finish>1 and string.byte(shown,finish)>=128 and string.byte(shown,finish)<192 do finish=finish-1 end
+        shown=string.sub(shown,1,finish-1)
+        local candidate=shown..'…'
+        width,err=MeasureTitle(label,candidate)
+        if width==nil then return FallbackTitle(fullTitle,capacity,true),err end
+        if width<=available then return candidate end
+    end
+    if string.len(shown)==0 then return '' end
+    return FallbackTitle(fullTitle,capacity,true)
+end
+
 function TraceInput(enabled,owner)
     local options=ReUI.Options and ReUI.Options.Mods and ReUI.Options.Mods['ClaretCore']
     local probe=options and options.probeEnabled
     if probe and probe:Get() then LOG('[Claret][input] capture='..(enabled and 'on' or 'off')..' owner='..owner) end
 end
-function Create(keyBinding, scaleOption)
-    local sections, ids = {}, {}
-    local sectionOrder={core=1,hotbuild=2,ui=3,cinema=4}
-    local function InsertSection(definition)
-        local rank=sectionOrder[definition.id]
-        if not rank then table.insert(sections,definition); return end
-        local index=1
-        while index<=table.getn(sections) do
-            local currentRank=sectionOrder[sections[index].id]
-            if currentRank and currentRank>rank then break end
-            if not currentRank then break end
-            index=index+1
-        end
-        table.insert(sections,index,definition)
-    end
-    for _,definition in ipairs({
-        {id='core',title='Core',placeholder=true},
-        {id='hotbuild',title='Hotbuild',placeholder=true},
-        {id='ui',title='UI',placeholder=true},
-        {id='cinema',title='Cinema',placeholder=true},
-    }) do
-        ids[definition.id]=true
-        InsertSection(definition)
-    end
+function Create(keyBinding, scaleOption, publicLocalization)
+    local sections, sectionCount, sectionIds = {}, 0, {}
+    local Localization = import('/mods/ClaretCore/modules/Localization.lua').Localization
+    local registry = import('/mods/ClaretCore/modules/ModuleRegistry.lua').Create(Localization, function(message)
+        WARN('[Claret] '..message)
+    end, publicLocalization)
     local window, editor, disposed
+    local refreshNavigation
+    local actionMounting, pendingDispose, finalized
+    local moduleListeners = {}
     local memory={launcher={x=0,y=0},panel={x=0,y=0}}
     local menu = {}
     local capturing = false
+    local function FinishDestroy()
+        if finalized then return end
+        finalized=true
+        pendingDispose=false
+        if window then
+            local current=window
+            local ok,err=pcall(function() current:Destroy() end)
+            if not ok then
+                ReportFailure('Menu destruction failed',err)
+                if window==current then window=nil end
+            end
+        end
+        Localization.Unsubscribe(menu)
+        registry:Destroy()
+        moduleListeners={}
+        sections,sectionCount,sectionIds={},0,{}
+    end
+    local function RefreshSections()
+        local ordered, length=registry:List()
+        local nextSections, seen = {}, {}
+        local count, rejected = 0, 0
+        for index=1,length do
+            local entry=ordered[index]
+            local definition=type(entry)=='table' and entry.definition
+            local id=type(definition)=='table' and definition.id
+            local valid=type(id)=='string' and id~='' and type(definition.title)=='string'
+                and definition.title~='' and not seen[id] and registry:Get(id)==entry
+            if valid then
+                seen[id]=true
+                definition._claretGroup=entry.kind
+                count=count+1
+                nextSections[count]=definition
+            else
+                rejected=rejected+1
+                if rejected<=3 then
+                    pcall(function() WARN('[Claret] Invalid module list entry at index '..tostring(index)) end)
+                end
+            end
+        end
+        if rejected>0 then
+            pcall(function() WARN('[Claret] Module list rejected '..tostring(rejected)..' entries; accepted '..tostring(count)) end)
+        end
+        sections,sectionCount,sectionIds=nextSections,count,seen
+        if refreshNavigation then refreshNavigation(sections,sectionCount) end
+    end
+    Localization.Subscribe(menu,function()
+        if not window and not disposed then RefreshSections() end
+    end)
+    registry:OnChanged(function()
+        RefreshSections()
+        local pending={}
+        for owner,callback in pairs(moduleListeners) do table.insert(pending,{owner,callback}) end
+        for _,entry in ipairs(pending) do
+            if moduleListeners[entry[1]]==entry[2] then
+                local ok,err=pcall(entry[2])
+                if not ok then ReportFailure('Module event failed',err) end
+            end
+        end
+    end)
     function menu:Register(definition)
         if disposed then return false, 'Claret session is disposed' end
-        if type(definition)~='table' or type(definition.id)~='string'
-            or type(definition.title)~='string' then return false,'Settings ID and title required' end
-        if ids[definition.id] then
-            local existing
-            for index,section in ipairs(sections) do
-                if section.id==definition.id then existing=index; break end
-            end
-            if not existing or not sections[existing].placeholder then
-                return false,'Settings already registered: '..definition.id
-            end
-            sections[existing]=definition
-            return true
+        if type(definition)=='table' and definition.id=='core' then return registry:RegisterCore(definition) end
+        return registry:RegisterLegacy(definition)
+    end
+    function menu:RegisterModule(definition)
+        if disposed then return false, 'Claret session is disposed' end
+        return registry:Register(definition)
+    end
+    function menu:RegisterOfficial(definition)
+        if disposed then return false, 'Claret session is disposed' end
+        return registry:RegisterOfficial(definition)
+    end
+    function menu:GetModule(id)
+        local entry=registry:Get(id)
+        if not entry then return nil end
+        return {id=entry.definition.id,title=registry:Title(id),group=entry.kind}
+    end
+    function menu:ListModules()
+        local result={}
+        for index=1,sectionCount do
+            local definition=sections[index]
+            local entry=registry:Get(definition.id)
+            result[index]={id=definition.id,title=SafeTitle(registry,definition),group=entry and entry.kind}
         end
-        ids[definition.id]=true; InsertSection(definition); return true
+        return result
+    end
+    function menu:RefreshModules()
+        RefreshSections()
+    end
+    function menu:SubscribeModules(owner,callback)
+        if disposed or owner==nil or type(callback)~='function' then return false end
+        moduleListeners[owner]=callback
+        return true
+    end
+    function menu:UnsubscribeModules(owner)
+        moduleListeners[owner]=nil
     end
     function menu:Open(initialSection)
         if disposed or window then return end
-        local Localization = import('/mods/ClaretCore/modules/Localization.lua').Localization
         local function T(key) return Localization.Text(key) end
         local Theme=import('/mods/ClaretCore/modules/Theme.lua')
         local C=Theme.Colors
@@ -81,7 +217,7 @@ function Create(keyBinding, scaleOption)
                 table.insert(missingMods,'ReUI.Construction.Templates')
             end
         end
-        local visibleSections=math.max(1,math.min(6,table.getn(sections)))
+        local visibleSections=math.max(1,math.min(6,sectionCount))
         local launcherHeight=math.min(metrics.launcherHeight,112+visibleSections*48)
         local groupWidth=launcherWidth+gap+width
         local pixel=Helpers.GetPixelScaleFactor()
@@ -94,9 +230,38 @@ function Create(keyBinding, scaleOption)
         local ratio=scale/pixel
         local root=Group(parent); window=root
         initialSection=initialSection or memory.section
+        if initialSection and not sectionIds[initialSection] then initialSection=nil end
         memory.section=initialSection
         local state={selected=nil,top=1,bindings={},navItems={},contentItems={},leaveSerial=0,
             panelWidth=width,panelHeight=height}
+        if initialSection then
+            for index=1,sectionCount do
+                local section=sections[index]
+                if section.id==initialSection then state.top=math.max(1,index-5); break end
+            end
+        end
+        local function DestroyInlineHost()
+            local host=state.inlineHost
+            state.inlineHost=nil
+            state.inlineEditor=nil
+            state.inlineVisible=false
+            editor=nil
+            if host then
+                local ok,err=pcall(function() host:Destroy() end)
+                if not ok then ReportFailure('Page cleanup failed',err) end
+            end
+        end
+        local function DestroyActionChild()
+            local child=state.actionChild
+            if not child then return end
+            local previous=state.actionDestroying
+            state.actionDestroying=true
+            local ok,err=pcall(function() child:Destroy() end)
+            state.actionDestroying=previous
+            if state.actionChild==child then state.actionChild=nil end
+            if editor==child then editor=nil end
+            if not ok then ReportFailure('Action cleanup failed',err) end
+        end
         local function Focus(item)
             if state.focused then state.focused.focused=false; state.focused.paint() end
             state.focused=item
@@ -114,25 +279,31 @@ function Create(keyBinding, scaleOption)
         end
         local function Unbind()
             CancelCapture(true)
-            for _,binding in ipairs(state.bindings) do binding.option.OnChanged:Remove(binding.callback) end
+            for _,binding in ipairs(state.bindings) do
+                local ok,err=pcall(function() binding.option.OnChanged:Remove(binding.callback) end)
+                if not ok then ReportFailure('Settings unbind failed',err) end
+            end
             state.bindings={}
         end
         local oldDestroy=root.OnDestroy
         root.OnDestroy=function(self)
+            state.tearingDown=true
+            refreshNavigation=nil
             Unbind()
             Localization.Unsubscribe(root)
+            DestroyActionChild()
             if state.escapeBound then Escape.PopEscapeHandler(); state.escapeBound=false end
-            local inlineHost=state.inlineHost
-            state.inlineHost=nil
-            if inlineHost then
-                state.inlineEditor=nil
-                editor=nil
-                inlineHost:Destroy()
-            end
+            DestroyInlineHost()
             window=nil; editor=nil; oldDestroy(self)
             if not disposed then
-                for _,section in ipairs(sections) do
-                    if section.onMenuClosed then section.onMenuClosed() end
+                local callbacks={}
+                for index=1,sectionCount do
+                    local section=sections[index]
+                    if section.onMenuClosed then table.insert(callbacks,section.onMenuClosed) end
+                end
+                for _,callback in ipairs(callbacks) do
+                    local ok,err=pcall(callback)
+                    if not ok then ReportFailure('Module close failed',err) end
                 end
             end
         end
@@ -142,8 +313,10 @@ function Create(keyBinding, scaleOption)
             height=height,width=width,launcherWidth=launcherWidth,gap=gap,
             visibleSections=visibleSections,launcherHeight=launcherHeight,groupWidth=groupWidth,
             pixel=pixel,scale=scale,L=L,ratio=ratio,root=root,initialSection=initialSection,
-            state=state,Focus=Focus,CancelCapture=CancelCapture,Unbind=Unbind,
-            sections=sections,memory=memory,oldDestroy=oldDestroy,
+            state=state,Focus=Focus,CancelCapture=CancelCapture,Unbind=Unbind,ReportFailure=ReportFailure,
+            SafeTitle=SafeTitle,TruncateTitle=TruncateTitle,
+            sections=sections,sectionCount=sectionCount,memory=memory,oldDestroy=oldDestroy,
+            getSections=function() return sections,sectionCount end,
             getWindow=function() return window end,
             setCapturing=function(value) capturing=value end,
             isDisposed=function() return disposed end,
@@ -157,7 +330,7 @@ function Create(keyBinding, scaleOption)
             local pixel,scale,L,ratio=ctx.pixel,ctx.scale,ctx.L,ctx.ratio
             local root,initialSection,state=ctx.root,ctx.initialSection,ctx.state
             local Focus,CancelCapture,Unbind=ctx.Focus,ctx.CancelCapture,ctx.Unbind
-            local sections,memory,oldDestroy=ctx.sections,ctx.memory,ctx.oldDestroy
+            local sections,sectionCount,memory,oldDestroy=ctx.sections,ctx.sectionCount,ctx.memory,ctx.oldDestroy
             L(root):Fill(parent); root.Depth:Set(parent:GetTopmostDepth()+20); root:DisableHitTest()
             local function Surface(owner,x,y,w,h,color)
                 local b=Bitmap(owner); b:SetSolidColor(color or C.surface)
@@ -316,7 +489,7 @@ function Create(keyBinding, scaleOption)
             state.launcher.Depth:Set(function() return group.Depth()+(state.frontWindow=='launcher' and 1000 or 0) end)
             ClampPosition(launcherPosition); PlacePanel(state.launcher,launcherPosition)
             state.launcher.HandleEvent=function() return true end
-            Theme.RoundedPanel(state.launcher,L,launcherWidth,launcherHeight,C.canvas,C.border,true)
+            local resizeLauncher=Theme.RoundedPanel(state.launcher,L,launcherWidth,launcherHeight,C.canvas,C.border,true)
             DragHeader(state.launcher,launcherWidth-60,launcherPosition,96)
             local launcherLogo=Bitmap(state.launcher)
             launcherLogo.Depth:Set(function() return state.launcher.Depth()+2 end)
@@ -328,6 +501,7 @@ function Create(keyBinding, scaleOption)
                 local noteY=112+visibleSections*48+8
                 local noteHeight=48+table.getn(missingMods)*24
                 local note=Surface(state.launcher,0,noteY,launcherWidth,noteHeight,C.surface)
+                state.dependencyNote=note
                 note.Depth:Set(function() return state.launcher.Depth()+1 end)
                 Theme.Outline(note,L,launcherWidth,noteHeight,C.warningBorder)
                 local accent=Surface(note,0,0,3,noteHeight,C.warning)
@@ -429,7 +603,7 @@ function Create(keyBinding, scaleOption)
                     L(state.inlineHost):Width(state.panelWidth-48)
                     if state.inlineEditor and state.inlineEditor.OnResize then
                         local resized,resizeError=pcall(state.inlineEditor.OnResize,state.inlineEditor,state.panelWidth-48,state.panelHeight-124)
-                        if not resized then WARN('[Claret] Inline resize failed: '..tostring(resizeError)) end
+                        if not resized then ctx.ReportFailure('Inline resize failed',resizeError) end
                     end
                 end
                 if state.headerDivider then L(state.headerDivider):Width(state.panelWidth-48) end
@@ -453,6 +627,25 @@ function Create(keyBinding, scaleOption)
             state.headerDivider=Surface(state.panel,24,72,width-48,1,C.border); state.headerDivider:DisableHitTest()
             state.panel:Hide()
             AttemptLeave=function(intent,action)
+                if state.closing or state.tearingDown or state.actionClosing or state.actionDestroying or state.actionMounting
+                    or ctx.isDisposed() or ctx.getWindow()~=root then return end
+                if state.actionChild then
+                    local child=state.actionChild
+                    local close
+                    local readable=pcall(function() close=child.RequestClose end)
+                    if not readable or type(close)~='function' then
+                        pcall(function() WARN('[Claret] Action window has no RequestClose') end)
+                        return
+                    end
+                    state.actionClosing=true
+                    local ok,err=pcall(function() close() end)
+                    state.actionClosing=false
+                    if not ok then ctx.ReportFailure('Action close failed',err); return end
+                    if state.actionChild~=nil or state.actionDestroying or state.tearingDown
+                        or state.closing or ctx.isDisposed() or ctx.getWindow()~=root then return end
+                    action()
+                    return
+                end
                 if not (editor and editor.CanLeave) then action(); return end
                 -- A hidden embedded editor may present its leave confirmation itself.
                 -- Reveal it before asking, so its dialog cannot open offscreen.
@@ -464,34 +657,49 @@ function Create(keyBinding, scaleOption)
                 local serial=state.leaveSerial
                 local pendingEditor=editor
                 local completed=false
+                local returned=false
+                local synchronous
                 local function Continue(allowed)
                     if completed then return end
+                    if not returned then
+                        if synchronous==nil then synchronous=(allowed~=false) and 'allow' or 'deny' end
+                        return
+                    end
                     completed=true
                     if allowed==false or serial~=state.leaveSerial or ctx.getWindow()~=root or editor~=pendingEditor or ctx.isDisposed() then return end
                     action()
                 end
                 local allowed
-                local success=pcall(function() allowed=editor.CanLeave(intent,Continue) end)
+                local success,leaveError=pcall(function() allowed=editor.CanLeave(intent,Continue) end)
+                returned=true
                 if not success then
+                    completed=true
                     state.leaveSerial=state.leaveSerial+1
-                    WARN('[Claret] Leave check failed: '..tostring(allowed))
+                    ctx.ReportFailure('Leave check failed',leaveError)
+                    state.title:SetText(T('core.menu.load_failed'))
                     return
                 end
-                if allowed then Continue(true) end
+                if synchronous then Continue(synchronous=='allow')
+                elseif allowed then Continue(true) end
             end
             RequestClose=function()
-                if transition.closing then return end
+                if transition.closing or state.tearingDown or state.actionClosing or state.actionDestroying or state.actionMounting then return end
                 if CancelCapture() then return end
-                if editor and editor.CanLeave then
+                if state.actionChild then
                     AttemptLeave('close',function() if ctx.getWindow()==root then AnimateClose() end end)
-                elseif editor then editor.RequestClose() else AnimateClose() end
+                elseif editor and editor.CanLeave then
+                    AttemptLeave('close',function() if ctx.getWindow()==root then AnimateClose() end end)
+                elseif editor and editor~=state.inlineEditor and editor.RequestClose then
+                    local ok,err=pcall(function() editor.RequestClose() end)
+                    if not ok then ctx.ReportFailure('Page close failed',err) end
+                else AnimateClose() end
             end
             closePanel=function()
                 if CancelCapture() then return end
                 AttemptLeave('close',function()
                     Unbind(); Focus(nil); SetPanelSize(width,height)
                     if state.content then state.content:Destroy(); state.content=nil end
-                    if state.inlineHost then state.inlineHost:Destroy(); state.inlineHost=nil end
+                    DestroyInlineHost()
                     state.inlineVisible=false
                     state.inlineEditor=nil; editor=nil; state.selected=nil; state.accessory=nil; memory.section=nil; state.title:SetText(''); state.panel:Hide()
                     state.RenderNavigation()
@@ -504,7 +712,7 @@ function Create(keyBinding, scaleOption)
                     local openingPanel=not state.selected and not state.accessory
                     Unbind(); Focus(nil)
                     if state.content then state.content:Destroy(); state.content=nil end
-                    if state.inlineHost then state.inlineHost:Destroy(); state.inlineHost=nil end
+                    DestroyInlineHost()
                     if state.contentScrollbar then state.contentScrollbar:Destroy(); state.contentScrollbar=nil end
                     state.maxContentTop=0
                     state.inlineVisible=false; state.inlineEditor=nil; editor=nil
@@ -515,18 +723,87 @@ function Create(keyBinding, scaleOption)
                     state.content=Group(state.panel)
                     state.content.Depth:Set(function() return state.panel.Depth()+1 end)
                     L(state.content):AtLeftTopIn(state.panel,0,88):Width(state.panelWidth):Height(state.panelHeight-88)
+                    local host=state.content
+                    local function HostAlive()
+                        if ctx.isDisposed() or ctx.getWindow()~=root or state.tearingDown or state.closing
+                            or state.content~=host then return false end
+                        local isDestroyed=rawget(_G,'IsDestroyed')
+                        if type(isDestroyed)=='function' then
+                            local dead
+                            local checked=pcall(function() dead=isDestroyed(host) end)
+                            if not checked or dead then return false end
+                        end
+                        return true
+                    end
                     local child
-                    local success,openError=pcall(function() child=action.open(state.content,{scale=scale,width=state.panelWidth,height=state.panelHeight-88}) end)
-                    if not success or not child then WARN('[Claret] Settings window failed: '..tostring(openError)) end
+                    state.actionMounting=true
+                    actionMounting=true
+                    local success,openError=pcall(function()
+                        child=action.open(host,{scale=scale,width=state.panelWidth,height=state.panelHeight-88})
+                        if not HostAlive() then
+                            if child then pcall(function() child:Destroy() end) end
+                            child=nil
+                            return
+                        end
+                        if child then
+                            local previousDestroy=child.OnDestroy
+                            child.OnDestroy=function(self)
+                                local previous=state.actionDestroying
+                                state.actionDestroying=true
+                                if state.actionChild==self then state.actionChild=nil end
+                                if editor==self then editor=nil end
+                                local ok,err=true,nil
+                                if previousDestroy then
+                                    ok,err=pcall(function() previousDestroy(self) end)
+                                end
+                                state.actionDestroying=previous
+                                if not ok then ctx.ReportFailure('Action destroy handler failed',err) end
+                            end
+                            if not HostAlive() then
+                                pcall(function() child:Destroy() end)
+                                child=nil
+                                return
+                            end
+                            state.actionChild=child
+                            editor=child
+                        end
+                    end)
+                    state.actionMounting=false
+                    actionMounting=false
+                    if pendingDispose then
+                        local failedHost=state.content
+                        state.content=nil
+                        if failedHost then
+                            local cleaned,cleanupError=pcall(function() failedHost:Destroy() end)
+                            if not cleaned then ctx.ReportFailure('Pending action cleanup failed',cleanupError) end
+                        end
+                        FinishDestroy()
+                        return
+                    end
+                    if not HostAlive() then return end
+                    if not success or not child then
+                        ctx.ReportFailure('Settings window failed',openError)
+                        local failedContent=state.content
+                        state.content=nil
+                        local cleaned,cleanupError=pcall(function() failedContent:Destroy() end)
+                        if not cleaned then ctx.ReportFailure('Settings window cleanup failed',cleanupError) end
+                        state.accessory=nil
+                        state.title:SetText(T('core.menu.load_failed'))
+                        state.content=Group(state.panel)
+                        state.content.Depth:Set(function() return state.panel.Depth()+1 end)
+                        L(state.content):AtLeftTopIn(state.panel,24,88):Width(state.panelWidth-48):Height(state.panelHeight-112)
+                        Text(state.content,T('core.menu.load_failed'),0,0,C.danger)
+                    end
                     state.RaiseWindow(state.panel)
                     state.panel:Show(); state.RenderNavigation()
                     if openingPanel then Theme.AnimateOpening(state.panel,function(offset) PlacePanel(state.panel,panelPosition,offset) end) end
                 end)
             end
-            state.Render=function()
+            local function RenderUnsafe()
                 Unbind(); Focus(nil); state.contentItems={}
                 if state.content then state.content:Destroy(); state.content=nil end
-                local section=sections[state.selected]
+                local selectedEntry=state.selected and registry:Get(state.selected)
+                local section=selectedEntry and selectedEntry.definition
                 SetPanelSize(section and section.id=='core' and metrics.corePanelWidth or width,
                     section and section.id=='core' and metrics.corePanelHeight or height)
                 local compactCore=section and section.id=='core'
@@ -540,7 +817,8 @@ function Create(keyBinding, scaleOption)
                 local optionStep=compactCore and metrics.coreRowStep or 88
                 local controlHeight=compactCore and metrics.coreControlHeight or 64
                 local controlStep=compactCore and controlHeight+8 or 76
-                state.title:SetText(section.titleKey and T(section.titleKey) or section.title)
+                local sectionTitle=ctx.SafeTitle(registry,section)
+                state.title:SetText(sectionTitle)
                 -- Simple registered settings are virtualized as whole rows. Inline editors
                 -- own their own scrollable content and remain mounted while they are active.
                 local contentHeight=state.panelHeight-112
@@ -607,7 +885,7 @@ function Create(keyBinding, scaleOption)
                     update=function()
                         paintSwitch(option:Get())
                     end
-                    option.OnChanged:Add(update); table.insert(state.bindings,{option=option,callback=update}); update()
+                    table.insert(state.bindings,{option=option,callback=update}); option.OnChanged:Add(update); update()
                     end
                     y=y+optionStep
                 end
@@ -664,7 +942,7 @@ function Create(keyBinding, scaleOption)
                                     end)
                                     if not saved then
                                         pcall(function() option:Set(previous); option:Save(); SavePreferences() end)
-                                        WARN('[Claret] Could not save menu setting: '..tostring(saveError))
+                                        ctx.ReportFailure('Could not save menu setting',saveError)
                                         status(T('core.menu.save_failed'),true)
                                     else
                                         status(T(selector.savedKey or 'core.menu.saved'),false,true)
@@ -697,7 +975,7 @@ function Create(keyBinding, scaleOption)
                                 end
                             end
                         end
-                        option.OnChanged:Add(update); table.insert(state.bindings,{option=option,callback=update}); update()
+                        table.insert(state.bindings,{option=option,callback=update}); option.OnChanged:Add(update); update()
                     end
                     y=y+optionStep
                 end
@@ -795,15 +1073,27 @@ function Create(keyBinding, scaleOption)
                         state.inlineHost.Depth:Set(function() return state.panel.Depth()+1 end)
                         state.inlineHost:DisableHitTest()
                         L(state.inlineHost):AtLeftTopIn(state.panel,24,100):Width(1080):Height(984)
-                        local success,openError=pcall(function() state.inlineEditor=section.inline(state.inlineHost,{scale=scale,setWidth=function(inlineWidth) SetPanelWidth(inlineWidth and (48+inlineWidth) or width) end,setHeight=function(inlineHeight)
-                                SetPanelHeight(inlineHeight and (100+inlineHeight+24) or height)
+                        local pageHost=state.inlineHost
+                        local function LivePage()
+                            return state.inlineHost==pageHost and ctx.getWindow()==ctx.root and not state.closing
+                        end
+                        local success,openError=pcall(function() state.inlineEditor=section.inline(pageHost,{scale=scale,setWidth=function(inlineWidth)
+                                if LivePage() then SetPanelWidth(inlineWidth and (48+inlineWidth) or width) end
+                            end,setHeight=function(inlineHeight)
+                                if LivePage() then SetPanelHeight(inlineHeight and (100+inlineHeight+24) or height) end
                             end,setSize=function(inlineWidth,inlineHeight,columns)
+                                if not LivePage() then return end
                                 SetPanelSize(inlineWidth+48,inlineHeight+124,124,48,columns)
-                                L(state.inlineHost):Height(state.panelHeight-124)
+                                if LivePage() then L(pageHost):Height(state.panelHeight-124) end
                             end}) end)
                         if not success or not state.inlineEditor then
-                            WARN('[Claret] Inline editor failed: '..tostring(openError))
-                            state.inlineHost:Destroy(); state.inlineHost=nil
+                            ctx.ReportFailure('Inline editor failed',openError)
+                            memory.section=nil
+                            local failedHost=state.inlineHost
+                            state.inlineHost=nil
+                            local cleanOk,cleanError=pcall(function() failedHost:Destroy() end)
+                            if not cleanOk then ctx.ReportFailure('Failed page cleanup',cleanError) end
+                            SetPanelSize(width,height)
                             Text(state.content,T('core.menu.load_failed'),0,0,C.danger)
                         else editor=state.inlineEditor end
                     end
@@ -815,7 +1105,7 @@ function Create(keyBinding, scaleOption)
                             state.inlineHost:Show(); state.inlineVisible=true
                             if becomingVisible and state.inlineEditor and state.inlineEditor.AfterParentShow then
                                 local success,refreshError=pcall(state.inlineEditor.AfterParentShow,state.inlineEditor)
-                                if not success then WARN('[Claret] Inline editor refresh after show failed: '..tostring(refreshError)) end
+                                if not success then ctx.ReportFailure('Inline editor refresh after show failed',refreshError) end
                             end
                         else
                             state.inlineHost:Hide(); state.inlineVisible=false
@@ -823,25 +1113,53 @@ function Create(keyBinding, scaleOption)
                     end
                 end
             end
+            state.Render=function()
+                local previousHost=state.inlineHost
+                local ok,err=pcall(RenderUnsafe)
+                if ok then return end
+                ctx.ReportFailure('Page rendering failed',err)
+                local preserveDraft=previousHost and state.inlineHost==previousHost
+                if not preserveDraft then DestroyInlineHost() end
+                Unbind()
+                if not preserveDraft then
+                    state.selected=nil
+                    memory.section=nil
+                end
+                if state.content then
+                    local content=state.content
+                    state.content=nil
+                    pcall(function() content:Destroy() end)
+                end
+                local displayed=pcall(function()
+                    state.title:SetText(T('core.menu.load_failed'))
+                    state.content=Group(state.panel)
+                    L(state.content):AtLeftTopIn(state.panel,24,88):Width(state.panelWidth-48):Height(state.panelHeight-112)
+                    Text(state.content,T('core.menu.load_failed'),0,0,C.danger)
+                    state.panel:Show()
+                end)
+                if not displayed then state.panel:Hide() end
+                if state.RenderNavigation then state.RenderNavigation() end
+            end
             state.RenderNavigation=function()
-                Focus(nil); state.navItems={}
+                for _,item in ipairs(state.navItems) do
+                    if state.focused==item then Focus(nil); break end
+                end
+                state.navItems={}
                 if state.navigation then state.navigation:Destroy() end
                 state.navigation=Group(state.scroll); L(state.navigation):AtLeftTopIn(state.scroll,0,0):Width(launcherWidth-24):Height(visibleSections*48)
                 state.navigation.Depth:Set(function() return state.scroll.Depth()+1 end)
-                for index=state.top,math.min(table.getn(sections),state.top+5) do
-                    local sectionIndex=index
+                for index=state.top,math.min(sectionCount,state.top+5) do
                     local section=sections[index]
                     local hasAccessory=section.accessory and type(section.accessory.open)=='function'
                     local item=Interactive(state.navigation,0,(index-state.top)*48,launcherWidth-24,40,function()
-                        if section.placeholder then return end
-                        if sectionIndex==state.selected then return end
+                        if state.selected~=nil and section.id==state.selected then return end
                     AttemptLeave('section',function()
-                            if ctx.getWindow()==root then
-                                if state.inlineHost then state.inlineHost:Destroy(); state.inlineHost=nil end
+                            if ctx.getWindow()==root and registry:Get(section.id) then
+                                DestroyInlineHost()
                                 SetPanelSize(width,height)
                                 state.inlineVisible=false
                                 local openingPanel=not state.selected and not state.accessory
-                                state.inlineEditor=nil; editor=nil; state.accessory=nil; state.selected=sectionIndex; state.contentTop=0; memory.section=sectionIndex
+                                state.inlineEditor=nil; editor=nil; state.accessory=nil; state.selected=section.id; state.contentTop=0; memory.section=section.id
                                 state.RaiseWindow(state.panel); state.panel:Show(); state.RenderNavigation(); state.Render()
                                 if openingPanel then
                                     Theme.AnimateOpening(state.panel,function(offset)
@@ -850,11 +1168,32 @@ function Create(keyBinding, scaleOption)
                                 end
                             end
                         end)
-                    end,state.navItems,index==state.selected and C.selected or C.canvas)
-                    if section.placeholder then item:SetEnabled(false) end
-                    item.selected=index==state.selected
-                    item.label=Text(item.control,section.titleKey and T(section.titleKey) or section.title,0,0)
+                    end,state.navItems,state.selected~=nil and section.id==state.selected and C.selected or C.canvas)
+                    item.selected=state.selected~=nil and section.id==state.selected
+                    local previous=sections[index-1]
+                    if (section._claretGroup=='extension' or section._claretGroup=='legacy')
+                        and previous and (previous._claretGroup=='official' or previous._claretGroup=='core') then
+                        local separator=Surface(state.navigation,4,(index-state.top)*48-5,launcherWidth-32,1,C.border)
+                        separator:DisableHitTest()
+                    end
+                    local fullTitle,titleError=ctx.SafeTitle(registry,section)
+                    if titleError and not state.titleErrorReported then
+                        state.titleErrorReported=true
+                        ctx.ReportFailure('Launcher title lookup failed for '..tostring(section.id),titleError)
+                    end
+                    item.label=Text(item.control,fullTitle,0,0)
                     item.label:SetFont(Theme.Fonts.body,metrics.launcherText*ratio)
+                    local logicalWidth=launcherWidth-40-(hasAccessory and 40 or 0)
+                    local capacity=math.max(0,math.floor(logicalWidth/metrics.launcherText))
+                    local shown,measureError=ctx.TruncateTitle(item.label,fullTitle,logicalWidth*ratio,capacity)
+                    if measureError and not state.measureErrorReported then
+                        state.measureErrorReported=true
+                        ctx.ReportFailure('Launcher text measurement failed for '..tostring(section.id),measureError)
+                    end
+                    if shown~=fullTitle then
+                        item.label:SetText(shown)
+                        Tooltip.AddControlTooltip(item.control,{text=fullTitle},0,640)
+                    end
                     L(item.label):AtCenterIn(item.control)
                     item.paint()
                     if hasAccessory then
@@ -880,9 +1219,9 @@ function Create(keyBinding, scaleOption)
                 end
             end
             state.scroll=Surface(state.launcher,12,96,launcherWidth-24,visibleSections*48,C.canvas)
-            function state.scroll:GetScrollValues() return 1,math.max(6,table.getn(sections)),state.top,state.top+5 end
+            function state.scroll:GetScrollValues() return 1,math.max(6,sectionCount),state.top,state.top+5 end
             function state.scroll:ScrollSetTop(axis,value)
-                state.top=math.max(1,math.min(math.max(1,table.getn(sections)-5),math.floor(value)))
+                state.top=math.max(1,math.min(math.max(1,sectionCount-5),math.floor(value)))
                 state.RenderNavigation()
             end
             function state.scroll:ScrollLines(axis,delta) self:ScrollSetTop(axis,state.top+delta) end
@@ -895,17 +1234,39 @@ function Create(keyBinding, scaleOption)
             if initialSection then
                 state.selected=initialSection; state.panel:Show(); state.RenderNavigation(); state.Render()
             end
-            if table.getn(sections)>6 then UI.CreateVertScrollbarFor(state.scroll) end
+            if sectionCount>6 then state.navigationScrollbar=UI.CreateVertScrollbarFor(state.scroll) end
+            refreshNavigation=function(nextSections,nextCount)
+                if ctx.getWindow()~=root or state.closing then return end
+                if nextSections then sections,sectionCount=nextSections,nextCount end
+                visibleSections=math.max(1,math.min(6,sectionCount))
+                launcherHeight=math.min(metrics.launcherHeight,112+visibleSections*48)
+                L(state.launcher):Height(launcherHeight)
+                resizeLauncher(launcherWidth,launcherHeight)
+                L(state.scroll):Height(visibleSections*48)
+                if state.dependencyNote then L(state.dependencyNote):AtLeftTopIn(state.launcher,0,112+visibleSections*48+8) end
+                state.top=math.max(1,math.min(state.top,math.max(1,sectionCount-5)))
+                if sectionCount>6 and not state.navigationScrollbar then
+                    state.navigationScrollbar=UI.CreateVertScrollbarFor(state.scroll)
+                elseif sectionCount<=6 and state.navigationScrollbar then
+                    state.navigationScrollbar:Destroy(); state.navigationScrollbar=nil
+                end
+                state.RenderNavigation()
+            end
+            local currentSections,currentCount=ctx.getSections()
+            refreshNavigation(currentSections,currentCount)
             state.launcher:SetAlpha(0,true)
             Escape.PushEscapeHandler(RequestClose); state.escapeBound=true
         end)
         if not ok then root:Destroy(); error(err) end
         state.OnLanguageChanged=function()
+            RefreshSections()
             if not state.closing then
-                state.RenderNavigation()
                 if state.selected then state.Render() end
                 if state.accessory then state.title:SetText(state.accessory.titleKey and T(state.accessory.titleKey) or state.accessory.title or '') end
-                if state.inlineEditor and state.inlineEditor.OnLanguageChanged then state.inlineEditor.OnLanguageChanged() end
+                if state.inlineEditor and state.inlineEditor.OnLanguageChanged then
+                    local ok,err=pcall(state.inlineEditor.OnLanguageChanged)
+                    if not ok then ReportFailure('Page language refresh failed',err) end
+                end
             end
         end
         Localization.Subscribe(root,state.OnLanguageChanged)
@@ -920,9 +1281,10 @@ function Create(keyBinding, scaleOption)
         end
     end
     function menu:Destroy()
+        if disposed then return end
         disposed=true
-        if window then window:Destroy() end
-        sections,ids={},{}
+        if actionMounting then pendingDispose=true; return end
+        FinishDestroy()
     end
     return menu
 end

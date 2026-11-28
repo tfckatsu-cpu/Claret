@@ -12,13 +12,19 @@ function Main(isReplay)
     local ok, message = core.Localization.Register('cinema', localization)
     if not ok then error(message) end
     local memory = {}
-    ok, message = core.RegisterSettingsSection {
+    local section = {
         id = 'cinema',
         title = 'Cinema',
         inline = function(parent, layout)
             return import('/mods/ClaretCinema/modules/KeyboardEditor.lua').Create(parent, layout, memory)
         end,
     }
+    local capability = rawget(core, 'HasCapability')
+    if type(capability)=='function' and capability('module_registry_v1') then
+        ok,message=import('/mods/ClaretCore/modules/OfficialModules.lua').RegisterCinema(section)
+    else
+        ok,message=core.RegisterSettingsSection(section)
+    end
     if not ok then error(message) end
     ReUI.Core.OnPostCreateUI(function()
         local runtime = import('/mods/ClaretCinema/modules/Runtime.lua')

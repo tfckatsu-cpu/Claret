@@ -1,6 +1,6 @@
 name = 'Claret UI'
-uid = 'claret-ui-001'
-version = 138
+uid = 'claret-ui-139'
+version = 139
 description = [[
 [EN] Requires Claret Core and ReUI.
 Optional interface features: ACU health and upgrade icons, selection stats, engineer and mex markers, range previews, notifications, and allied information sharing.

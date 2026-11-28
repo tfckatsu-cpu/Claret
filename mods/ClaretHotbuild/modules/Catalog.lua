@@ -85,17 +85,29 @@ local function DisplayName(name, id, blueprint)
     local language = localization and type(localization.GetLanguage) == 'function'
         and localization.GetLanguage() or nil
     local categories = Categories(blueprint or {})
-    if categories.SUPPORTFACTORY and categories.LAND then
-        if language == 'en' then return 'Armored Support' end
-        if language == 'ru' then return 'Бронетанковый Support' end
-    end
-    if categories.SUPPORTFACTORY and categories.AIR then
-        if language == 'en' then return 'Air Factory Support' end
-        if language == 'ru' then return 'Авиазавод Support' end
-    end
-    if categories.FACTORY and categories.AIR and not categories.SUPPORTFACTORY and not categories.RESEARCH then
-        if language == 'en' then return 'Air Factory' end
-        if language == 'ru' then return 'Авиазавод' end
+    if categories.STRUCTURE and categories.FACTORY
+        and not categories.ORBITALSYSTEM and not categories.EXPERIMENTAL then
+        if categories.SUPPORTFACTORY and categories.LAND then
+            if language == 'en' then return 'Land Support Factory' end
+            if language == 'ru' then return 'Вспомогательный завод наземной техники' end
+        elseif categories.SUPPORTFACTORY and categories.AIR then
+            if language == 'en' then return 'Air Support Factory' end
+            if language == 'ru' then return 'Вспомогательный авиазавод' end
+        elseif categories.NAVAL then
+            if categories.SUPPORTFACTORY then
+                if language == 'en' then return 'Support Shipyard' end
+                if language == 'ru' then return 'Вспомогательная верфь' end
+            elseif categories.RESEARCH then
+                if language == 'en' then return 'Shipyard HQ' end
+                if language == 'ru' then return 'Верфь — штаб' end
+            else
+                if language == 'en' then return 'Shipyard' end
+                if language == 'ru' then return 'Верфь' end
+            end
+        elseif categories.AIR and not categories.RESEARCH then
+            if language == 'en' then return 'Air Factory' end
+            if language == 'ru' then return 'Авиазавод' end
+        end
     end
     if not localization or type(localization.GetLanguage) ~= 'function'
         or localization.GetLanguage() ~= 'en' or type(blueprint) ~= 'table' then
@@ -197,9 +209,11 @@ function Create(blueprints, localize)
                 rawDescription = string.gsub(rawDescription, '^<LOC [^>]+>', '')
                 local searchAliases = ''
                 if cats.SUPPORTFACTORY and cats.LAND then
-                    searchAliases = ' Завод наземной техники Бронетанковый Support Land Factory Armored Support'
+                    searchAliases = ' Завод наземной техники Вспомогательный завод наземной техники Бронетанковый Support Land Factory Armored Support Land Support Factory'
                 elseif cats.SUPPORTFACTORY and cats.AIR then
-                    searchAliases = ' Авиазавод Авиазавод Support Air Factory Support'
+                    searchAliases = ' Авиазавод Вспомогательный авиазавод Авиазавод Support Air Factory Support Air Support Factory'
+                elseif cats.FACTORY and cats.NAVAL then
+                    searchAliases = ' Верфь Вспомогательная верфь Shipyard Support Shipyard Naval Factory'
                 elseif cats.FACTORY and cats.AIR and not cats.SUPPORTFACTORY and not cats.RESEARCH then
                     searchAliases = ' Авиационный завод Авиазавод Air Factory'
                 end

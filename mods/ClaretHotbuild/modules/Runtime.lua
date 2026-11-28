@@ -139,10 +139,57 @@ function Create(isReplay)
     end
     local cycleMenu
     local lastPlacementBinding
+    local lastPlacementOwner
     local adapter
+    local contextTemplates
     local keys = Keys.Create()
     local holdModule
     local continuation = import('/mods/ClaretHotbuild/modules/ContextRepeat.lua').Create(ContextActions)
+
+    local function RunAction(action,context,id)
+        if action.id=='build_templates' then
+            local initialized,initError=pcall(function()
+              if not contextTemplates then
+                local base=Catalog.Create(__blueprints,LOC)
+                local groups=import('/lua/keymap/unitkeygroups.lua').unitkeygroups
+                local equivalents=import('/mods/ClaretHotbuild/modules/Equivalents.lua').Create(base,groups)
+                local strict={Variants=function(_,blueprintId) return equivalents:CertainVariants(blueprintId) end}
+                local templates=import('/mods/ClaretHotbuild/modules/TemplateCatalog.lua').Create(base,function()
+                    return Prefs.GetFromCurrentProfile('build_templates')
+                end,nil,strict,function()
+                    local settings=Prefs.GetFromCurrentProfile('options') or {}
+                    return settings.gui_all_race_templates~=0
+                end)
+                local strip
+                local presenter={}
+                function presenter:Show(name,records,selected,owner)
+                    if not strip then strip=import('/mods/ClaretHotbuild/modules/CycleMenu.lua').Create(GetFrame(0)) end
+                    strip:Show(name,records,selected,owner)
+                end
+                function presenter:HideNow() if strip then strip:HideNow() end end
+                function presenter:Destroy() if strip then strip:Destroy(); strip=nil end end
+                local function HideNative()
+                    if cycleMenu then cycleMenu:HideNow() end
+                    local native=import('/lua/keymap/hotbuild.lua')
+                    local hide=rawget(native,'hideCycleMap')
+                    if type(hide)~='function' then return false end
+                    return pcall(hide)
+                end
+                contextTemplates=import('/mods/ClaretHotbuild/modules/ContextTemplates.lua').Create(
+                    templates,Adapter.Create(templates),equivalents,presenter,HideNative,function()
+                        return Prefs.GetFromCurrentProfile('options')
+                    end)
+              end
+            end)
+            if not initialized then
+                WARN('[ClaretHotbuild] Context templates unavailable: '..tostring(initError))
+            else
+                local handled,result=contextTemplates:Run(context)
+                if handled then return result end
+            end
+        end
+        return ContextActions.Execute(action,context,id)
+    end
 
     function service:QuickSelectionChanged(selection)
         continuation:SelectionChangedQuick(selection)
@@ -205,7 +252,7 @@ function Create(isReplay)
     local function ExecuteRow(binding,kind,action,context,id)
         local row=service.contextModel:ResolveRow(binding,kind)
         if not row or not row.fallback or not ContextActions.IsSelection(action.id) then
-            return ContextActions.Execute(action,context,id)
+            return RunAction(action,context,id)
         end
         local result,outcome=ContextActions.ExecuteWithOutcome(action,context,id)
         if outcome~='not_found' then return result end
@@ -215,7 +262,7 @@ function Create(isReplay)
         fresh.absolute=context.absolute or kind=='empty'
         fresh.legacyUnits=context.legacyUnits
         fresh.resolvedContext=kind
-        local fallbackResult=ContextActions.Execute(fallback,fresh,id)
+        local fallbackResult=RunAction(fallback,fresh,id)
         return fallbackResult or result
     end
 
@@ -378,6 +425,7 @@ function Create(isReplay)
             if holdModule then holdModule.StopAll() end
             continuation:Clear()
             if cycleMenu then cycleMenu:Destroy(); cycleMenu=nil end
+            if contextTemplates then contextTemplates:Destroy(); contextTemplates=nil end
             keys:Stop()
         end)
         self.active = true
@@ -422,7 +470,8 @@ function Create(isReplay)
         if continued then return continuationResult, continuationMessage end
         local commandMode = import('/lua/ui/game/commandmode.lua').GetCommandMode()
         local afterBlueprint
-        if lastPlacementBinding == dispatchId and commandMode[1] == 'build' and commandMode[2] then
+        if lastPlacementBinding == dispatchId and commandMode[1] == 'build'
+            and commandMode[2] and commandMode[2] == lastPlacementOwner then
             afterBlueprint = commandMode[2].claretEntry or commandMode[2].name
         end
         local binding = self.model:Get(id)
@@ -460,6 +509,8 @@ function Create(isReplay)
         local newMode = import('/lua/ui/game/commandmode.lua').GetCommandMode()
         if ok and newMode[1] == 'build' and newMode[2] and (newMode[2].claretEntry or newMode[2].name) == message then
             lastPlacementBinding = dispatchId
+            lastPlacementOwner = newMode[2]
+            if contextTemplates then contextTemplates:HideNow() end
             -- Presentation failures must never suppress a successful build command.
             local shown,showError=pcall(function()
                 local binding=self.model:Get(id)
@@ -471,11 +522,12 @@ function Create(isReplay)
                     end
                 end
                 if not cycleMenu then cycleMenu=import('/mods/ClaretHotbuild/modules/CycleMenu.lua').Create(GetFrame(0)) end
-                cycleMenu:Show(binding.name,records,message)
+                cycleMenu:Show(binding.name,records,message,newMode[2])
             end)
             if not shown then WARN('[ClaretHotbuild] Cycle preview failed: '..tostring(showError)) end
         else
             lastPlacementBinding = nil
+            lastPlacementOwner = nil
             if cycleMenu then cycleMenu:Hide() end
         end
         if ok == nil then WARN('[ClaretHotbuild] ' .. tostring(message)) end
@@ -547,7 +599,7 @@ function Create(isReplay)
                 hold.Start(key,function()
                     if not self.active or IsKeyCaptureActive() or self.isReplay then hold.Stop(key); return end
                     local fresh=adapter:Context(self.isReplay); fresh.absolute=true
-                    ContextActions.Execute(action,fresh,continuationId)
+                    RunAction(action,fresh,continuationId)
                 end)
             end
             if result then RememberComposite(continuationId,action,actual) end
@@ -619,7 +671,7 @@ function Create(isReplay)
         if not ContextActions.Available(action,context) then return false,T('hotbuild.runtime.s012') end
         local continued,result,message=continuation:Continue(id,context)
         if continued then return result,message end
-        local called,executed=pcall(ContextActions.Execute,action,context,id)
+        local called,executed=pcall(RunAction,action,context,id)
         if not called then return false,tostring(executed) end
         if executed then
             continuation:Remember(id,action,context)
@@ -709,7 +761,7 @@ function Create(isReplay)
             local action=selectedTarget and second or first
             if action==first or ContextActions.Supports(action.id,'empty') then context.absolute=true end
             if not ContextActions.Available(action,context) then return false,T('hotbuild.runtime.s013') end
-            local called,result=pcall(ContextActions.Execute,action,context,'keyboard:pair:'..chord)
+            local called,result=pcall(RunAction,action,context,'keyboard:pair:'..chord)
             if not called then return false,tostring(result) end
             return result,result and action.id or T('hotbuild.runtime.s013')
         end
@@ -932,6 +984,7 @@ function Create(isReplay)
         if self.editor and not IsDestroyed(self.editor) then self.editor:Destroy() end
         self.editor = nil
         if cycleMenu then cycleMenu:Destroy(); cycleMenu=nil end
+        if contextTemplates then contextTemplates:Destroy(); contextTemplates=nil end
         keys:Stop()
         if current == self then current = nil end
     end

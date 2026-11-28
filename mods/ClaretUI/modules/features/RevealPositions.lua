@@ -13,7 +13,7 @@ local function Collect()
     local scenario = SessionGetScenarioInfo()
     if not scenario or not scenario.save then return {} end
     local mode = scenario.Options and scenario.Options.TeamSpawn
-    if mode and revealed[mode] then return {} end
+    if mode and (revealed[mode] or hidden[mode]) then return {} end
     local focus = GetFocusArmy()
     if not focus or focus <= 0 then return {} end
     local data = {}
@@ -23,20 +23,12 @@ local function Collect()
     local master = chain and chain['_MASTERCHAIN_']
     local points = master and master.Markers or {}
     local rows = {}
-    if mode and hidden[mode] then
-        for name, marker in pairs(points) do
-            if string.match(name, '^ARMY_%d+$') and marker.position then
-                table.insert(rows, { id = name, pos = marker.position, anonymous = true })
-            end
-        end
-    else
-        local armies = GetArmiesTable()
-        for index, army in pairs(armies and armies.armiesTable or {}) do
-            local marker = points[army.name]
-            if not army.civilian and not IsAlly(focus, index) and marker and marker.position then
-                table.insert(rows, { id = army.name, pos = marker.position, name = army.nickname,
-                    color = army.color, faction = army.faction })
-            end
+    local armies = GetArmiesTable()
+    for index, army in pairs(armies and armies.armiesTable or {}) do
+        local marker = points[army.name]
+        if not army.civilian and not IsAlly(focus, index) and marker and marker.position then
+            table.insert(rows, { id = army.name, pos = marker.position, name = army.nickname,
+                color = army.color, faction = army.faction })
         end
     end
     return rows

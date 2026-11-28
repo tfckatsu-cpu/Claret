@@ -6,6 +6,12 @@ local tabs = {
 }
 local texture = '/mods/ClaretCinema/textures/ui/'
 
+function PixelSpan(origin, first, last, scale)
+    local start = math.floor(origin + first * scale)
+    local finish = math.floor(origin + last * scale)
+    return start, math.max(1, finish - start + 1)
+end
+
 function Create(parent, director, runtime)
     local Group = import('/lua/maui/group.lua').Group
     local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
@@ -22,7 +28,7 @@ function Create(parent, director, runtime)
     local contentWidth, pageTop, footerHeight = width - 2 * inset, 112, 32
     local sliderStep, buttonStep = 44, 40
     local generalActionsTop = table.getn(specs.Visual) * sliderStep + 8
-    local generalHeight = generalActionsTop + 3 * buttonStep + 4 + M.buttonHeight
+    local generalHeight = generalActionsTop + 4 * buttonStep + 8 + 2 * M.buttonHeight + 8
     local maxHeight = pageTop + generalHeight + footerHeight
     local groupWidth = width + dockWidth + dockGap
     local scale = math.min(pixel, (parent.Height() - inset) / (maxHeight + top + inset),
@@ -30,6 +36,15 @@ function Create(parent, director, runtime)
     local ratio = scale / pixel
     local L = ReUI.UI.FloorLayouter(scale)
     local state = {tab = 'general', opened = false, slide = 0}
+    local activeDrag, activeDragIcon
+    local function CancelDrag()
+        if activeDrag then
+            local drag = activeDrag
+            activeDrag = nil
+            if activeDragIcon then activeDragIcon:SetTexture(texture .. 'thumb.png'); activeDragIcon = nil end
+            drag:Destroy()
+        end
+    end
     local tooltipOwner
     local function DismissButtonTooltip()
         if tooltipOwner then Tooltip.DestroyMouseoverDisplay(); tooltipOwner = nil end
@@ -128,7 +143,8 @@ function Create(parent, director, runtime)
     local tabButtons = {}
     local edgeTab
     local function Position()
-        L(pane):AtLeftTopIn(owner, -width + groupWidth * state.slide, top)
+        local remaining = 1 - state.slide
+        L(pane):AtLeftTopIn(owner, dockWidth + dockGap, top - 8 * remaining * remaining)
     end
 
     local function Report(ok, message)
@@ -143,8 +159,13 @@ function Create(parent, director, runtime)
     local function RefreshMode()
         if not mode then return end
         local active, chord = runtime.GetState()
-        local text = T(active and 'cinema.mode_on' or 'cinema.mode_off')
-        mode.label:SetText(chord and text .. ' · ' .. chord or text)
+        local text = T(active and 'cinema.state_on' or 'cinema.state_off')
+        local full = chord and text .. ' · ' .. chord or text
+        mode.tooltip = full
+        if mode.label:GetStringAdvance(full) > 152 * scale then
+            full = chord and text .. ' · …' or text
+        end
+        mode.label:SetText(full)
         mode.Select(active)
     end
 
@@ -169,8 +190,28 @@ function Create(parent, director, runtime)
         fill.Width:Set(function() return math.max(0, thumb.Left() + thumb.Width() / 2 - track.Left()) end)
         -- The native slider measures from the thumb's left edge; our track uses its center.
         local calculate = slider.CalculateValueFromMouse
+        local pressX, pressValue
+        local thumbEvent = thumb.HandleEvent
+        if thumbEvent then
+            thumb.HandleEvent = function(self, event)
+                if event.Type == 'ButtonPress' then
+                    pressX, pressValue = event.MouseX, slider:GetValue()
+                end
+                return thumbEvent(self, event)
+            end
+        end
+        local endChange = slider.OnEndChange
+        slider.OnEndChange = function(self)
+            pressX, pressValue = nil, nil
+            if endChange then endChange(self) end
+        end
         slider.CalculateValueFromMouse = function(self, x, y)
-            return calculate(self, x - thumb.Width() / 2, y)
+            if pressX then
+                local travel = self.Width() - thumb.Width()
+                if travel <= 0 then return pressValue end
+                return math.floor(pressValue + (x - pressX) * steps / travel + 0.5)
+            end
+            return math.floor(calculate(self, x - thumb.Width() / 2, y) + 0.5)
         end
         local updating = false
         local function Display()
@@ -200,20 +241,43 @@ function Create(parent, director, runtime)
                 function() return director.GetVisual(field.id) end,
                 function(value) return director.SetVisual(field, value) end)
         end
-        local buttons = {{'free', 'cinema.free_short'}, {'ease', 'cinema.ease_short'}, {'boxes', 'cinema.boxes_short'},
-            {'decals', 'cinema.decals_short'}, {'hud', 'cinema.hud_short'}, {'reset', 'cinema.reset'}}
         Block(page, C.border, 0, generalActionsTop - 8, contentWidth, 1, 1)
-        local half = (contentWidth - 8) / 2
-        for index, entry in ipairs(buttons) do
-            local id = entry[1]
-            local column, row = math.mod(index - 1, 2), math.floor((index - 1) / 2)
-            Button(page, T(entry[2]), column * (half + 8), generalActionsTop + row * buttonStep, half, M.buttonHeight,
-                function() Report(runtime.RunDrawer(id)) end)
+        local switches = {
+            {'free', 'cinema.free_override', false}, {'boxes', 'cinema.boxes_short', true},
+            {'decals', 'cinema.decals_short', true},
+            {'autoHud', 'cinema.auto_hide_hud', false},
+        }
+        for index, entry in ipairs(switches) do
+            local id, inverted = entry[1], entry[3]
+            local row = Group(page)
+            L(row):AtLeftTopIn(page, 0, generalActionsTop + (index - 1) * buttonStep)
+                :Width(contentWidth):Height(M.rowHeight)
+            row.Depth:Set(function() return page.Depth() + 1 end)
+            Text(row, T(entry[2]), 0, 10, M.secondaryText)
+            local paint = Theme.SettingsSwitch(row, L, contentWidth, M.rowHeight, ratio, true)
+            local function Update()
+                local value = id == 'autoHud' and runtime.GetAutoHideHud()
+                    or id ~= 'autoHud' and runtime.GetCommandChanged(id)
+                paint(inverted and not value or not inverted and value)
+            end
+            table.insert(refresh, Update)
+            Update()
+            row.HandleEvent = function(self, event)
+                if event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right) then
+                    if id == 'autoHud' then Report(runtime.ToggleAutoHideHud())
+                    else Report(runtime.RunDrawer(id)) end
+                    Update()
+                end
+                return true
+            end
         end
+        Button(page, T('cinema.reset'), 0, generalHeight - 2 * M.buttonHeight - 8, contentWidth, M.buttonHeight,
+            function() Report(runtime.RunDrawer('reset')) end)
         Button(page, T('cinema.reset_visual'), 0, generalHeight - M.buttonHeight, contentWidth, M.buttonHeight, function()
             Report(director.ResetVisual())
             for _, update in ipairs(refresh) do update() end
         end)
+        refreshPage = function() for _, update in ipairs(refresh) do update() end end
         return generalHeight
     end
 
@@ -264,6 +328,146 @@ function Create(parent, director, runtime)
                 function(value) return director.Set(tab, field, value) end)
             y = y + sliderStep
         end
+        if tab == 'move' then
+            Text(page, T('cinema.curve_title'), 0, y + 4, M.secondaryText, C.text)
+            local curveState = Text(page, '', 0, y + 4, M.label, C.muted)
+            curveState.Left:Set(function() return page.Right() - curveState.Width() end)
+            y = y + 28
+            local presets = {
+                {'smooth', 'cinema.curve_smooth'}, {'linear', 'cinema.curve_linear'},
+                {'easeIn', 'cinema.curve_in'}, {'easeOut', 'cinema.curve_out'},
+            }
+            local buttons = {}
+            local curveNames = {smooth = 'cinema.curve_smooth', linear = 'cinema.curve_linear',
+                easeIn = 'cinema.curve_in', easeOut = 'cinema.curve_out', custom = 'cinema.curve_custom'}
+            local updateCurve
+            local presetWidth = (contentWidth - 12) / 4
+            for index, pair in ipairs(presets) do
+                local id = pair[1]
+                buttons[id] = Button(page, T(pair[2]), (index - 1) * (presetWidth + 4), y,
+                    presetWidth, M.buttonHeight, function()
+                        director.SetCurvePreset(id)
+                        updateCurve()
+                    end)
+            end
+            y = y + M.buttonHeight + 8
+            local plot = Bitmap(page)
+            local graphInset, graphSpan = 12, 96
+            plot:SetSolidColor(C.surface)
+            L(plot):AtLeftTopIn(page, 0, y):Width(contentWidth):Height(120)
+            plot.Depth:Set(function() return page.Depth() + 1 end)
+            plot:DisableHitTest()
+            local span = contentWidth - 2 * graphInset
+            local axisY = Block(plot, C.border, graphInset, graphInset, 1, graphSpan, 1)
+            local axisX = Block(plot, C.border, graphInset, graphInset + graphSpan, span, 1, 1)
+            axisY.Left:Set(function() return math.floor(plot.Left() + graphInset * scale) end)
+            axisY.Top:Set(function() return (PixelSpan(plot.Top(), graphInset, graphInset + graphSpan, scale)) end)
+            axisY.Height:Set(function()
+                local _, height = PixelSpan(plot.Top(), graphInset, graphInset + graphSpan, scale)
+                return height
+            end)
+            axisX.Left:Set(function() return (PixelSpan(plot.Left(), graphInset, graphInset + span, scale)) end)
+            axisX.Top:Set(function() return math.floor(plot.Top() + (graphInset + graphSpan) * scale) end)
+            axisX.Width:Set(function()
+                local _, width = PixelSpan(plot.Left(), graphInset, graphInset + span, scale)
+                return width
+            end)
+            axisY.Width:Set(math.max(1, math.floor(scale)))
+            axisX.Height:Set(math.max(1, math.floor(scale)))
+            local segments = {}
+            local function CreateSegment(index)
+                local segment = Block(plot, C.accentText, 0, 0, 1, 2, 1)
+                local first = graphInset + span * index / 128
+                local last = graphInset + span * (index + 1) / 128
+                segment.Left:Set(function() return (PixelSpan(plot.Left(), first, last, scale)) end)
+                segment.Width:Set(function()
+                    local _, width = PixelSpan(plot.Left(), first, last, scale)
+                    return width
+                end)
+                return segment
+            end
+            for index = 0, 127 do
+                segments[index] = CreateSegment(index)
+            end
+            local handles = {}
+            local function CreateHandle(slot)
+                local handle = Bitmap(plot)
+                handle:SetSolidColor(C.transparent)
+                L(handle):Width(24):Height(24)
+                handle.Depth:Set(function() return plot.Depth() + 3 end)
+                handles[slot] = handle
+                local icon = Bitmap(handle, texture .. 'thumb.png')
+                icon:DisableHitTest()
+                icon.Depth:Set(function() return handle.Depth() + 1 end)
+                L(icon):Width(16):Height(24):AtCenterIn(handle)
+                handle.HandleEvent = function(self, event)
+                    if event.Type == 'MouseEnter' then icon:SetTexture(texture .. 'thumb-over.png'); return true end
+                    if event.Type == 'MouseExit' then icon:SetTexture(texture .. 'thumb.png'); return true end
+                    if event.Type ~= 'ButtonPress' or event.Modifiers and event.Modifiers.Right then return true end
+                    CancelDrag()
+                    icon:SetTexture(texture .. 'thumb-down.png')
+                    local first, second = director.GetCurve()
+                    local initial = slot == 1 and first or second
+                    local startY = event.MouseY
+                    local Dragger = import('/lua/maui/dragger.lua').Dragger
+                    local drag = Dragger()
+                    activeDrag = drag
+                    activeDragIcon = icon
+                    local function Apply(mouseY)
+                        if activeDrag ~= drag or state.page ~= page or not state.opened then return end
+                        if type(mouseY) ~= 'number' then return end
+                        local travel = math.floor(plot.Top() + (graphInset + graphSpan - 12) * scale)
+                            - math.floor(plot.Top() + (graphInset - 12) * scale)
+                        if travel <= 0 then return end
+                        local value = math.max(0, math.min(1, initial - (mouseY - startY) / travel))
+                        local a, b = director.GetCurve()
+                        local oldA, oldB = a, b
+                        if slot == 1 then a = math.min(value, b) else b = math.max(value, a) end
+                        if a == oldA and b == oldB then return end
+                        director.SetCurve(a, b)
+                        updateCurve()
+                    end
+                    drag.OnMove = function(_, x, mouseY) Apply(mouseY) end
+                    drag.OnRelease = function(control, x, mouseY)
+                        if activeDrag ~= control then return end
+                        Apply(mouseY)
+                        activeDrag, activeDragIcon = nil, nil
+                        icon:SetTexture(texture .. 'thumb.png')
+                        control:Destroy()
+                    end
+                    drag.OnCancel = function(control)
+                        if activeDrag ~= control then return end
+                        activeDrag, activeDragIcon = nil, nil
+                        icon:SetTexture(texture .. 'thumb.png')
+                        control:Destroy()
+                    end
+                    local ok = pcall(PostDragger, self:GetRootFrame(), event.KeyCode, drag)
+                    if not ok then CancelDrag() end
+                    return true
+                end
+            end
+            CreateHandle(1)
+            CreateHandle(2)
+            updateCurve = function()
+                local first, second, preset = director.GetCurve()
+                for id, button in pairs(buttons) do button.Select(id == preset) end
+                curveState:SetText(T(curveNames[preset]))
+                for index = 0, 127 do
+                    local startValue = specs.CurveValue(index / 128, first, second)
+                    local endValue = specs.CurveValue((index + 1) / 128, first, second)
+                    local high = graphInset + graphSpan * (1 - endValue)
+                    local low = graphInset + graphSpan * (1 - startValue)
+                    local segment = segments[index]
+                    segment.Top:Set(function() return math.floor(plot.Top() + high * scale) end)
+                    segment.Height:Set(math.max(1, math.ceil((low - high) * scale) + 1))
+                end
+                L(handles[1]):AtLeftTopIn(plot, graphInset + span / 3 - 12, graphInset + graphSpan * (1 - first) - 12)
+                L(handles[2]):AtLeftTopIn(plot, graphInset + 2 * span / 3 - 12, graphInset + graphSpan * (1 - second) - 12)
+            end
+            table.insert(updates, updateCurve)
+            Text(page, T('cinema.curve_drag'), 0, y + 124, M.label, C.muted)
+            y = y + 144
+        end
         y = y + 8
         Button(page, T('cinema.preview'), 0, y, 148, M.buttonHeight, function() Report(director.Play(tab, true)) end)
         local play = Button(page, '', 156, y, 148, M.buttonHeight,
@@ -280,6 +484,7 @@ function Create(parent, director, runtime)
     end
 
     buildPage = function()
+        CancelDrag()
         DismissButtonTooltip()
         refreshPage = nil
         if state.page then state.page:Destroy() end
@@ -307,7 +512,25 @@ function Create(parent, director, runtime)
         resize = Theme.RoundedPanel(pane, L, width, maxHeight, C.canvas, C.border, true)
         title = Text(pane, T('cinema.drawer_title'), inset, 18, M.heading, C.text, true)
         local modeWidth = 248
-        mode = Button(pane, '', width - inset - modeWidth, 12, modeWidth, M.buttonHeight, function() Report(runtime.Toggle()) end)
+        local modeRow = Group(pane)
+        L(modeRow):AtLeftTopIn(pane, width - inset - modeWidth, 12):Width(modeWidth):Height(M.buttonHeight)
+        modeRow.Depth:Set(function() return pane.Depth() + 1 end)
+        local modePaint = Theme.SettingsSwitch(modeRow, L, modeWidth, M.buttonHeight, ratio, true)
+        mode = {label = Text(modeRow, '', 0, 10, M.secondaryText), Select = modePaint}
+        modeRow.HandleEvent = function(self, event)
+            if event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right) then
+                DismissButtonTooltip()
+                Report(runtime.Toggle())
+                RefreshMode()
+            elseif event.Type == 'MouseEnter' and mode.tooltip then
+                DismissButtonTooltip()
+                Tooltip.CreateMouseoverDisplay(self, {text = mode.tooltip})
+                tooltipOwner = self
+            elseif event.Type == 'MouseExit' and tooltipOwner == self then
+                DismissButtonTooltip()
+            end
+            return true
+        end
         Block(pane, C.border, inset, 56, contentWidth, 1, 3)
         local tabWidth = (contentWidth - 24) / 4
         for index, pair in ipairs(tabs) do
@@ -330,9 +553,14 @@ function Create(parent, director, runtime)
             if state.opened then state.slide = math.min(1, state.slide + elapsed / 0.16)
             else state.slide = math.max(0, state.slide - elapsed / 0.16) end
             Position()
+            if state.fading then self:SetAlpha(state.slide, true) end
             if state.slide == goal then
                 self:SetNeedsFrameUpdate(false)
-                if not state.opened then self:Hide() end
+                if not state.opened then
+                    self:Hide()
+                    self:SetAlpha(1, true)
+                end
+                state.fading = false
             end
         end
     end
@@ -349,6 +577,7 @@ function Create(parent, director, runtime)
             end
         end
         state.opened = not state.opened
+        if not state.opened then CancelDrag() end
         if not state.opened then DismissButtonTooltip() end
         edgeTab.Select(state.opened)
         if state.opened then
@@ -356,9 +585,13 @@ function Create(parent, director, runtime)
             pane:Show()
         end
         if UI.GetAnimationPrefs() then
+            state.fading = not state.opened or state.slide > 0 and state.slide < 1
             pane:SetNeedsFrameUpdate(true)
         else
             state.slide = state.opened and 1 or 0
+            state.fading = false
+            pane:SetNeedsFrameUpdate(false)
+            pane:SetAlpha(1, true)
             Position()
             if not state.opened then pane:Hide() end
         end
@@ -404,6 +637,7 @@ function Create(parent, director, runtime)
     end)
     local previousDestroy = owner.OnDestroy
     owner.OnDestroy = function(self)
+        CancelDrag()
         DismissButtonTooltip()
         if edgeTab.hover then Tooltip.DestroyMouseoverDisplay() end
         runtime.Unsubscribe(owner)

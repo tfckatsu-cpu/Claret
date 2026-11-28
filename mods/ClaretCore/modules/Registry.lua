@@ -47,6 +47,25 @@ function Create(report, trace)
         self:SetEnabled(id, option:Get())
     end
 
+    function registry:Unregister(id)
+        local feature = entries[id]
+        if not feature then return end
+        local binding = bindings[id]
+        bindings[id] = nil
+        if binding then
+            local ok, err = pcall(function()
+                binding.option.OnChanged:Remove(binding.callback)
+            end)
+            if not ok then report(id .. ': unbind failed: ' .. tostring(err)) end
+        end
+        local ok, err = pcall(function() feature:Destroy() end)
+        if not ok then report(id .. ': cleanup failed: ' .. tostring(err)) end
+        entries[id] = nil
+        for index, item in ipairs(order) do
+            if item == id then table.remove(order, index); break end
+        end
+    end
+
     function registry:Destroy()
         if disposed then return end
         disposed = true

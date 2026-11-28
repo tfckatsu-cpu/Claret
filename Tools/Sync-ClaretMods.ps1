@@ -1,7 +1,7 @@
 [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('ClaretCore', 'ClaretHotbuild', 'ClaretUI', 'ClaretCinema')]
+    [ValidateSet('ClaretCore', 'ClaretHotbuild', 'ClaretUI', 'ClaretCinema', 'ClaretQoL')]
     [string]$Mod,
 
     [Parameter(Mandatory = $true)]

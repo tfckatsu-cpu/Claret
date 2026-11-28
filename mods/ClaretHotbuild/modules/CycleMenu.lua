@@ -15,7 +15,7 @@ function Create(parent)
     local scale=math.max(0.25,math.min(Helpers.GetPixelScaleFactor(),parent.Width()/800))
     local L=ReUI.UI.FloorLayouter(scale)
     local root=Group(parent); root.Depth:Set(900); root:DisableHitTest()
-    local content,elapsed,activeId=nil,0,nil
+    local content,elapsed,activeId,ownerData=nil,0,nil,nil
     local opacity, fadingOut, layers = 0, false, {}
     local function ApplyOpacity(value)
         opacity = value
@@ -28,9 +28,14 @@ function Create(parent)
     local view={}
     function view:Hide()
         activeId=nil
+        ownerData=nil
         fadingOut = true
     end
-    function view:Show(name,records,selected)
+    function view:HideNow()
+        activeId=nil; ownerData=nil; fadingOut=false; opacity=0
+        root:SetNeedsFrameUpdate(false); root:Hide()
+    end
+    function view:Show(name,records,selected,owner)
         local count=table.getn(records)
         if count==0 then self:Hide(); return end
         if content then content:Destroy() end
@@ -80,13 +85,17 @@ function Create(parent)
                 Track(label,1)
             end
         end
-        elapsed=0; activeId=selected; fadingOut=false
+        elapsed=0; activeId=selected; ownerData=owner; fadingOut=false
         ApplyOpacity(opacity)
         root:Show(); root:SetNeedsFrameUpdate(true)
     end
     root.OnFrame=function(self,delta)
         elapsed=elapsed+delta
         local mode=Commands.GetCommandMode()
+        if ownerData and mode[2]~=ownerData then
+            view:HideNow()
+            return
+        end
         if elapsed>=1.1 or mode[1]~='build' or not mode[2] or (mode[2].claretEntry or mode[2].name)~=activeId then view:Hide() end
         local step=delta/FadeSeconds
         if fadingOut then

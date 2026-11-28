@@ -1,4 +1,6 @@
-# Claret Hotbuild — prototype 0.10.82
+# Claret Hotbuild — prototype 0.10.83
+
+Ctrl-Move rearming has moved to Claret QoL; Hotbuild alone no longer enables it.
 
 The build-cycle preview shows the available buildings while placing through Hotbuild. T1–T3 labels sit at the bottom center of each icon. The row fades in and out over 150 ms.
 
@@ -29,6 +31,8 @@ In normal mode, a multifunction binding applies to the current selection accordi
 Existing absolute multifunction bindings keep their previous behavior; the editor no longer offers the mode switch.
 
 The empty-selection action catalog includes separate actions for selecting land and air experimentals, satellites, the land army on screen or across the whole map, T3 mobile artillery, eligible mobile shields, Cybran T2 mobile ground stealth generators, and mobile MMLs excluding engineers. Mobile land experimentals exclude Scathis and the satellite by BlueprintId; a separate action selects the satellite. Mobile shields are limited to UEF T2, Aeon T2, and Seraphim T3. Old on-screen/map extractor-cycle actions are hidden when creating new sets, but their IDs remain available to saved profiles.
+
+The separate all-tier idle engineer action adds the nearest unselected mobile engineer with an empty command queue on each press; ACUs and SACUs are excluded. Target priority is also available in the ACU and SACU multifunction rows. The ordinary upgrade-under-cursor action follows FAF's own upgrade eligibility, so repeated presses can place successive tiers in the queue; factory HQ/support choice is left to FAF. The paused upgrade and extractor-selection chain keep their earlier behavior.
 
 Gameplay, keyboard assignments, appearance, and modded-unit categories require checking in a new FAF match; local tests do not confirm them.
 
@@ -62,11 +66,15 @@ Right-click a key to remove the displayed Claret, FAF, and other-mod assignments
 
 Hotbuild also has **Hotbuild** and **Multifunction** pages. The navigator handles page switching and closing the shared window. The local page test passes; appearance and assignments in FAF still need to be checked in a new match.
 
-The **Communication** group offers FAF's text marker and alert, move, and attack pings. They work with any unit selection.
+The **Communication** group offers FAF's text marker and alert, move, and attack pings, plus a static marker for an identified unit or building under the world cursor. These actions work with any unit selection.
+
+The static marker uses a short English name or unit name (such as `T3 PGEN` or `Ythotha`) and the game time. Available construction progress is included for own and allied units; enemy progress is not read. The name, time, progress and position are fixed at creation. Unidentified contacts are not marked. The marker is shared with allies through FAF's normal marker system, subject to its limits, and does not send a chat message. The user confirmed an enemy marker and no marker on a tested wreck or unidentified contact in build 20261127-199; identified radar contacts were not separately reported.
 
 ## Build templates — Hotbuild 0.8.0
 
-The building-cell picker now includes saved in-game build templates for a compatible faction. They appear in the shared list with buildings, can be searched by name or by the word “template,” are labeled **Build templates** with a building count in the list, and marked **TEMPLATE** on the tile. A template occupies one cell and one position in the binding order. Equivalent faction templates are not invented automatically; manually choose a saved template for the desired faction.
+The building-cell picker includes saved in-game build templates for a compatible faction. They appear in the shared list with buildings, can be searched by name or by the word “template,” are labeled **Build templates** with a building count in the list, and marked **TEMPLATE** on the tile. A template occupies one cell and one position in the binding order. Complete, unambiguous cross-faction variants can fill the other faction cells, as described below.
+
+The standalone **Build templates** action filters its cycle to templates containing the building under the world cursor, including unambiguous faction equivalents. A Claret icon strip shows the eligible matches. If there is no suitable target or match, it falls back to FAF's ordinary template cycle. Synthetic cross-faction conversions respect FAF's all-race templates option.
 
 Templates are read from the standard `build_templates` profile without executing code from settings. A stable ID is computed from the full contents, orientation, and geometry; the name and list index are not part of it. Renaming or reordering therefore does not break a binding. A changed or deleted template becomes unavailable in its old cell and must be selected again; a neighboring template at the same index is never run in its place. Contents are not copied into the ClaretHotbuild profile, and the format of existing `entries/grid` data does not change. Exact duplicates with identical contents use one record.
 
@@ -103,6 +111,8 @@ The identifier `claret_unit_template_<hash>` is computed from the member units, 
 Pressing a bound key with a factory selected queues every member in saved order with its saved count. Shift never repeats an order: a press queues the composition once, and a single-unit preset queues one unit. A template is offered only when the selected factory can queue every member: the blueprint must be in the engine list `GetUnitCommandData` → `EntityCategoryGetUnitList`, and one exception follows FAF's own rule — an entry may be queued when an earlier entry of the same template is a factory upgrade that unlocks it, so a T2 queue captured on a T2 factory works from a T1 factory that builds the upgrade first. Replays, observers and non-factory selections receive no order. Only the factories take part in a selection that also contains other units, and Claret restores the UI selection afterwards. Both queue templates and unit presets require all selected factories to share a domain and faction.
 
 A queue template is faction-bound: no cross-faction variants are created, and selecting it fills only the cell of its own faction. Create one template per faction if the same composition is needed there.
+
+If its first produced unit has no direct Claret or FAF key label, a bound queue template displays its key on that unit's production icon. Leading factory upgrades are skipped. A unit's own label always takes precedence.
 
 Data checks: member entries must be existing blueprints of one faction and one unit type, counts must be whole positive numbers, a structure is accepted only as a factory upgrade, and a queue without units is rejected. Invalid records are ignored and logged; they are never executed. The catalog is refreshed when the editor or picker opens and when a binding is pressed — there is no background polling.
 

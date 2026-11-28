@@ -306,7 +306,7 @@ local function Draw(owner, view, delta)
             if marker.statusOpacity == 0 then
                 Release(owner, entry)
             else
-                local x, y = floor(left + entry.x - half), floor(top + entry.y - size - gap)
+                local x, y = floor(left + entry.x - half), floor(top + entry.y + gap)
                 PaintMarker(marker, x, y, size, opacity * marker.statusOpacity, owner.idleOnly or entry.idle)
                 if acquired then marker.control:Show() end
             end
