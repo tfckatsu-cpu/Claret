@@ -29,6 +29,7 @@ local options = {
     infoShareOwn = ReUI.Options.OptionValue(true),
     infoShareAllies = ReUI.Options.OptionValue(true),
     infoShareSmd = ReUI.Options.OptionValue(true),
+    infoShareSilo = ReUI.Options.OptionValue(true),
     infoShareExperimental = ReUI.Options.OptionValue(true),
     infoShareAcu = ReUI.Options.OptionValue(true),
     infoShareScale = ReUI.Options.OptionValue(100),

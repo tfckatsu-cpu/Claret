@@ -1,4 +1,4 @@
-# Claret UI — test build 0.2.136
+# Claret UI — test build 0.2.137
 
 **Show installed ACU upgrades** adds icons below the left edge of the ACU Health panel. An installed upgrade replaces the icons for its prerequisites. The icons disappear on commander death.
 
@@ -20,13 +20,15 @@ The list puts active work with the highest completion percentage first. Experime
 
 Work in all three categories is shared automatically with connected allies while Claret UI is enabled, including with both displays off. The positions of shared work are included when available. The list shows unit and upgrade icons. The display toggles, position lock and appearance sliders are in the main settings, with filters and map icon toggles under Advanced. Stock FAF Notify can supply experimental and commander events for allies without InfoShare. Stock experimental events are grouped by blueprint because they have no per-unit identifier. Stock Notify provides no SMD construction event. An unfinished structure that disappears is marked interrupted. Stale snapshots expire without implying cancellation.
 
+To detect construction started after a template is issued, InfoShare watches the targets of recently selected owned builders for 60 game seconds. It checks up to eight builders per sample and watches at most 128 at once. Builders not observed through selection, those beyond the limit, or work started after the watch expires may still be missed; this does not change the selection or orders.
+
 Experimental construction, SMD construction and missile production use compact map labels. They show progress, remaining time when available, and missile stock as `×N` where applicable. For construction, Claret estimates remaining time from recent changes in the actual build fraction and includes it in native snapshots and TIS experimental updates. The estimate clears when construction stops making progress.
 
 If TIS omits ETA but continues sending changing progress, Claret can estimate ETA from those updates. Map labels stay within the map edge while the tracked unit position is on screen.
 
 InfoShare exchanges experimental construction progress and positions with allies running TeamInfo Share (TIS) v11. A native Claret row normally takes precedence over a TIS row at the same position with a compatible blueprint; when native progress is missing or stalled and TIS is still advancing, the matching approximate TIS sample is shown instead. Other TIS work remains visible. Claret's TIS progress packets include position and blueprint so another Claret client can recover if it missed the initial packet. TIS v11 omits the blueprint and estimates progress from health. InfoShare keeps the `~` marker and uses the unit's name and icon when it can identify the allied entity or match a single recent FAF Notify start. Otherwise it uses the generic experimental name and icon.
 
-Completed land-based strategic missile launchers and T3 strategic missile defenses share their production percentage, ETA for the next missile, stock and position. Missile production is shown on the map and shared through both the native and TIS protocols. A TIS-only silo uses a generic label because its packet does not identify the blueprint. Native map labels at the same position take precedence. When TIS is active locally, it sends its own legacy updates and handles legacy silo overlays. SMD construction and commander upgrades use Claret's own protocol, with stock Notify as a fallback where available.
+Completed land-based strategic missile launchers and T3 strategic missile defenses share their production percentage, ETA for the next missile, stock and position. The **Show missile production labels** option controls Claret's map labels independently of sharing through the native and TIS protocols. A TIS-only silo uses a generic label because its packet does not identify the blueprint. Native map labels at the same position take precedence. When TIS is active locally, it sends its own legacy updates and handles its own silo overlays, which the Claret option does not control. SMD construction and commander upgrades use Claret's own protocol, with stock Notify as a fallback where available.
 
 Reference: installed TeamInfo Share v11 by 4z0t and FAF 3841 lua.nx2, checked 2026-11-21.
 

@@ -189,6 +189,7 @@ function Create(parent, layout, options, coreOptions)
                 { labelKey = 'claretui.infoshare.Own', option = options.infoShareOwn, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.Allies', option = options.infoShareAllies, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.Smd', option = options.infoShareSmd, height = ROW_HEIGHT },
+                { labelKey = 'claretui.infoshare.Silo', option = options.infoShareSilo, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.Experimental', option = options.infoShareExperimental, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.Acu', option = options.infoShareAcu, height = ROW_HEIGHT },
             },

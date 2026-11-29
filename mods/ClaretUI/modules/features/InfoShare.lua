@@ -248,6 +248,30 @@ function Start(self, scope, isReplay, options)
 
     local construction, upgrades, builders, production = {}, {}, {}, {}
     local experimentalSamples = 0
+    local watched, watchedById, watchCursor, watchTime = {}, {}, 1, nil
+
+    local function RemoveWatch(index)
+        local entry = watched[index]
+        watchedById[entry.id] = nil
+        table.remove(watched, index)
+        if index < watchCursor then watchCursor = watchCursor - 1 end
+    end
+
+    local function WatchBuilder(unit)
+        local id = unit:GetEntityId()
+        if builders[id] ~= unit then return end
+        local entry = watchedById[id]
+        if entry then
+            entry.unit, entry.expires = unit, GetGameTimeSeconds() + 60
+        elseif table.getn(watched) < 128 then
+            entry = { id = id, unit = unit, expires = GetGameTimeSeconds() + 60 }
+            watchedById[id] = entry
+            table.insert(watched, entry)
+        else
+            return false
+        end
+        return true
+    end
 
     local function Discover(unit)
         if not Owned(unit, own) then return end
@@ -282,11 +306,21 @@ function Start(self, scope, isReplay, options)
         end
     end
 
-    local function OnSelection(info)
+    local function OnSelection(info, armWatch)
         if not OwnDataNeeded() then return end
+        local reclaimed = false
         for _, unit in ipairs(info.newSelection or {}) do
             if Owned(unit, own) then
                 Discover(unit)
+                if armWatch ~= false and WatchBuilder(unit) == false and not reclaimed then
+                    reclaimed = true
+                    local now = GetGameTimeSeconds()
+                    for index = table.getn(watched), 1, -1 do
+                        local entry = watched[index]
+                        if now >= entry.expires or not Owned(entry.unit, own) then RemoveWatch(index) end
+                    end
+                    WatchBuilder(unit)
+                end
                 local target = unit:GetFocus()
                 if target then Discover(target) end
             end
@@ -325,6 +359,26 @@ function Start(self, scope, isReplay, options)
     end
 
     local function SampleOwn(gameTime)
+        if watchTime ~= gameTime then
+            watchTime = gameTime
+            local budget = math.min(8, table.getn(watched))
+            for index = 1, budget do
+                local size = table.getn(watched)
+                if size == 0 then break end
+                if watchCursor > size then watchCursor = 1 end
+                local entry = watched[watchCursor]
+                if gameTime >= entry.expires or not Owned(entry.unit, own) then
+                    RemoveWatch(watchCursor)
+                else
+                    local target = entry.unit:GetFocus()
+                    if Owned(target, own) then
+                        local bp = target:GetBlueprint()
+                        if MissileSilo(bp) or BlueprintKind(bp) == 'experimental' then Discover(target) end
+                    end
+                    watchCursor = watchCursor + 1
+                end
+            end
+        end
         for id, attempts in pairs(pending) do
             local unit = GetUnitById(id)
             if Discover(unit) then
@@ -752,7 +806,8 @@ function Start(self, scope, isReplay, options)
         local function HasSiloLabel(snapshot, position)
             if not snapshot then return false end
             for _, work in pairs(snapshot.rows) do
-                local visible = work.kind == 'silo' or work.kind == 'smd' and options.infoShareSmd:Get()
+                local visible = work.kind == 'silo' and options.infoShareSilo:Get()
+                    or work.kind == 'smd' and options.infoShareSmd:Get()
                 if visible and SamePosition(work.position, position) then return true end
             end
             return false
@@ -785,7 +840,7 @@ function Start(self, scope, isReplay, options)
         local function Add(work, matchedBlueprint, approximate)
             local army = armies[work.army]
             local silo = work.kind == 'silo'
-            if not army or silo and not showWorld
+            if not army or silo and (not showWorld or not options.infoShareSilo:Get())
                 or not silo and not options['infoShare' .. categories[work.kind]]:Get() then return end
             local blueprint = work.blueprint or matchedBlueprint
             local name = matchedBlueprint and WorkName(work.kind, matchedBlueprint, nil, Text)
@@ -937,6 +992,7 @@ function Start(self, scope, isReplay, options)
         tis, advertised, tisSentAt, tisRecipients = {}, {}, nil, nil
         localWork, pending, construction, upgrades, builders, production = {}, {}, {}, {}, {}, {}
         experimentalSamples = 0
+        watched, watchedById, watchCursor, watchTime = {}, {}, 1, nil
         remote, stock, seenNotify = {}, {}, {}
     end
 
@@ -955,7 +1011,7 @@ function Start(self, scope, isReplay, options)
             AddOnSyncHashedCallback(OnEnhancements, 'EnhanceMessage', protocol.channel)
         end
         OnUnitData(UnitData)
-        OnSelection({ newSelection = GetSelectedUnits() })
+        OnSelection({ newSelection = GetSelectedUnits() }, false)
         Beat()
     end
 
@@ -991,5 +1047,6 @@ function Start(self, scope, isReplay, options)
     for _, key in ipairs({ 'List', 'World', 'Own', 'Allies', 'Smd', 'Experimental', 'Acu' }) do
         scope:Bind(options['infoShare' .. key].OnChanged, Refresh)
     end
+    scope:Bind(options.infoShareSilo.OnChanged, function() Render(ArmyInfo()) end)
     Refresh()
 end
