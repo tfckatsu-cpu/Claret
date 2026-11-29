@@ -340,7 +340,7 @@ function Create(isReplay)
         local priorOrderData=mode[2]
         local replacingMove=replacingTargetOrder and priorOrderData and priorOrderData.name=='RULEUCC_Move'
             and IsKeyDown('Control')
-        local priorCancel=replacingMove and priorOrderData.isCancel
+        local priorCancel=priorOrderData and priorOrderData.isCancel
         if replacingMove then
             -- End the old cursor before changing selection so Ctrl can distinguish
             -- a Hotbuild replacement from a move the player actually issued.
@@ -369,11 +369,7 @@ function Create(isReplay)
         local selected=GetSelectedUnits() or {}
         if table.getn(selected)==0 then
             if table.getn(original)>0 then SelectUnits(original) end
-            if replacingMove and not commands.GetCommandMode()[1] then
-                priorOrderData.isCancel=priorCancel
-                commands.StartCommandMode('order',priorOrderData)
-            end
-            if not row.fallback and result then return true,false,T('hotbuild.runtime.s002') end
+            if not row.fallback and result then result=false; message=T('hotbuild.runtime.s002') end
         elseif result and replacingTargetOrder and ContextActions.SelectionMatches(action,selected) then
             -- Selection changes can end command mode before the new order is ready.
             local currentMode=commands.GetCommandMode()
@@ -385,6 +381,10 @@ function Create(isReplay)
                     if orderMatched and ordered then return true,ordered,orderMessage end
                 end
             end
+        end
+        if replacingTargetOrder and priorOrderData and not commands.GetCommandMode()[1] then
+            priorOrderData.isCancel=priorCancel
+            commands.StartCommandMode('order',priorOrderData)
         end
         return true,result,message
     end

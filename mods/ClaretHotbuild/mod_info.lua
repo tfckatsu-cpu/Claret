@@ -1,6 +1,6 @@
 name = 'Claret Hotbuild'
-uid = 'claret-hotbuild-106'
-version = 106
+uid = 'claret-hotbuild-107'
+version = 107
 description = [[
 [EN] Requires Claret Core and ReUI.
 Set up hotkeys for construction presets, build templates, and in-game actions. Bindings can run different actions depending on the selected units.
@@ -15,4 +15,4 @@ selectable = true
 enabled = true
 exclusive = false
 ui_only = true
-ReUI = 'ClaretHotbuild=0.10.83'
+ReUI = 'ClaretHotbuild=0.10.84'

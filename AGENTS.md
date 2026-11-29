@@ -81,7 +81,8 @@ Claret is an ecosystem of separate client-side FAF UI mods with a shared core an
 
 ## Checks
 - Local check: `node Tests/check-core.cjs --quiet` (use `--only <pattern>` for a focused run). It auto-discovers tests and enforces static rules: no `#`/`continue`, Core must not import Hotbuild, version identity.
-- Version identity: `Version` in `Main.lua` = `ReUI` in `mod_info.lua` = README heading; `BuildStamp` = newest CHANGELOG build.
+- Version identity: `Version` in `Main.lua` = `ReUI` in `mod_info.lua` = README heading. Increment `BuildStamp` for a new build when the module uses it.
+- Never create or update changelog files inside a working mod folder or its tracked mirror. Record release changes in the commit and pull request instead.
 - FAF game log: run `node .tools/faf-log.cjs` instead of reading the log; open
   the raw log only for a specific fragment.
 - Stubs and Lua parsing do not prove in-game UI or orders. In-game checks via computer control are expensive (screenshots): do them only when needed, one scenario at a time; otherwise give the user a short checklist. Record version, scenario, observed result and limitations.

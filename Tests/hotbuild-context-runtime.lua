@@ -903,6 +903,8 @@ end
 do
     local fighter=makeUnit('MOBILE','AIR','HIGHALTAIR','ANTIAIR')
     local bomber=makeUnit('MOBILE','AIR','BOMBER')
+    local previousMode=commandMode
+    commandMode={false,false}
     assert(service.contextModel:Put({id='select_override',name='Fighters',selectionOverride=true,rows={
         {context='empty',action='select_fighters'}, {context='cursor',action='upgrade_structure_under_cursor'},
         {context='fighter',action='stop'},
@@ -931,7 +933,6 @@ do
     commandModule.fighterSelection=nil
     assert(not service:ExecuteKeyboardComposite('select_override') and selected[1]==bomber,
         'a selector with no targets restores the original selection')
-    local previousMode=commandMode
     commandMode={false,false}
     commandModule.fighterSelection=fighter
     assert(service.contextModel:Put({id='fighter_order',name='Fighter move',selectionOverride=true,rows={
@@ -970,8 +971,25 @@ do
     assert(service:ExecuteKeyboardComposite('fighter_order') and selected[1]==fighter
         and commandMode[2].name=='RULEUCC_Move',
         'switching back replaces Attack ground with Move')
-    assert(service:ExecuteKeyboardComposite('legacy_override') and selected[1]==bomber and not commandMode[1],
-        'switching to a selector without a targeted order closes the previous order')
+    local preservedMove=commandMode[2]
+    commandModule.controlDown=true
+    assert(service:ExecuteKeyboardComposite('legacy_override') and selected[1]==bomber
+        and commandMode[2]==preservedMove,
+        'switching selection without a replacement preserves Move while Ctrl is held')
+    commandModule.controlDown=false
+    assert(service:ExecuteKeyboardComposite('bomber_order') and commandMode[2].name=='RULEUCC_Attack',
+        'a bound context action explicitly replaces the preserved Move')
+    commandModule.endOnDeselect=true
+    assert(service:ExecuteKeyboardComposite('fighter_order') and commandMode[2].name=='RULEUCC_Move')
+    assert(service:ExecuteKeyboardComposite('bomber_order') and commandMode[2].name=='RULEUCC_Attack')
+    local preservedAttack=commandMode[2]
+    commandModule.fighterSelection=fighter
+    assert(service.contextModel:Put({id='fighter_select_only',name='Fighter selection',selectionOverride=true,
+        rows={{context='empty',action='select_fighters'}}}))
+    assert(service:ExecuteKeyboardComposite('fighter_select_only') and selected[1]==fighter
+        and commandMode[2]==preservedAttack,
+        'selection changes that end another order restore it when no replacement is assigned')
+    commandModule.endOnDeselect=false
     commandMode=previousMode
     commandModule.fighterSelection=nil
     fallbackSelection=nil

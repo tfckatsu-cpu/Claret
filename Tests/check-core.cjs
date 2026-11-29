@@ -175,29 +175,37 @@ function checkCoreBoundary(dir) {
   }
 }
 checkCoreBoundary(root);
-// Version identity: Main Version == manifest ReUI == README heading; BuildStamp == newest CHANGELOG build.
+// Version identity: Main Version == manifest ReUI == README heading.
+function checkNoChangelog(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const file = path.join(dir, entry.name);
+    if (entry.isDirectory()) checkNoChangelog(file);
+    else if (/^changelogs?(?:[._-]|$)/i.test(entry.name)) {
+      throw new Error(`${file}: keep release notes in commits and PRs, not inside mods`);
+    }
+  }
+}
 function checkVersionIdentity(modName, dir) {
   const main = fs.readFileSync(path.join(dir, 'Main.lua'), 'utf8');
   const manifest = fs.readFileSync(path.join(dir, 'mod_info.lua'), 'utf8');
   const readme = fs.readFileSync(path.join(dir, 'README.md'), 'utf8');
-  const changelogPath = path.join(dir, 'CHANGELOG.md');
-  const changelog = fs.existsSync(changelogPath) ? fs.readFileSync(changelogPath, 'utf8') : null;
   const version = (main.match(/^Version = '([^']+)'/m) || [])[1];
-  const stamp = (main.match(/BuildStamp = '(\d{8}-\d+)'/) || [])[1];
   const manifestVersion = (manifest.match(/ReUI = ['"][^'"]+=([\d.]+)['"]/) || [])[1];
   const readmeVersion = (readme.match(/^# .*?(\d+\.\d+\.\d+)/m) || [])[1];
-  const newestBuild = changelog ? (changelog.match(/## Сборка (\d{8}-\d+)/) || [])[1] : null;
   const problems = [];
   if (!version) problems.push('Main.lua Version missing');
   if (version !== manifestVersion) problems.push(`${modName}: Main ${version} != mod_info ${manifestVersion}`);
   if (version !== readmeVersion) problems.push(`${modName}: README ${readmeVersion} != Main ${version}`);
-  if (changelog && stamp !== newestBuild) problems.push(`${modName}: BuildStamp ${stamp} != CHANGELOG ${newestBuild}`);
   if (problems.length) throw new Error(problems.join('; '));
+  checkNoChangelog(dir);
+  const mirror = path.join('mods', modName);
+  if (fs.existsSync(mirror)) checkNoChangelog(mirror);
 }
 checkVersionIdentity('ClaretCore', root);
 checkVersionIdentity('ClaretHotbuild', '../mods/ClaretHotbuild');
 checkVersionIdentity('ClaretUI', '../mods/ClaretUI');
 checkVersionIdentity('ClaretCinema', cinema);
+checkVersionIdentity('ClaretQoL', '../mods/ClaretQoL');
 // Claret UI is a leaf dependency: Core and Hotbuild must never import it.
 for (const dir of [root, '../mods/ClaretHotbuild']) {
   const pending = [dir];

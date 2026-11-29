@@ -15,7 +15,7 @@ How Claret tests work and how to add one without weakening the suite.
 - `continue` as an identifier — reserved by the project.
 - Localization: every referenced `core.*` / `hotbuild.*` key exists in both `en` and `ru`; the two tables have identical key sets.
 - Architecture: ClaretCore must not `import('/mods/ClaretHotbuild...')`.
-- Version identity: `Version` in `Main.lua` = `ReUI` value in `mod_info.lua` = README heading; `BuildStamp` = newest CHANGELOG build (when a CHANGELOG exists).
+- Version identity: `Version` in `Main.lua` = `ReUI` value in `mod_info.lua` = README heading. The runner rejects changelog files inside mod folders.
 
 ## Anatomy of a test
 

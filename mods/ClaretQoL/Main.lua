@@ -1,5 +1,5 @@
-Version = '0.1.3'
-local BuildStamp = '20261128-6'
+Version = '0.1.4'
+local BuildStamp = '20261129-4'
 LOG('[Claret][build] qol=' .. Version .. ' stamp=' .. BuildStamp)
 
 ReUI.Require {
@@ -28,12 +28,13 @@ function Main(isReplay)
             if type(mod) ~= 'table' or type(mod.uid) ~= 'string' or mod.uid == '' then
                 ctrlReason = 'roster'
             else
-                if mod.uid == 'claret-qol-002' then selfCount = selfCount + 1 end
+                if mod.uid == 'claret-qol-006' or mod.uid == 'claret-qol-002' then selfCount = selfCount + 1 end
                 if mod.uid == 'ctrl-v02' or mod.name == 'Ctrl' then ctrlReason = 'ctrl_conflict' end
                 if mod.name == 'Claret Hotbuild' or (type(mod.uid) == 'string'
                     and string.sub(mod.uid, 1, 16) == 'claret-hotbuild-') then
                     hotbuildCount = hotbuildCount + 1
-                    if (mod.uid ~= 'claret-hotbuild-105' and mod.uid ~= 'claret-hotbuild-106')
+                    if (mod.uid ~= 'claret-hotbuild-105' and mod.uid ~= 'claret-hotbuild-106'
+                        and mod.uid ~= 'claret-hotbuild-107')
                         or mod.name ~= 'Claret Hotbuild' then
                         ctrlReason = 'ctrl_legacy'
                     end
@@ -112,7 +113,7 @@ function Main(isReplay)
         local active = false
         local invalidate = import('/mods/ClaretQoL/modules/CtrlInput.lua').Install(ReUI, function()
             return active and not core.IsKeyCaptureActive()
-        end)
+        end, hotbuildCount == 1)
         local registered, errorMessage = RegisterComponent('ctrl_lock', function(scope)
             active = true
             scope:Defer(function()

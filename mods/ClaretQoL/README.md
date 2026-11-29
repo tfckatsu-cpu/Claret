@@ -1,4 +1,4 @@
-# Claret QoL — test build 0.1.3
+# Claret QoL — test build 0.1.4
 
 Client-only Claret module requiring Claret Core 0.10.41 and ReUI. Its settings
 page is registered through Core API v1 and currently appears among extensions.
@@ -25,6 +25,14 @@ Ctrl is unavailable when standalone Ctrl, an older or duplicate Hotbuild, or an
 unavailable active-mod roster is detected. Older Hotbuild keeps its own Ctrl
 listener; its behavior cannot be controlled by the QoL switch. Multiple hidden
 copies that the loader does not report cannot be detected.
+
+With Ctrl held, Claret Keyboard's standalone Select Gunships and Select
+Fighters actions can rearm an already active Move cursor if the binding changed
+the selection and cleared the cursor. This does not change the stock FAF
+binding or multifunction presets.
+Ctrl alone does not start Move, and a newer command mode wins.
+Cancellation inside a third-party handler for that same selection cannot
+be distinguished from the stock selector clearing the cursor.
 
 Startup placement follows the stock startup sequence and opens the unique
 available T1 land factory without issuing a build order. It skips the attempt

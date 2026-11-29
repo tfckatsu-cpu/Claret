@@ -3,6 +3,7 @@ local oldRoster=rawget(_G,'__active_mods')
 local function run(roster, replay)
     _G.__active_mods=roster
     local installed, features = {}, {}
+    local hasHotbuild
     local api={
         Localization={Register=function() return true end},
         RegisterModule=function() return true end,
@@ -21,7 +22,10 @@ local function run(roster, replay)
                 or path == '/mods/ClaretQoL/modules/InstantAssist.lua'
                 or path == '/mods/ClaretQoL/modules/StartupFactory.lua' then
                 installed[path]=true
-                return {Install=function() return function() end end}
+                return {Install=function(_, _, hotbuild)
+                    if path == '/mods/ClaretQoL/modules/CtrlInput.lua' then hasHotbuild=hotbuild end
+                    return function() end
+                end}
             end
             error('unexpected import '..path)
         end,
@@ -29,14 +33,19 @@ local function run(roster, replay)
     }, {__index=_G})
     assert(loadfile('../mods/ClaretQoL/Main.lua','t',env))()
     env.Main(replay)
-    return installed['/mods/ClaretQoL/modules/CtrlInput.lua'] == true
+    return installed['/mods/ClaretQoL/modules/CtrlInput.lua'] == true, hasHotbuild
 end
-local selfMod={uid='claret-qol-002',name='Claret QoL'}
-assert(run({selfMod},false), 'QoL alone owns Ctrl')
+local selfMod={uid='claret-qol-006',name='Claret QoL'}
+local installed, hasHotbuild=run({selfMod},false)
+assert(installed and hasHotbuild==false, 'QoL alone owns Ctrl without a Hotbuild hook')
 assert(run({selfMod,{uid='claret-hotbuild-105',name='Claret Hotbuild'}},false),
     'migrated Hotbuild permits QoL ownership')
-assert(run({selfMod,{uid='claret-hotbuild-106',name='Claret Hotbuild'}},false),
-    'new Hotbuild permits QoL ownership')
+installed, hasHotbuild=run({selfMod,{uid='claret-hotbuild-106',name='Claret Hotbuild'}},false)
+assert(installed and hasHotbuild==true, 'previous Hotbuild permits QoL ownership and the keyboard hook')
+installed, hasHotbuild=run({selfMod,{uid='claret-hotbuild-107',name='Claret Hotbuild'}},false)
+assert(installed and hasHotbuild==true, 'new Hotbuild permits QoL ownership and the keyboard hook')
+assert(not run({selfMod,{uid='claret-qol-002',name='Claret QoL'}},false),
+    'the previous QoL UID is a conflicting duplicate')
 assert(not run({selfMod,{uid='claret-hotbuild-104',name='Claret Hotbuild'}},false),
     'old Hotbuild retains ownership')
 assert(not run({[2]=selfMod,[3]={uid='ctrl-v02'}},false), 'standalone Ctrl vetoes QoL')
