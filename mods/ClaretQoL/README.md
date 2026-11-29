@@ -14,7 +14,8 @@ active-mod list is unavailable.
 Instant assist only reacts to unqueued Guard or Repair orders on unfinished
 structures or factories. It selects eligible owned engineers near the target
 and calls FAF's AbortNavigation once after a tick. A newer observed order
-cancels the pending callback, but an order can still change after UI dispatch:
+cancels the pending callback; an empty Guard notification without recipients
+or an entity does not. An order can still change after UI dispatch:
 the simulation callback is not bound to the original target or order. It is
 therefore not an absolute guarantee against affecting a subsequent reclaim.
 The user accepted this limitation. An idle factory can also be a target.

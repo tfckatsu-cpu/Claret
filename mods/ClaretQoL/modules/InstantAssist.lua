@@ -33,11 +33,18 @@ function Install(reui, canUse)
 
     reui.Core.Hook('/lua/ui/game/commandmode.lua', 'OnCommandIssued', function(original)
         return function(command)
+            local kind = command and command.CommandType
+            -- FAF 3841 can follow an entity Guard with an empty Guard notification.
+            -- With neither recipients nor an entity it cannot replace the pending assist.
+            if kind == 'Guard' and command.Clear and command.Target and not command.Target.EntityId
+                and command.Units and table.getn(command.Units) == 0 then
+                return original(command)
+            end
             generation = generation + 1
             local ticket = generation
             local result = original(command)
             if not canUse() or not command or not command.Clear
-                or (command.CommandType ~= 'Guard' and command.CommandType ~= 'Repair')
+                or (kind ~= 'Guard' and kind ~= 'Repair')
                 or not command.Target or not command.Target.EntityId or not command.Units then
                 return result
             end
