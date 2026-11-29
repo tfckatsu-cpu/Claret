@@ -295,6 +295,7 @@ function module:Start(scope, isReplay, options)
 
     local scaleOption = type(options) == 'table' and options.acuScale or nil
     local lockOption = type(options) == 'table' and options.acuLocked or nil
+    local vetOption = options.acuVeterancy
     local locked = lockOption ~= nil and lockOption:Get() == true
     if scaleOption ~= nil then
         local savedScale = Probe(function() return scaleOption:Get() end)
@@ -355,10 +356,13 @@ function module:Start(scope, isReplay, options)
         local okShadow, shadowError = pcall(label.SetDropShadow, label, true)
         if not okShadow then LOG(LOG_PREFIX .. 'text shadow failed: ' .. tostring(shadowError)) end
     end
+    local veterancy = import('/mods/ClaretUI/modules/AcuVeterancy.lua')
+    local paintVeterancy = veterancy.Create(panel, track, Layout, Theme, label)
 
     local function ApplySize()
         local factor = box.scale / 100
         local inset = metrics.panelRadius / 2 * factor
+        local vetHeight = (box.vetHeight or 0) * factor
         -- Text takes a logical point size, corrected by the box scale over the
         -- UI scale so it grows with the panel and not with the screen alone.
         local scale = pixel * factor
@@ -369,11 +373,11 @@ function module:Start(scope, isReplay, options)
         end
         box.innerWidth = BASE_WIDTH * factor - inset * 2
         -- Logical sizes go through the layout helper; nothing sets raw pixels.
-        Layout(panel):Width(BASE_WIDTH * factor):Height(BASE_HEIGHT * factor)
-        Layout(track):FillFixedBorder(panel, inset)
+        Layout(panel):Width(BASE_WIDTH * factor):Height(BASE_HEIGHT * factor + vetHeight)
+        Layout(track):OffsetIn(panel, inset, inset + vetHeight, inset, inset)
         Layout(fill):AtLeftTopIn(track, 0, 0):FillVertically(track)
         Layout(shield):AtLeftBottomIn(track, 0, 0):Height(SHIELD_HEIGHT * factor)
-        local width, height = BASE_WIDTH * factor, BASE_HEIGHT * factor
+        local width, height = BASE_WIDTH * factor, BASE_HEIGHT * factor + vetHeight
         local length, thickness = 12 * factor, 3 * factor
         for index = 1, 4 do
             local right = math.mod(index, 2) == 0
@@ -385,7 +389,7 @@ function module:Start(scope, isReplay, options)
             y = bottom and height - length or 0
             Layout(alarmCorners[index + 4]):AtLeftTopIn(panel, x, y):Width(thickness):Height(length)
         end
-        Layout(label):AtCenterIn(panel)
+        Layout(label):AtCenterIn(panel, vetHeight / 2)
     end
 
     local function ApplyPosition()
@@ -506,6 +510,12 @@ function module:Start(scope, isReplay, options)
     local function Render()
         if not box.visible then return end
         local current = box.current
+        local vetHeight = current.vetLevel ~= nil and veterancy.StripHeight or 0
+        if vetHeight ~= (box.vetHeight or 0) then
+            box.vetHeight = vetHeight
+            ApplySize()
+        end
+        paintVeterancy(current.vetLevel, current.vetProgress, box.scale / 100, current.vetTexture)
         if current.kind == 'dead' then
             if box.deathElapsed == nil then
                 box.deathElapsed = 0
@@ -635,6 +645,8 @@ function module:Start(scope, isReplay, options)
         local shieldRatio = ReadNumber(unit, 'GetShieldRatio')
         if shieldRatio and shieldRatio < 0 then shieldRatio = 0 elseif shieldRatio and shieldRatio > 1 then shieldRatio = 1 end
         local shieldMax = ReadShieldMaximum(unit)
+        local vetLevel, vetProgress, vetTexture
+        if vetOption:Get() then vetLevel, vetProgress, vetTexture = veterancy.Read(unit) end
         box.current = {
             kind = 'alive',
             hp = hp,
@@ -642,6 +654,9 @@ function module:Start(scope, isReplay, options)
             fraction = fraction,
             shield = shieldRatio,
             shieldMax = shieldMax,
+            vetLevel = vetLevel,
+            vetProgress = vetProgress,
+            vetTexture = vetTexture,
         }
         ArmAlarm(fraction)
         Render()
@@ -817,6 +832,9 @@ function module:Start(scope, isReplay, options)
     scope:Bind(options.acuUpgradeIcons.OnChanged, function()
         if box.visible then Refresh() end
     end)
+    scope:Bind(vetOption.OnChanged, function()
+        if box.visible then Refresh() end
+    end)
     ApplySize()
     ApplyPosition()
     panel:Show()
@@ -831,6 +849,7 @@ function module:Start(scope, isReplay, options)
         else
             CancelDrag()
             SetAlarmPulse(0)
+            paintVeterancy(nil)
             if box.deathElapsed ~= nil then FinishDeath() end
             label:Hide()
             panel:Hide()

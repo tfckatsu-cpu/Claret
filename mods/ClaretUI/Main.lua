@@ -1,6 +1,6 @@
-Version = '0.2.136'
+Version = '0.2.137'
 -- Bump for every Claret UI code change so the loaded build is identifiable.
-local BuildStamp = '20261121-139'
+local BuildStamp = '20261129-4'
 LOG('[Claret][build] ui='..Version..' stamp='..BuildStamp)
 
 ReUI.Require {
@@ -26,17 +26,29 @@ function Main(isReplay)
         if not service then service = Runtime.Create(isReplay, options) end
         return service
     end
-    local featureOk, featureError = ReUI.ClaretCore.RegisterFeature('claretui', function(scope)
+    local core = ReUI.ClaretCore
+    local capability = rawget(core, 'HasCapability')
+    local modern = type(capability)=='function' and capability('module_registry_v1')
+    local official = modern and import('/mods/ClaretCore/modules/OfficialModules.lua') or nil
+    local function StartFeature(scope)
         Ensure():Start(scope)
-    end, options.enabled)
+    end
+    local featureOk, featureError
+    if modern then featureOk,featureError=official.RegisterUIFeature(StartFeature,options.enabled)
+    else featureOk,featureError=core.RegisterFeature('claretui',StartFeature,options.enabled) end
     if not featureOk then error(featureError) end
-    -- Fills the 'ui' placeholder section that Core reserves in the launcher.
     local UiSection = import('/mods/ClaretUI/modules/UiSection.lua')
-    local sectionOk, sectionError = ReUI.ClaretCore.RegisterSettingsSection {
+    local section = {
         id = 'ui', title = 'UI', titleKey = 'claretui.section.title', descriptionKey = 'claretui.section.description',
         inline = function(parent, layout)
             return UiSection.Create(parent, layout, options, ReUI.Options.Mods['ClaretCore'])
         end,
     }
+    local sectionOk, sectionError
+    if modern then
+        sectionOk,sectionError=official.RegisterUI(section)
+    else
+        sectionOk,sectionError=core.RegisterSettingsSection(section)
+    end
     if not sectionOk then error(sectionError) end
 end

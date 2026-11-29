@@ -1,7 +1,7 @@
 table.getn = table.getn or function(values) return #values end
 local env = setmetatable({}, { __index = _G })
+local beat, receive, receiveTis, rendered, renderedSilos, renderedList, selectionObserver
 env.LOG = function() end
-local beat, receive, receiveTis, rendered, renderedSilos, renderedList
 local time = 0
 local sync, packets, callbacks, tisPackets, tisSilos = {}, {}, {}, {}, {}
 local smd = { BlueprintId = 'ueb4302', CategoriesHash = { STRUCTURE = true, TECH3 = true, ANTIMISSILE = true, SILO = true } }
@@ -23,7 +23,7 @@ local unit = {
 }
 local game = {
     OriginalFocusArmy = 1,
-    ObserveSelection = { AddObserver = function() end },
+    ObserveSelection = { AddObserver = function(_, callback) selectionObserver = callback end },
     RegisterChatFunc = function(callback, channel)
         if channel == 'TIS' then receiveTis = callback
         elseif channel == 'ClaretUI.InfoShare' then receive = callback end
@@ -89,7 +89,7 @@ local function Option(value)
     return option
 end
 local options = {}
-for _, name in ipairs({ 'Own', 'Allies', 'Smd', 'Experimental', 'Acu', 'SendSmd', 'SendExperimental', 'SendAcu' }) do
+for _, name in ipairs({ 'Own', 'Allies', 'Smd', 'Silo', 'Experimental', 'Acu', 'SendSmd', 'SendExperimental', 'SendAcu' }) do
     options['infoShare' .. name] = Option(true)
 end
 for _, name in ipairs({ 'List', 'World' }) do options['infoShare' .. name] = Option(false) end
@@ -135,6 +135,22 @@ assert(table.getn(Latest().rows) == 1 and Latest().rows[1].kind == 'silo' and La
     'The construction result expires while the live missile production ETA remains')
 assert(tisSilos[table.getn(tisSilos)].progress == 0.25 and tisSilos[table.getn(tisSilos)].eta == 5,
     'TIS receives real missile production progress and ETA')
+options.infoShareWorld:Set(true)
+assert(table.getn(renderedSilos) == 1, 'Own missile production appears on the map')
+local nativeBefore, tisBefore = table.getn(packets), table.getn(tisSilos)
+options.infoShareSilo:Set(false)
+assert(table.getn(renderedSilos) == 0, 'Missile label option hides own production immediately')
+assert(table.getn(packets) == nativeBefore and table.getn(tisSilos) == tisBefore,
+    'Changing missile label visibility does not send network updates')
+missileProgress = 0.30
+Advance(2)
+assert(table.getn(packets) > nativeBefore and table.getn(tisSilos) > tisBefore
+    and Latest().rows[1].kind == 'silo' and Latest().rows[1].progress == 30
+    and tisSilos[table.getn(tisSilos)].progress == 0.30,
+    'Hiding missile labels does not disable native or TIS sharing')
+options.infoShareSilo:Set(true)
+assert(table.getn(renderedSilos) == 1, 'Missile label option restores own production immediately')
+options.infoShareWorld:Set(false)
 missileProgress, missileStock = 0, 1
 Advance(2)
 assert(Latest().rows[1].stock == 1 and Latest().rows[1].eta == nil,
@@ -158,6 +174,22 @@ assert(rendered[2].eta == 30, 'The ETA in a native snapshot counts down on the r
 receive('Ally', { version = 1, sequence = 2, enabled = {}, rows = {} })
 Advance(1)
 assert(table.getn(rendered) == 0, 'Withdrawal clears the previous snapshot')
+options.infoShareWorld:Set(true)
+receive('Ally', { version = 1, sequence = 2.1, enabled = { silo = true, smd = true }, rows = {
+    { key = 'silo', kind = 'silo', blueprint = 'ueb4302', phase = 'active', progress = 35, position = { 1, 0, 3 } },
+    { key = 'smd', kind = 'smd', blueprint = 'ueb4302', phase = 'active', progress = 40, position = { 4, 0, 6 } },
+} })
+Advance(0.5)
+assert(table.getn(renderedSilos) == 1, 'Native allied missile production appears on the map')
+options.infoShareSilo:Set(false)
+assert(table.getn(renderedSilos) == 0, 'Missile label option hides native allied production')
+assert(table.getn(rendered) == 1 and rendered[1].kind == 'smd',
+    'Hiding missile production leaves SMD construction visible')
+options.infoShareSilo:Set(true)
+assert(table.getn(renderedSilos) == 1, 'Missile label option restores native allied production')
+receive('Ally', { version = 1, sequence = 2.2, enabled = {}, rows = {} })
+Advance(0.5)
+options.infoShareWorld:Set(false)
 env.ReceiveNotify('Ally', { notifyFrom = 2,
     data = { category = 'experimentals', source = 'uel0401', trigger = 'started' } })
 Advance(1)
@@ -232,6 +264,8 @@ assert(tisPackets[1].init and tisPackets[1].exp and tisPackets[1].id == 12 and t
     and tisPackets[1].blueprint == 'uel0401', 'A legacy init packet carries the position and optional Claret blueprint')
 assert(tisPackets[2].progress == 0.43 and tisPackets[2].eta == -1,
     'TIS receives the exact construction fraction and unknown ETA')
+assert(tisPackets[2].pos[1] == 4 and tisPackets[2].blueprint == 'uel0401',
+    'Claret progress includes enough information to recover a missed init')
 delayedFraction = 0.50
 Advance(0.5)
 assert(table.getn(tisPackets) == 3 and tisPackets[3].progress == 0.5 and tisPackets[3].eta == 4
@@ -263,6 +297,10 @@ ReceiveTis('Ally', { nuke = 'true', id = 'unit:91', progress = '0.75', eta = '61
 Advance(1)
 assert(renderedSilos[1].status == '75%' and renderedSilos[1].eta == 60 and renderedSilos[1].stock == 2,
     'The silo map label keeps production progress, a countdown and missile stock')
+options.infoShareSilo:Set(false)
+assert(table.getn(renderedSilos) == 0, 'Missile label option hides legacy production immediately')
+options.infoShareSilo:Set(true)
+assert(table.getn(renderedSilos) == 1, 'Missile label option restores legacy production immediately')
 Advance(1)
 ReceiveTis('Ally', { nuke = true, id = 'unit:91', progress = 0.80, eta = -1, silo = 2 })
 Advance(0.5)
@@ -307,8 +345,19 @@ receive('Ally', { version = 1, sequence = 3, enabled = { experimental = true }, 
     { key = 'exp', kind = 'experimental', blueprint = 'uel0401', phase = 'active', progress = 30 },
 } })
 Advance(0.5)
-assert(table.getn(rendered) == 1 and rendered[1].status == '30%' and rendered[1].blueprint == 'uel0401',
-    'The native Claret snapshot takes precedence over TIS for the same ally')
+assert(table.getn(rendered) == 2, 'A positionless native row must not mask an unrelated TIS row')
+receive('Ally', { version = 1, sequence = 3.5, enabled = { experimental = true }, rows = {
+    { key = 'exp', kind = 'experimental', blueprint = 'uel0401', phase = 'active', progress = 30, position = { 9, 0, 8 } },
+} })
+Advance(0.5)
+assert(table.getn(rendered) == 1 and rendered[1].status == '30%',
+    'The native Claret row takes precedence for the same work at the same position')
+receive('Ally', { version = 1, sequence = 3.6, enabled = { experimental = true }, rows = {
+    { key = 'exp', kind = 'experimental', blueprint = 'uel0401', phase = 'active', position = { 9, 0, 8 } },
+} })
+Advance(0.5)
+assert(table.getn(rendered) == 1 and rendered[1].status == '~37%',
+    'A native row with no progress uses the matching TIS sample instead of hiding it')
 receive('Ally', { version = 1, sequence = 4, enabled = {}, rows = {} })
 ReceiveTis('Ally', { exp = true, id = 90, is_done = true, progress = 1, eta = -1 })
 Advance(0.5)
@@ -319,6 +368,11 @@ assert(table.getn(rendered) == 1, 'A fresh legacy init can recreate the row')
 ReceiveTis('Ally', { exp = true, id = 90, remove = true })
 Advance(0.5)
 assert(table.getn(rendered) == 0, 'An explicit legacy removal clears the row')
+ReceiveTis('Ally', { exp = true, id = 90, progress = 0.6, pos = { 9, 0, 11 }, blueprint = 'uel0401' })
+Advance(0.5)
+assert(table.getn(rendered) == 1 and rendered[1].status == '~60%',
+    'A self-contained progress packet recreates a row if its init was missed')
+ReceiveTis('Ally', { exp = true, id = 90, remove = true })
 ReceiveTis('Ally', init)
 Advance(12)
 assert(table.getn(rendered) == 0, 'A stale TIS overlay expires without a completion claim')
@@ -446,5 +500,147 @@ slow.fraction = 0.341
 ReceiveConstruction(13)
 Advance(0.5)
 assert(HasRow(renderedList, 'remote:2:slow'), 'New growth restores the row even below its previous high')
+env.ReceiveChat('Ally', { TIS = true, to = 'allies', text = { exp = true, id = 101, init = true, pos = { 16, 0, 20 }, blueprint = 'uel0401' } })
+env.ReceiveChat('Ally', { TIS = true, to = 'allies', text = { exp = true, id = 101, progress = 0.35 } })
+ReceiveConstruction(14)
+Advance(10)
+env.ReceiveChat('Ally', { TIS = true, to = 'allies', text = { exp = true, id = 101, progress = 0.36 } })
+Advance(0.5)
+local advancingFallback
+local diagnostic = {}
+for _, row in ipairs(renderedList) do
+    table.insert(diagnostic, row.key .. '=' .. row.status)
+    if row.key == 'tis:2:101' and row.status == '~36%' then advancingFallback = true end
+end
+assert(advancingFallback and not HasRow(rendered, 'remote:2:slow'),
+    'An advancing TIS sample replaces a stalled matching native row without a duplicate: ' .. table.concat(diagnostic, ', '))
+slow.progress, slow.fraction = 50, 0.5
+ReceiveConstruction(15)
+Advance(0.5)
+assert(HasRow(renderedList, 'remote:2:slow') and not HasRow(rendered, 'tis:2:101'),
+    'Fresh native progress takes precedence again after the sender resumes')
+
+local focus, probes, selectedBuilders, probeById = nil, 0, {}, {}
+for id = 100, 109 do
+    local builderId = id
+    table.insert(selectedBuilders, {
+        IsDead = function() return false end, GetArmy = function() return 1 end,
+        GetEntityId = function() return builderId end,
+        GetBlueprint = function() return { CategoriesHash = { ENGINEER = true } } end,
+        GetFocus = function()
+            probes = probes + 1
+            probeById[builderId] = (probeById[builderId] or 0) + 1
+            return focus
+        end,
+    })
+end
+selectionObserver({ newSelection = selectedBuilders })
+probes, probeById = 0, {}
+selectionObserver({ newSelection = {} })
+siloDead, fraction, focus = false, 0.5, unit
+Advance(0.5)
+assert(probes == 8, 'A watch sample checks no more than eight builders')
+Advance(0.5)
+assert(probes == 16, 'The watch continues round-robin on the next sample')
+for id = 100, 109 do
+    assert(probeById[id] and probeById[id] >= 1, 'Round-robin visits every watched builder')
+end
+local foundSmd
+for _, row in ipairs(Latest().rows) do
+    if row.kind == 'smd' and row.blueprint == 'ueb4302' and row.progress == 50 then foundSmd = true end
+end
+assert(foundSmd, 'An unselected SMD reached through a previously selected builder is shared')
+fraction, missileProgress = 1, 0.4
+Advance(2)
+local foundProduction
+for _, row in ipairs(Latest().rows) do
+    if row.kind == 'silo' and row.blueprint == 'ueb4302' and row.progress == 40 then foundProduction = true end
+end
+assert(foundProduction, 'A watched SMD transitions from construction to interceptor production')
+local gameTime = time
+env.GetGameTimeSeconds = function() return gameTime end
+probes = 0
+Advance(1)
+Advance(1)
+assert(probes == 0, 'Watch does not repeatedly probe builders while game time is paused')
+env.GetGameTimeSeconds = env.GetSystemTimeSeconds
+Advance(55)
+env.GetSelectedUnits = function() return selectedBuilders end
+options.infoShareWorld:Set(false)
+options.infoShareWorld:Set(true)
+env.GetSelectedUnits = function() return {} end
+Advance(5)
+probes = 0
+Advance(1)
+assert(probes == 0, 'Watches expire after 60 seconds and display settings do not renew them')
+selectionObserver({ newSelection = { selectedBuilders[1] } })
+local actualFocusArmy = env.GetFocusArmy
+env.GetFocusArmy = function() return 2 end
+sync.FocusArmyChanged()
+env.GetFocusArmy = actualFocusArmy
+sync.FocusArmyChanged()
+probes = 0
+Advance(1)
+assert(probes == 0, 'Focus loss clears watches and focus return does not rearm them')
+local crowded, states, crowdedProbes, sampleVisits = {}, {}, {}, {}
+focus = nil
+for id = 200, 328 do
+    local builderId = id
+    local state = { dead = false, army = 1 }
+    states[id] = state
+    crowded[id - 199] = {
+        IsDead = function() return state.dead end, GetArmy = function() return state.army end,
+        GetEntityId = function() return builderId end,
+        GetBlueprint = function() return { CategoriesHash = { ENGINEER = true } } end,
+        GetFocus = function()
+            crowdedProbes[builderId] = (crowdedProbes[builderId] or 0) + 1
+            sampleVisits[builderId] = (sampleVisits[builderId] or 0) + 1
+        end,
+    }
+end
+selectionObserver({ newSelection = crowded })
+crowdedProbes, sampleVisits = {}, {}
+Advance(0.5)
+states[200].dead, states[201].army = true, 2
+for index = 1, 16 do
+    sampleVisits = {}
+    Advance(0.5)
+    for _, count in pairs(sampleVisits) do
+        assert(count == 1, 'Removal and cursor wrap do not revisit a builder in one sample')
+    end
+end
+assert(not crowdedProbes[328], 'The 129th builder is not admitted when the watch is full')
+local beforeDead, beforeTransferred = crowdedProbes[200], crowdedProbes[201]
+Advance(9)
+assert(crowdedProbes[200] == beforeDead and crowdedProbes[201] == beforeTransferred,
+    'Dead or transferred builders are removed without further focus probes')
+local function ExtraBuilder(id)
+    return {
+        IsDead = function() return false end, GetArmy = function() return 1 end,
+        GetEntityId = function() return id end,
+        GetBlueprint = function() return { CategoriesHash = { ENGINEER = true } } end,
+        GetFocus = function() crowdedProbes[id] = (crowdedProbes[id] or 0) + 1 end,
+    }
+end
+selectionObserver({ newSelection = { crowded[129], ExtraBuilder(329) } })
+-- Let all retained entries expire without running a beat, then select the overflow builder.
+time = time + 61
+selectionObserver({ newSelection = { ExtraBuilder(330) } })
+crowdedProbes[330] = 0
+Advance(0.5)
+assert(crowdedProbes[330] == 1, 'A full queue reclaims expired entries for a new selection')
+env.GetFocusArmy = function() return 2 end
+sync.FocusArmyChanged()
+env.GetFocusArmy = actualFocusArmy
+sync.FocusArmyChanged()
+local almostFull = {}
+for id = 400, 526 do table.insert(almostFull, ExtraBuilder(id)) end
+selectionObserver({ newSelection = almostFull })
+time = time + 61
+selectionObserver({ newSelection = { ExtraBuilder(527), ExtraBuilder(528) } })
+crowdedProbes[527], crowdedProbes[528] = 0, 0
+Advance(0.5)
+assert(crowdedProbes[527] == 1 and crowdedProbes[528] == 1,
+    'A multi-builder selection reclaims expired slots when admission first reaches capacity')
 
 print('PASS: InfoShare native, stock Notify and TeamInfo Share v11 exchange; Start upvalues: ' .. startUpvalues)

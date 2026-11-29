@@ -1,4 +1,6 @@
-# Claret Hotbuild — prototype 0.10.70
+# Claret Hotbuild — prototype 0.10.84
+
+Ctrl-Move rearming has moved to Claret QoL; Hotbuild alone no longer enables it.
 
 The build-cycle preview shows the available buildings while placing through Hotbuild. T1–T3 labels sit at the bottom center of each icon. The row fades in and out over 150 ms.
 
@@ -8,7 +10,7 @@ Selecting the ACU moves the camera to it. The **Select ACU** key can be configur
 
 0.10.14: refined the depth of the modal keyboard assignment list and restoration of hover states. These fixes require in-game verification.
 
-Enable ReUI, Claret Core 0.10.23, and Claret Hotbuild 0.10.70, then start a new match. Hotbuild requires Core >= 0.10.23 and is always active; there is no menu toggle. A previously saved disable option is ignored; the profile and bindings are saved. Open the main menu with F10 → Claret → Hotbuild. Claret tabs have been removed from ReUI Options.
+Enable ReUI, Claret Core 0.10.23, and Claret Hotbuild 0.10.78, then start a new match. Hotbuild requires Core >= 0.10.23 and is always active; there is no menu toggle. A previously saved disable option is ignored; the profile and bindings are saved. Open the main menu with F10 → Claret → Hotbuild. Claret tabs have been removed from ReUI Options.
 
 Hotbuild uses the shared Claret language setting. The interface follows the game language by default; choose **English** or **Russian** under F10 → Claret → Core → **Interface language** to override it. The setting is saved and applies to open Claret windows immediately.
 
@@ -29,6 +31,8 @@ In normal mode, a multifunction binding applies to the current selection accordi
 Existing absolute multifunction bindings keep their previous behavior; the editor no longer offers the mode switch.
 
 The empty-selection action catalog includes separate actions for selecting land and air experimentals, satellites, the land army on screen or across the whole map, T3 mobile artillery, eligible mobile shields, Cybran T2 mobile ground stealth generators, and mobile MMLs excluding engineers. Mobile land experimentals exclude Scathis and the satellite by BlueprintId; a separate action selects the satellite. Mobile shields are limited to UEF T2, Aeon T2, and Seraphim T3. Old on-screen/map extractor-cycle actions are hidden when creating new sets, but their IDs remain available to saved profiles.
+
+The separate all-tier idle engineer action adds the nearest unselected mobile engineer with an empty command queue on each press; ACUs and SACUs are excluded. Target priority is also available in the ACU and SACU multifunction rows. The ordinary upgrade-under-cursor action follows FAF's own upgrade eligibility, so repeated presses can place successive tiers in the queue; factory HQ/support choice is left to FAF. The paused upgrade and extractor-selection chain keep their earlier behavior.
 
 Gameplay, keyboard assignments, appearance, and modded-unit categories require checking in a new FAF match; local tests do not confirm them.
 
@@ -62,11 +66,15 @@ Right-click a key to remove the displayed Claret, FAF, and other-mod assignments
 
 Hotbuild also has **Hotbuild** and **Multifunction** pages. The navigator handles page switching and closing the shared window. The local page test passes; appearance and assignments in FAF still need to be checked in a new match.
 
-The **Communication** group offers FAF's text marker and alert, move, and attack pings. They work with any unit selection.
+The **Communication** group offers FAF's text marker and alert, move, and attack pings, plus a static marker for an identified unit or building under the world cursor. These actions work with any unit selection.
+
+The static marker uses a short English name or unit name (such as `T3 PGEN` or `Ythotha`) and the game time. Available construction progress is included for own and allied units; enemy progress is not read. The name, time, progress and position are fixed at creation. Unidentified contacts are not marked. The marker is shared with allies through FAF's normal marker system, subject to its limits, and does not send a chat message. The user confirmed an enemy marker and no marker on a tested wreck or unidentified contact in build 20261127-199; identified radar contacts were not separately reported.
 
 ## Build templates — Hotbuild 0.8.0
 
-The building-cell picker now includes saved in-game build templates for a compatible faction. They appear in the shared list with buildings, can be searched by name or by the word “template,” are labeled **Build templates** with a building count in the list, and marked **TEMPLATE** on the tile. A template occupies one cell and one position in the binding order. Equivalent faction templates are not invented automatically; manually choose a saved template for the desired faction.
+The building-cell picker includes saved in-game build templates for a compatible faction. They appear in the shared list with buildings, can be searched by name or by the word “template,” are labeled **Build templates** with a building count in the list, and marked **TEMPLATE** on the tile. A template occupies one cell and one position in the binding order. Complete, unambiguous cross-faction variants can fill the other faction cells, as described below.
+
+The standalone **Build templates** action filters its cycle to templates containing the building under the world cursor, including unambiguous faction equivalents. A Claret icon strip shows the eligible matches. If there is no suitable target or match, it falls back to FAF's ordinary template cycle. Synthetic cross-faction conversions respect FAF's all-race templates option.
 
 Templates are read from the standard `build_templates` profile without executing code from settings. A stable ID is computed from the full contents, orientation, and geometry; the name and list index are not part of it. Renaming or reordering therefore does not break a binding. A changed or deleted template becomes unavailable in its old cell and must be selected again; a neighboring template at the same index is never run in its place. Contents are not copied into the ClaretHotbuild profile, and the format of existing `entries/grid` data does not change. Exact duplicates with identical contents use one record.
 
@@ -104,6 +112,8 @@ Pressing a bound key with a factory selected queues every member in saved order 
 
 A queue template is faction-bound: no cross-faction variants are created, and selecting it fills only the cell of its own faction. Create one template per faction if the same composition is needed there.
 
+If its first produced unit has no direct Claret or FAF key label, a bound queue template displays its key on that unit's production icon. Leading factory upgrades are skipped. A unit's own label always takes precedence.
+
 Data checks: member entries must be existing blueprints of one faction and one unit type, counts must be whole positive numbers, a structure is accepted only as a factory upgrade, and a queue without units is rejected. Invalid records are ignored and logged; they are never executed. The catalog is refreshed when the editor or picker opens and when a binding is pressed — there is no background polling.
 
 API cross-check: FAF3840, `C:/ProgramData/FAForever/gamedata/lua.nx2`, 2026-11-19. `lua/ui/templates_factory.lua` reads `build_templates_factory` and stores `{name, icon, templateData = {{id, count}, ...}}`; `lua/keymap/hotbuild.lua` (`buildActionFactoryTemplate`, `availableTemplate`) queues entries with `IssueBlueprintCommand('UNITCOMMAND_BuildFactory', id, count)` and allows a higher entry after a preceding factory upgrade. `lua/ui/game/construction.lua` builds the same list for the construction panel.
@@ -116,7 +126,7 @@ A multifunction binding assigns one action to each selected context type. Create
 
 Assign a preset and a multifunction binding in separate slots for the desired key on the **Keyboard** tab. Editors show keys as read-only; historical references in the data are preserved.
 
-The catalog offers selection actions, orders, and toggles compatible with the chosen context. The **Under cursor** context contains three upgrade actions. When migration is unambiguous, the previous row moves there; ambiguous rows and additional fields are preserved for manual correction. An embedded chain blocks its resulting context, and a chain-occupied context prevents assigning a new chain. Saved conflicts remain. **Stop firing** is offered for factories; old assignments in other contexts remain marked obsolete. **Add next unit to cargo** marks an already loaded unit for later selective unloading but does not unload it. Order availability depends on selected units and game state.
+The catalog offers selection actions, orders, and toggles compatible with the chosen context. The **Under cursor** context contains three upgrade actions. When migration is unambiguous, the previous row moves there; ambiguous rows and additional fields are preserved for manual correction. An embedded chain blocks its resulting context, and a chain-occupied context prevents assigning a new chain. Saved conflicts remain. **Stop firing** is offered for factories; old assignments in other contexts remain marked obsolete. **Mark next unit for drop-off** marks an already loaded unit for a later selective drop-off. Order availability depends on selected units and game state.
 
 For an assigned **Under cursor** context, Claret first checks for a suitable owned structure under the pointer. Ordinary mixed selections execute one composite command only when every represented context resolves to that command. Different assignments or a combination of assigned and unassigned contexts consume the press. An entirely army selection with no army assignments can still use the legacy **Other** fallback. Mobile missile launchers belong to land forces, and missile cruisers belong to naval forces. The launcher contexts use the tactical platform and nuclear launcher categories. The selected action receives the whole selection; its availability is checked before execution. Composite profiles still read legacy repeat data for compatibility, but only keyboard action assignments can trigger a second action. Sequential selectors continue normally. Toggle all unit abilities is offered for every selected-unit context and in the keyboard picker. It uses the nine native FAF script toggles. Legacy individual toggle assignments still execute.
 
@@ -128,7 +138,7 @@ In the set list, the × button opens a confirmation showing assigned keys; after
 
 **Upgrade selected extractors** issues each eligible owned extractor's next upgrade in place. **Upgrade with pause** and **Upgrade extractor and select the next nearest one** are offered in **Under cursor**. Legacy empty-selection assignments move to the cursor when migration is unambiguous. Any remaining assignments of select-next in the empty-selection context are retired.
 
-**Load into transports** dispatches FAF's load hotkey when the selection contains a transport and mobile non-air cargo, including engineers and commanders. FAF 3841 groups cargo by T1–T3, which leaves stock ACUs outside automatic loading. Claret transport selectors temporarily suspend ASE v3 filters for their selection changes, restoring the prior filter state afterwards.
+**Load into transports** is available on the keyboard page and in the multifunction **Transport** context. A Transport row can load a mixed selection with unassigned cargo contexts. A different assigned action still blocks a conflicting selection. The action dispatches FAF's load hotkey when the selection contains a transport and mobile non-air cargo, including engineers and commanders. FAF 3841 groups cargo by T1–T3, which leaves stock ACUs outside automatic loading. Claret transport selectors temporarily suspend ASE v3 filters for their selection changes, restoring the prior filter state afterwards.
 
 ### Check in a new match
 

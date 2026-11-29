@@ -144,11 +144,61 @@ local function CurrentSelectionIs(expected)
     return true
 end
 
+-- The native function only acts on rollover.userUnit, never on an entity-ID
+-- fallback. Keep the claimed target stable across all checks in one key press.
+local function NativeCursorTarget(context)
+    if type(context)~='table' or context.isReplay or type(context.focusArmy)~='number'
+        or context.focusArmy<1 or context.focusArmy~=GetFocusArmy()
+        or not CurrentSelectionIs(context.selection or {}) or not MouseWorldPosition() then return nil end
+    local info=GetRolloverInfo()
+    local unit=info and info.userUnit
+    if not LiveOwned(unit,context.focusArmy) or not unit:IsInCategory('STRUCTURE') then return nil end
+    return unit
+end
+
+-- true/false are definitive native results; nil means the helper is not usable.
+local function NativeUpgradeAvailable(unit)
+    local imported,module=pcall(import,'/lua/ui/game/hotkeys/upgrade-structure.lua')
+    local helper=imported and type(module)=='table' and rawget(module,'GetUpgradesOfUnit')
+    if type(helper)~='function' then return nil end
+    local ok,list=pcall(helper,unit)
+    if not ok or type(list)~='table' then return nil end
+    local count=table.getn(list)
+    if count>128 then return nil end
+    for key in pairs(list) do
+        if type(key)~='number' or key<1 or key>count or key~=math.floor(key) then return nil end
+    end
+    for index=1,count do
+        if type(list[index])~='string' or list[index]=='' then return nil end
+    end
+    return count>0
+end
+
+local function CanUpgradeNativeCursor(context)
+    local unit=NativeCursorTarget(context)
+    if not unit then return false end
+    local claim=rawget(context,'claretCursorUpgradeClaim')
+    if claim and claim.unit~=unit then return false end
+    local native=NativeUpgradeAvailable(unit)
+    if native==nil then
+        -- Once native eligibility has claimed a press, never fall back to a
+        -- different check after an error or malformed result.
+        if claim and claim.native then return false end
+        if not UpgradeId(unit) then return false end
+    elseif not native then
+        return false
+    end
+    if not claim then context.claretCursorUpgradeClaim={unit=unit,native=native~=nil} end
+    return true
+end
+
 function Available(action, context)
     if type(context) ~= 'table' or context.isReplay or type(context.focusArmy) ~= 'number'
         or context.focusArmy < 1 or context.focusArmy ~= GetFocusArmy() then return false end
     local selection = context.selection or {}
-    if action == 'upgrade_structure_under_cursor' or action == 'upgrade_structure_pause' then
+    if action == 'upgrade_structure_under_cursor' then
+        return CanUpgradeNativeCursor(context)
+    elseif action == 'upgrade_structure_pause' then
         return CanUpgradeUnderCursor(context)
     elseif action == 'upgrade_mex' then
         if not CurrentSelectionIs(selection) then return false end
@@ -162,7 +212,7 @@ function Available(action, context)
             local unit = RolloverUnit(context.focusArmy)
             return unit ~= nil and unit:IsInCategory('MASSEXTRACTION') and UpgradeableMex(unit) ~= nil
         end
-        if context.absolute then
+        if context.absolute and not context.isRepeat then
             local mouse=MouseWorldPosition()
             return mouse ~= nil and FindNearestMex(mouse,context.focusArmy) ~= nil
         end
@@ -185,7 +235,16 @@ function CanUpgradeUnderCursor(context)
         and RolloverUnit(context.focusArmy) ~= nil
 end
 
-local function UpgradeRollover(context, pause)
+local function UpgradeRollover(context, pause, nativeCursor)
+    if nativeCursor then
+        if not CanUpgradeNativeCursor(context) then return false end
+        local claim=context.claretCursorUpgradeClaim
+        local upgrade=import('/lua/ui/game/hotkeys/upgrade-structure.lua')
+        local execute=rawget(upgrade,'UpgradeStructure')
+        if type(execute)~='function' or not claim or NativeCursorTarget(context)~=claim.unit then return false end
+        local ok,err=pcall(execute,false)
+        return ok,err
+    end
     if not CanUpgradeUnderCursor(context) then return false end
     local unit = RolloverUnit(context.focusArmy)
     if not unit or not CurrentSelectionIs(context.selection or {}) or not LiveOwned(unit, context.focusArmy) then
@@ -200,7 +259,7 @@ end
 function Execute(action, context)
     if not Available(action, context) then return false end
     if action == 'upgrade_structure_under_cursor' then
-        return UpgradeRollover(context, false)
+        return UpgradeRollover(context, false, true)
     elseif action == 'upgrade_structure_pause' then
         return UpgradeRollover(context, true)
     elseif action == 'upgrade_mex' then
@@ -217,12 +276,12 @@ function Execute(action, context)
         return issued
     elseif action == 'upgrade_mex_select_next' then
         if context.resolvedContext ~= 'cursor' then
-            local selection = context.absolute and {} or (context.selection or {})
-            if table.getn(selection) == 0 then
-                if not context.absolute and table.getn(GetSelectedUnits() or {}) ~= 0 then return false end
+            local selection = context.selection or {}
+            if (context.absolute and not context.isRepeat) or table.getn(selection) == 0 then
+                if not CurrentSelectionIs(selection) then return false end
                 local mouse = MouseWorldPosition()
                 local mex = mouse and FindNearestMex(mouse, context.focusArmy)
-                if not mex or table.getn(GetSelectedUnits() or {}) ~= 0 or not LiveOwned(mex, context.focusArmy) then
+                if not mex or not CurrentSelectionIs(selection) or not LiveOwned(mex, context.focusArmy) then
                     return false
                 end
                 SelectUnits({mex})

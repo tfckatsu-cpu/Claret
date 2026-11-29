@@ -73,11 +73,13 @@ local function Parse(value,base)
         templateData=data,firstBlueprint=first,signature=serialized,search=Fold(name..' '..SearchText('hotbuild.templates.s004'))}
 end
 
-function Create(base,source,unitGroups)
+function Create(base,source,unitGroups,strictEquivalents,allowConversions)
     local records,byId={},{}
     local families={}
     local equivalents
-    if unitGroups then
+    if strictEquivalents then
+        equivalents=strictEquivalents
+    elseif unitGroups then
         equivalents=import('/mods/ClaretHotbuild/modules/Equivalents.lua').Create(base,unitGroups)
     end
     local result={}
@@ -105,7 +107,7 @@ function Create(base,source,unitGroups)
             if record then
                 Add(record)
                 local family={record.id}
-                if equivalents then
+                if equivalents and (not allowConversions or allowConversions()) then
                     for _,faction in ipairs({'UEF','AEON','CYBRAN','SERAPHIM'}) do
                         if faction~=record.faction then
                             local data={record.templateData[1],record.templateData[2]}

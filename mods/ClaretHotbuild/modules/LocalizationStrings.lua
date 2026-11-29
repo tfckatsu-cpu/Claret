@@ -62,6 +62,7 @@ Strings = {
         ["hotbuild.action.select_engineers_t2.label"] = "Add T2 engineers one by one",
         ["hotbuild.action.select_engineers_t3.label"] = "Add T3 engineers one by one",
         ["hotbuild.action.select_engineers_all.label"] = "Add engineers of all tiers one by one",
+        ["hotbuild.action.select_idle_engineers_all.label"] = "Add idle engineers of all tiers one by one",
         ["hotbuild.action.select_t3_artillery.label"] = "Mobile T3 artillery on screen",
         ["hotbuild.action.select_t3_shields.label"] = "Mobile shields on screen",
         ["hotbuild.action.select_t3_stealth.label"] = "Mobile stealth generators on screen",
@@ -77,7 +78,7 @@ Strings = {
         ["hotbuild.action.cycle_idle_factories.label"] = "Cycle idle factories",
         ["hotbuild.action.patrol.label"] = "Patrol",
         ["hotbuild.action.mode.label"] = "Fire mode",
-        ["hotbuild.action.set_target_priority.label"] = "Target priority",
+        ["hotbuild.action.set_target_priority.label"] = "Prioritize the unit type under cursor",
         ["hotbuild.action.set_default_target_priority.label"] = "Reset target priority",
         ["hotbuild.action.spreadattack.label"] = "Distribute orders",
         ["hotbuild.action.copy_orders.label"] = "Copy orders",
@@ -110,7 +111,7 @@ Strings = {
         ["hotbuild.action.build_templates.label"] = "FAF: Build template",
         ["hotbuild.action.build_templates.description"] = "Calls the native FAF Templates action for the selected builder.",
         ["hotbuild.action.upgrade_structure.label"] = "FAF: Upgrade structure under cursor",
-        ["hotbuild.action.upgrade_structure_pause.label"] = "Upgrade with pause",
+        ["hotbuild.action.upgrade_structure_pause.label"] = "Upgrade building under cursor and pause",
         ["hotbuild.action.create_template_factory.label"] = "Create queue template from this factory",
         ["hotbuild.action.fire_beetle_detonate.label"] = "Detonate Fire Beetle",
         ["hotbuild.action.pause_unit_all.label"] = "Pause entire selection",
@@ -230,6 +231,7 @@ Strings = {
         ["hotbuild.action.select_engineers_t2.label"] = "Последовательно добавить инженеров T2",
         ["hotbuild.action.select_engineers_t3.label"] = "Последовательно добавить инженеров T3",
         ["hotbuild.action.select_engineers_all.label"] = "Последовательно добавить инженеров всех уровней",
+        ["hotbuild.action.select_idle_engineers_all.label"] = "Последовательно добавить свободных инженеров всех уровней",
         ["hotbuild.action.select_t3_artillery.label"] = "Мобильная T3 артиллерия на экране",
         ["hotbuild.action.select_t3_shields.label"] = "Мобильные щиты на экране",
         ["hotbuild.action.select_t3_stealth.label"] = "Мобильные стелс-генераторы на экране",
@@ -245,7 +247,7 @@ Strings = {
         ["hotbuild.action.cycle_idle_factories.label"] = "Перебор простаивающих заводов",
         ["hotbuild.action.patrol.label"] = "Патруль",
         ["hotbuild.action.mode.label"] = "Режим огня",
-        ["hotbuild.action.set_target_priority.label"] = "Приоритет целей",
+        ["hotbuild.action.set_target_priority.label"] = "Приоритет цели по типу юнита под курсором",
         ["hotbuild.action.set_default_target_priority.label"] = "Сбросить приоритет целей",
         ["hotbuild.action.spreadattack.label"] = "Распределить приказы [Distribute orders]",
         ["hotbuild.action.copy_orders.label"] = "Скопировать приказы",
@@ -277,8 +279,8 @@ Strings = {
         ["hotbuild.action.filter_highest_engineer_and_assist.label"] = "Оставить старших, остальные помогают",
         ["hotbuild.action.build_templates.label"] = "FAF: строительные шаблоны",
         ["hotbuild.action.build_templates.description"] = "Вызывает штатное действие FAF Templates для выбранного строителя.",
-        ["hotbuild.action.upgrade_structure.label"] = "FAF: улучшить структуру под курсором",
-        ["hotbuild.action.upgrade_structure_pause.label"] = "Улучшение с паузой",
+        ["hotbuild.action.upgrade_structure.label"] = "FAF: улучшить здание под курсором",
+        ["hotbuild.action.upgrade_structure_pause.label"] = "Улучшить здание под курсором и поставить на паузу",
         ["hotbuild.action.create_template_factory.label"] = "Шаблон очереди с этого завода",
         ["hotbuild.action.fire_beetle_detonate.label"] = "Взорвать Fire Beetle",
         ["hotbuild.action.pause_unit_all.label"] = "Пауза всего выделения",
@@ -290,7 +292,7 @@ Strings = {
         ["hotbuild.action.toggle_all.label"] = "Переключить все функции",
         ["hotbuild.action.cycle_mex_screen.label"] = "Следующий добытчик на экране",
         ["hotbuild.action.cycle_mex_map.label"] = "Следующий добытчик на карте",
-        ["hotbuild.action.upgrade_structure_under_cursor.label"] = "Улучшить структуру под курсором",
+        ["hotbuild.action.upgrade_structure_under_cursor.label"] = "Улучшить здание под курсором",
         ["hotbuild.action.upgrade_mex_select_next.label"] = "Улучшить добытчик и выбрать ближайший следующий",
         ["hotbuild.action.upgrade_mex.label"] = "Улучшить выбранные добытчики",
         ["hotbuild.action.overcharge.label"] = "Overcharge",
@@ -317,7 +319,7 @@ Strings = {
         ["hotbuild.action.claret_strategic_rings_create.description"] = "Нарисовать доступные радиусы объекта под курсором.",
         ["hotbuild.action.claret_strategic_rings_vision.label"] = "Создать кольцо обзора",
         ["hotbuild.action.claret_strategic_rings_vision.description"] = "Нарисовать радиус обзора здания под курсором.",
-        ["hotbuild.action.attack.label"] = "Атака по площади",
+        ["hotbuild.action.attack.label"] = "Атаковать цель",
         ["hotbuild.action.attack_move.label"] = "Атака с движением",
         ["hotbuild.action.smart_missile.label"] = "Запуск ракеты",
         ["hotbuild.action.nuke.label"] = "Запуск стратегической ракеты",
@@ -442,6 +444,8 @@ Strings.en['hotbuild.keyboard.group.communication'] = 'Communication'
 Strings.ru['hotbuild.keyboard.group.communication'] = 'Коммуникация'
 Strings.en['hotbuild.action.ping_marker.label'] = 'Text marker'
 Strings.ru['hotbuild.action.ping_marker.label'] = 'Текстовая метка'
+Strings.en['hotbuild.action.ping_object_marker.label'] = 'Static marker for unit under cursor'
+Strings.ru['hotbuild.action.ping_object_marker.label'] = 'Статическая метка объекта под курсором'
 Strings.en['hotbuild.action.ping_alert.label'] = 'Alert ping'
 Strings.ru['hotbuild.action.ping_alert.label'] = 'Пинг тревоги'
 Strings.en['hotbuild.action.ping_move.label'] = 'Move ping'
@@ -531,6 +535,16 @@ Strings.en['hotbuild.context_editor.selection_override_hint'] = 'Run the selecto
 Strings.ru['hotbuild.context_editor.selection_override_hint'] = 'Запускает выбор юнитов из строки «Ничего не выделено», если выделены юниты другого типа. Если нужные юниты уже выделены, используется их контекст.'
 Strings.en['hotbuild.context_model.selection_override_type'] = 'The selection override setting must be a boolean.'
 Strings.ru['hotbuild.context_model.selection_override_type'] = 'Некорректное значение настройки сброса выделения.'
+Strings.en['hotbuild.context_editor.keep_builders'] = 'Exception: Builders'
+Strings.ru['hotbuild.context_editor.keep_builders'] = 'Исключение: строители'
+Strings.en['hotbuild.context_editor.keep_builders_hint'] = 'Keep the current selection if it includes an ACU, SACU, or engineer.'
+Strings.ru['hotbuild.context_editor.keep_builders_hint'] = 'Сохраняет выделение, если в нём есть БМК, ПБМК или инженер.'
+Strings.en['hotbuild.context_editor.keep_builders_disabled'] = 'Turn on Override selection to use the exception.'
+Strings.ru['hotbuild.context_editor.keep_builders_disabled'] = 'Включите «Сбрасывать выделение», чтобы настроить исключение.'
+Strings.en['hotbuild.context_editor.actions_heading'] = 'Actions'
+Strings.ru['hotbuild.context_editor.actions_heading'] = 'Действия'
+Strings.en['hotbuild.context_model.keep_builders_type'] = 'The Builders exception must be a boolean.'
+Strings.ru['hotbuild.context_model.keep_builders_type'] = 'Некорректное значение исключения для строителей.'
 Strings.en['hotbuild.context_editor.s140'] = 'New Set'; Strings.ru['hotbuild.context_editor.s140'] = 'New Set'
 Strings.en['hotbuild.context_editor.s034'] = 'Create a set first.'; Strings.ru['hotbuild.context_editor.s034'] = 'Сначала создайте набор.'
 Strings.en['hotbuild.context_editor.s035'] = 'There are no changes to save.'; Strings.ru['hotbuild.context_editor.s035'] = 'Изменений для сохранения нет.'
@@ -593,13 +607,13 @@ Strings.en['hotbuild.context_editor.s091'] = 'Actions: '; Strings.ru['hotbuild.c
 Strings.en['hotbuild.context_editor.s092'] = ' · use the mouse wheel to scroll the list'; Strings.ru['hotbuild.context_editor.s092'] = ' · колесо мыши прокручивает список'
 Strings.en['hotbuild.context_editor.s093'] = 'Obsolete rows · select one to replace or remove'; Strings.ru['hotbuild.context_editor.s093'] = 'Устаревшие строки · выберите для замены или удаления'
 Strings.en['hotbuild.context_editor.s094'] = ' · shared action for three types'; Strings.ru['hotbuild.context_editor.s094'] = ' · общее действие для трёх типов'
-Strings.en['hotbuild.context_editor.s095'] = 'Select a context above to see its actions.'; Strings.ru['hotbuild.context_editor.s095'] = 'Выберите контекст выше, чтобы увидеть действия.'
+Strings.en['hotbuild.context_editor.s095'] = 'Select a context on the left to see its actions.'; Strings.ru['hotbuild.context_editor.s095'] = 'Выберите контекст слева, чтобы увидеть действия.'
 Strings.en['hotbuild.context_editor.s096'] = 'Choose a compatible action for quick repeat.'; Strings.ru['hotbuild.context_editor.s096'] = 'Выберите совместимое действие для быстрого повтора.'
 Strings.en['hotbuild.context_editor.s097'] = 'Assign a primary action first.'; Strings.ru['hotbuild.context_editor.s097'] = 'Сначала назначьте основное действие.'
 Strings.en['hotbuild.context_editor.s098'] = 'Choose a selection fallback action.'; Strings.ru['hotbuild.context_editor.s098'] = 'Выберите резервное действие выделения.'
 Strings.en['hotbuild.context_editor.s099'] = 'Fallback is only available for custom selection actions.'; Strings.ru['hotbuild.context_editor.s099'] = 'Fallback доступен только для собственного действия выбора.'
 Strings.en['hotbuild.context_editor.s100'] = 'No compatible actions for this context.'; Strings.ru['hotbuild.context_editor.s100'] = 'Для этого контекста нет совместимых действий.'
-Strings.en['hotbuild.context_editor.s101'] = 'Select a selection type above.'; Strings.ru['hotbuild.context_editor.s101'] = 'Выберите тип выделения выше.'
+Strings.en['hotbuild.context_editor.s101'] = 'Select a context on the left.'; Strings.ru['hotbuild.context_editor.s101'] = 'Выберите контекст слева.'
 Strings.en['hotbuild.context_editor.s102'] = 'No actions for this context.'; Strings.ru['hotbuild.context_editor.s102'] = 'Для этого контекста нет действий.'
 Strings.en['hotbuild.context_editor.s103'] = 'Create or select a set.'; Strings.ru['hotbuild.context_editor.s103'] = 'Создайте или выберите набор.'
 Strings.en['hotbuild.context_editor.s104'] = 'Set a custom primary action first.'; Strings.ru['hotbuild.context_editor.s104'] = 'Сначала задайте собственное основное действие.'

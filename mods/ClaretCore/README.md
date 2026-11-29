@@ -2,7 +2,7 @@
 
 **Settings size** offers 100%, 125%, and 150% in the Core section. The default 125% keeps the original size. The saved size applies when the settings menu next opens and is capped to fit the screen.
 
-Shared foundation for Claret, UID `claret-core-001`. Requires ReUI. Core works on its own and does not depend on Claret Hotbuild.
+Shared foundation for Claret, UID `claret-core-002`. Requires ReUI. Core works on its own and does not depend on Claret Hotbuild.
 
 Claret UI exposes the minimap options under F10 → Claret → UI → Minimap. Manual minimap visibility remains under FAF control; automatic hiding does not save over that preference. The user confirmed the features and manual closing in game on 2026-11-20; compatibility with other minimap mods was not specified.
 
@@ -19,6 +19,109 @@ The Claret interface follows the game language by default. To override it, choos
 No shipped session imports or registers them, so they never load in game (`import` is lazy). Wiring them — including an explicit ownership decision against `ReUI.Construction` — is outside the current scope and is a separate future step. Do not delete them as dead code.
 
 ## Connecting other mods
+
+### Public menu API v1
+
+Check `ReUI.ClaretCore.HasCapability('module_registry_v1')` before using
+`ReUI.ClaretCore.APIv1`. `GetAPIVersion()` and `APIv1.Version` return `1`.
+The API is session-owned and registration creates no controls. A successful
+module registration means that the mod is present in this session; it does not
+mean that all of its individually switchable features are enabled.
+
+`APIv1.RegisterModule(definition)` accepts a stable nonempty `id`, fallback
+`title`, optional `titleKey`, and the existing settings-section fields
+(`toggles`, `selectors`, `actions`, `inline`, and `onMenuClosed`). It returns
+`true` or `false, message`. Duplicate IDs, `claret.*` IDs (case-insensitive),
+and the reserved `core` ID are rejected. `priority`, `rank`, and `order` are
+not accepted; Core alone controls the order. Only registered modules appear.
+Official modules are ordered Hotbuild, UI, QoL, Cinema, Hardcore; a divider
+separates extensions, ordered by their localized title using Core's case-folding
+and Lua string ordering, with the stable ID breaking ties. Language changes can
+therefore change the extension order. The selected module is remembered by ID
+for the match. Late registration updates the launcher without remounting the
+current page.
+
+The legacy `RegisterSettingsSection` call is retained. Legacy IDs, including
+`hotbuild`, `ui`, and `cinema`, live in the extension group and cannot occupy
+the corresponding `claret.*` ID; old official mod builds therefore keep their
+pages but not their official launcher position. Updated official builds use an
+internal integration path and fall back to the legacy API with older Core.
+Lua mods share the same process and imports: this boundary prevents accidental
+use of reserved IDs through the public API, not deliberate hostile code from
+importing or changing internal modules. It is not a security sandbox.
+
+`APIv1.Localization.Register(namespace, {en = {...}, ru = {...}})` registers
+relative keys in a private v1 dictionary and returns `true` or `false, message`.
+The lowercase namespace is unique per session and must start with a letter;
+letters, digits, `_`, and `-` are allowed. Official namespaces are reserved.
+`Text('namespace.key')` returns a string in the current language, falls back
+to English, or returns `nil` if absent. Dictionaries are copied and validated
+before registration; the legacy shared dictionary cannot overwrite v1 strings.
+Register strings before the module or before showing its page. A subsequent
+registration also refreshes launcher labels. `GetLanguage`, `Subscribe(owner,
+callback)`, and `Unsubscribe(owner)` provide language notifications; release
+subscriptions when their owner is destroyed.
+
+`APIv1.GetModuleState(id)` returns a fresh `{id, title, group}` snapshot or
+`nil`; `ListModules()` returns snapshots in launcher order. `SubscribeModules`
+and `UnsubscribeModules` use `(owner, callback)` and `owner`, respectively.
+Callbacks run when registrations change and must be fast; failures are
+isolated. `GetTheme()` returns copies of `Colors`, `Metrics`, and `Fonts`.
+Use `RegisterFeature`, `GetFeatureState`, `RegisterSettingsSection`,
+`IsMenuOpen`, and `IsKeyCaptureActive` to reuse the existing Core contracts.
+`HasCapability(name)` reports `module_registry_v1`, `settings_sections`,
+`features`, `localization_v1`, `theme_tokens`, and `module_events`.
+The v1 feature-registration path reserves `claret.*`, `hotbuild`, `claretui`,
+and `probe`. Legacy feature calls with the historical short IDs still work;
+updated official features use separate Core-owned IDs, so an earlier legacy
+registration cannot block them. `GetFeatureState('hotbuild')` and
+`GetFeatureState('claretui')` resolve an exact legacy registration first and
+fall back to the updated official feature. Use the canonical official ID to
+query that feature unambiguously.
+
+Minimal module (inside a separate ReUI mod's `Main`):
+
+```lua
+local core = ReUI.ClaretCore
+if not rawget(core, 'HasCapability') or not core.HasCapability('module_registry_v1') then return end
+local api = core.APIv1
+local ok = api.Localization.Register('my_example', {
+    en = {title = 'My example', hello = 'Hello!'},
+    ru = {title = 'Мой пример', hello = 'Привет!'},
+})
+if not ok then return end
+ok = api.RegisterModule {
+    id = 'my.example',
+    title = 'My example',
+    titleKey = 'my_example.title',
+    inline = function(parent, layout)
+        local Group = import('/lua/maui/group.lua').Group
+        local UI = import('/lua/ui/uiutil.lua')
+        local pixel = import('/lua/maui/layouthelpers.lua').GetPixelScaleFactor()
+        local theme = api.GetTheme()
+        local page = Group(parent)
+        page.Depth:Set(function() return parent.Depth()+1 end)
+        local L = ReUI.UI.FloorLayouter(layout.scale)
+        L(page):Fill(parent)
+        local text = UI.CreateText(page, api.Localization.Text('my_example.hello'),
+            theme.Metrics.text * layout.scale / pixel, theme.Fonts.body)
+        text.Depth:Set(function() return page.Depth()+1 end)
+        text:SetColor(theme.Colors.text)
+        L(text):AtLeftTopIn(page, 0, 0)
+        page.OnLanguageChanged = function() text:SetText(api.Localization.Text('my_example.hello')) end
+        return page
+    end,
+}
+if not ok then WARN('[My example] Module registration failed') end
+```
+
+A complete test mod, including its `mod_info.lua` and ReUI dependency, is in
+the project at `Tests/fixtures/ClaretExampleExtension/`. Copy that folder to a
+FAF mods directory only for testing; it is not part of Core. Page creation,
+close callbacks, and cleanup are protected at component boundaries. An editor
+with a draft should provide `CanLeave(intent, continuation)` as documented
+below. If `CanLeave` throws, Core logs the error and refuses the transition
+rather than silently discarding the draft.
 
 A separate mod declares a `ReUI.Require` dependency on `ClaretCore >= 0.10.0` and registers a feature with `ReUI.ClaretCore.RegisterFeature(id, start, option)`.
 
@@ -39,7 +142,17 @@ The editor, catalog, bindings, their profile, keyboard hooks, and actions are in
 
 Claret has its own entry in the in-game menu; its tabs have been removed from ReUI Options. The ReUI library dependency remains. Toggles apply and save immediately through the existing `OptionValue` objects, with no change to settings paths. The embedded Hotbuild editor occupies the Hotbuild section of the shared Claret menu; its draft is protected when changing sections or closing the menu. Closing the menu removes subscriptions and the Escape handler.
 
-`ReUI.ClaretCore.RegisterSettingsSection(definition)` registers a section for a separate mod. Fields: a unique `id`, `title`, a short single-line `description`, `toggles = {{label, description, option}}`, `actions = {{label, open(parent)}}`, and/or `inline(parent, layout)`. `inline` creates the section content inside the shared window and returns a control with an optional `CanLeave(intent, continuation)` method. Before closing or changing sections, Core calls this method. It can return `true` to allow the transition immediately, or call `continuation(true)` after confirmation; `continuation(false)` cancels the operation. When opening a confirmation, the method can return `nil` to defer the decision. `intent` is the string `close` or `section`. Use `layout.scale` for geometry. The launcher and the separate settings panel use default dimensions from `Theme.Metrics` and share a scale that fits the screen. Inline-only pages can call `layout.setSize(width, height)` with logical content dimensions after the host is shown. Ordinary long settings lists are virtualized; embedded editors handle their own scrolling. In a mixed section, simple rows are virtualized while the embedded editor remains fully visible and stays in place when scrolling. For child windows registered through `actions`, `open(parent)` returns a window with `RequestClose()` and `OnDestroy`, owned by the passed `parent`. The section list on the left scrolls when there are more than six sections. Registration does not create UI; duplicate IDs and registration after the session ends are rejected. A new section appears the next time the menu is opened.
+`ReUI.ClaretCore.RegisterSettingsSection(definition)` registers a section for a separate mod. Fields: a unique `id`, `title`, a short single-line `description`, `toggles = {{label, description, option}}`, `actions = {{label, open(parent)}}`, and/or `inline(parent, layout)`. `inline` creates the section content inside the shared window and returns a control with an optional `CanLeave(intent, continuation)` method. Before closing or changing sections, Core calls this method. It can return `true` to allow the transition immediately, or call `continuation(true)` after confirmation; `continuation(false)` cancels the operation. When opening a confirmation, the method can return `nil` to defer the decision. `intent` is the string `close` or `section`. Use `layout.scale` for geometry. The launcher and the separate settings panel use default dimensions from `Theme.Metrics` and share a scale that fits the screen. Inline-only pages can call `layout.setSize(width, height)` with logical content dimensions after the host is shown. Ordinary long settings lists are virtualized; embedded editors handle their own scrolling. In a mixed section, simple rows are virtualized while the embedded editor remains fully visible and stays in place when scrolling. For child windows registered through `actions`, `open(parent)` returns a window with `RequestClose()` and `OnDestroy`, owned by the passed `parent`. The section list on the left scrolls when there are more than six sections. Registration does not create UI; duplicate IDs and registration after the session ends are rejected. New registrations update an open launcher.
+
+When a shell close or section change encounters an action window, Core invokes
+its `RequestClose()` first. If the child closes synchronously and the call
+returns successfully, the requested transition continues. If it needs an
+asynchronous confirmation, the shell stays open; after the child closes, the
+user repeats the desired transition. Core does not replay stale requests. An
+absent or failing `RequestClose()` cannot force a live window closed. During
+forced session teardown, the window is destroyed before the shell removes its
+Escape handler. Components must release their own Escape handlers in
+`OnDestroy`; a throwing third-party cleanup cannot guarantee stack integrity.
 
 Test the editor under F10 → Claret → Hotbuild. Hotbuild is always active; a previously saved disabled value is ignored. Change a binding without saving and check draft protection on Escape/close, return to Claret, and reopen the editor. Check scaling, layers, mouse capture, the absence of Claret sections in ReUI Options, and Core running without Hotbuild installed. The user performs in-game checks in a new match.
 

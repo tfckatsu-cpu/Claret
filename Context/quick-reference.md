@@ -37,7 +37,7 @@ Local versions as of 2026-11-21: Claret Core 0.10.41 (mod 60, build 20261121-73)
 - UI work: read `ui-rules.md` and `ui-style.md`. Menu: `menu-rules.md`. Hotbuild: `hotbuild-rules.md`.
 - LuaPlus: no `#`, no `continue`, no `goto`, `table.getn`, `import`; ≤32 upvalues per function; module tables are strict.
 - Tests: `node Tests/check-core.cjs --quiet` — auto-discovery and static checks. Green is required before a task is done.
-- Version identity: `Version` in `Main.lua` = `ReUI` in `mod_info.lua` = README heading; `BuildStamp` = newest CHANGELOG build.
+- Version identity: `Version` in `Main.lua` = `ReUI` in `mod_info.lua` = README heading. Use `BuildStamp` to identify builds where present; keep release notes in commits and PRs.
 - After in-game confirmation: sync only the changed paths with `Tools/Sync-ClaretMods.ps1`, review the diff, commit separately, push to `dev`.
 
 ## Reference material

@@ -63,6 +63,7 @@ Checklist distilled from real Claret bugs. Read together with `ui-style.md` (vis
 - No `error()` inside UI callbacks: a thrown handler leaves half-applied state. Return `false, message` and show it.
 - `pcall` only at boundaries (engine calls, profile access). Do not wrap per-frame or per-item work.
 - No background polling: react to events; refresh on open, selection change or key press.
+- InfoShare has a user-approved, finite exception for template-built work: selecting owned builders arms a 60-game-second watch, with at most 128 watched builders and eight checks per existing sample. It does not alter selection or orders and does no watch checks while game time is stopped. Builders beyond the limit and work started after the watch expires may be missed. This is not a general permission for background polling.
 - Cache per press, not per frame; avoid allocations in `OnFrame` and in key dispatch.
 
 ## LuaPlus dialect

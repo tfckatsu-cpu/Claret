@@ -1,5 +1,5 @@
 Version = '0.10.41'
-local BuildStamp = '20261121-73'
+local BuildStamp = '20261128-78'
 LOG('[Claret][build] core='..Version..' stamp='..BuildStamp)
 
 ReUI.Require {
@@ -72,10 +72,14 @@ function Main(isReplay)
     end)
     local menu
     local uiReady = false
+    local publicLocalization = import('/mods/ClaretCore/modules/PublicLocalization.lua').Create(Localization, function()
+        if menu then menu:RefreshModules() end
+    end)
     local menuKey = import('/mods/ClaretCore/modules/MenuKey.lua').Create(function()
         if uiReady then menu:Toggle() end
     end)
-    menu = import('/mods/ClaretCore/modules/Menu.lua').Create(menuKey, options.menuScale)
+    menu = import('/mods/ClaretCore/modules/Menu.lua').Create(menuKey, options.menuScale, publicLocalization)
+    local officialModules = import('/mods/ClaretCore/modules/OfficialModules.lua')
     local coreToggles = {
         {labelKey = 'core.setting.welcome', option = options.welcomeDismissed, centerLabel = true},
     }
@@ -140,26 +144,64 @@ function Main(isReplay)
         refresh(GetSelection())
     end
 
-    local function RegisterFeature(id, start, option)
+    local function RegisterFeatureInternal(id, start, option)
         if disposed then return false, 'Claret session is disposed' end
         if type(id) ~= 'string' or id == '' or type(start) ~= 'function' or not option then
             return false, 'Feature ID, start function and enabled option required'
         end
         if registered[id] then return false, 'Feature already registered: ' .. id end
+        local valid, validOption = pcall(function()
+            return type(option.Get)=='function' and option.OnChanged
+                and type(option.OnChanged.Add)=='function' and type(option.OnChanged.Remove)=='function'
+        end)
+        if not valid or not validOption then return false, 'Invalid feature option' end
         registered[id] = true
         if registry then
-            registry:Register(id, start)
-            registry:BindOption(id, option)
+            local ok, err = pcall(function()
+                registry:Register(id, start)
+                registry:BindOption(id, option)
+            end)
+            if not ok then
+                registry:Unregister(id)
+                registered[id] = nil
+                return false, tostring(err)
+            end
         else
             table.insert(pending, { id = id, start = start, option = option })
         end
         return true
     end
+    local function RegisterFeature(id, start, option)
+        if type(id)=='string' and string.sub(string.lower(id),1,7)=='claret.' then
+            return false, 'Reserved feature ID: '..id
+        end
+        return RegisterFeatureInternal(id,start,option)
+    end
+    local function RegisterPublicFeature(id, start, option)
+        if id=='hotbuild' or id=='claretui' or id=='probe' then
+            return false, 'Reserved feature ID: '..id
+        end
+        return RegisterFeature(id,start,option)
+    end
+    local function ResolveFeatureId(id)
+        if registered[id] then return id end
+        if id=='hotbuild' and registered['claret.hotbuild'] then return 'claret.hotbuild' end
+        if id=='claretui' and registered['claret.ui'] then return 'claret.ui' end
+        return id
+    end
+    local officialBinding, bindError = officialModules.Bind(function(definition)
+        local ok, result, message = pcall(function() return menu:RegisterOfficial(definition) end)
+        if not ok then return false, tostring(result) end
+        return result, message
+    end, RegisterFeatureInternal)
+    if not officialBinding then error(logPrefix .. tostring(bindError)) end
 
     ReUI.Core.OnPostCreateUI(function()
+        local owner
+        local started, startError = pcall(function()
         local Group = import('/lua/maui/group.lua').Group
         local parent = GetFrame(0)
-        local owner = Group(parent)
+        owner = Group(parent)
         ReUI.UI.FloorLayoutFor(owner):Fill(parent)
         owner:DisableHitTest()
 
@@ -182,6 +224,8 @@ function Main(isReplay)
         owner.OnDestroy = function(self)
             disposed = true
             uiReady = false
+            officialModules.Unbind(officialBinding)
+            publicLocalization.Destroy()
             observeSelection:AddObserver(nil, 'ClaretCore')
             currentSelection = nil
             menuKey:Destroy()
@@ -200,8 +244,15 @@ function Main(isReplay)
         end
 
         for _, feature in ipairs(pending) do
-            registry:Register(feature.id, feature.start)
-            registry:BindOption(feature.id, feature.option)
+            local ok, err = pcall(function()
+                registry:Register(feature.id, feature.start)
+                registry:BindOption(feature.id, feature.option)
+            end)
+            if not ok then
+                registry:Unregister(feature.id)
+                registered[feature.id] = nil
+                WARN(logPrefix .. 'feature registration failed: ' .. tostring(err))
+            end
         end
         pending = {}
         menuKey:Start()
@@ -214,16 +265,94 @@ function Main(isReplay)
         end)
         if not welcomeOk then WARN(logPrefix .. 'welcome window failed: ' .. tostring(welcomeError)) end
         LOG(logPrefix .. 'ready; replay=' .. tostring(isReplay))
+        end)
+        if not started then
+            disposed = true
+            uiReady = false
+            officialModules.Unbind(officialBinding)
+            publicLocalization.Destroy()
+            if owner then pcall(function() owner:Destroy() end) end
+            pcall(function() import('/lua/ui/game/gamemain.lua').ObserveSelection:AddObserver(nil, 'ClaretCore') end)
+            pcall(function() menuKey:Destroy() end)
+            pcall(function() menu:Destroy() end)
+            pcall(function() transportCargo:Destroy() end)
+            if registry then pcall(function() registry:Destroy() end); registry=nil end
+            pcall(function() options.language.OnChanged:Remove(languageChanged) end)
+            WARN(logPrefix .. 'UI initialization failed: ' .. tostring(startError))
+        end
     end)
 
+    local function RegisterModule(definition)
+        local ok, result, message = pcall(function() return menu:RegisterModule(definition) end)
+        if not ok then return false, tostring(result) end
+        return result, message
+    end
+    local function RegisterSection(definition)
+        local ok, result, message = pcall(function() return menu:Register(definition) end)
+        if not ok then return false, tostring(result) end
+        return result, message
+    end
+    local function CopyTokens(source)
+        local result = {}
+        for key, value in pairs(source) do
+            if type(value) ~= 'table' then result[key] = value end
+        end
+        return result
+    end
+    local function GetTheme()
+        local theme = import('/mods/ClaretCore/modules/Theme.lua')
+        return {Colors=CopyTokens(theme.Colors),Metrics=CopyTokens(theme.Metrics),Fonts=CopyTokens(theme.Fonts)}
+    end
+    local capabilities = {
+        module_registry_v1=true, settings_sections=true, features=true,
+        localization_v1=true, theme_tokens=true, module_events=true,
+    }
+    local function HasCapability(name)
+        return type(name)=='string' and capabilities[name]==true
+    end
+    local api = {
+        Version=1,
+        HasCapability=HasCapability,
+        RegisterModule=RegisterModule,
+        RegisterSettingsSection=RegisterSection,
+        RegisterFeature=RegisterPublicFeature,
+        GetFeatureState=function(id)
+            if not registry then return 'unavailable' end
+            local ok,state,message=pcall(function() return registry:GetState(ResolveFeatureId(id)) end)
+            if not ok then return nil,tostring(state) end
+            return state,message
+        end,
+        GetModuleState=function(id) return menu:GetModule(id) end,
+        ListModules=function() return menu:ListModules() end,
+        SubscribeModules=function(owner,callback) return menu:SubscribeModules(owner,callback) end,
+        UnsubscribeModules=function(owner) menu:UnsubscribeModules(owner) end,
+        Localization={
+            Register=function(namespace,tables)
+                local ok,result,message=pcall(function() return publicLocalization.Register(namespace,tables) end)
+                if not ok then return false,tostring(result) end
+                return result,message
+            end,
+            Text=publicLocalization.Text,
+            GetLanguage=Localization.GetLanguage,
+            Subscribe=Localization.Subscribe,
+            Unsubscribe=Localization.Unsubscribe,
+        },
+        GetTheme=GetTheme,
+        IsMenuOpen=function() return menu:IsOpen() end,
+        IsKeyCaptureActive=function() return menu:IsKeyCaptureActive() end,
+    }
     return {
         GetFeatureState = function(id)
             if not registry then return 'unavailable' end
-            return registry:GetState(id)
+            return registry:GetState(ResolveFeatureId(id))
         end,
         RegisterFeature = RegisterFeature,
         UseSelectionHud = UseSelectionHud,
-        RegisterSettingsSection = function(definition) return menu:Register(definition) end,
+        RegisterSettingsSection = RegisterSection,
+        RegisterModule = RegisterModule,
+        GetAPIVersion = function() return 1 end,
+        HasCapability = HasCapability,
+        APIv1 = api,
         Localization = Localization,
         IsMenuOpen = function() return menu:IsOpen() end,
         IsKeyCaptureActive = function() return menu:IsKeyCaptureActive() end,

@@ -1,8 +1,11 @@
--- Ctrl input behavior used by Hotbuild, isolated from the rest of the UI.
+-- QoL Ctrl input behavior, isolated from the rest of the UI.
 table.getn = function(value) return #value end
 
 local hooks = {}
 local behaviors = {}
+local startBehaviors = {}
+local runGunshipSelection
+local selectorCalls = 0
 local selected = {}
 local commandMode = false
 local commandData
@@ -15,11 +18,13 @@ local waitCount = 0
 
 local commandModule = {
     AddEndBehavior = function(callback) table.insert(behaviors, callback) end,
+    AddStartBehavior = function(callback) table.insert(startBehaviors, callback) end,
     GetCommandMode = function() return {commandMode, commandData} end,
     StartCommandMode = function(mode, data)
         table.insert(startedModes, {mode, data})
         commandMode = mode
         commandData = data
+        for _, behavior in ipairs(startBehaviors) do behavior(mode, data) end
     end,
 }
 
@@ -47,9 +52,9 @@ local environment = setmetatable({
 }, {__index=_G})
 
 local module = setmetatable({}, {__index=environment})
-assert(loadfile('../mods/ClaretHotbuild/modules/CtrlInput.lua', 't', module))()
+assert(loadfile('../mods/ClaretQoL/modules/CtrlInput.lua', 't', module))()
 
-module.Install(reui, function() return active end)
+local invalidate = module.Install(reui, function() return active end, true)
 assert(not hooks['/lua/ui/controls/worldview.lua:WorldView'], 'Ctrl input does not intercept world view clicks')
 
 local issuedHook = assert(hooks['/lua/ui/game/commandmode.lua:OnCommandIssued'])
@@ -140,4 +145,103 @@ issue({CommandType='Attack',Units={first}})
 flushScheduled()
 assert(#startedModes == before, 'non-Move commands do not arm Ctrl-Move')
 
-print('PASS: Ctrl-Move rearm guards and native world view clicks')
+commandMode=false
+issueMove({first})
+invalidate()
+flushScheduled()
+assert(#startedModes == before, 'disable and re-enable invalidates pending rearm')
+commandMode='order'
+commandData={name='RULEUCC_Move'}
+selected={first}
+issuedHook(function() end)({CommandType='Move',Units=selected})
+invalidate()
+for _, behavior in ipairs(behaviors) do behavior('order', commandData) end
+assert(#scheduled == 0, 'invalidated issued move does not schedule a rearm')
+commandMode=false
+flushScheduled()
+assert(#startedModes == before, 'disable between issue and end clears the armed move')
+
+assert(not hooks['/lua/keymap/keymapper.lua:GetKeyActions'], 'the stock FAF keymap is untouched')
+local hook = assert(hooks['/mods/ClaretHotbuild/modules/ContextActions.lua:Execute'])
+local gunships = {id='select_gunships'}
+local fighters = {id='select_fighters'}
+local keyboard = {keyboardAction=true}
+local executeSelector = hook(function(action,context,id)
+    selectorCalls = selectorCalls + 1
+    runGunshipSelection()
+    return true,id
+end)
+local function selectGunships()
+    return executeSelector(gunships,keyboard,'keyboard test')
+end
+
+local function endCurrent(cancel)
+    local mode, data = commandMode, commandData
+    if data then data.isCancel = cancel end
+    for _, behavior in ipairs(behaviors) do behavior(mode, data) end
+    commandMode, commandData = false, nil
+end
+local function prepareSelection()
+    selected = {first}
+    commandMode, commandData = 'order', {name='RULEUCC_Move'}
+    runGunshipSelection = function()
+        selected = {second}
+        endCurrent(false)
+    end
+end
+prepareSelection()
+local result, message = selectGunships()
+assert(result and message == 'keyboard test' and selectorCalls == 1 and #scheduled == 0)
+assert(commandData.name == 'RULEUCC_Move', 'selection change rearms the existing Move synchronously')
+endCurrent(false)
+assert(not commandMode and #scheduled == 0, 'explicit cancel after the selector is not undone')
+
+prepareSelection()
+runGunshipSelection = function() end
+local old = commandData
+selectGunships()
+assert(commandData == old and #scheduled == 0, 'repeat selection leaves the cursor alone')
+
+prepareSelection()
+endCurrent(false)
+selectGunships()
+assert(#scheduled == 0, 'explicit cancel outside the selector does not rearm')
+
+prepareSelection()
+heldControl = false
+selectGunships()
+assert(#scheduled == 0, 'selection without Ctrl does not rearm')
+heldControl = true
+
+prepareSelection()
+executeSelector(gunships,{},'multifunction test')
+assert(not commandMode and #scheduled == 0, 'the QoL hook leaves multifunction selection alone')
+
+prepareSelection()
+executeSelector({id='select_bombers'},keyboard,'different action')
+assert(not commandMode and #scheduled == 0, 'the QoL hook leaves other selectors alone')
+
+prepareSelection()
+result, message = executeSelector(fighters,keyboard,'fighters test')
+assert(result and message == 'fighters test' and commandMode,
+    'the QoL hook also restores Move for the standalone fighter selector')
+endCurrent(false)
+
+prepareSelection()
+local native = runGunshipSelection
+runGunshipSelection = function()
+    native()
+    commandModule.StartCommandMode('order', {name='RULEUCC_Attack'})
+    endCurrent(false)
+end
+selectGunships()
+assert(not commandMode and #scheduled == 0, 'a replacement started and ended inside the selector still wins')
+
+prepareSelection()
+selectGunships()
+local attack = {name='RULEUCC_Attack'}
+commandModule.StartCommandMode('order', attack)
+flushScheduled()
+assert(commandData == attack, 'a replacement immediately after selection wins')
+
+print('PASS: Ctrl-Move rearm guards, standalone Claret gunship selection and native world view clicks')

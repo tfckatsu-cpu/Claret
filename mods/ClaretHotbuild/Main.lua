@@ -1,10 +1,10 @@
-Version = '0.10.70'
+Version = '0.10.84'
 -- Bump for every Hotbuild code change so the loaded build is identifiable.
-local BuildStamp = '20261121-181'
+local BuildStamp = '20261129-1'
 LOG('[Claret][build] hotbuild='..Version..' stamp='..BuildStamp)
 
 ReUI.Require {
-    'ClaretCore >= 0.10.23',
+    'ClaretCore >= 0.10.41',
     'ReUI.Core >= 1.7.0',
     'ReUI.UI >= 1.0.0',
     'ReUI.Options >= 1.2.0',
@@ -32,16 +32,6 @@ function Main(isReplay)
         return service
     end
 
-    local separateCtrl=false
-    for _,mod in ipairs(rawget(_G,'__active_mods') or {}) do
-        if mod.uid=='ctrl-v02' or mod.name=='Ctrl' then separateCtrl=true; break end
-    end
-    if not isReplay and not separateCtrl then
-        import('/mods/ClaretHotbuild/modules/CtrlInput.lua').Install(ReUI,function()
-            return service and service.active and not ReUI.ClaretCore.IsKeyCaptureActive()
-        end)
-    end
-
     ReUI.Core.Hook('/lua/keymap/hotkeylabels.lua', 'getKeyTables', function(original)
         return function()
             -- Keep the stock source of truth and its ReUI setIdRelations wrapper.
@@ -57,7 +47,21 @@ function Main(isReplay)
             if not okAssignments or type(assignments) ~= 'table' then
                 return idRelations, upgradeKey, orderKeys
             end
-            local okLabels, claretRelations = pcall(BuildKeyLabels.Build, service.model, assignments)
+            local catalog, catalogTried
+            local function ResolveTemplate(id)
+                if not catalogTried then
+                    catalogTried=true
+                    if type(service.Catalog)=='function' then
+                        local ok, result=pcall(service.Catalog,service)
+                        if ok and result and type(result.RefreshTemplates)=='function' then
+                            local refreshed=pcall(result.RefreshTemplates,result)
+                            if refreshed then catalog=result end
+                        end
+                    end
+                end
+                return catalog and catalog:Get(id) or nil
+            end
+            local okLabels, claretRelations = pcall(BuildKeyLabels.Build, service.model, assignments, ResolveTemplate)
             if not okLabels or type(claretRelations) ~= 'table' then
                 WARN('[ClaretHotbuild] build key labels failed: ' .. tostring(claretRelations))
                 return idRelations, upgradeKey, orderKeys
@@ -67,6 +71,24 @@ function Main(isReplay)
             return idRelations, upgradeKey, orderKeys
         end
     end)
+
+    local function HookFactoryTemplateChange(name)
+        ReUI.Core.Hook('/lua/ui/templates_factory.lua',name,function(original)
+            return function(value)
+                local result=original(value)
+                if service and service.active then
+                    local ok,err=pcall(function()
+                        import('/lua/keymap/hotkeylabels.lua').init()
+                        import('/lua/ui/game/construction.lua').RefreshUI()
+                    end)
+                    if not ok then WARN('[ClaretHotbuild] Template key labels refresh failed: '..tostring(err)) end
+                end
+                return result
+            end
+        end)
+    end
+    HookFactoryTemplateChange('CreateBuildTemplate')
+    HookFactoryTemplateChange('RemoveTemplate')
 
     ReUI.Core.Hook('/lua/ui/game/gamemain.lua', 'OnSelectionChanged', function(original,module)
         local isIgnored=rawget(module,'IsIgnoredSelection')
@@ -84,12 +106,19 @@ function Main(isReplay)
         end
     end)
 
-    local ok, message = ReUI.ClaretCore.RegisterFeature('hotbuild', function(scope)
+    local core = ReUI.ClaretCore
+    local capability = rawget(core, 'HasCapability')
+    local modern = type(capability)=='function' and capability('module_registry_v1')
+    local official = modern and import('/mods/ClaretCore/modules/OfficialModules.lua') or nil
+    local function StartFeature(scope)
         Ensure():Start(scope)
-    end, alwaysOn)
+    end
+    local ok, message
+    if modern then ok,message=official.RegisterHotbuildFeature(StartFeature,alwaysOn)
+    else ok,message=core.RegisterFeature('hotbuild',StartFeature,alwaysOn) end
     if not ok then error(message) end
 
-    local settingsOk, settingsError = ReUI.ClaretCore.RegisterSettingsSection {
+    local settings = {
         id = 'hotbuild', title = 'Hotbuild', titleKey = 'hotbuild.section.title', descriptionKey = 'hotbuild.section.description',
         onMenuClosed = function()
             ForkThread(function()
@@ -128,6 +157,12 @@ function Main(isReplay)
             }, navigatorMemory)
         end,
     }
+    local settingsOk, settingsError
+    if modern then
+        settingsOk,settingsError=official.RegisterHotbuild(settings)
+    else
+        settingsOk,settingsError=core.RegisterSettingsSection(settings)
+    end
     if not settingsOk then error(settingsError) end
 
     ReUI.Core.Hook('/lua/ui/dialogs/keybindings.lua', 'CloseUI', function(original)

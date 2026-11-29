@@ -2,6 +2,16 @@
 local order = {UEF=1, AEON=2, CYBRAN=3, SERAPHIM=4, OTHER=5}
 function Create(catalog, source)
     local groups, byId = {}, {}
+    -- Preserve all direct group memberships, including ambiguous ones, for
+    -- callers that must not inherit the historical first-group-wins mapping.
+    local certainCandidates = {}
+    local function CollectCandidates(members)
+        for id in pairs(members) do
+            local candidates=certainCandidates[id] or {}
+            certainCandidates[id]=candidates
+            for other,record in pairs(members) do candidates[other]=record end
+        end
+    end
     local aliases = {
         T1_Assault_Bot='T1_Tank', T1_Combat_Scout='T1_Land_Scout',
         T3_Armored_Assault_Bot='T3_Heavy_Tank', T3_Tank='T3_Heavy_Tank',
@@ -54,6 +64,7 @@ function Create(catalog, source)
     for key in pairs(groups) do table.insert(keys,key) end
     table.sort(keys)
     for _, key in ipairs(keys) do
+        CollectCandidates(groups[key])
         local list, seen, ambiguous = {}, {}, false
         for _, r in pairs(groups[key]) do
             if seen[r.faction] then ambiguous=true end
@@ -91,6 +102,7 @@ function Create(catalog, source)
         end
     end
     for key, byFactoryId in pairs(factoryGroups) do
+        CollectCandidates(byFactoryId)
         local list, seen, ambiguous = {}, {}, false
         for _, record in pairs(byFactoryId) do
             if seen[record.faction] then ambiguous = true end
@@ -116,6 +128,32 @@ function Create(catalog, source)
         local list={}
         if key then for _,r in ipairs(groups[key]) do table.insert(list,r) end
         else local r=catalog:Get(id); if r then table.insert(list,r) end end
+        return list
+    end
+    function result:CertainVariants(id)
+        local record=catalog:Get(id)
+        if not record then return {} end
+        local function Unique(candidates)
+            local factions={}
+            for candidateId,candidate in pairs(candidates or {}) do
+                if factions[candidate.faction] and factions[candidate.faction]~=candidateId then return false end
+                factions[candidate.faction]=candidateId
+            end
+            return true
+        end
+        local candidates=certainCandidates[id]
+        if not candidates or not Unique(candidates) then return {record} end
+        local list={}
+        for candidateId,candidate in pairs(candidates) do
+            local reverse=certainCandidates[candidateId]
+            if candidateId==id or (reverse and reverse[id] and Unique(reverse)) then
+                table.insert(list,candidate)
+            end
+        end
+        table.sort(list,function(a,b)
+            if order[a.faction]~=order[b.faction] then return order[a.faction]<order[b.faction] end
+            return a.id<b.id
+        end)
         return list
     end
     -- Only adjacent variants collapse. Existing custom priorities never get reordered.

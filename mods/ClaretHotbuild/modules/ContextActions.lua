@@ -85,6 +85,7 @@ local definitions = {
     {id='select_engineers_t2', labelKey='hotbuild.action.select_engineers_t2.label', contexts={'empty','engineer'}, special='next_engineer_t2', selectionPolicy='accumulate', continuation='accumulate'},
     {id='select_engineers_t3', labelKey='hotbuild.action.select_engineers_t3.label', contexts={'empty','engineer'}, special='next_engineer_t3', selectionPolicy='accumulate', continuation='accumulate'},
     {id='select_engineers_all', labelKey='hotbuild.action.select_engineers_all.label', contexts={'empty','engineer'}, special='next_engineer_all', selectionPolicy='accumulate', continuation='accumulate'},
+    {id='select_idle_engineers_all', labelKey='hotbuild.action.select_idle_engineers_all.label', contexts={'empty','engineer'}, special='next_engineer_idle_all', selectionPolicy='accumulate', continuation='accumulate'},
     {id='select_t3_artillery', labelKey='hotbuild.action.select_t3_artillery.label', contexts={'empty'}, select='UI_SelectByCategory +inview MOBILE TECH3 ARTILLERY', selectionPolicy='exclusive'},
     {id='select_t3_shields', labelKey='hotbuild.action.select_t3_shields.label', contexts={'empty'}, special='select_mobile_shields', selectionPolicy='exclusive'},
     {id='select_t3_stealth', labelKey='hotbuild.action.select_t3_stealth.label', contexts={'empty'}, select='UI_SelectByCategory +inview LAND MOBILE STEALTHFIELD CYBRAN TECH2', selectionPolicy='exclusive'},
@@ -100,7 +101,7 @@ local definitions = {
     {id='cycle_idle_factories', labelKey='hotbuild.action.cycle_idle_factories.label', contexts={'empty'}, select='UI_Lua import("/lua/keymap/misckeyactions.lua").CycleIdleFactories()', selectionPolicy='exclusive', continuation='cycle'},
     {id='patrol', labelKey='hotbuild.action.patrol.label', contexts={'land','air','navy'}, order='RULEUCC_Patrol'},
     {id='mode', labelKey='hotbuild.action.mode.label', contexts={'land','air','navy'}, select='UI_Lua import("/lua/ui/game/orders.lua").CycleRetaliateStateUp()'},
-    {id='set_target_priority', labelKey='hotbuild.action.set_target_priority.label', contexts={'land','air','navy'}, select='UI_LUA import("/lua/keymap/misckeyactions.lua").SetWeaponPrioritiesToUnitType()'},
+    {id='set_target_priority', labelKey='hotbuild.action.set_target_priority.label', contexts={'land','air','navy','acu','sacu'}, select='UI_LUA import("/lua/keymap/misckeyactions.lua").SetWeaponPrioritiesToUnitType()'},
     {id='set_default_target_priority', labelKey='hotbuild.action.set_default_target_priority.label', contexts={'land','air','navy'}, select='UI_LUA import("/lua/keymap/misckeyactions.lua").SetDefaultWeaponPriorities()'},
     {id='spreadattack', labelKey='hotbuild.action.spreadattack.label', contexts={'land','air','navy'}, select='UI_Lua import("/lua/ui/game/hotkeys/distribute-queue.lua").DistributeOrders(true)'},
     {id='copy_orders', labelKey='hotbuild.action.copy_orders.label', contexts={'land','air','navy'}, select='UI_LUA import("/lua/ui/game/hotkeys/copy-queue.lua").CopyOrders()'},
@@ -146,7 +147,7 @@ local definitions = {
     {id='cycle_mex_screen', labelKey='hotbuild.action.cycle_mex_screen.label', contexts={'empty','mex'}, special='cycle_mex_screen', legacy=true},
     {id='cycle_mex_map', labelKey='hotbuild.action.cycle_mex_map.label', contexts={'empty','mex'}, special='cycle_mex_map', legacy=true},
     {id='upgrade_structure_under_cursor', labelKey='hotbuild.action.upgrade_structure_under_cursor.label', contexts={'empty'}, special='context_upgrade'},
-    {id='upgrade_mex_select_next', labelKey='hotbuild.action.upgrade_mex_select_next.label', contexts={'mex'}, special='context_upgrade', selectionPolicy='exclusive', continuation='accumulate'},
+    {id='upgrade_mex_select_next', labelKey='hotbuild.action.upgrade_mex_select_next.label', contexts={'empty','mex'}, special='context_upgrade', selectionPolicy='exclusive', continuation='accumulate'},
     {id='upgrade_mex', labelKey='hotbuild.action.upgrade_mex.label', contexts={'mex'}, special='upgrade_mex'},
     {id='overcharge', labelKey='hotbuild.action.overcharge.label', contexts={'acu','sacu'}, order='RULEUCC_Overcharge', special='overcharge'},
     {id='acu_tech', labelKey='hotbuild.action.acu_tech.label', contexts={'acu'}, special='enhancement'},
@@ -185,6 +186,10 @@ for _, ping in ipairs({'marker','alert','move','attack'}) do
         select='UI_Lua import("/lua/ui/game/ping.lua").DoPing("' .. ping .. '")',
     })
 end
+table.insert(definitions, {
+    id='ping_object_marker', labelKey='hotbuild.action.ping_object_marker.label',
+    contexts={}, global=true, special='object_marker',
+})
 
 -- Keep the old combined on-screen selectors executable for existing assignments.
 for _, action in ipairs(definitions) do
@@ -235,9 +240,9 @@ for _, action in ipairs(definitions) do
     local removed={suicide=true,mode=true,dock=true,set_default_target_priority=true,upgrade_structure=true,cap=true,
         create_template_factory=true,
         nuke=true,tactical=true,cycle_unit_types_in_sel=true,attack_move=true,select_transport=true}
-    local cursorOnly={upgrade_structure_under_cursor=true,upgrade_structure_pause=true,upgrade_mex_select_next=true}
+    local compositeOnly={upgrade_structure_under_cursor=true,upgrade_structure_pause=true,upgrade_mex_select_next=true}
     if removed[action.id] then action.hidden=true; action.obsolete=true end
-    if cursorOnly[action.id] then action.hidden=true; action.compositeOnly=true end
+    if compositeOnly[action.id] then action.hidden=true; action.compositeOnly=true end
     if action.id=='patrol' or action.id=='spreadattack' or action.id=='copy_orders' then
         for _, kind in ipairs({'acu','sacu','engineer'}) do table.insert(action.contexts,kind) end
     end
@@ -301,7 +306,7 @@ function Supports(id, context)
     if context=='builder' then return builderActions[id] == true end
     if context=='units' then return unitActions[id] == true end
     if context=='missiles' then return id=='stop' or id=='pause_unit' or id=='smart_missile' or id=='toggle_all' or id=='kill_selected_units' end
-    if context=='cursor' then return id=='upgrade_structure_under_cursor' or id=='upgrade_structure_pause' or id=='upgrade_mex_select_next' end
+    if context=='cursor' then return id=='upgrade_structure_under_cursor' or id=='upgrade_structure_pause' end
     local action=byId[id]
     if not action then return false end
     if Contains(action.contexts,context) then return true end
@@ -309,6 +314,12 @@ function Supports(id, context)
         return Contains(action.contexts,'air')
     end
     return false
+end
+
+function SupportsComposite(id, context)
+    if id=='load_transports' then return context=='transport' end
+    if id=='upgrade_mex_select_next' then return context=='empty' end
+    return Supports(id,context)
 end
 
 local function UnitContext(unit)
@@ -572,7 +583,7 @@ local currentMex
 local function SelectNextUnit(category,idleOnly,accumulate)
     local preserveSelection = accumulate ~= false
     local mouse = GetMouseWorldPos()
-    if not mouse or type(mouse[1])~='number' or type(mouse[3])~='number' then return false end
+    if not mouse or type(mouse[1])~='number' or type(mouse[3])~='number' then return false,'unavailable' end
     local original = GetSelectedUnits() or {}
     local gameMain = import('/lua/ui/game/gamemain.lua')
     -- Candidate discovery must not notify the UI about the entire category.
@@ -618,7 +629,7 @@ local function SelectNextUnit(category,idleOnly,accumulate)
     if not ok then error(result) end
     if not restored then error(restoreError) end
     if not reset then error(resetError) end
-    if not result then return false end
+    if not result then return false,'not_found' end
     SelectUnits(result)
     return true
 end
@@ -732,10 +743,14 @@ local function SelectSatellites()
     return SelectFiltered('EXPERIMENTAL',false,function(unit) return BlueprintId(unit)=='xea0002' end)
 end
 
+local function IsLandArmyUnit(unit)
+    return unit:IsInCategory('LAND') and unit:IsInCategory('MOBILE')
+        and (unit:IsInCategory('SUBCOMMANDER') or not unit:IsInCategory('ENGINEER'))
+        and BlueprintId(unit)~='xrl0403'
+end
+
 local function SelectLandArmy(onScreen)
-    return SelectFiltered('LAND MOBILE',onScreen,function(unit)
-        return not unit:IsInCategory('ENGINEER') and BlueprintId(unit)~='xrl0403'
-    end)
+    return SelectFiltered('LAND MOBILE',onScreen,IsLandArmyUnit)
 end
 
 local function SelectMobileLandExperimentals()
@@ -827,7 +842,8 @@ function Execute(action, context, bindingId)
         return true
     end
     local special=action.special
-    if special=='context_upgrade' then return import('/mods/ClaretHotbuild/modules/ContextUpgrade.lua').Execute(action.id,context)
+    if special=='object_marker' then return import('/mods/ClaretHotbuild/modules/ObjectMarker.lua').Execute()
+    elseif special=='context_upgrade' then return import('/mods/ClaretHotbuild/modules/ContextUpgrade.lua').Execute(action.id,context)
     elseif special=='smart_missile' then
         local missileOrder
         for _,unit in ipairs(context.selection or {}) do
@@ -855,6 +871,7 @@ function Execute(action, context, bindingId)
     elseif special=='next_engineer_t2' then return SelectNextUnit('ENGINEER TECH2')
     elseif special=='next_engineer_t3' then return SelectNextUnit('ENGINEER TECH3')
     elseif special=='next_engineer_all' then return SelectNextUnit('ENGINEER')
+    elseif special=='next_engineer_idle_all' then return SelectNextUnit('ENGINEER',true)
     elseif special=='next_idle_transport' then
         return WithTransportSelection(function() return SelectNextUnit('AIR TRANSPORTATION',true) end)
     elseif special=='select_all_idle_transports' then return WithTransportSelection(SelectAllIdleTransports)
@@ -923,13 +940,18 @@ local function TargetMatches(action, unit)
     if special=='smart_fighters' then category='AIR HIGHALTAIR ANTIAIR -BOMBER -EXPERIMENTAL'
     elseif special=='select_satellites' then return BlueprintId(unit)=='xea0002'
     elseif special=='select_land_army_screen' or special=='select_land_army_map' then
-        category='LAND MOBILE -ENGINEER'; if BlueprintId(unit)=='xrl0403' then return false end
+        return IsLandArmyUnit(unit)
     elseif special=='select_mobile_land_experimentals' then
         category='EXPERIMENTAL MOBILE LAND'; if BlueprintId(unit)=='xrl0403' or BlueprintId(unit)=='xea0002' then return false end
     elseif special=='select_air_experimentals' then
         category='EXPERIMENTAL AIR'; if BlueprintId(unit)=='xea0002' then return false end
     elseif special=='select_mobile_shields' then return shieldBlueprints[BlueprintId(unit)]==true
     elseif special and string.find(special,'^next_engineer_') then
+        if special=='next_engineer_idle_all' then
+            local queue=unit:GetCommandQueue()
+            if type(queue)~='table' or table.getn(queue)~=0
+                or unit:IsInCategory('COMMAND') or unit:IsInCategory('SUBCOMMANDER') then return false end
+        end
         category='MOBILE ENGINEER'; local _,_,tech=string.find(special,'^next_engineer_(t%d)$')
         if tech then category=category..' TECH'..string.sub(tech,2) end
     elseif special=='next_idle_transport' then category='AIR TRANSPORTATION'
@@ -984,8 +1006,11 @@ function ExecuteWithOutcome(action, context, bindingId)
             return false,'unavailable'
         end
     end
-    local result=Execute(action,context,bindingId)
-    if action.special=='next_idle_transport' then return result,result and 'executed' or 'unavailable' end
+    local result,detail=Execute(action,context,bindingId)
+    if action.special=='next_engineer_idle_all' then return result,result and 'executed' or detail or 'unavailable' end
+    if action.special=='next_idle_transport' then
+        return result,result and 'executed' or 'unavailable'
+    end
     if not IsSelection(action.id) then return result,result and 'executed' or 'unavailable' end
     for _,unit in ipairs(GetSelectedUnits() or {}) do
         if TargetMatches(action,unit) then return result or true,'executed' end

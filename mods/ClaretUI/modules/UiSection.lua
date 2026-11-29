@@ -93,6 +93,7 @@ function Create(parent, layout, options, coreOptions)
             entries = {
                 { labelKey = 'claretui.setting.acu', option = options.acuHealth, height = M.coreRowHeight },
                 { labelKey = 'claretui.setting.acu_upgrades', option = options.acuUpgradeIcons, height = M.coreRowHeight },
+                { labelKey = 'claretui.setting.acu_veterancy', option = options.acuVeterancy, height = M.coreRowHeight },
                 { labelKey = 'claretui.setting.acu_locked', option = options.acuLocked, height = M.coreRowHeight },
                 { labelKey = 'claretui.setting.acu_scale', option = options.acuScale, kind = 'slider', height = 62 },
             },
@@ -136,6 +137,7 @@ function Create(parent, layout, options, coreOptions)
             advancedEntries = {
                 { labelKey = 'claretui.setting.rings_minimap', option = options.ringsMinimap, height = ROW_HEIGHT },
                 { labelKey = 'claretui.setting.rings_actual_build', option = options.ringsActualBuild, height = ROW_HEIGHT },
+                { labelKey = 'claretui.setting.rings_transport_test', option = options.ringsTransportTest, height = ROW_HEIGHT },
                 { labelKey = 'claretui.setting.rings_direct_fire', option = options.ringsDirectFire, height = ROW_HEIGHT },
                 { labelKey = 'claretui.setting.rings_indirect_fire', option = options.ringsIndirectFire, height = ROW_HEIGHT },
                 { labelKey = 'claretui.setting.rings_anti_air', option = options.ringsAntiAir, height = ROW_HEIGHT },
@@ -187,6 +189,7 @@ function Create(parent, layout, options, coreOptions)
                 { labelKey = 'claretui.infoshare.Own', option = options.infoShareOwn, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.Allies', option = options.infoShareAllies, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.Smd', option = options.infoShareSmd, height = ROW_HEIGHT },
+                { labelKey = 'claretui.infoshare.Silo', option = options.infoShareSilo, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.Experimental', option = options.infoShareExperimental, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.Acu', option = options.infoShareAcu, height = ROW_HEIGHT },
             },
@@ -306,17 +309,56 @@ function Create(parent, layout, options, coreOptions)
                 local sliderWidth = DETAIL_WIDTH - 32
                 local slider = IntegerSlider(
                     row, false, min, max, 5,
-                    UI.SkinnableFile('/slider02/slider_btn_up.dds'),
-                    UI.SkinnableFile('/slider02/slider_btn_over.dds'),
-                    UI.SkinnableFile('/slider02/slider_btn_down.dds'),
-                    UI.SkinnableFile('/dialogs/options-02/slider-back_bmp.dds')
+                    '/mods/ClaretUI/textures/slider-thumb.png',
+                    '/mods/ClaretUI/textures/slider-thumb-over.png',
+                    '/mods/ClaretUI/textures/slider-thumb-down.png'
                 )
-                L(slider):AtLeftTopIn(row, 16, 22):Width(sliderWidth):Height(36)
-                slider._background.Width:Set(slider.Width)
-                slider._background.Height:Set(slider.Height)
-                slider._thumb.Top:Set(function()
-                    return slider.Top() + (slider.Height() - slider._thumb.Height()) / 2 - 4 * scale
-                end)
+                L(slider):AtLeftTopIn(row, 16, 22):Width(sliderWidth):Height(28)
+                slider.Depth:Set(function() return row.Depth() + 1 end)
+                local background, thumb = slider._background, slider._thumb
+                background.Width:Set(slider.Width)
+                background.Height:Set(slider.Height)
+                background.Depth:Set(function() return slider.Depth() + 1 end)
+                background:SetSolidColor(C.transparent)
+                L(thumb):Width(16):Height(24)
+                thumb.Depth:Set(function() return background.Depth() + 3 end)
+                local track = Bitmap(background)
+                track:SetSolidColor(C.border)
+                track:DisableHitTest()
+                L(track):AtLeftTopIn(background, 8, 12):Width(sliderWidth - 16):Height(4)
+                track.Depth:Set(function() return background.Depth() + 1 end)
+                local fill = Bitmap(track)
+                fill:SetSolidColor(C.selectedBorder)
+                fill:DisableHitTest()
+                L(fill):AtLeftTopIn(track, 0, 0):Height(4)
+                fill.Width:Set(function() return math.max(0, thumb.Left() + thumb.Width() / 2 - track.Left()) end)
+                fill.Depth:Set(function() return track.Depth() + 1 end)
+                local calculate = slider.CalculateValueFromMouse
+                local pressX, pressValue
+                local thumbEvent = thumb.HandleEvent
+                if thumbEvent then
+                    thumb.HandleEvent = function(self, event)
+                        if event.Type == 'ButtonPress' then
+                            pressX, pressValue = event.MouseX, slider:GetValue()
+                        end
+                        return thumbEvent(self, event)
+                    end
+                end
+                local endChange = slider.OnEndChange
+                slider.OnEndChange = function(self)
+                    pressX, pressValue = nil, nil
+                    if endChange then endChange(self) end
+                end
+                slider.CalculateValueFromMouse = function(self, x, y)
+                    if pressX then
+                        local travel = self.Width() - thumb.Width()
+                        if travel <= 0 then return pressValue end
+                        local value = pressValue + (x - pressX) * (max - min) / travel
+                        return min + math.floor((value - min) / 5 + 0.5) * 5
+                    end
+                    local raw = calculate(self, x - thumb.Width() / 2, y)
+                    return min + math.floor((raw - min) / 5 + 0.5) * 5
+                end
                 local value = Text(row, nil, 0, 2, M.secondaryText, C.accentText)
                 value.Left:Set(function() return slider.Right() - value.Width() end)
                 local initial = option:Get()

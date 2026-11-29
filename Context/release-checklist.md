@@ -11,13 +11,13 @@ Use for every task that changes shipped mod files. Docs-only changes skip the ga
 
 | File | Field |
 |---|---|
-| `Main.lua` | `Version` and `BuildStamp` (`YYYYMMDD-N`, next build number) |
+| `Main.lua` | `Version` and, where used, `BuildStamp` (`YYYYMMDD-N`, next build number) |
 | `mod_info.lua` | `version` (mod version +1) and `ReUI = '<Mod>=<Version>'` |
 | `README.md` | heading version |
-| `CHANGELOG.md` | new `## Сборка <stamp>` entry (English text for new entries) |
 
 - Core and Hotbuild versions are independent; Hotbuild requires `ClaretCore >= <current Core>`.
 - The runner fails if these disagree (step 3).
+- Do not create or update a changelog in a working mod or its tracked mirror. Record changes in the commit and pull request.
 
 ### FAF Mod Vault updates
 
@@ -28,7 +28,7 @@ Use for every task that changes shipped mod files. Docs-only changes skip the ga
 ## 3. Local checks
 
 - Focused: `node Tests/check-core.cjs --only <pattern>`.
-- Full: `node Tests/check-core.cjs --quiet` — must be all green (currently 66/0).
+- Full: `node Tests/check-core.cjs --quiet` — must be all green.
 - Static checks run first: `#`, `continue`, localization parity, Core↛Hotbuild, version identity.
 
 ## 4. In-game verification (user)
@@ -41,7 +41,7 @@ Use for every task that changes shipped mod files. Docs-only changes skip the ga
 From the repository root:
 
 ```
-powershell -NoProfile -File .\Tools\Sync-ClaretMods.ps1 -Mod <ClaretCore|ClaretHotbuild> -Paths '<path1>','<path2>'
+powershell -NoProfile -File .\Tools\Sync-ClaretMods.ps1 -Mod <ClaretCore|ClaretHotbuild|ClaretUI|ClaretCinema|ClaretQoL> -Paths '<path1>','<path2>'
 ```
 
 - Only the files listed in step 1. The script copies originals to mirrors, stops on conflicts and verifies SHA-256.
