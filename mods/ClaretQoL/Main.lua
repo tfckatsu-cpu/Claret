@@ -1,5 +1,5 @@
 Version = '0.1.4'
-local BuildStamp = '20261129-6'
+local BuildStamp = '20261129-19'
 LOG('[Claret][build] qol=' .. Version .. ' stamp=' .. BuildStamp)
 
 ReUI.Require {
@@ -80,6 +80,17 @@ function Main(isReplay)
             return false, 'Component ID required'
         end
         return api.RegisterFeature('claretqol.' .. id, start, option)
+    end
+    if not isReplay then
+        local active = false
+        import('/mods/ClaretQoL/modules/MixedEngineerAssist.lua').Install(ReUI, function()
+            return active
+        end)
+        local registered, reason = RegisterComponent('mixed_engineer_assist', function(scope)
+            active = true
+            scope:Defer(function() active = false end)
+        end, options.mixedEngineerAssist)
+        if not registered then error('[ClaretQoL] Mixed engineer assist registration failed: ' .. tostring(reason)) end
     end
     local fpsOk, fpsError = RegisterComponent('fps_limit', function(scope)
         local rate = import('/mods/ClaretQoL/modules/FpsRate.lua')

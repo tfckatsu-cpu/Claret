@@ -219,7 +219,122 @@ function Create(parent, layout, api, options, available, reason, ctrlAvailable, 
         if startupDestroy then startupDestroy(self) end
     end
     startupSync()
+    local mixedRow = Group(page)
+    mixedRow.Depth:Set(function() return page.Depth() + 1 end)
+    layouter(mixedRow):AtLeftTopIn(page, 0, 192):Width(384):Height(40)
+    local mixedLabel = UI.CreateText(mixedRow, api.Localization.Text('claretqol.mixed_test'),
+        tokens.Metrics.text * layout.scale / pixel, tokens.Fonts.body)
+    mixedLabel.Depth:Set(function() return mixedRow.Depth() + 1 end)
+    mixedLabel:SetColor(tokens.Colors.text)
+    layouter(mixedLabel):AtLeftTopIn(mixedRow, 16, 10)
+    local mixedPaint = Theme.SettingsSwitch(mixedRow, layouter, 384, 40, layout.scale / pixel, true)
+    local mixedSync = function() mixedPaint(options.mixedEngineerAssist:Get()) end
+    options.mixedEngineerAssist.OnChanged:Add(mixedSync)
+    mixedRow.HandleEvent = function(self, event)
+        if event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right) then
+            local previous = options.mixedEngineerAssist:Get()
+            local saved = pcall(function()
+                options.mixedEngineerAssist:Set(not previous)
+                options.mixedEngineerAssist:Save()
+                SavePreferences()
+            end)
+            if not saved then
+                pcall(function()
+                    options.mixedEngineerAssist:Set(previous)
+                    options.mixedEngineerAssist:Save()
+                    SavePreferences()
+                end)
+            end
+            mixedLabel:SetText(api.Localization.Text(saved and 'claretqol.mixed_test' or 'claretqol.mixed_test_failed'))
+            return true
+        end
+        return false
+    end
+    local mixedDestroy = mixedRow.OnDestroy
+    mixedRow.OnDestroy = function(self)
+        options.mixedEngineerAssist.OnChanged:Remove(mixedSync)
+        if mixedDestroy then mixedDestroy(self) end
+    end
+    mixedSync()
     local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
+    local mixedHelp = Group(mixedRow)
+    mixedHelp.Depth:Set(function() return mixedRow.Depth() + 3 end)
+    layouter(mixedHelp):AtLeftTopIn(mixedRow, 256, 8):Width(24):Height(24)
+    local mixedHelpBackground = Bitmap(mixedHelp)
+    mixedHelpBackground:DisableHitTest()
+    mixedHelpBackground.Depth:Set(function() return mixedHelp.Depth() end)
+    mixedHelpBackground:SetSolidColor(tokens.Colors.warningSurface)
+    layouter(mixedHelpBackground):AtLeftTopIn(mixedHelp, 0, 0):Width(24):Height(24)
+    Theme.Outline(mixedHelpBackground, layouter, 24, 24, tokens.Colors.warningBorder)
+    local function Mark(width, y, height, color)
+        local mark = Bitmap(mixedHelp)
+        mark:DisableHitTest()
+        mark.Depth:Set(function() return mixedHelp.Depth() + 1 end)
+        mark:SetSolidColor(color)
+        layouter(mark):AtLeftTopIn(mixedHelp, (24 - width) / 2, y):Width(width):Height(height)
+    end
+    Mark(4, 4, 3, tokens.Colors.warning)
+    Mark(8, 7, 3, tokens.Colors.warning)
+    Mark(12, 10, 3, tokens.Colors.warning)
+    Mark(16, 13, 6, tokens.Colors.warning)
+    Mark(2, 8, 5, tokens.Colors.warningSurface)
+    Mark(2, 15, 2, tokens.Colors.warningSurface)
+
+    local popup
+    local lines = {
+        {'mixed_help_title', 10, tokens.Colors.warning},
+        {'mixed_help_standard', 33, tokens.Colors.warning},
+        {'mixed_help_selection', 50, tokens.Colors.warning},
+        {'mixed_help_action', 74, tokens.Colors.text},
+        {'mixed_help_target', 91, tokens.Colors.text},
+    }
+    local function closeHelp()
+        local card = popup
+        popup = nil
+        if card then card:Destroy() end
+    end
+    local function openHelp()
+        closeHelp()
+        local card = Group(page)
+        popup = card
+        card:DisableHitTest()
+        card.Depth:Set(function() return mixedRow.Depth() + 60 end)
+        layouter(card):AtLeftTopIn(page, 16, 66):Width(352):Height(118)
+        local background = Bitmap(card)
+        background:DisableHitTest()
+        background.Depth:Set(function() return card.Depth() + 1 end)
+        background:SetSolidColor(tokens.Colors.surface)
+        layouter(background):Fill(card)
+        Theme.Outline(background, layouter, 352, 118, tokens.Colors.warningBorder)
+        for _, line in ipairs(lines) do
+            local text = UI.CreateText(card, api.Localization.Text('claretqol.' .. line[1]),
+                tokens.Metrics.text * layout.scale / pixel, tokens.Fonts.body)
+            text:DisableHitTest()
+            text.Depth:Set(function() return card.Depth() + 4 end)
+            text:SetColor(line[3])
+            layouter(text):AtLeftTopIn(card, 14, line[2])
+        end
+    end
+    mixedHelp.HandleEvent = function(self, event)
+        if event.Type == 'MouseEnter' then
+            mixedHelpBackground:SetSolidColor(tokens.Colors.hover)
+            openHelp()
+        elseif event.Type == 'MouseExit' then
+            mixedHelpBackground:SetSolidColor(tokens.Colors.warningSurface)
+            closeHelp()
+        elseif event.Type == 'ButtonPress' or event.Type == 'ButtonRelease' then
+            return true
+        end
+        return false
+    end
+    local pageHidden = page.OnHide
+    page.OnHide = function(self, hidden)
+        if hidden then
+            mixedHelpBackground:SetSolidColor(tokens.Colors.warningSurface)
+            closeHelp()
+        end
+        if pageHidden then return pageHidden(self, hidden) end
+    end
     local function Decorate(control, enabled)
         local background = Bitmap(control)
         background:DisableHitTest()
@@ -244,8 +359,9 @@ function Create(parent, layout, api, options, available, reason, ctrlAvailable, 
     Decorate(ctrlRow, ctrlAvailable)
     Decorate(fpsRow, true)
     Decorate(startupRow, true)
+    Decorate(mixedRow, true)
     local function ApplySize()
-        layout.setSize(384, 184)
+        layout.setSize(384, 232)
     end
     page.AfterParentShow = ApplySize
     page.OnLanguageChanged = function()
@@ -255,6 +371,8 @@ function Create(parent, layout, api, options, available, reason, ctrlAvailable, 
         fpsLabel:SetText(api.Localization.Text('claretqol.fps'))
         fpsSync()
         startupLabel:SetText(api.Localization.Text('claretqol.startup'))
+        mixedLabel:SetText(api.Localization.Text('claretqol.mixed_test'))
+        if popup then openHelp() end
     end
     return page
 end

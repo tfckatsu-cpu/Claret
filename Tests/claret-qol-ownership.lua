@@ -12,12 +12,16 @@ local function run(roster, replay)
     local env=setmetatable({
         ReUI={
             Require=function() end,
-            Options={Mods={ClaretQoL={fpsLimit={},ctrlLock={},instantAssist={},startupFactory={}}}},
+            Options={Mods={ClaretQoL={fpsLimit={},ctrlLock={},instantAssist={},startupFactory={},mixedEngineerAssist={}}}},
             ClaretCore={HasCapability=function() return true end, APIv1=api, IsKeyCaptureActive=function() return false end},
         },
         import=function(path)
             if path == '/mods/ClaretCore/modules/OfficialModules.lua' then return {RegisterQoL=function() return true end} end
             if path == '/mods/ClaretQoL/modules/Localization.lua' then return {Strings={}} end
+            if path == '/mods/ClaretQoL/modules/MixedEngineerAssist.lua' then
+                installed[path]=true
+                return {Install=function() end}
+            end
             if path == '/mods/ClaretQoL/modules/CtrlInput.lua'
                 or path == '/mods/ClaretQoL/modules/InstantAssist.lua'
                 or path == '/mods/ClaretQoL/modules/StartupFactory.lua' then
@@ -33,10 +37,12 @@ local function run(roster, replay)
     }, {__index=_G})
     assert(loadfile('../mods/ClaretQoL/Main.lua','t',env))()
     env.Main(replay)
-    return installed['/mods/ClaretQoL/modules/CtrlInput.lua'] == true, hasHotbuild
+    return installed['/mods/ClaretQoL/modules/CtrlInput.lua'] == true, hasHotbuild,
+        installed['/mods/ClaretQoL/modules/MixedEngineerAssist.lua'] == true
 end
 local selfMod={uid='claret-qol-006',name='Claret QoL'}
-local installed, hasHotbuild=run({selfMod},false)
+local installed, hasHotbuild, mixedAssist=run({selfMod},false)
+assert(mixedAssist, 'mixed assist hook installs in live mode')
 assert(installed and hasHotbuild==false, 'QoL alone owns Ctrl without a Hotbuild hook')
 assert(run({selfMod,{uid='claret-hotbuild-105',name='Claret Hotbuild'}},false),
     'migrated Hotbuild permits QoL ownership')
@@ -58,5 +64,7 @@ assert(not run({selfMod,{uid='claret-hotbuild-105',name='Other'}},false), 'confl
 assert(not run({selfMod,{uid='claret-hotbuild-105',name='Claret Hotbuild'},
     {uid='claret-hotbuild-105',name='Claret Hotbuild'}},false), 'duplicate migrated identities fail closed')
 assert(not run({selfMod},true), 'replay does not install Ctrl')
+local _, _, replayAssist=run({selfMod},true)
+assert(not replayAssist, 'mixed assist hook does not install in replay')
 _G.__active_mods=oldRoster
 print('PASS: Ctrl ownership matrix for replay, conflicts and Hotbuild versions')

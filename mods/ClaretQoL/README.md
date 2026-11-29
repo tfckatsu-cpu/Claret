@@ -6,6 +6,21 @@ It includes instant assist, startup land factory placement and a nominal 90/120/
 cap (all off by default), plus the Ctrl move-order lock (on by default).
 Hotbuild 0.10.83 no longer installs the Ctrl listener.
 
+Mixed engineer assist is off by default. On an eligible structure-build notification it finds the
+highest-tier selected owned engineer that can build the blueprint and directs
+selected engineers of the same or lower tier who cannot build it to assist that engineer. It
+does not search for other units. The warning badge opens a custom Claret hover
+card explaining that the mixed
+selection workflow depends on Claret Hotbuild bindings because standard bindings
+block entering the build cursor for mixed engineers. The FAF callback clears those assistants' prior
+queues even for Shift placement, as requested; Guard may persist after this
+building finishes. It dispatches once per eligible BuildMobile notification;
+accepted placement, duplicate notifications, and the actual builder when several
+are equally capable are not confirmed by this event. UI-to-simulation ordering
+and rejected placements remain unverified. Build 20261129-11 was checked in FAF only for one UEF T1, one UEF T3
+and a T3 power generator without Shift; the expanded implementation and Shift
+still require a local test match.
+
 Components can register separately with `ReUI.ClaretQoL.RegisterComponent`:
 Core owns each feature's option subscription and lifecycle scope. Instant assist
 is not registered in replays, when the standalone mod is active, or when the
