@@ -32,6 +32,7 @@ The Claret UI feature navigation matches the Core launcher rows (confirmed by th
 - Key combinations: separate readable keycaps, explicit change and clear actions; capture mode looks distinct, Escape cancels it, and conflicts are explained in text.
 - Headings and descriptions: size and contrast reflect hierarchy. Pair the `warning` color with text; do not rely on color alone.
 - Scrollbars: visible when content overflows, support wheel and pointer input. Tooltips must not permanently cover important actions.
+- Hotbuild keyboard has an optional, default-off profile setting for category-colored key fills. Core owns the dark blue building, green action, purple multifunction, teal Claret-exclusive and brown mixed tokens and their brighter hover variants. A compact swatch legend sits beside the switch. Foreign-only bindings have burgundy fill; foreign bindings retain their red outline in either mode, including on hover. The user confirmed the result in FAF; individual scale and compatibility scenarios were not reported.
 - Tabs: keep size and position stable; the selected state must be recognizable without color alone. Provide disabled and focus states for all interactive elements where applicable.
 
 ## Overflow and future modules

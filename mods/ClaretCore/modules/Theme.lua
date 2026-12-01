@@ -42,6 +42,16 @@ Colors = {
     keyCombo5 = 'ffff7785', -- Ctrl + Alt
     keyCombo6 = 'ff9ccc65', -- Shift + Alt
     keyCombo7 = 'ff7986cb', -- Ctrl + Shift + Alt
+    keyBuilding = 'ff244b70',
+    keyAction = 'ff285a3c',
+    keyComposite = 'ff563a70',
+    keyExclusive = 'ff145b60',
+    keyMixed = 'ff705024',
+    keyBuildingHover = 'ff315f87',
+    keyActionHover = 'ff37734e',
+    keyCompositeHover = 'ff6a4b86',
+    keyExclusiveHover = 'ff1d6e73',
+    keyMixedHover = 'ff805a29',
 }
 -- Logical units, before the shared FloorLayouter scale.
 Metrics = { launcherWidth=248, launcherHeight=400, panelWidth=1128, panelHeight=1110,
