@@ -1,52 +1,52 @@
-# Claret FAF UI modding knowledge base
+# FAF UI modding with AI
 
-Reference for writing FAF client-side UI mods (`ui_only`) in LuaPlus on ReUI. Written for AI agents and for humans who paste this folder into a project: dense rules, identifiers and numbers, no narrative.
+Practical reference for people building client-side UI mods (`ui_only`) for Forged Alliance Forever, and for the assistants helping them. Read it on GitHub or copy the folder into your project and point your assistant to the relevant pages. You do not need to install Claret to use the guide.
 
-Snapshot: **2026-11-21** · installed game **FAF 3841** (`lua.nx2`) · Claret Core 0.10.41 · Claret UI 0.2.125 · Claret Hotbuild 0.10.61 · ReUI Main 1.3.2 / Core 1.7.0 / Options 1.2.0.
+Technical baseline: November 2026. Examples draw on FAF 3840/3841 and multiple ReUI versions; use the version stated in the topic, not the date of this landing page, to judge applicability. Claret-specific APIs and workflows are case studies, not game requirements. For changes to Claret itself, start with the [maintainer reference](../Context/README.md).
 
 ## Answer path
 
-1. **`cheatsheet.md`** — routine questions end here. Syntax bans, registration snippets, scale/depth rules, dispatch rules, commands.
+1. **[Cheat sheet](cheatsheet.md)** — LuaPlus gotchas, layout and lifecycle rules, and Claret examples.
 2. **Router** — pick exactly one file and the named section. Two files only when the task crosses areas.
-3. **Code** — if a rule here disagrees with the code you are editing, the code wins; fix the rule.
+3. **Target build** — verify the API or hook against the FAF and ReUI builds you actually run. When no source or in-game evidence is available, mark the claim as unverified.
 
-Do not read the folder sequentially. `native-key-actions.md` is data: search it by action id, never read it whole.
+Do not read the folder sequentially. Skip the optional data unless a task needs a specific lookup.
 
 ## Starting an AI session
 
-Give the assistant the task, the affected feature, and the current build. Ask it to open `cheatsheet.md`, follow one route below, and verify the relevant entry point in code. Include a short log extract if the issue depends on game behavior. Ask the assistant to report what it reproduced, what it changed, what the local tests establish, and what still needs FAF verification. See [how Claret uses AI](../DEVELOPING.md) for worked examples.
+Give the assistant the affected file or entry point, a reproduction scenario, your FAF build and ReUI version (if used), and a short redacted log extract when relevant. Start with one topic, not the whole repository. For example:
+
+> I'm building a FAF client-side UI mod on FAF [build] and ReUI [version or none]. After [steps], I expect [result] but see [actual result]. Start with the guide's cheat sheet and the relevant topic. Locate the real entry point, keep the change in scope, and tell me what the tests prove versus what still needs an in-game check.
 
 ## Standalone use
 
-- This folder is self-sufficient for rules and recipes. Paths like `Context/…`, `mods/…`, and `Tests/…` identify provenance. Stage notes are local working files when available.
-- Code recipes assume the Claret mod skeleton (`mod_info.lua`, `Options.lua`, `Main.lua`, `modules/`). The skeleton and the registration API are in `architecture.md`.
-- Version-specific facts were checked against FAF 3840 and the ReUI versions above. On another game build, re-check APIs before trusting them.
+- General recipes describe the FAF client UI and ReUI. Examples that call `ReUI.ClaretCore` or `ReUI.ClaretHotbuild` require those mods if used as written; adapt the pattern rather than adding an unwanted dependency.
+- Paths such as `Context/…`, `mods/…`, and `Tests/…` identify Claret source or examples. Claret's local test and release commands are not prerequisites for reading or applying the guide.
+- Check the licence or permission for code and assets before reusing them. A public artefact or an attribution is not a reuse grant.
 
 ## Router
 
 | If the task looks like… | Read |
 |---|---|
-| 80% of routine work: which syntax is banned, how to register a feature/section, scale and depth rules, dispatch rules, test and release commands | `cheatsheet.md` |
-| Module fails to load, `access to nonexistent global variable`, `#`, `continue`, `goto`, upvalue limit, `pcall` cost, `import` returns nothing | `luaplus.md` § Module system, Banned syntax, Limits |
-| Need the engine call for orders, blueprints, categories, selection, profiles, key mapper, templates, timing | `engine.md` § Issuing orders, Key mapper, Blueprints |
-| A key assignment vanishes or the whole key map rebuilds | `engine.md` § Key mapper · `hotbuild.md` § Data model |
-| A ReUI API is assumed but not verified; hook does not chain; option does not save | `reui.md` § Loader, Hooks, Options, Practical cautions |
-| Add a mod, feature, option, menu section; decide which mod owns code; clean up on disable | `architecture.md` § Feature registration, Settings section contract, Scope lifecycle, Recipes |
-| Layout shifts, scale applied twice, positions reset after a match | `ui-code.md` § Coordinates and scale |
-| Clicks fall through, a control leaks, dialog hides behind a panel, tooltip sticks | `ui-code.md` § Depth and stacking, Controls and lifecycle, Dialogs and drafts |
-| Colour, font, spacing, component state, panel surface, textures | `ui-visual.md` § Colours, Metrics, Components, Panel surface, Assets |
-| Menu will not open/close, section missing, key capture, Escape, drag, drafts | `menu.md` § Shell, Sections, Keybind, Closing |
-| Hotbuild key does nothing or orders the wrong unit; context priority; double press | `hotbuild.md` § Dispatch, Contexts, Keyboard |
-| Template disappeared, renamed, cross-faction conversion, unit queue template | `hotbuild.md` § Construction templates, Unit templates |
-| Saved profile is damaged or a version is unknown | `hotbuild.md` § Data model · `engine.md` § Profiles |
-| Test fails, new test needed, fixture looks stale, reload/log commands | `testing.md` § Runner, When a test fails, In-game checks |
-| Shipping: version bump, sync mirrors, commit, rollback | `release.md` steps 2–7 |
-| Which reference mod does what, licence, UID, dependency constraint, where sources live | `reference-mods.md` § What each mod provides, Licence rules, Dependency constraints |
-| Native FAF action id, its handler, whether Claret has an equivalent | `native-key-actions.md` — search by id |
-| "This costs FPS" / how to measure | `performance.md` § Method, Claret candidates |
-| "Is this a known bug?", "why is this code unused?" | `pitfalls.md` § UI bugs, Engine traps, Deferred code |
-| Word choice, labels, doc conventions | `glossary.md` § Naming rules |
-| "Why is it designed like this?" / may I change a public surface? | `decisions.md` |
+| Routine work: syntax, registration, scale and depth, test commands | [Cheat sheet](cheatsheet.md) |
+| Module fails to load, `access to nonexistent global variable`, `#`, `continue`, `goto`, upvalue limit, `pcall` cost, `import` returns nothing | [LuaPlus](luaplus.md) — module system, banned syntax, limits |
+| Engine calls for orders, blueprints, categories, selection, profiles, key mapper, templates, timing | [Engine APIs](engine.md) — orders, key mapper, blueprints |
+| A key assignment vanishes or the key map rebuilds | [Engine APIs](engine.md) — key mapper · [Hotbuild](hotbuild.md) — data model |
+| ReUI API is unverified, hook does not chain, option does not save | [ReUI](reui.md) — loader, hooks, options |
+| Add a feature or settings section, assign ownership, clean up on disable | [Claret architecture case study](architecture.md) — registration and lifecycle |
+| Layout shifts, scale applied twice, positions reset after a match | [UI implementation](ui-code.md) — coordinates and scale |
+| Clicks fall through, a control leaks, dialog hides behind a panel, tooltip sticks | [UI implementation](ui-code.md) — depth, controls, dialogs |
+| Colour, font, spacing, component state, panel surface, textures | [Visual patterns](ui-visual.md) |
+| Menu won't open or close, section missing, key capture, Escape, drag, drafts | [Claret menu case study](menu.md) |
+| Hotbuild key does nothing, orders the wrong unit, or uses the wrong context; templates or double press | [Hotbuild](hotbuild.md) — dispatch, keyboard, templates |
+| Saved profile is damaged or has an unknown version | [Hotbuild](hotbuild.md) — data model · [Engine APIs](engine.md) — profiles |
+| Test fails, need a fixture, or how to check in game | [Testing](testing.md) |
+| Shipping: version identity, in-game evidence, Vault, or Claret's mirrors | [Release](release.md) |
+| What a reference mod does, its licence, UID, dependencies, and sources | [Reference mods](reference-mods.md) |
+| "This costs FPS" / how to measure | [Performance](performance.md) |
+| "Is this a known bug?" or "why is this code unused?" | [Pitfalls](pitfalls.md) |
+| Word choice, labels, documentation conventions | [Glossary](glossary.md) |
+| Why Claret was designed this way | [Historical Claret decisions](decisions.md) |
 
 ## Reading budget
 
@@ -57,15 +57,20 @@ Give the assistant the task, the affected feature, and the current build. Ask it
 | Cross-area change (UI + Hotbuild, feature + release) | Two docs, max four sections |
 | Debugging an unfamiliar failure | `pitfalls.md` § Engine traps · owner doc for the fix |
 
-If a section answers the question, stop reading. Do not load whole files to "get context". `native-key-actions.md` is ~70 KB of data: search it, never load it whole.
+If a section answers the question, stop reading. Do not load whole files to "get context".
+
+## Optional data lookup
+
+- [FAF 3840 native key actions](native-key-actions.md): search by action ID to find the stock description and handler. The `in_claret` entries are a historical Claret comparison, not part of FAF's data or a current list of Claret support.
+- Raw engine dumps, third-party copies and decompiled Lua are not required to use this guide. For a lookup that affects behavior, confirm the answer against the build you run.
 
 ## Ground truth and evidence
 
-1. Code in the repository.
-2. This base (derived from the same code and the owner documents in `Context/`).
-3. Historical notes — rationale only, never a specification.
+1. The source and runtime of the FAF, ReUI, and mod versions under test.
+2. This guide and the linked Claret examples, with their scope and versions.
+3. Historical notes — rationale only, never a current specification.
 
-- Facts verified in a live game or in `lua.nx2` are marked. Everything else is an implementation-derived expectation.
+- In-game observations and engine source checks apply to the build that was checked. Do not treat other claims as in-game evidence.
 - Unverified community claims and pending checks are collected in `pitfalls.md`; never promote them to rules silently.
 - Stubs, Lua parsing and unit tests do not prove rendering, input or orders.
 
@@ -73,7 +78,7 @@ If a section answers the question, stop reading. Do not load whole files to "get
 
 - Cite the owning file and section (`§`).
 - Separate fact, assumption and unknown. "Should work" is not "verified".
-- Never invent a Claret API, option key, profile key or colour; if it is not in the base, it is not known — say so.
+- Do not invent an API, option key, profile key or layout token. If the guide does not establish it, check the target source or say it is unknown.
 - Do not add abstractions, config or files that the task does not need.
 
 ## Not in this base
@@ -98,7 +103,6 @@ If a section answers the question, stop reading. Do not load whole files to "get
 | `testing.md` | tests and in-game checks |
 | `release.md` | shipping |
 | `reference-mods.md` | reference mods, licences, dependencies |
-| `native-key-actions.md` | native action data (search only) |
 | `performance.md` | measurement |
 | `glossary.md` | terms and writing rules |
 | `pitfalls.md` | traps, bugs, gaps |

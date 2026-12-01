@@ -79,12 +79,12 @@ Lazy iterators, enumeration objects, sorting, `ToArray`. Lazy chains do not alwa
 
 ## Licensing
 
-- `sources/LICENSE`: MIT, copyright 2022 4z0t. Shared with the 4z0t mod family only as far as the file states.
+- The reviewed [FAF-UI-Mods repository](https://github.com/4z0t/FAF-UI-Mods) root notice was MIT, copyright 2022 4z0t. Check the notice at the revision you intend to use.
 - `LINQ.lua` header says copyright 2025 4z0t, all rights reserved — a mismatch with the root MIT notice. Clarify scope before copying or forking; keeping the notice is mandatory where reuse is allowed.
 - A private fork of Core inside Claret would be a fork, not a dependency. Not recommended: shifts update maintenance to Claret and conflicts with the "write code from scratch" rule.
 
 ## Practical cautions
 
-- ReUI versions in `Context/sources/` are newer than installed. Check an API against the installed version before relying on it.
+- Upstream and installed ReUI versions can differ. Check the installed manifest and the relevant code or packaged bytecode for the target build; use a matching upstream revision when necessary.
 - Standard ReUI Main also loads the QoL branch (Options, UI, LINQ). Enabling ReUI is never "only a small Core".
 - ReUI does not provide runtime unload, hook priority, or a scheduler for spreading full scans across frames.

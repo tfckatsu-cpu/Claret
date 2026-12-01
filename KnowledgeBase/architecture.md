@@ -4,6 +4,8 @@
 
 ## Mod split
 
+This table and the recipes below describe a Claret snapshot, not an inventory of current releases. Check the target build before taking a UID or version constraint from an example.
+
 | Mod | UID | Role | Depends on |
 |---|---|---|---|
 | Claret Core | `claret-core-001` | feature registry, lifecycle/scope, menu shell and keybind, theme tokens, localization service, diagnostics, selection feed, strategic rings, transport-cargo helper, minimap options | ReUI (Core, Events, UI, Options) |
@@ -12,7 +14,7 @@
 
 Dependency direction is one-way: **Core never imports Hotbuild or Claret UI**; Hotbuild and Claret UI never import each other. The test runner fails the build if Core imports Hotbuild. Claret UI fills the `ui` placeholder section Core reserves in the launcher.
 
-Version identity (enforced): `Version` in `Main.lua` = `ReUI` value in `mod_info.lua` = README heading; `BuildStamp` = newest CHANGELOG build.
+Claret checks that `Version` in `Main.lua`, the `ReUI` value in `mod_info.lua`, and the README heading agree. Where used, `BuildStamp` identifies a particular local build in logs.
 
 ## Session flow
 

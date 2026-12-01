@@ -98,7 +98,7 @@ Fact: Units requires Selection, which requires Options. Using the cache also add
 
 Fact: LINQ includes lazy iterators, enumeration objects, sorting, and ToArray materialization. Not every chain means full extra traversals; some operations combine lazy traversal. It is also not proven faster than a specialized loop. A simple loop is acceptable for a Claret hot path even if the UI uses ReUI.
 
-Fact: LINQ.lua header says copyright 2025 4z0t and All rights reserved, while root `sources/LICENSE` says MIT, copyright 2022 4z0t. Clarify license scope before copying/forking; no legal conclusion is made here. Sources were not modified.
+Historical observation: the reviewed `LINQ.lua` header says copyright 2025 4z0t and All rights reserved, while the reference repository's root notice says MIT, copyright 2022 4z0t. See the [licence audit](license-audit.md); verify the scope for a specific revision before reuse.
 
 ### 8. Versions and hypothesis checks
 

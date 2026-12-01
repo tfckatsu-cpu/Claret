@@ -2,7 +2,11 @@
 
 Review date: 2026-11-10. Initial Stage 1 pass; completeness is not claimed.
 
-Fact: `sources/LICENSE` contains MIT, copyright 2022 4z0t; `sources/MainMods/TeamMouse/LICENSE` contains MIT, copyright 2026 Lightningbulb2. A shared license does not establish the provenance of every installed mod or asset. The copyright and author fields are manifest claims; assets have not been audited separately. This table is a review register, not permission to copy code. Repository page: https://github.com/4z0t/FAF-UI-Mods . Downloading the remote LICENSE failed, so the local file was used.
+For new reuse, verify that a documented licence or permission covers the specific code or asset and the intended distribution. Preserve the required notices and credit. An absent licence, a Vault listing, attribution, or project approval alone does not establish reuse rights; when rights are unclear, use behaviour as a reference and implement it independently.
+
+The 2026-11-10 review recorded MIT, copyright 2022 4z0t, in the shared source root `LICENSE`, and MIT, copyright 2026 Lightningbulb2, in TeamMouse `LICENSE`. Downloading the remote LICENSE failed at the time, so the local file was used. Repository page: https://github.com/4z0t/FAF-UI-Mods .
+
+This register and its dated rechecks are historical evidence, not current licence verification. Literal `sources/MainMods/<mod>/...` table entries are historical labels; the suffix is mod-relative and the copied directory is not a lookup dependency. For new reuse inspect the relevant installed `../mods/<mod>/...` or exact upstream release or revision when available, including its notices and version. A shared license does not establish the provenance of every installed mod or asset. The copyright and author fields are manifest claims; assets have not been audited separately. This table is a review register, not permission to copy code.
 
 | Mod | Version | Claimed author | Claimed link | License status | Source |
 |---|---|---|---|---|---|
@@ -19,7 +23,10 @@ Fact: `sources/LICENSE` contains MIT, copyright 2022 4z0t; `sources/MainMods/Tea
 | CinematicsMod | 1 | speed2 | not specified | No separate LICENSE found; scope of the shared MIT notice and asset rights are undetermined | sources/MainMods/CinematicsMod/mod_info.lua; copyright: speed2 - Everyone caught stealing my superior code will get banished from time and space. FOREVER. |
 | Ctrl | 2 | 4z0t |  | No separate LICENSE found; scope of the shared MIT notice and asset rights are undetermined | sources/MainMods/Ctrl/mod_info.lua; copyright:  |
 | dear-windowing | 9 | (Jip) Willem Wijnia | not specified | No separate LICENSE found; scope of the shared MIT notice and asset rights are undetermined | sources/MainMods/dear-windowing/mod_info.lua; copyright: not specified |
-| DelisRedundantEcoHelp | 3 | Deli |  | No separate LICENSE found; scope of the shared MIT notice and asset rights are undetermined | sources/MainMods/DelisRedundantEcoHelp/mod_info.lua; copyright:  |
+| DelisAcuVetBar | 2 | Deli |  | No LICENSE file and an empty copyright field; no reuse rights for code or assets are stated | ../mods/DelisAcuVetBar/mod_info.lua; copyright: |
+| DelisRedundantEcoHelp | 3 | Deli |  | No separate LICENSE found; scope of the shared MIT notice and asset rights are undetermined | sources/MainMods/DelisRedundantEcoHelp/mod_info.lua; copyright: |
+| DelisTeamPingWheel | 2 | Deli |  | No LICENSE file and an empty copyright field; no reuse rights for code or assets are stated | ../mods/DelisTeamPingWheel/mod_info.lua; copyright: |
+| DelisUncannyDodgeCommand | 1 | Deli |  | No LICENSE file and an empty copyright field; no reuse rights for code or assets are stated | ../mods/DelisUncannyDodgeCommand/mod_info.lua; copyright: |
 | DynamicSelectionInfo | 3 | Nuggets HotCheese |  | No separate LICENSE found; scope of the shared MIT notice and asset rights are undetermined | sources/MainMods/DynamicSelectionInfo/mod_info.lua; copyright:  |
 | EconomyMiddle | 2 | 4z0t |  | No separate LICENSE found; scope of the shared MIT notice and asset rights are undetermined | sources/MainMods/EconomyMiddle/mod_info.lua; copyright:  |
 | EUT | 11 | 4z0t |  | No separate LICENSE found; scope of the shared MIT notice and asset rights are undetermined | sources/MainMods/EUT/mod_info.lua; copyright:  |
@@ -63,4 +70,4 @@ Checked for the mods Claret UI plans to absorb. "Not stated" means no licence fi
 
 Vault-wide: the Vault Rules require "Content must use the FAF vault license or a more permissive license" (https://wiki.faforever.com/en/Development/Vault/Rules, checked 2026-11-19) and the backend applies a default licence id when none is supplied (`default-license-id` in https://github.com/FAForever/faf-java-api). The text and the rights granted by the FAF vault licence are **not published** on any page we could reach; `api.faforever.com` answers 401 anonymously and `faforever.com/mods` is Cloudflare-blocked. The phrase "free to use and modify" appears only in TeamMouse's `mod_info.lua`, not in an official document.
 
-Consequence (ADR-014): the project owner accepted reuse of these old mods despite the missing licence line (2026-11-19). Claret UI copies and adapts their code with the original author credited in `Credits and more/CREDITS.md`; MIT sources (4z0t / FAF-UI-Mods, TeamMouse) additionally keep their notice. The original mod must be disabled while the Claret UI equivalent is on.
+Historical provenance (ADR-014, 2026-11-19): the project owner approved adapting these mods despite missing licence lines. This records the decision, not a grant from rights holders. See `Credits and more/CREDITS.md` for attributions and this register for unresolved rights. Earlier integrations are not newly audited by this policy.

@@ -1,11 +1,12 @@
 # Mod Inventory
 
-Claret (2026-11-19): **Claret Core 0.10.16**, mod version 35, build 20261119-48, UID claret-core-001 (in game, awaiting confirmation; committed mirror is 0.10.15 / mod 34 / build 20261119-47); **Claret Hotbuild 0.10.41**, mod version 77, build 20261119-151, UID claret-hotbuild-001. Both ui_only=true, both require ReUI; Hotbuild requires Core >= 0.10.15.
+Historical Claret snapshot (2026-11-19; for the current overview see `quick-reference.md`): **Claret Core 0.10.16**, mod version 35, build 20261119-48, UID claret-core-001 (in game, awaiting confirmation; committed mirror is 0.10.15 / mod 34 / build 20261119-47); **Claret Hotbuild 0.10.41**, mod version 77, build 20261119-151, UID claret-hotbuild-001. Both ui_only=true, both require ReUI; Hotbuild requires Core >= 0.10.15.
 
-The table below covers the *reference* mods in Context/sources, not Claret.
+The table below is a historical survey of *reference* mods, not Claret; its copy comparisons describe that date, not the current installation.
 
 Date: 2026-11-10. Confirmed facts from file inspection; feature research has not yet been done.
 Sources: `sources/MainMods/<folder>/mod_info.lua`, `sources/<folder>/mod_info.lua`, and corresponding folders in `../mods`.
+These source-copy paths are historical provenance labels, not a local lookup dependency. For current inspection use `../mods/<folder>/mod_info.lua` or the exact upstream release or revision when available, checking its version.
 Versions and UIDs come from manifests. Installed copies were compared using full file lists and SHA-256. Bytecode was identified by the ESC Lua header; other binary formats are not ruled out.
 
 | Folder | MainMods version | UID | ui_only | Bytecode / Lua | Separate source copy: version / UID | Installed copy |
@@ -23,7 +24,10 @@ Versions and UIDs come from manifests. Installed copies were compared using full
 | CinematicsMod | 1 | "0ad0e447-5c65-468a-84c9-af62859453e3" | false | 0/3 | no separate copy | matches |
 | Ctrl | 2 | "ctrl-v02" | true | 0/3 | no separate copy | matches |
 | dear-windowing | 9 | "dear-windowing-09" | true | 0/7 | no separate copy | matches |
+| DelisAcuVetBar | 2 | "delis-acu-vet-bar-v2" | true | 0/5 | no separate copy | only installed |
 | DelisRedundantEcoHelp | 3 | "delis-redundant-eco-help-v3" | true | 0/5 | no separate copy | matches |
+| DelisTeamPingWheel | 2 | "delis-team-ping-wheel-v2" | true | 0/12 | no separate copy | only installed |
+| DelisUncannyDodgeCommand | 1 | "delis-uncanny-dodge-command-v1" | true | 0/6 | no separate copy | only installed |
 | DynamicSelectionInfo | 3 | "dynamic-selection-info-v03" | true | 0/3 | no separate copy | matches |
 | EconomyMiddle | 2 | "EconomyMiddle-1.1.0" | true | 1/3 | 2 / "EconomyMiddle-1.1.0" | matches |
 | EUT | 11 | "eco-ui-tools-4z0t-v11" | true | 0/8 | no separate copy | matches |

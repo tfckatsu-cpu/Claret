@@ -40,7 +40,7 @@ Terms used in Claret code, docs and UI. User-visible labels come from the locali
 
 - Do not translate unit names or native order names by hand; use `LOC` and FAF's native action descriptions.
 - Only Claret UI strings are entered manually, in `LocalizationStrings.lua` tables, under both `en` and `ru`.
-- Logs stay English. Historical Russian CHANGELOG entries stay; new entries are English.
+- Claret logs stay in English; release notes belong in commits and pull requests, not in mod folders.
 - Status messages: short, actionable, no exclamation marks.
 - Feature and section titles: 1–2 words; description one line.
 - Test names and PASS lines: describe the proven behaviour ("PASS: mex covers three cells with T1 extractors").

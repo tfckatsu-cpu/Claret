@@ -2,7 +2,7 @@
 
 > **Answers:** the 80% facts — syntax bans, skeletons, scale/depth, dispatch, commands. **Read when:** the task is routine or you need a rule, identifier or number fast. **Next:** the owning doc named at the end of the block.
 
-The facts that answer most tasks. Derived from the owning docs — if they disagree, the owning doc wins.
+Fast reference for FAF UI work. Check API details against your target FAF and ReUI builds. Sections that use `ReUI.ClaretCore`, Claret's binding model, or Claret's release tooling are examples, not requirements for your mod.
 
 ## Language (LuaPlus)
 
@@ -48,7 +48,7 @@ function Main() end
 ```
 
 - `mod_info.lua`: `uid`, integer `version` (+1 per release), `ui_only = true`, `ReUI = 'Mod=<Version>'`.
-- Version identity: `Main.lua Version` = `mod_info.lua ReUI` = README heading; `BuildStamp` = newest CHANGELOG build.
+- Claret keeps `Main.lua Version`, `mod_info.lua ReUI`, and the README heading aligned. A `BuildStamp` in the startup log distinguishes local builds that share a version.
 - → `architecture.md`
 
 ## Feature and section registration
@@ -128,18 +128,16 @@ ReUI.ClaretCore.RegisterSettingsSection { id = 'x', title = 'X', titleKey = '...
 
 ## Tests and shipping
 
+Run logic tests against production modules with stubbed engine edges, then check changed rendering, input, and orders in FAF. Log the build you tested. These are Claret examples; see [testing](testing.md#runner) for dependency setup.
+
 ```
-node Tests/check-core.cjs --quiet          # full run, must be 0 failed
-node Tests/check-core.cjs --only <name>    # focused
-node .tools/faf-log.cjs                    # read the game log
+node Tests/check-core.cjs --target repo --quiet      # release mirrors, no FAF install
+node Tests/check-core.cjs --target live --only <name> # focused on working mods
 ```
 
 - Static checks: `#`, `continue`, localization parity, Core must not import Hotbuild, version identity.
 - Tests auto-discover `Tests/*.lua`; `-helper.lua` files are skipped.
-- Ship only after the user confirms in game:
-  `powershell -NoProfile -File .\Tools\Sync-ClaretMods.ps1 -Mod <ClaretCore|ClaretUI|ClaretHotbuild> -Paths '<path>'`
-  then `git diff`, one commit, `git push origin dev`.
-- → `testing.md`, `release.md`
+- See [testing](testing.md) and [release](release.md) for what the checks prove and how Claret finishes a release.
 
 ## Top traps
 
@@ -157,8 +155,7 @@ node .tools/faf-log.cjs                    # read the game log
 
 ## Reuse and licences
 
-- MIT: 4z0t / FAF-UI-Mods (2022), TeamMouse (2026) — keep the notice.
-- Everything else has no stated licence; owner decision allows reuse with credit, no assets. Original mods are disabled while the Claret equivalent is on.
+- Check each dependency, code source, and asset separately. Keep required notices and credit. If the rights are unclear, use the behaviour as a reference and write your own code and assets.
 - → `reference-mods.md`
 
 ## Where to go next
@@ -174,5 +171,5 @@ node .tools/faf-log.cjs                    # read the game log
 | Prove it | `testing.md` |
 | Ship it | `release.md` |
 | Find a reference implementation | `reference-mods.md` |
-| Native action id | `native-key-actions.md` |
+| Native action ID only | [Optional FAF 3840 data lookup](README.md#optional-data-lookup) |
 | Known breakage | `pitfalls.md` |

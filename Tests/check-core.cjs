@@ -1,17 +1,63 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const parser = require('../.tools/lua-check/node_modules/luaparse');
-const { lua, lauxlib, lualib, to_luastring } = require('../.tools/lua-check/node_modules/fengari');
 process.chdir(path.resolve(__dirname, '..'));
-const args = process.argv.slice(2);
-const quiet = args.includes('--quiet');
-const onlyIndex = args.indexOf('--only');
-if (onlyIndex !== -1 && (!args[onlyIndex + 1] || args[onlyIndex + 1].startsWith('--'))) {
-  console.error('Expected a pattern after --only'); process.exit(1);
+
+function usageError(message) {
+  console.error(message);
+  process.exit(1);
 }
-const pattern = onlyIndex === -1 ? null : args[onlyIndex + 1];
-const root = '../mods/ClaretCore';
-const cinema = '../mods/ClaretCinema';
+
+const args = process.argv.slice(2);
+const seen = new Set();
+let quiet = false;
+let pattern = null;
+let target = 'live';
+for (let index = 0; index < args.length; index++) {
+  const flag = args[index];
+  if (!['--quiet', '--only', '--target'].includes(flag)) usageError(`Unknown option: ${flag}`);
+  if (seen.has(flag)) usageError(`Repeated option: ${flag}`);
+  seen.add(flag);
+  if (flag === '--quiet') { quiet = true; continue; }
+  const value = args[++index];
+  if (flag === '--only') {
+    if (!value || value.startsWith('--')) usageError('Expected a pattern after --only');
+    pattern = value;
+  } else {
+    if (value !== 'live' && value !== 'repo') usageError('Expected live or repo after --target');
+    target = value;
+  }
+}
+// Every top-level test file is auto-discovered; only *-helper.lua is reserved.
+const testFiles = fs.readdirSync(__dirname, { withFileTypes: true })
+  .filter((entry) => entry.isFile() && entry.name.endsWith('.lua') && !entry.name.endsWith('-helper.lua'))
+  .map((entry) => entry.name)
+  .filter((name) => pattern === null || name.includes(pattern))
+  .sort();
+if (testFiles.length === 0) {
+  usageError(pattern === null ? 'No Lua test files discovered' : `No Lua test files match --only ${JSON.stringify(pattern)}`);
+}
+
+const modsRoot = target === 'repo' ? 'mods' : '../mods';
+const modDirs = Object.fromEntries(
+  ['ClaretCore', 'ClaretHotbuild', 'ClaretUI', 'ClaretCinema', 'ClaretQoL'].map((name) => [name, `${modsRoot}/${name}`]),
+);
+const { ClaretCore: core, ClaretHotbuild: hotbuild, ClaretUI: ui, ClaretCinema: cinema, ClaretQoL: qol } = modDirs;
+console.log(target === 'repo' ? 'Target: repository mirrors in mods/' : 'Target: working mods in ../mods/');
+for (const dir of Object.values(modDirs)) {
+  if (!fs.existsSync(`${dir}/mod_info.lua`)) {
+    const hint = target === 'live' ? ' For a checkout without installed mods, use --target repo.' : '';
+    usageError(`Missing ${target} mod manifest: ${dir}/mod_info.lua.${hint}`);
+  }
+}
+
+let parser, lua, lauxlib, lualib, to_luastring;
+try {
+  parser = require('./node_modules/luaparse');
+  ({ lua, lauxlib, lualib, to_luastring } = require('./node_modules/fengari'));
+} catch (error) {
+  if (error.code !== 'MODULE_NOT_FOUND') throw error;
+  usageError('Test dependencies are missing. Run npm ci --prefix Tests --ignore-scripts');
+}
 let count = 0;
 function check(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -41,11 +87,7 @@ function check(dir) {
     }
   }
 }
-check(root);
-check('../mods/ClaretHotbuild');
-check('../mods/ClaretUI');
-check(cinema);
-check('../mods/ClaretQoL');
+for (const dir of Object.values(modDirs)) check(dir);
 // LuaPlus rejects varargs in expression position (`f(...)`); such a module loads
 // as an empty table and the game reports a missing global. Claret UI forbids
 // varargs entirely, so the rule is checked on the AST, not on text.
@@ -71,9 +113,9 @@ function checkNoVarargs(dir) {
     }
   }
 }
-checkNoVarargs('../mods/ClaretUI');
+checkNoVarargs(ui);
 checkNoVarargs(cinema);
-checkNoVarargs('../mods/ClaretQoL');
+checkNoVarargs(qol);
 // FAF's import returns the module environment, not the chunk's return value: a
 // module that only declares `local` helpers and ends with `return { ... }`
 // loads as an empty table and the caller reports a nonexistent global. Every
@@ -109,11 +151,7 @@ function checkModuleExports(dir) {
     }
   }
 }
-checkModuleExports(root);
-checkModuleExports('../mods/ClaretHotbuild');
-checkModuleExports('../mods/ClaretUI');
-checkModuleExports(cinema);
-checkModuleExports('../mods/ClaretQoL');
+for (const dir of Object.values(modDirs)) checkModuleExports(dir);
 function readLocalizationKeys(file) {
   const source = fs.readFileSync(file, 'utf8');
   const keys = { en: new Set(), ru: new Set() };
@@ -130,9 +168,9 @@ function readLocalizationKeys(file) {
   return keys;
 }
 const localizationFiles = [
-  '../mods/ClaretCore/modules/LocalizationStrings.lua',
-  '../mods/ClaretHotbuild/modules/LocalizationStrings.lua',
-  '../mods/ClaretUI/modules/LocalizationStrings.lua',
+  `${core}/modules/LocalizationStrings.lua`,
+  `${hotbuild}/modules/LocalizationStrings.lua`,
+  `${ui}/modules/LocalizationStrings.lua`,
   `${cinema}/modules/Localization.lua`,
 ];
 const localizationKeys = { en: new Set(), ru: new Set() };
@@ -164,8 +202,8 @@ function checkLocalizationReferences(dir) {
     }
   }
 }
-checkLocalizationReferences(root);
-checkLocalizationReferences('../mods/ClaretHotbuild');
+checkLocalizationReferences(core);
+checkLocalizationReferences(hotbuild);
 checkLocalizationReferences(cinema);
 // Architecture boundary: Core must never import ClaretHotbuild.
 function checkCoreBoundary(dir) {
@@ -177,7 +215,7 @@ function checkCoreBoundary(dir) {
     }
   }
 }
-checkCoreBoundary(root);
+checkCoreBoundary(core);
 // Version identity: Main Version == manifest ReUI == README heading.
 function checkNoChangelog(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -201,16 +239,17 @@ function checkVersionIdentity(modName, dir) {
   if (version !== readmeVersion) problems.push(`${modName}: README ${readmeVersion} != Main ${version}`);
   if (problems.length) throw new Error(problems.join('; '));
   checkNoChangelog(dir);
-  const mirror = path.join('mods', modName);
-  if (fs.existsSync(mirror)) checkNoChangelog(mirror);
+  // Keep the existing filename-only release hygiene check in live mode.
+  if (target === 'live') {
+    const mirror = path.join('mods', modName);
+    if (fs.existsSync(mirror)) checkNoChangelog(mirror);
+  }
+  const stamp = main.match(/^(?:local\s+)?BuildStamp\s*=\s*['"]([^'"\r\n]+)['"]/m)?.[1];
+  return `${modName} ${version}${stamp ? ` (${stamp})` : ''}`;
 }
-checkVersionIdentity('ClaretCore', root);
-checkVersionIdentity('ClaretHotbuild', '../mods/ClaretHotbuild');
-checkVersionIdentity('ClaretUI', '../mods/ClaretUI');
-checkVersionIdentity('ClaretCinema', cinema);
-checkVersionIdentity('ClaretQoL', '../mods/ClaretQoL');
+const builds = Object.entries(modDirs).map(([name, dir]) => checkVersionIdentity(name, dir));
 // Claret UI is a leaf dependency: Core and Hotbuild must never import it.
-for (const dir of [root, '../mods/ClaretHotbuild']) {
+for (const dir of [core, hotbuild]) {
   const pending = [dir];
   while (pending.length) {
     const current = pending.pop();
@@ -226,23 +265,37 @@ for (const dir of [root, '../mods/ClaretHotbuild']) {
 }
 // LuaPlus rejects expression-form varargs accepted by the Lua 5.1 parser.
 // These live integration files do not need varargs at all.
-for (const file of ['../mods/ClaretHotbuild/Main.lua', '../mods/ClaretCore/modules/ReUICargoIndicator.lua']) {
+for (const file of [`${hotbuild}/Main.lua`, `${core}/modules/ReUICargoIndicator.lua`]) {
   if (fs.readFileSync(file, 'utf8').includes('...')) throw new Error(`${file}: varargs require a LuaPlus-specific check`);
 }
-if (!quiet) console.log(`PASS: parsed ${count} Lua files (Lua 5.1 grammar; FAF runtime still requires game verification)`);
-let failed = false;
+console.log(`Builds: ${builds.join(' | ')}`);
+console.log(`Static checks passed (${count} Lua files parsed; not a FAF runtime check)`);
 let passedCount = 0;
 const failures = [];
-// Every test file on disk runs automatically; only *-helper.lua are shared helpers.
-const testFiles = fs.readdirSync(path.join(__dirname))
-  .filter((name) => name.endsWith('.lua') && !name.endsWith('-helper.lua'))
-  .sort();
+// Keep the Lua fixtures' legacy disk paths; route only the exact mod prefix
+// in repo mode. Forward optional arguments without inserting a nil environment.
+const luaSetup = 'math.mod = math.fmod' + (target === 'repo' ? `
+  local nativeLoadfile, nativeDofile = loadfile, dofile
+  local prefix = '../mods/'
+  local length = string.len(prefix)
+  local function repoPath(filename)
+    if type(filename) == 'string' and string.sub(filename, 1, length) == prefix then
+      return '${modsRoot}/' .. string.sub(filename, length + 1)
+    end
+    return filename
+  end
+  loadfile = function(filename, ...) return nativeLoadfile(repoPath(filename), ...) end
+  dofile = function(filename, ...) return nativeDofile(repoPath(filename), ...) end
+` : '');
 for (const file of testFiles) {
-  if (pattern !== null && !file.includes(pattern)) continue;
   const L = lauxlib.luaL_newstate();
   lualib.luaL_openlibs(L);
   // FAF supplies this Lua 5.0 API; Fengari uses the newer spelling.
-  lauxlib.luaL_dostring(L, to_luastring('math.mod = math.fmod'));
+  if (lauxlib.luaL_dostring(L, to_luastring(luaSetup)) !== lua.LUA_OK) {
+    const error = lua.lua_tojsstring(L, -1);
+    lua.lua_close(L);
+    throw new Error(`Could not initialize the ${target} Lua test harness: ${error}`);
+  }
   let output = '';
   const write = process.stdout.write;
   if (quiet) process.stdout.write = function (chunk) { output += chunk.toString(); return true; };
@@ -257,9 +310,8 @@ for (const file of testFiles) {
       for (const line of lines) console.error(line);
     } else console.error(`FAIL: ${file}: ${error}`);
     failures.push(file);
-    failed = true;
   } else passedCount++;
   lua.lua_close(L);
 }
-if (quiet) console.log(`${passedCount} passed, ${failures.length} failed${failures.length ? ': ' + failures.join(', ') : ''}`);
-if (failed) process.exitCode = 1;
+console.log(`Test files: ${passedCount} passed, ${failures.length} failed${failures.length ? ': ' + failures.join(', ') : ''}`);
+if (failures.length) process.exitCode = 1;

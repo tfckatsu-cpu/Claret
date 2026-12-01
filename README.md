@@ -1,15 +1,15 @@
-# Claret
+# Claret — FAF UI mods and modding knowledge base
 
-Claret is a set of client-side UI mods for Supreme Commander: Forged Alliance on FAF, developed by the DPG clan. Core provides the shared settings, Hotbuild handles construction presets and contextual bindings, Claret UI adds optional overlays, and Cinema provides camera controls for footage capture.
+Claret is both a set of client-side UI mods for Supreme Commander: Forged Alliance on FAF and a public reference for people building FAF UI mods with AI. The guide covers LuaPlus, ReUI, MAUI layout and input, and what to verify in the game. You can use it without installing Claret or opening a local Claret worktree.
 
 | Start here | What you’ll find |
 |---|---|
-| [Knowledge base](KnowledgeBase/README.md) | A searchable reference for FAF LuaPlus, ReUI, UI design, testing, and releases |
-| [AI-assisted development](DEVELOPING.md) | How the project uses AI, with examples of local testing and in-game verification |
-| [Core](mods/ClaretCore/README.md) · [Hotbuild](mods/ClaretHotbuild/README.md) · [Claret UI](mods/ClaretUI/README.md) · [Cinema](mods/ClaretCinema/README.md) | Player-facing features and setup |
+| **[Build your own FAF UI mod with AI](KnowledgeBase/README.md)** | How to give an assistant the right context, a [cheat sheet](KnowledgeBase/cheatsheet.md), and a topic index |
+| [Develop Claret](DEVELOPING.md) | Claret's worktree, evidence requirements, and [maintainer reference](Context/README.md) |
+| [Core](mods/ClaretCore/README.md) · [Hotbuild](mods/ClaretHotbuild/README.md) · [Claret UI](mods/ClaretUI/README.md) · [QoL](mods/ClaretQoL/README.md) · [Cinema](mods/ClaretCinema/README.md) | The DPG clan's mods, features, and setup |
 | [Credits](Credits%20and%20more/CREDITS.md) | Contributors, artwork, and references |
 
-The mod files in this repository are release mirrors. The knowledge base labels version-specific findings separately from project conventions. A local test result does not establish that a feature works in FAF.
+The mod files in this repository are release mirrors. The public guide uses Claret as a case study; its project-specific conventions are not FAF requirements. Check version-sensitive claims against your target FAF and ReUI builds. A local test result does not establish that a feature works in FAF.
 
 Original source code owned by Claret's author is available under the [MIT License](LICENSE).
 See the [credits](Credits%20and%20more/CREDITS.md) for third-party code, assets, and their license status.

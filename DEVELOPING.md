@@ -1,13 +1,14 @@
-# How Claret uses AI
+# Developing Claret with AI
 
-The developer describes the expected behavior and tests the result in FAF. The assistant traces the relevant code, proposes or implements a focused change, and checks it against the local tests and available logs. The [knowledge base](KnowledgeBase/README.md) gives a new chat enough context to work without replaying the project history.
+This is the workflow for **changing Claret**. If you are building a different FAF mod, use the [public modding guide](KnowledgeBase/README.md) instead.
 
 ## Start a task
 
-1. State the symptom or desired behavior, the affected mod, and the game scenario. Include the build identifier when available.
-2. Read the knowledge base’s entry point and the one or two relevant topic pages. Verify version-sensitive facts against the installed game or current code.
-3. Inspect the real entry point and keep the edit within the requested behavior. Preserve saved data and binding IDs.
-4. Run focused tests, then verify rendering, input, or command behavior in FAF. Keep the observed result and open questions separate in the report.
+1. State the affected mod and build, the scenario, the expected result, and what must not change.
+2. Read [AGENTS.md](AGENTS.md), then pick one or two owner pages from the [maintainer reference](Context/README.md). Local `Stage/` notes, when available, record unfinished work and pending FAF checks; they are not required for reading the project.
+3. Identify the tree before editing. Working mods are in the sibling `../mods/` directory; the repository's `mods/` contains release mirrors. Use [`--target repo`](Context/testing.md#run-from-a-clean-clone) to check a clone without installed mods, and `--target live` to check working builds.
+4. Inspect the relevant entry point and keep the change in scope. Preserve saved data and binding IDs.
+5. Run focused tests, then verify rendering, input, or real command behavior in FAF where relevant. Report which tree and build were tested, what the local run proved, and what remains unverified.
 
 ## Examples from the project
 

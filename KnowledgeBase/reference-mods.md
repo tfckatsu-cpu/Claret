@@ -2,6 +2,8 @@
 
 > **Answers:** which mod does what, versions/UIDs, licences, dependency constraints, where sources live. **Read when:** looking for a reference implementation, checking a licence, choosing a source to study. **Next:** `native-key-actions.md` for action ids; `reui.md` for the library.
 
+This is an optional, dated lookup, not a current inventory or licence determination. The surveys below capture 2026-11-10 and stated later rechecks. For current behaviour and rights inspect the relevant installed adjacent `../mods/<mod>/` or the exact upstream release or revision when available, and verify its version and notices. No repository-local reference copies are required.
+
 Claret mods (checked 2026-11-21):
 
 | Mod | Version | Mod version | UID |
@@ -104,25 +106,26 @@ One line per mod, from manifests and installed code. Behaviour is not verified i
 | TIS | 11 | `teaminfo-share-v11` | 0/8 | none stated |
 | UMT | 13 | `ui-mod-tools-4z0t-v13` | 0/45 | none stated |
 
-"Bytecode/Lua" = number of files with ESC Lua header vs plain text in the installed copy. Bytecode is readable only through `.tools/unluac`; do not treat a newer sources copy as the installed behaviour.
+"Bytecode/Lua" = number of files with ESC Lua header vs plain text in the surveyed installed copy. Bytecode requires suitable decompilation to inspect; do not treat a newer source revision as the installed behaviour.
 
 ## Licence rules
 
-- `Context/sources/LICENSE`: MIT, copyright 2022 4z0t — covers the 4z0t mod family only as far as that file states.
+- The surveyed shared source root `LICENSE`: MIT, copyright 2022 4z0t — covers the 4z0t mod family only as far as that file states.
 - `TeamMouse/LICENSE`: MIT, copyright 2026 Lightningbulb2.
-- Every other mod above has **no separate LICENSE file**; manifest `author`/`copyright` fields are claims, not grants. Assets are not covered by code licences.
-- The FAF Vault rules require the FAF vault licence or something more permissive, and the backend applies a default licence id when none is supplied. The text of the FAF vault licence is **not published**; `api.faforever.com` answers 401 anonymously.
-- Project decision (ADR-014, 2026-11-19): reuse of old mods without a licence line is accepted by the owner. Copied files keep their original MIT notice, authors are credited in `Credits and more/CREDITS.md`, and the original mod must be disabled while the Claret equivalent is enabled. Mods with no stated licence are reused by name/credit, **without shipping their assets** unless a licence allows it.
-- Check each mod separately. ReUI's MIT does not extend to neighbouring mods.
+- This survey did not establish rights for every mod or asset. Manifest `author` and `copyright` fields are claims, not necessarily grants. A code licence may not cover art, fonts or sounds.
+- In the November 2026 survey, the FAF Vault required the Vault licence or a more permissive one, but the terms of the default licence were not verified. Check current terms rather than inferring rights from a Vault listing.
+- Check each mod separately. ReUI's MIT licence does not automatically cover neighbouring mods. Credit and visibility do not replace a licence or permission. If no grant covers your intended reuse, implement the behaviour independently.
 
 ## Dependency constraints that matter
+
+Historical constraints from the surveyed versions, not a current compatibility guarantee:
 
 - ReUI Main 1.3.2 requires `ReUI.Core >= 1.7.0` and `ReUI.UI.QoL >= 1.0.0`; the 1.4.0 source copy requires `>= 1.1.0`. Enabling ReUI always loads the QoL branch (Options, UI, LINQ).
 - Claret Core requires `ReUI.Core >= 1.7.0`, `ReUI.Core.Events >= 1.0.0`, `ReUI.UI >= 1.0.0`, `ReUI.Options >= 1.2.0`, FAF >= 3816.
 - Claret Hotbuild requires `ClaretCore >= 0.10.15` plus the same ReUI set, FAF >= 3816.
 - Claret UI requires `ClaretCore >= 0.10.27`, `ReUI.Core >= 1.7.0`, `ReUI.UI >= 1.0.0`, `ReUI.Options >= 1.2.0`.
 - ReUI.Construction requires Core >= 1.5.0, Actions >= 1.3.0, UI >= 1.4.0, Views >= 1.2.0, Units.Enhancements >= 1.2.0; the full table lives in `Context/dependency-map.md`.
-- UMT provides the shared unit cache (`MainMods/UMT/modules/units.lua`); EUT and Beer consume `UMT.Units.Get`. They are not independent scans.
+- UMT provides the shared unit cache (`modules/units.lua` relative to UMT); EUT and Beer consume `UMT.Units.Get`. They are not independent scans.
 
 ## Interaction surface with other mods
 
@@ -130,9 +133,7 @@ One line per mod, from manifests and installed code. Behaviour is not verified i
 - Overlapping purposes (not identical algorithms): AOE/AKA composite actions; GS/SplitGroupScatter group cycling; EUT/DelisRedundantEcoHelp extractor markers; Mouse/TeamMouse ally cursors; EconomyMiddle lays out ReUI.Economy.
 - Features ported from other mods must not run alongside the original: the original mod is disabled while the Claret equivalent is on.
 
-## Sources on disk
+## Finding sources
 
-- `Context/sources/` — read-only copies, git-ignored. Start at `Context/sources/SOURCES.md`, then `rg --no-ignore <pattern> Context/sources/<Mod>`.
-- `Context/.local/compiled-lua.txt` — decompiled reference dump.
-- `Context/.local/reui-decompiled/` — 92 decompiled ReUI files from 9 installed mods, manifest with SHA-256; syntax-parsed, not execution-verified.
-- Game snapshot `C:/ProgramData/FAForever/gamedata/lua.nx2` — read-only, never extract into the mod folders.
+- Inspect the relevant installed mod under adjacent `../mods/<mod>/`, or its exact upstream release or revision when available. Installed versions can differ from this survey.
+- The game snapshot `C:/ProgramData/FAForever/gamedata/lua.nx2`, where present, is read-only; never extract into mod folders.

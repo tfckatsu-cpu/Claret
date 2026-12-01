@@ -2,18 +2,33 @@
 
 How Claret tests work and how to add one without weakening the suite.
 
+## Run from a clean clone
+
+With Node.js and npm, run from the project root:
+
+```shell
+npm ci --prefix Tests --ignore-scripts
+node Tests/check-core.cjs --target repo --quiet
+```
+
+`--target repo` checks the five release mirrors under `mods/` using tests from the same checkout. It does not need FAF, sibling mods or `.tools/`. For a baseline, use tests and mirrors from the same committed snapshot; an in-progress checkout can have newer tests than its mirrors.
+
+## Run against installed working mods
+
+After the same dependency install, run `node Tests/check-core.cjs --target live --quiet`. `live` is the default for existing local workflows and requires all five working mod folders under the sibling `../mods/`. A missing target is an error, not a fallback. The additional live-mode mirror check bans changelog filenames; it does not parse or run mirror code.
+
 ## Runner
 
-- `node Tests/check-core.cjs --quiet` from the project root. `--only <substring>` runs a subset. `--quiet` prints one summary line; without it every test prints its own `PASS:` and the parser summary.
-- Auto-discovery: every `Tests/*.lua` runs; files ending in `-helper.lua` are shared helpers and are skipped. Adding a test file is enough — never edit a list.
-- Tests load production modules from `../mods/...` (the live mod folders), including `../mods/ClaretCinema`. The runner does not read project mirrors.
-- The runner first parses all mod Lua files with Lua 5.1 grammar, then runs each test in Fengari (Lua 5.3 with `math.mod` shimmed).
+- Add `--only <substring>` to either command for a focused run; an unmatched filter is an error. Static checks still cover all five mods in the selected tree.
+- Auto-discovery: regular `Tests/*.lua` files run except `*-helper.lua`. The summary counts **files**, not scenarios or assertions. `--quiet` suppresses per-file success output, not the target, build IDs, or totals.
+- The runner parses the selected tree with Lua 5.1 grammar and executes selected tests in Fengari (Lua 5.3 with `math.mod` shimmed). Test fixtures keep their legacy `../mods/` paths in `loadfile` and `dofile`; in repo mode the harness redirects that prefix to `mods/`. Test-helper paths are unchanged.
+- Dependencies are locked in `Tests/package-lock.json` and loaded from `Tests/node_modules/`. Do not use a working-mod pass as evidence for a Git snapshot or vice versa.
 
 ## Static checks (fail before any test runs)
 
 - `#` operator anywhere in production Lua — LuaPlus treats it as a comment marker and the module fails to load.
 - `continue` as an identifier — reserved by the project.
-- Localization: every referenced `core.*` / `hotbuild.*` key exists in both `en` and `ru`; the two tables have identical key sets.
+- Localization: parity of the collected EN/RU key sets and selected literal references in Core, Hotbuild, and Cinema; this is not coverage of every localization namespace or generated key.
 - Architecture: ClaretCore must not `import('/mods/ClaretHotbuild...')`.
 - Version identity: `Version` in `Main.lua` = `ReUI` value in `mod_info.lua` = README heading. The runner rejects changelog files inside mod folders.
 

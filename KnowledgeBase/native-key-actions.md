@@ -1,10 +1,10 @@
-# FAF native key actions (data copy)
+# FAF 3840 native key actions — lookup data
 
-> **Data, not prose.** 377+ native actions with handlers, grouped by H2 category. **Search by action id; never read sequentially.** `in_claret` marks actions with a Claret counterpart, not identical behaviour.
+> **Optional data.** Native action IDs, descriptions and handlers are grouped by category. **Search by action ID; do not load the whole file.** The `in_claret` column and the “Not in Claret” list are a legacy comparison, separate from the stock game data. The exact Hotbuild build used for that comparison is not recorded here; check the current Hotbuild source before relying on it.
 
 Categories: Not in Claret · Camera · Selection · Selection subgroups · Selection control groups · Hotbuilding · Hotbuilding (extra) · Orders · Advanced orders · Queue based orders · Context based orders · UI · Game · Chat
 
-Source: FAF3840 installed snapshot `C:/ProgramData/FAForever/gamedata/lua.nx2`, extracted from `lua/keymap/keyactions.lua`; descriptions from `lua/keymap/keydescriptions.lua`. Checked 2026-11-13. `in_claret` means a semantically corresponding action exists in `mods/ClaretHotbuild/modules/ContextActions.lua`; it does not imply identical behavior.
+Stock source: installed FAF 3840 `lua.nx2`, `lua/keymap/keyactions.lua` and `lua/keymap/keydescriptions.lua`, checked 2026-11-13. The Claret comparison used `ClaretHotbuild/modules/ContextActions.lua` and marks similar actions, not equivalent behavior.
 
 ## Not in Claret
 

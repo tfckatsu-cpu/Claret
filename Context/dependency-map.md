@@ -4,7 +4,14 @@ Review date: 2026-11-10; Claret edges added 2026-11-18. This is not claimed to b
 
 ## Claret edges (current)
 
-- ClaretHotbuild -> ClaretCore: Localization, RegisterFeature, RegisterSettingsSection, IsMenuOpen, IsKeyCaptureActive, AppendTransportCargo, CreateStrategicRing; Hotbuild also hooks ClaretCore/modules/MenuKey.lua#Open.\n- ClaretCore -> ReUI (Core, UI, Options); ClaretHotbuild -> ReUI (Core, UI, Options).\n- Rule: Core never imports Hotbuild; the test runner checks this statically.\n- Stored data: ClaretHotbuild (presets v1), ClaretHotbuildContexts (v1–3), ClaretHotbuildKeyboard (v1–2, pairs) plus FAF UserKeyMap, UserKeyDebugKeyMap, UserKeyActions, keyDescriptions as the engine mirror.
+- ClaretHotbuild -> ClaretCore: Localization, RegisterFeature, RegisterSettingsSection, IsMenuOpen, IsKeyCaptureActive, AppendTransportCargo, CreateStrategicRing; Hotbuild also hooks ClaretCore/modules/MenuKey.lua#Open.
+- ClaretCore -> ReUI (Core, UI, Options); ClaretHotbuild -> ReUI (Core, UI, Options).
+- Rule: Core never imports Hotbuild; the test runner checks this statically.
+- Stored data: ClaretHotbuild (presets v1), ClaretHotbuildContexts (v1–3), ClaretHotbuildKeyboard (v1–2, pairs) plus FAF UserKeyMap, UserKeyDebugKeyMap, UserKeyActions, keyDescriptions as the engine mirror.
+
+## Historical third-party survey (2026-11-10)
+
+The diagram, table and hook list below record the reviewed copies at that date, not current installed dependencies. Literal `Context/sources/MainMods/<mod>/...` paths are historical labels: the suffix after the mod folder is mod-relative, and the copied directory is not required for lookup. For current checks inspect the relevant installed `../mods/<mod>/...` or the exact upstream release or revision, when available; identify its version before comparing.
 
 Fact: the table below lists version constraints found in readable code. This is not a complete graph: optional checks, strings in comments, and dependencies inside bytecode need manual review. Arrows in the diagram indicate use, not load order.
 
@@ -36,8 +43,13 @@ Diagram sources: EconomyMiddle/mod_info.lua (description), ReUI.Economy/Main.lua
 | Ctrl | ReUI.Core >= 1.0.0 | Context/sources/MainMods/Ctrl/Main.lua |
 | Ctrl | ReUI.LINQ >= 1.0.0 | Context/sources/MainMods/Ctrl/Main.lua |
 | Ctrl | ReUI.Options >= 1.0.0 | Context/sources/MainMods/Ctrl/Main.lua |
+| DelisAcuVetBar | ReUI.Core >= 1.7.0 | ../mods/DelisAcuVetBar/Main.lua |
+| DelisAcuVetBar | ReUI.Options >= 2.0.0 | ../mods/DelisAcuVetBar/Main.lua |
 | DelisRedundantEcoHelp | ReUI.Core >= 1.7.0 | Context/sources/MainMods/DelisRedundantEcoHelp/Main.lua |
 | DelisRedundantEcoHelp | ReUI.Options >= 2.0.0 | Context/sources/MainMods/DelisRedundantEcoHelp/Main.lua |
+| DelisTeamPingWheel | ReUI.Core >= 1.7.0 | ../mods/DelisTeamPingWheel/Main.lua |
+| DelisTeamPingWheel | ReUI.Options >= 2.0.0 | ../mods/DelisTeamPingWheel/Main.lua |
+| DelisUncannyDodgeCommand | none: no ReUI tag, hooks orders.lua itself | ../mods/DelisUncannyDodgeCommand/mod_info.lua |
 | DynamicSelectionInfo | ReUI.Core >= 1.1.0 | Context/sources/MainMods/DynamicSelectionInfo/Main.lua |
 | DynamicSelectionInfo | ReUI.Options >= 1.0.0 | Context/sources/MainMods/DynamicSelectionInfo/Main.lua |
 | GS | ReUI.Actions >= 1.0.0 | Context/sources/MainMods/GS/Main.lua |
