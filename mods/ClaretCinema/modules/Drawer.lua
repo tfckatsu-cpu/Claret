@@ -16,7 +16,7 @@ function Create(parent, director, runtime)
     local Group = import('/lua/maui/group.lua').Group
     local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
     local UI = import('/lua/ui/uiutil.lua')
-    local Slider = import('/lua/maui/slider.lua').IntegerSlider
+    local Slider = import('/mods/ClaretCinema/modules/Slider.lua')
     local specs = import('/mods/ClaretCinema/modules/Director.lua')
     local Theme = import('/mods/ClaretCore/modules/Theme.lua')
     local Tooltip = import('/lua/ui/game/tooltip.lua')
@@ -51,7 +51,9 @@ function Create(parent, director, runtime)
     end
     local owner = Group(parent)
     owner:DisableHitTest()
-    L(owner):AtLeftTopIn(parent, 0, 0):Width(groupWidth):Height(maxHeight + top)
+    L(owner):AtLeftTopIn(parent, 0, 0)
+    owner.Width:Set(function() return parent.Width() end)
+    owner.Height:Set(function() return parent.Height() end)
     owner.Depth:Set(function() return parent.Depth() + 30 end)
 
     local function Text(host, value, x, y, size, color, bold)
@@ -76,13 +78,14 @@ function Create(parent, director, runtime)
         local control = Bitmap(host)
         L(control):AtLeftTopIn(host, x, y):Width(w):Height(h)
         control.Depth:Set(function() return host.Depth() + 1 end)
-        local edge, indicator
+        local edge, resizeEdge, indicator
         if tab then
             indicator = Block(control, C.accentText, 8, h - 2, w - 16, 2, 1)
         else
-            edge = Theme.Outline(control, L, w, h)
+            edge, resizeEdge = Theme.Outline(control, L, w, h)
         end
         local button = {control = control}
+        button.Resize = resizeEdge
         if value ~= nil then
             button.label = Text(control, value, 0, 0, M.buttonText)
             L(button.label):AtCenterIn(control)
@@ -141,10 +144,19 @@ function Create(parent, director, runtime)
 
     local pane, title, status, mode, resize, buildPage, refreshPage
     local tabButtons = {}
-    local edgeTab
+    local edgeTab, dock
     local function Position()
         local remaining = 1 - state.slide
-        L(pane):AtLeftTopIn(owner, dockWidth + dockGap, top - 8 * remaining * remaining)
+        pane.Left:Set(function()
+            if runtime.GetDockSettings().side == 'right' then
+                return dock.Left() - math.floor(dockGap * scale) - pane.Width()
+            end
+            return dock.Left() + dock.Width() + math.floor(dockGap * scale)
+        end)
+        pane.Top:Set(function()
+            local desired = dock.Top() - math.floor((8 + 8 * remaining * remaining) * scale)
+            return math.max(parent.Top(), math.min(desired, parent.Top() + parent.Height() - pane.Height()))
+        end)
     end
 
     local function Report(ok, message)
@@ -174,45 +186,7 @@ function Create(parent, director, runtime)
         local value = Text(host, '', 0, y, M.buttonText, C.accentText, true)
         value.Left:Set(function() return host.Right() - value.Width() end)
         local steps = math.floor((spec.max - spec.min) / spec.step + 0.5)
-        local slider = Slider(host, false, 0, steps, 1, texture .. 'thumb.png',
-            texture .. 'thumb-over.png', texture .. 'thumb-down.png')
-        local background, thumb = slider._background, slider._thumb
-        L(slider):AtLeftTopIn(host, 0, y + 16):Width(contentWidth):Height(28)
-        slider.Depth:Set(function() return host.Depth() + 1 end)
-        background.Width:Set(slider.Width)
-        background.Height:Set(slider.Height)
-        background.Depth:Set(function() return slider.Depth() + 1 end)
-        background:SetSolidColor(C.transparent)
-        L(thumb):Width(16):Height(24)
-        thumb.Depth:Set(function() return background.Depth() + 3 end)
-        local track = Block(background, C.border, 8, 12, contentWidth - 16, 4, 1)
-        local fill = Block(track, C.selectedBorder, 0, 0, 0, 4, 1)
-        fill.Width:Set(function() return math.max(0, thumb.Left() + thumb.Width() / 2 - track.Left()) end)
-        -- The native slider measures from the thumb's left edge; our track uses its center.
-        local calculate = slider.CalculateValueFromMouse
-        local pressX, pressValue
-        local thumbEvent = thumb.HandleEvent
-        if thumbEvent then
-            thumb.HandleEvent = function(self, event)
-                if event.Type == 'ButtonPress' then
-                    pressX, pressValue = event.MouseX, slider:GetValue()
-                end
-                return thumbEvent(self, event)
-            end
-        end
-        local endChange = slider.OnEndChange
-        slider.OnEndChange = function(self)
-            pressX, pressValue = nil, nil
-            if endChange then endChange(self) end
-        end
-        slider.CalculateValueFromMouse = function(self, x, y)
-            if pressX then
-                local travel = self.Width() - thumb.Width()
-                if travel <= 0 then return pressValue end
-                return math.floor(pressValue + (x - pressX) * steps / travel + 0.5)
-            end
-            return math.floor(calculate(self, x - thumb.Width() / 2, y) + 0.5)
-        end
+        local slider = Slider.Create(host, L, 0, y + 16, contentWidth, 0, steps, 1)
         local updating = false
         local function Display()
             updating = true
@@ -500,6 +474,7 @@ function Create(parent, director, runtime)
         L(pane):Height(height)
         L(status):AtLeftTopIn(pane, inset, pageTop + pageHeight + 8)
         resize(width, height)
+        Position()
         for id, button in pairs(tabButtons) do button.Select(id == state.tab) end
     end
 
@@ -596,15 +571,102 @@ function Create(parent, director, runtime)
             if not state.opened then pane:Hide() end
         end
     end)
-    local dock = edgeTab.control
+    dock = edgeTab.control
     dock.Depth:Set(function() return owner.Depth() + 12 end)
     local icon = Bitmap(dock, texture .. 'camera.png')
     icon:DisableHitTest()
     icon.Depth:Set(function() return dock.Depth() + 2 end)
-    L(icon):Width(28):Height(28):AtCenterIn(dock)
+    local dockDrag, previewY, previewTop
+    local function DockTop()
+        local config = runtime.GetDockSettings()
+        local travel = math.max(0, parent.Height() - dock.Height())
+        if previewTop ~= nil then return parent.Top() + previewTop end
+        local y = previewY
+        if y == nil then y = config.y end
+        if y == nil then return parent.Top() + math.min(travel, math.floor((top + 8) * scale)) end
+        return parent.Top() + math.floor(travel * y + 0.5)
+    end
+    local function ApplyDock()
+        local config = runtime.GetDockSettings()
+        local available = (parent.Width() - inset * scale) / scale - width - dockGap
+        local factor = math.max(0.1, math.min(config.scale / 100, available / dockWidth))
+        local w, h = dockWidth * factor, M.rowHeight * factor
+        L(dock):Width(w):Height(h)
+        edgeTab.Resize(w, h)
+        L(icon):Width(28 * factor):Height(28 * factor):AtCenterIn(dock)
+        dock.Left:Set(function()
+            return config.side == 'right' and parent.Left() + parent.Width() - dock.Width() or parent.Left()
+        end)
+        dock.Top:Set(DockTop)
+        if pane then Position() end
+    end
+    local function CancelDockDrag()
+        if dockDrag then
+            local drag = dockDrag
+            dockDrag = nil
+            previewY, previewTop = nil, nil
+            drag:Destroy()
+            dock.Top:Set(DockTop)
+        end
+    end
+    ApplyDock()
     local dockEvent = dock.HandleEvent
     dock.HandleEvent = function(self, event)
-        local handled = dockEvent(self, event)
+        local handled
+        if event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right) then
+            if runtime.GetDockSettings().locked then
+                handled = dockEvent(self, event)
+            elseif type(event.MouseX) == 'number' and type(event.MouseY) == 'number' and not dockDrag then
+                CancelDrag()
+                local startX, startY, initialTop = event.MouseX, event.MouseY, dock.Top()
+                local drag = import('/lua/maui/dragger.lua').Dragger()
+                local moved, swiped = false, false
+                dockDrag = drag
+                local function Move(x, y)
+                    if dockDrag ~= drag or type(x) ~= 'number' or type(y) ~= 'number' then return end
+                    if math.abs(x - startX) >= 4 then swiped = true end
+                    if math.abs(y - startY) >= 4 then moved = true end
+                    if moved then
+                        local travel = math.max(0, parent.Height() - dock.Height())
+                        if travel > 0 then
+                            previewTop = math.max(0, math.min(travel,
+                                math.floor(initialTop + y - startY - parent.Top() + 0.5)))
+                            previewY = previewTop / travel
+                            dock.Top:Set(DockTop)
+                        end
+                    end
+                end
+                drag.OnMove = function(_, x, y) Move(x, y) end
+                drag.OnRelease = function(control, x, y)
+                    if dockDrag ~= control then return end
+                    Move(x, y)
+                    local yValue = previewY
+                    local finalTop = dock.Top()
+                    dockDrag, previewY, previewTop = nil, nil, nil
+                    control:Destroy()
+                    dock.Top:Set(DockTop)
+                    if moved and yValue ~= nil and finalTop ~= initialTop then
+                        local config = runtime.GetDockSettings()
+                        config.y = yValue
+                        local ok = runtime.SetDockSettings(config)
+                        if not ok then WARN('[ClaretCinema] Could not save dock position') end
+                    elseif not moved and not swiped then
+                        dockEvent(self, event)
+                        dockEvent(self, {Type = 'ButtonRelease'})
+                    end
+                end
+                drag.OnCancel = function(control)
+                    if dockDrag == control then CancelDockDrag() end
+                end
+                local ok = pcall(PostDragger, self:GetRootFrame(), event.KeyCode, drag)
+                if not ok then CancelDockDrag() end
+                handled = true
+            else
+                handled = true
+            end
+        else
+            handled = dockEvent(self, event)
+        end
         if event.Type == 'MouseEnter' then
             Tooltip.CreateMouseoverDisplay(self, {text = T(state.opened and 'cinema.drawer_hide' or 'cinema.drawer_show')})
         elseif event.Type == 'MouseExit' or event.Type == 'ButtonPress' then
@@ -627,6 +689,10 @@ function Create(parent, director, runtime)
         if kind == 'action' then Report(ok, message) end
         if refreshPage then refreshPage() end
     end)
+    runtime.SubscribeDock(owner, function()
+        CancelDockDrag()
+        ApplyDock()
+    end)
     localization.Subscribe(owner, function()
         if not pane then return end
         title:SetText(T('cinema.drawer_title'))
@@ -638,9 +704,11 @@ function Create(parent, director, runtime)
     local previousDestroy = owner.OnDestroy
     owner.OnDestroy = function(self)
         CancelDrag()
+        CancelDockDrag()
         DismissButtonTooltip()
         if edgeTab.hover then Tooltip.DestroyMouseoverDisplay() end
         runtime.Unsubscribe(owner)
+        runtime.UnsubscribeDock(owner)
         localization.Unsubscribe(owner)
         director.Listen(nil)
         previousDestroy(self)

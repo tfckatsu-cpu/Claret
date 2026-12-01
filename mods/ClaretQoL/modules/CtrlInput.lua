@@ -2,6 +2,9 @@ local MOVE_ORDER='RULEUCC_Move'
 local CONTROLLED_SELECTORS={
     select_gunships=true,
     select_fighters=true,
+    select_gunships_screen=true,
+    select_fighters_screen=true,
+    select_bombers_screen=true,
 }
 
 function Install(reui, canUse, hasHotbuild)

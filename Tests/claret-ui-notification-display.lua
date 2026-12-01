@@ -174,7 +174,7 @@ display:Show('acu', nil, { id = 'NaniteTorpedoTube', unitId = 'url0001', name = 
 assert(Parts(Cards()[1])[1].text == 'Торпеды — готовы.', 'Torpedoes should use the plural form')
 display:Clear()
 display:Show('smd', nil, { added = 1, stock = 3 })
-assert(Parts(Cards()[1])[1].text == 'СМД +1 · зарядов 3', 'The SMD line should show both counts')
+assert(Parts(Cards()[1])[1].text == 'СМД +1 · в запасе 3', 'The SMD line should show both counts')
 display:Clear()
 display:Show('experimental', nil, 'Мавор')
 assert(Parts(Cards()[1])[1].text == 'Построено «Мавор».', 'Experimental names should appear in the completion message')

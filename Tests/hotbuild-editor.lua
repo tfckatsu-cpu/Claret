@@ -7,7 +7,8 @@ local function variable(value)
     return setmetatable({value=value, Set=function(self,v) self.value=v end}, {__call=function(self) return self.value end})
 end
 local function control(parent, text)
-    local c = {parent=parent, text=text, visible=true, Width=variable(1920), Height=variable(1080), Depth=variable(0)}
+    local c = {parent=parent, text=text, visible=true, Width=variable(1920), Height=variable(1080), Depth=variable(0),
+        Left=variable(0), Top=variable(0)}
     function c:OnDestroy() end
     function c:Destroy() self:OnDestroy(); self.destroyed=true end
     function c:SetText(value) self.text=value; if self.OnTextChanged then self:OnTextChanged(value) end end
@@ -22,14 +23,14 @@ local function control(parent, text)
     objects[#objects+1]=c
     return c
 end
-local function layout(c)
+local layout = setmetatable({ScaleNumber=function(_,value) return value end}, {__call=function(_,c)
     local l = {}
     function l:Width(w) c.Width:Set(w); return self end
     function l:Height(h) c.Height:Set(h); return self end
     function l:AtLeftTopIn(parent,x,y) c.x=x; c.y=y; return self end
     function l:AtCenterIn(parent) return self end
     return l
-end
+end})
 local modules = {
     ['/lua/maui/group.lua']={Group=control},
     ['/lua/maui/bitmap.lua']={Bitmap=control},

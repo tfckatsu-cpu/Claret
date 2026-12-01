@@ -8,6 +8,7 @@ Checklist distilled from real Claret bugs. Read together with `ui-style.md` (vis
 - Position everything through `FloorLayouter(scale)`; pass text size as `scale / GetPixelScaleFactor()`.
 - An explicitly scaled ReUI layouter exposes `Scale` as a callable `LazyVar`. Use the layouter's sizing methods or `ScaleNumber` for numeric geometry. Claret UI 0.2.50 failed to start the mex panel when it multiplied by `layout.Scale` directly (FAF3840 log, 2026-11-20).
 - Apply UI scale exactly once. If a value is already multiplied by the group scale, never multiply it by UI scale again.
+- Keep shared outlines and shell dividers at least one screen pixel thick. `FloorLayouter` rounds a one-unit thickness to zero below scale 1, which can happen at 100% menu scale or when fitting the window on a smaller screen. Compute the far edges from the scaled bounds to keep them aligned.
 - Never persist screen coordinates. Store logical values or nothing; recompute on open.
 - Verify at 0.75–1.5 UI scale and at 1920×1080 / 2560×1440. A layout that only works at one scale is a bug.
 

@@ -1,8 +1,8 @@
-# Claret Cinema 0.1.10
+# Claret Cinema 0.1.11
 
 Claret Cinema is a UI-only mod for footage capture. It requires Claret Core and ReUI, not Claret Hotbuild.
 
-Click the white **movie camera** icon at the left edge of the game screen to open or fold the shooting drawer. The optional automatic HUD and cursor hide applies to A → B flights and previews, and restores what Cinema hid when the flight finishes or stops. It is off by default and saved in the profile. The manual HUD shortcut remains available in isolated key mode. Cursor visibility has no verified read-back API: Cinema assumes it was visible, and other mods or FAF dialogs can change it during flight. Cinema does not hide or show the cursor while FAF's world input is locked.
+Click the white **movie camera** icon at the screen edge to open or fold the shooting drawer. In **F10 → Claret → Cinema → Drawer button**, choose the left or right edge, lock the button position, and adjust the button size independently of the drawer. Unlock the position to drag the button vertically; these settings are saved in the profile. The position is locked by default. The optional automatic HUD and cursor hide applies to A → B flights and previews, and restores what Cinema hid when the flight finishes or stops. It is off by default and saved in the profile. The manual HUD shortcut remains available in isolated key mode. Cursor visibility has no verified read-back API: Cinema assumes it was visible, and other mods or FAF dialogs can change it during flight. Cinema does not hide or show the cursor while FAF's world input is locked.
 
 | Tab | Controls |
 |---|---|

@@ -75,6 +75,7 @@ local modules={
  },
  ['/lua/ui/game/commandmode.lua']={StartCommandMode=function(kind, command) calls.command={kind,command} end},
  ['/lua/keymap/misckeyactions.lua']={toggleScript=function(name) calls.toggle=name end},
+ ['/lua/keymap/smartselection.lua']={smartSelect=function(expression) calls.smartSelect=expression end},
  ['/lua/ui/game/construction.lua']={
   DecreaseBuildCountInQueue=function(count, amount) calls.remove={count,amount} end,
   RefreshUI=function() calls.refresh=true end,
@@ -314,7 +315,7 @@ assert(ContextActions.Supports('cycle_unit_types_in_sel','units')
     'Units-specific selection action does not apply to builder contexts')
 assert(ContextActions.Get('cycle_unit_types_in_sel').hidden and ContextActions.Get('cycle_unit_types_in_sel').obsolete,
     'the cycle-unit-types command is retired from new context assignments while its saved ID remains addressable')
-assert(ContextActions.Get('attack').label=='Атака по площади'
+assert(ContextActions.Get('attack').label=='Атаковать цель'
     and ContextActions.Get('attack').order=='RULEUCC_Attack',
     'all uses of the Attack order share the corrected area-attack label; got '..tostring(ContextActions.Get('attack').label))
 assert(ContextActions.Classify({factory,other})=='factory','factory priority in mixed selection')
@@ -350,6 +351,24 @@ for _,id in ipairs({'select_bombers','select_fighters','select_gunships','select
     local item=ContextActions.Get(id)
     assert(item and ContextActions.Supports(id,'empty') and item.selectionPolicy=='exclusive',
         id..' is available with empty selection and blocks conflicting contexts')
+end
+for _,entry in ipairs({
+    {'bombers','AIR BOMBER','conexecute','UI_SelectByCategory '},
+    {'fighters','AIR HIGHALTAIR ANTIAIR -BOMBER -EXPERIMENTAL','smartSelect',''},
+    {'gunships','AIR GROUNDATTACK','conexecute','UI_SelectByCategory '},
+}) do
+    local id='select_'..entry[1]
+    local context={selection={mobileLand},focusArmy=1,absolute=true,keyboardAction=true}
+    for _,suffix in ipairs({'','_screen'}) do
+        local action=ContextActions.Get(id..suffix)
+        assert(action and ContextActions.IsSelection(action.id)
+            and ContextActions.Supports(action.id,'empty') and action.selectionPolicy=='exclusive',
+            id..suffix..' is an independent selection action')
+        calls[entry[3]]=nil
+        assert(ContextActions.Execute(action,context)
+            and calls[entry[3]]==entry[4]..(suffix=='_screen' and '+inview ' or '')..entry[2],
+            id..suffix..' dispatches the same category with the requested scope even with a selection')
+    end
 end
 assert(ContextActions.Get('select_transport_nearest').selectionPolicy=='accumulate'
     and ContextActions.Supports('select_transport_nearest','empty'),
@@ -421,6 +440,8 @@ assert(ContextActions.Get('cycle_mex_screen').legacy and ContextActions.Get('cyc
     'extractor cycle actions remain intact for legacy profiles')
 local shownActionIds={}
 for _,action in ipairs(ContextActions.List()) do shownActionIds[action.id]=true end
+assert(shownActionIds.select_bombers_screen and shownActionIds.select_fighters_screen
+    and shownActionIds.select_gunships_screen, 'all three on-screen actions are offered in the catalog')
 assert(not shownActionIds.cycle_mex_screen and not shownActionIds.cycle_mex_map,
     'extractor cycle actions are hidden from new editor lists')
 for _,id in ipairs({'select_engineers_t1','select_engineers_t2','select_engineers_t3','select_engineers_all'}) do

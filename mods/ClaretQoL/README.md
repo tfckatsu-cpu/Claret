@@ -1,4 +1,4 @@
-# Claret QoL — test build 0.1.4
+# Claret QoL — test build 0.1.7
 
 Client-only Claret module requiring Claret Core 0.10.41 and ReUI. Its settings
 page is registered through Core API v1 and currently appears among extensions.
@@ -42,10 +42,11 @@ unavailable active-mod roster is detected. Older Hotbuild keeps its own Ctrl
 listener; its behavior cannot be controlled by the QoL switch. Multiple hidden
 copies that the loader does not report cannot be detected.
 
-With Ctrl held, Claret Keyboard's standalone Select Gunships and Select
-Fighters actions can rearm an already active Move cursor if the binding changed
-the selection and cleared the cursor. This does not change the stock FAF
-binding or multifunction presets.
+With Ctrl held, Claret Keyboard's standalone map-wide gunship and fighter
+selectors and the on-screen fighter, gunship, and bomber selectors can rearm an
+already active Move cursor. The binding must change the selection, leave at
+least one unit selected, and clear the cursor. The map-wide bomber selector,
+stock FAF bindings, and multifunction presets are unchanged.
 Ctrl alone does not start Move, and a newer command mode wins.
 Cancellation inside a third-party handler for that same selection cannot
 be distinguished from the stock selector clearing the cursor.

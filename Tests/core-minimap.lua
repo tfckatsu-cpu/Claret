@@ -1,3 +1,4 @@
+table.getn = table.getn or function(value) return #value end
 local function option(value)
     local listeners = {}
     local result = { value = value, OnChanged = {} }

@@ -1,4 +1,4 @@
-# Claret Core — test build 0.10.41
+# Claret Core — test build 0.10.42
 
 **Settings size** offers 100%, 125%, and 150% in the Core section. The default 125% keeps the original size. The saved size applies when the settings menu next opens and is capped to fit the screen.
 

@@ -25,7 +25,7 @@ function import(path)
     error('Unexpected import: ' .. path)
 end
 
-categories = { REPAIR = 1, RECLAIM = 2, xrl0403 = 4, ENGINEER = 8, FACTORY = 16 }
+categories = { REPAIR = 1, RECLAIM = 2, xrl0403 = 4, ENGINEER = 8, FACTORY = 16, COMMAND = 32, SUBCOMMANDER = 64, TRANSPORTATION = 128 }
 function EntityCategoryContains(category, unit) return unit.categories[category] end
 function Vector(x, y, z) return { x, y, z } end
 function GetSelectedUnits() return selection end
@@ -67,6 +67,7 @@ for _, key in ipairs({
     'ringsDirectFire', 'ringsIndirectFire', 'ringsAntiAir', 'ringsAntiNavy', 'ringsCountermeasure',
     'ringsRadar', 'ringsSonar', 'ringsOmni', 'ringsCounterIntel', 'ringsActualBuild', 'ringsMinimap',
     'ringSelectionKey', 'ringBuildKey',
+    'ringsTransportTest',
 }) do
     local option = { value = true, OnChanged = {} }
     function option:Get() return self.value end
@@ -78,6 +79,7 @@ for _, key in ipairs({
 end
 options.ringsActualBuild.value = false
 options.ringsMinimap.value = false
+options.ringsTransportTest.value = false
 options.ringSelectionKey.value = 'CONTROL'
 options.ringBuildKey.value = 'SHIFT'
 local bp = {
@@ -89,7 +91,7 @@ local bp = {
     Footprint = { SizeX = 2, SizeZ = 3 },
 }
 __blueprints = { url0001 = bp, target = { Physics = { SkirtSizeX = 4, SkirtSizeZ = 6 } } }
-local builder = { categories = { [7] = true, [24] = true } }
+local builder = { categories = { [7] = true, [24] = true, [104] = true } }
 function builder:GetBlueprint() return bp end
 function builder:GetEntityId() return 17 end
 function builder:GetInterpolatedPosition() return { 12, 0, 35 } end

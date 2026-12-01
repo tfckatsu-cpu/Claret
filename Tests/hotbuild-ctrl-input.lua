@@ -227,6 +227,23 @@ assert(result and message == 'fighters test' and commandMode,
     'the QoL hook also restores Move for the standalone fighter selector')
 endCurrent(false)
 
+for _, id in ipairs({'select_fighters_screen','select_gunships_screen','select_bombers_screen'}) do
+    prepareSelection()
+    result, message = executeSelector({id=id},keyboard,id)
+    assert(result and message==id and selected[1]==second
+        and commandMode=='order' and commandData.name=='RULEUCC_Move' and #scheduled==0,
+        id..' restores the active Move cursor synchronously for the new selection')
+    endCurrent(false)
+end
+
+prepareSelection()
+runGunshipSelection = function()
+    selected={}
+    endCurrent(false)
+end
+executeSelector({id='select_bombers_screen'},keyboard,'no visible bombers')
+assert(not commandMode and #scheduled==0, 'an empty screen selection does not rearm Move')
+
 prepareSelection()
 local native = runGunshipSelection
 runGunshipSelection = function()

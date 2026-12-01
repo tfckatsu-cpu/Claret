@@ -45,6 +45,7 @@ check(root);
 check('../mods/ClaretHotbuild');
 check('../mods/ClaretUI');
 check(cinema);
+check('../mods/ClaretQoL');
 // LuaPlus rejects varargs in expression position (`f(...)`); such a module loads
 // as an empty table and the game reports a missing global. Claret UI forbids
 // varargs entirely, so the rule is checked on the AST, not on text.
@@ -72,6 +73,7 @@ function checkNoVarargs(dir) {
 }
 checkNoVarargs('../mods/ClaretUI');
 checkNoVarargs(cinema);
+checkNoVarargs('../mods/ClaretQoL');
 // FAF's import returns the module environment, not the chunk's return value: a
 // module that only declares `local` helpers and ends with `return { ... }`
 // loads as an empty table and the caller reports a nonexistent global. Every
@@ -111,6 +113,7 @@ checkModuleExports(root);
 checkModuleExports('../mods/ClaretHotbuild');
 checkModuleExports('../mods/ClaretUI');
 checkModuleExports(cinema);
+checkModuleExports('../mods/ClaretQoL');
 function readLocalizationKeys(file) {
   const source = fs.readFileSync(file, 'utf8');
   const keys = { en: new Set(), ru: new Set() };

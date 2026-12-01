@@ -23,6 +23,8 @@ Use for every task that changes shipped mod files. Docs-only changes skip the ga
 
 - For a new version of an already published mod, keep the published `name` exactly and set `version` to an integer above the latest published version. Assign a fresh `uid` in the working `mod_info.lua` as part of the version bump so the build can be uploaded directly. For Claret Hotbuild, use `claret-hotbuild-<version>` with at least three digits, for example `claret-hotbuild-087` for version 87. Use a fresh UID if that value is already taken.
 - Check references to the outgoing UID, including UID-based dependencies and load-order declarations. Keep profile keys and bind IDs stable. Report the upload folder and new UID to the user.
+- The `claret-release-dependencies` test checks current manifest dependencies; `claret-qol-ownership` checks the prepared QoL/Hotbuild identities and actual Ctrl contract. These checks do not replace testing installed Vault versions, upgrade ordering, or FAF loader behavior.
+- Hotbuild's `CtrlSelectionContract = 1` is a compatibility promise, not a release number: `ContextActions.Execute(action, context, bindingId)` remains hookable for the keyboard fighter/gunship selectors and Runtime marks replaced Move commands. Change the contract only with a coordinated QoL change and tests. QoL accepts historical 105–107 explicitly and otherwise requires this raw exported contract; older published QoL still needs an update for newer Hotbuild.
 - [FAF mod manifest documentation](https://github.com/FAForever/fa/blob/develop/lua/MODS.LUA)
 
 ## 3. Local checks

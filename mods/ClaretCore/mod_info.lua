@@ -1,6 +1,6 @@
 name = "Claret Core"
-uid = "claret-core-002"
-version = 61
+uid = "claret-core-003"
+version = 62
 description = [[
 [EN] REQUIRES REUI.
 The shared foundation for Claret mods. Provides the Claret settings menu, interface theme, localization, and tools for other Claret modules.
@@ -15,4 +15,4 @@ selectable = true
 enabled = true
 exclusive = false
 ui_only = true
-ReUI = "ClaretCore=0.10.41"
+ReUI = "ClaretCore=0.10.42"

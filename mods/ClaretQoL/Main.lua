@@ -1,5 +1,5 @@
-Version = '0.1.4'
-local BuildStamp = '20261129-19'
+Version = '0.1.7'
+local BuildStamp = '20261201-6'
 LOG('[Claret][build] qol=' .. Version .. ' stamp=' .. BuildStamp)
 
 ReUI.Require {
@@ -22,27 +22,38 @@ function Main(isReplay)
     local ctrlReason = isReplay and 'replay' or nil
     if not ctrlReason and type(activeMods) ~= 'table' then ctrlReason = 'roster' end
     local hotbuildCount = 0
+    local probeHotbuild = false
     local selfCount = 0
     if not ctrlReason then
         for _, mod in pairs(activeMods) do
             if type(mod) ~= 'table' or type(mod.uid) ~= 'string' or mod.uid == '' then
                 ctrlReason = 'roster'
             else
-                if mod.uid == 'claret-qol-006' or mod.uid == 'claret-qol-002' then selfCount = selfCount + 1 end
+                if mod.uid == 'claret-qol-009' or mod.uid == 'claret-qol-008' or mod.uid == 'claret-qol-007'
+                    or mod.uid == 'claret-qol-006' or mod.uid == 'claret-qol-002' then selfCount = selfCount + 1 end
                 if mod.uid == 'ctrl-v02' or mod.name == 'Ctrl' then ctrlReason = 'ctrl_conflict' end
                 if mod.name == 'Claret Hotbuild' or (type(mod.uid) == 'string'
                     and string.sub(mod.uid, 1, 16) == 'claret-hotbuild-') then
                     hotbuildCount = hotbuildCount + 1
-                    if (mod.uid ~= 'claret-hotbuild-105' and mod.uid ~= 'claret-hotbuild-106'
-                        and mod.uid ~= 'claret-hotbuild-107')
-                        or mod.name ~= 'Claret Hotbuild' then
+                    if mod.name ~= 'Claret Hotbuild'
+                        or not string.match(mod.uid, '^claret%-hotbuild%-%d%d%d+$') then
                         ctrlReason = 'ctrl_legacy'
+                    elseif mod.uid ~= 'claret-hotbuild-105' and mod.uid ~= 'claret-hotbuild-106'
+                        and mod.uid ~= 'claret-hotbuild-107' then
+                        probeHotbuild = true
                     end
                 end
             end
         end
         if selfCount ~= 1 then ctrlReason = 'roster'
         elseif hotbuildCount > 1 then ctrlReason = 'ctrl_legacy' end
+        if not ctrlReason and hotbuildCount == 1 and probeHotbuild then
+            local loaded, module = pcall(import, '/mods/ClaretHotbuild/modules/ContextActions.lua')
+            if not loaded or type(module) ~= 'table' or rawget(module, 'CtrlSelectionContract') ~= 1
+                or type(rawget(module, 'Execute')) ~= 'function' then
+                ctrlReason = 'ctrl_legacy'
+            end
+        end
     end
     local reason = isReplay and 'replay' or nil
     if not reason and type(activeMods) ~= 'table' then reason = 'roster' end

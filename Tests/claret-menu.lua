@@ -4,14 +4,17 @@ table.getn=function(t) return #t end
 local controls, escapes, saved = {}, {}, 0
 local scrollbarTarget,scrollbarWidget
 local focused
-local pixelScale,lastLayoutScale=1,nil
+local pixelScale,lastLayoutScale,simulateFloor=1,nil,false
 local postedDrag
 local function var(value)
     return setmetatable({value=value,Set=function(self,v) self.value=v end},
-        {__call=function(self) return self.value end})
+        {__call=function(self)
+            if type(self.value)=='function' then return self.value() end
+            return self.value
+        end})
 end
 local function control(parent,text)
-    local c={parent=parent,text=text,Width=var(1920),Height=var(1080),Depth=var(0)}
+    local c={parent=parent,text=text,Width=var(1920),Height=var(1080),Depth=var(0),Left=var(0),Top=var(0)}
     function c:OnDestroy() end
     function c:Destroy()
         if self.destroyed then return end
@@ -45,15 +48,23 @@ local function control(parent,text)
     return c
 end
 local root=control()
-local function layout(c)
+local function scaleNumber(_,value)
+    return simulateFloor and math.floor(value*lastLayoutScale) or value
+end
+local layout=setmetatable({ScaleNumber=scaleNumber}, {__call=function(_,c)
     local l={}
     function l:Fill() return self end
-    function l:AtLeftTopIn(parent,x,y) c.x=x or 0; c.y=y or 0; return self end
+    function l:AtLeftTopIn(parent,x,y)
+        c.x,c.y=scaleNumber(nil,x or 0),scaleNumber(nil,y or 0)
+        c.Left:Set(function() return parent.Left()+c.x end)
+        c.Top:Set(function() return parent.Top()+c.y end)
+        return self
+    end
     function l:AtCenterIn(parent,top,left) c.centerX=left or 0; c.centerY=top or 0; return self end
-    function l:Width(v) c.Width:Set(v); return self end
-    function l:Height(v) c.Height:Set(v); return self end
+    function l:Width(v) c.Width:Set(scaleNumber(nil,v)); return self end
+    function l:Height(v) c.Height:Set(scaleNumber(nil,v)); return self end
     return l
-end
+end})
 local callbacks={}
 local option={value=true,OnChanged={
     Add=function(self,fn) callbacks[fn]=true end,
@@ -96,6 +107,9 @@ env.ReUI.Options={Mods={ClaretCore={probeEnabled={Get=function() return true end
 local theme=setmetatable({},{__index=env})
 assert(loadfile('../mods/ClaretCore/modules/Theme.lua','t',theme))()
 imports['/mods/ClaretCore/modules/Theme.lua']=theme
+local moduleRegistry=setmetatable({},{__index=env})
+assert(loadfile('../mods/ClaretCore/modules/ModuleRegistry.lua','t',moduleRegistry))()
+imports['/mods/ClaretCore/modules/ModuleRegistry.lua']=moduleRegistry
 assert(loadfile('../mods/ClaretCore/modules/Menu.lua','t',env))()
 local menu=env.Create()
 local function launcherControl()
@@ -268,7 +282,28 @@ function menuScale:Set(value) self.value=value end
 function menuScale:Save() self.saved=self.value end
 local scaleMenu=env.Create(nil,menuScale)
 scaleMenu:Register({id='core',title='Scale'})
-for _,case in ipairs({{1920,1080,1,125},{1920,1080,1.25,100},{2560,1440,1,150},{1280,720,0.8,150},{1920,1080,1,110}}) do
+local function assertBorder(owner,color,thickness)
+    local top,bottom,left,right=false,false,false,false
+    for _,part in ipairs(controls) do
+        if part.parent==owner and part.color==color then
+            local w,h=part.Width(),part.Height()
+            if w>0 and h>0 then
+                local x,y=part.Left()-owner.Left(),part.Top()-owner.Top()
+                assert(x>=0 and y>=0 and x+w<=owner.Width() and y+h<=owner.Height(),
+                    'border stays inside the scaled bounds')
+                assert(part.hitTestDisabled,'borders must not intercept clicks')
+                top=top or (y==0 and h==thickness and w>thickness)
+                bottom=bottom or (y+h==owner.Height() and h==thickness and w>thickness)
+                left=left or (x==0 and w==thickness and h>thickness)
+                right=right or (x+w==owner.Width() and w==thickness and h>thickness)
+            end
+        end
+    end
+    assert(top and bottom and left and right,'all four outline edges must survive scaling')
+end
+simulateFloor=true
+for _,case in ipairs({{1920,1080,1,125},{1920,1080,1.25,100},{2560,1440,1,100},
+    {2560,1440,1,150},{1280,720,0.8,150},{1920,1080,1,110}}) do
     root.Width:Set(case[1]); root.Height:Set(case[2]); pixelScale=case[3]
     menuScale:Set(case[4])
     scaleMenu:Open()
@@ -278,9 +313,21 @@ for _,case in ipairs({{1920,1080,1,125},{1920,1080,1.25,100},{2560,1440,1,150},{
     local expected=math.min(fit,math.min(case[3],fit)*factor)
     assert(math.abs(lastLayoutScale-expected)<0.00001,'group fits screen with UI scale applied once')
     assert(1392*lastLayoutScale<=case[1]-24 and 1110*lastLayoutScale<=case[2]-24,'both panels stay inside screen margins')
+    local thickness=math.max(1,math.floor(expected))
+    assertBorder(button('Scale'),theme.Colors.border,thickness)
+    assertBorder(launcherControl(),theme.Colors.border,thickness)
+    local probe=control(root)
+    layout(probe):AtLeftTopIn(root,11,13):Width(47):Height(39)
+    local paint,resize=theme.Outline(probe,layout,47,39)
+    assertBorder(probe,theme.Colors.border,thickness)
+    layout(probe):AtLeftTopIn(root,21,34):Width(41):Height(37)
+    resize(41,37); paint(theme.Colors.selectedBorder)
+    assertBorder(probe,theme.Colors.selectedBorder,thickness)
+    probe:Destroy()
     escapes[#escapes]()
     advanceTransitions()
 end
+simulateFloor=false
 scaleMenu:Destroy(); root.Width:Set(1920); root.Height:Set(1080); pixelScale=1
 local longConflict='Сочетание уже используется действием «Очень длинное русское название игрового действия для проверки сокращения сообщения без повреждения символов».'
 local binding={key='Ctrl-Alt-C',writes=0}
@@ -354,8 +401,8 @@ inlineMenu:Register({id='hotbuild',title='Large',inline=function(host,layout)
 end})
 inlineMenu:Open()
 local launcher=button('×').parent
--- Launcher height follows its rows: 112+4*48 for 2 registered and 2 placeholder sections (Menu.lua:85).
-assert(launcher.Width()==theme.Metrics.launcherWidth and launcher.Height()==112+4*48)
+-- Only the two registered modules contribute rows.
+assert(launcher.Width()==theme.Metrics.launcherWidth and launcher.Height()==112+2*48)
 assert(not embedded, 'launcher opens alone')
 click('Large')
 local panel=inlineHost.parent

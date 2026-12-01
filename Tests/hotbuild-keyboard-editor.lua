@@ -10,7 +10,7 @@ local function variable(value)
     end})
 end
 local function control(parent,text)
-    local c={parent=parent,text=text,visible=true,Width=variable(0),Height=variable(0),
+    local c={parent=parent,text=text,visible=true,Width=variable(0),Height=variable(0),Left=variable(0),Top=variable(0),
         Depth=variable(parent and parent.Depth()+1 or 0)}
     function c:SetText(v) self.text=v end
     function c:GetStringAdvance(v) return utf8.len(v)*7 end
@@ -32,14 +32,14 @@ local function control(parent,text)
     controls[#controls+1]=c
     return c
 end
-local function layout(c)
+local layout=setmetatable({ScaleNumber=function(_,value) return value end}, {__call=function(_,c)
     local l={}
     function l:Width(v) c.Width:Set(v); return self end
     function l:Height(v) c.Height:Set(v); return self end
     function l:AtLeftTopIn(parent,x,y) c.x=x; c.y=y; return self end
     function l:AtCenterIn(parent,top) c.centered=true; c.centerOffset=top or 0; return self end
     return l
-end
+end})
 local prefs,writes,failSave,failRead,failRestore={},0,false,false,false
 local modules={
     ['/lua/user/prefs.lua']={
@@ -71,7 +71,7 @@ local theme=setmetatable({},{__index=_G})
 theme.import=function(path) return assert(modules[path],path) end
 assert(loadfile('../mods/ClaretCore/modules/Theme.lua','t',theme))()
 modules['/mods/ClaretCore/modules/Theme.lua']=theme
-local env=setmetatable({LOG=function() end,SavePreferences=function() if failSave then error('save failed') end end,IsKeyDown=function(key) return heldKeys[key] or false end, ReUI={ClaretCore={Localization=testLocalization},UI={FloorLayouter=function() return function(c) return layout(c) end end}},
+local env=setmetatable({LOG=function() end,SavePreferences=function() if failSave then error('save failed') end end,IsKeyDown=function(key) return heldKeys[key] or false end, ReUI={ClaretCore={Localization=testLocalization},UI={FloorLayouter=function() return layout end}},
     import=function(path) return assert(modules[path],path) end},{__index=_G})
 local editorModule=setmetatable({},{__index=env})
 assert(loadfile('../mods/ClaretHotbuild/modules/KeyboardEditor.lua','t',editorModule))()

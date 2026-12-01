@@ -92,17 +92,10 @@ local function start(spawn)
     return options,updater,finish
 end
 local opts,updater,finish=start('random')
-assert(#labels==3 and labels[1]=='Possible start' and labels[2]=='Possible start' and labels[3]=='Possible start')
-local anonymousBackgrounds=0
-opts.revealPositionsFillTransparency:Set(50)
-for _, c in ipairs(created) do
-    if c.color=='dark' then
-        anonymousBackgrounds=anonymousBackgrounds+1
-        assert(c.alpha==0.5 and c.Right.value==c.parent.Right, 'each background is attached to its marker')
-    end
-end
-assert(anonymousBackgrounds==3)
-env.SetVisible(nil,false); assert(destroyed==3 and not updater.updating); finish()
+assert(#labels==0 and not updater.updating, 'hidden random spawns do not create speculative markers')
+env.SetVisible(nil,false); finish()
+opts,updater,finish=start('balanced'); assert(#labels==0); finish()
+opts,updater,finish=start('balanced_flex'); assert(#labels==0); finish()
 opts,updater,finish=start('fixed')
 assert(#labels==1 and labels[1]=='Enemy name' and textures[1]=='/mods/ClaretUI/textures/factionmarks/aeon.dds' and #textures==1)
 assert(fonts[1]==12 and requestedFont=='font', 'marker uses the shared theme font')

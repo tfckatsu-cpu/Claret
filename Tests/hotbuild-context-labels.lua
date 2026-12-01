@@ -6,8 +6,10 @@ local actions = setmetatable({ _G = {}, ReUI = ReUI }, { __index = _G })
 assert(loadfile('../mods/ClaretHotbuild/modules/ContextActions.lua', 't', actions))()
 
 local attack = actions.Get('attack')
-assert(attack and attack.order == 'RULEUCC_Attack' and attack.label == 'Атака по площади',
-    'all context entries backed by RULEUCC_Attack use the corrected label')
+assert(attack and attack.order == 'RULEUCC_Attack' and attack.label == 'Атаковать цель',
+    'attack label describes the actual order rather than promising an area attack')
+assert(actions.Get('upgrade_structure_pause').label == 'Улучшить здание под курсором и поставить на паузу')
+assert(actions.Get('set_target_priority').label == 'Приоритет цели по типу юнита под курсором')
 local patrol = actions.Get('patrol')
 assert(patrol and patrol.label == 'Патруль', 'action label keys resolve through the registered RU table')
 local cursor

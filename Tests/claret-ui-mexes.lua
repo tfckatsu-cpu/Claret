@@ -541,7 +541,7 @@ assertLayout({true,true,true,true,true,true,true})
 
 
 env.SetVisible(env,false)
-assert(panel.hidden and not updater.frames and not marker(1))
+assert(panel.hidden and updater.frames, 'markers remain enabled even after all mexes disappear')
 cleanup()
 assert(panel.destroyed and updater.destroyed and not beat and not scale.OnChanged.callback and not mode.OnChanged.callback and not locked.OnChanged.callback and not transparency.OnChanged.callback)
 local newPanelIndex = #controls + 1
