@@ -24,6 +24,10 @@ These instructions govern changes to Claret. When using the repository as a refe
 - For third-party APIs, use the relevant installed mod in `../mods/` read-only, or the exact upstream release/revision. Verify the manifest and search only the files needed. For bytecode and dated comparisons, see `Context/README.md#sources`; bulk reference copies and raw dumps are not part of the default reading path.
 - Limit long command output (e.g. `| tail -n 80`); read logs from the end.
 
+## Code Mode and context efficiency
+
+- Load the `claret-context-efficiency` Skill when batching tool calls, filtering large output, or briefing a subagent. Use direct tools for simple actions.
+
 ## Scope and permissions
 - Working Claret mods live under `../mods/`: `ClaretCore`, `ClaretHotbuild`, `ClaretUI`, `ClaretQoL`, and `ClaretCinema`. The repository's `mods/` contains tracked release mirrors; never copy a mirror back over the original. `Claret Core/` (with the space) is an old draft; never edit it.
 - The list of working mods is not edit permission. Core and Hotbuild are approved for development; edits to other Claret mods require explicit user scope or an approved plan. Other mods, the game folder, and third-party reference copies are read-only. FAF client settings and other paths outside the project or approved mod folders require explicit user consent.
@@ -42,14 +46,14 @@ These instructions govern changes to Claret. When using the repository as a refe
   be specified precisely. Do small edits yourself: the spec would cost as much
   as the code. Never use subagents to explore the local archive of third-party mods. Never let
   two subagents edit the same file. Review the subagent's diff before finishing.
+- Give a subagent only a self-contained task-specific brief: exact paths, scope, constraints and required output. Do not paste the parent conversation or whole documents; ask for `path:line` evidence, confirmed facts vs assumptions, limitations and next steps.
 
 ## Finishing a task
-- Rewrite (do not append to) `Stage/stage-1-status.md` so it reflects the current state: results, decisions, pending user checks, open questions. Keep it under ~5000 characters.
-- Add at most 2–3 lines per task to the archive: date, what changed, decision.
-- In the final answer, separate "verified" from "not verified". Never claim unverified scenarios work.
-- If the user asks for a report, give exactly the requested items with raw output; 'done/verified' without evidence is not a report.
-- Keep the final answer short: what changed, what was verified, what was not.
-  Do not paste code or diffs into the chat; the user sees them in the diff panel.
+- Run `/checkpoint` to rewrite `Stage/stage-1-status.md` (Russian, under ~5000 characters); use `/handoff` when work is unfinished. Add at most 2–3 archive lines per task: date, what changed, decision.
+- Separate "verified" from "not verified" in the final answer. Give exactly the requested items with raw output when a report is asked for. Keep it short; do not paste code or diffs into chat.
+
+## Session switching
+- Start a new session with `/resume`: it reads the local status and continues the pending task. Use `/checkpoint` at the end of a task and `/handoff` when it must continue in another session.
 
 ## Accuracy and sources
 - Distinguish fact, assumption and unknown. Give claims and licenses a source, version and check date; record authors and links in `Credits and more/CREDITS.md`.
@@ -84,9 +88,4 @@ These instructions govern changes to Claret. When using the repository as a refe
 - Performance measurements are done by the user; method in `Context/performance-hotspots.md`.
 
 ## Git (when connected)
-- Originals are `../mods/ClaretCore/` and `../mods/ClaretHotbuild/`; the copies in `mods/ClaretCore/` and `mods/ClaretHotbuild/` inside the repository are mirrors only. Never copy a mirror back over the original.
-- Work on the `dev` branch only. Do not commit to `main`, do not force-push, and do not open PRs without an explicit request.
-- After every task wait for the user to confirm the changes work in game. Without that confirmation do not sync, commit or push unfinished changes, except for an explicitly requested checkpoint.
-- After confirmation list only the relative paths changed in the task and run from the repository root: `powershell -NoProfile -File .\Tools\Sync-ClaretMods.ps1 -Mod <ClaretCore|ClaretHotbuild> -Paths '<path1>','<path2>'`. The script copies only those files from originals to mirrors, checks for conflicts and verifies SHA-256; it does not sync deletions and stops on a conflict.
-- Review `git diff`, check `git status`, stage only the files of the current task, create a separate descriptive commit and run `git push origin dev`. Do not include unrelated or unfinished changes.
-- Exclude `Context/sources/` and `.tools/`; never push secrets, caches or temporary files.
+- Load the `claret-git-workflow` Skill only when syncing mirrors, committing or pushing. No commit, push or PR without the user's confirmation; `dev` branch only.

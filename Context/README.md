@@ -72,5 +72,5 @@ Rules that used to live in several files now live in one owner and are linked fr
 - For current third-party behavior, inspect the matching installed mod under the sibling `../mods/` read-only. Record manifest version/UID, the file or symbol, and the check date. If it is unavailable locally, use a matching upstream release or revision, not an arbitrary newer checkout.
 - Historical surveys can name a dated archive path as provenance without requiring that archive. The ignored `sources/` cache is not part of normal onboarding. Open it only to reproduce a finding that actually depends on a historical snapshot.
 - Keep raw engine dumps under `.local/` and search only the relevant fragment. The optional [native action index](../KnowledgeBase/native-key-actions.md) is a dated lookup, not a document to read up front.
-- `.local/reui-decompiled/` — decompiled ReUI reference; check the installed version before relying on an API.
+- `.local/reui-decompiled/` is the preserved ReUI bytecode research snapshot. For a new local run and its limits, see [ReUI notes](reui-notes.md#local-research-tools).
 - `claret-ui-reference.png` — visual reference.

@@ -496,6 +496,14 @@ stableSearch.text='ремонт'; stableSearch:OnTextChanged('ремонт')
 local stableRepair=findIn(stableFrame,'Ремонт')
 assert(stableRepair and not stableRepair.hidden,
     'selecting ACU refreshes the compatible action catalog')
+do
+    clickIn(stableFrame,'Ничего не выделено')
+    stableSearch.text='Вся авиация'; stableSearch:OnTextChanged(stableSearch.text)
+    local stableCatalog=catalogIn(stableFrame)
+    assert(stableCatalog and findIn(stableCatalog,'Авиация')
+        and findIn(stableCatalog,'Вся авиация на карте') and findIn(stableCatalog,'Вся авиация на экране'),
+        'No selection offers both all-air selectors in its Air action group')
+end
 stableSearch.text=''; stableSearch:OnTextChanged('')
 stableFrame:Destroy()
 

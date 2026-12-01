@@ -8,51 +8,9 @@ function Create()
     local absolutePrefix = 'ClaretHotbuildAbsolute_'
     local keys = {}
 
-    function keys:HeldChord(chord)
-        local base=type(chord)=='string' and string.match(chord,'([^%-]+)$')
-        if base then
-            local ok,down=pcall(IsKeyDown,base)
-            if ok and down then return base end
-        end
-    end
-
     local function ActionId(id)
         -- Encode every byte, including underscores, to avoid collisions between IDs.
         return prefix .. (string.gsub(id, '.', function(c) return string.format('%02X', string.byte(c)) end))
-    end
-
-    function keys:HeldKey(id)
-        local actionId=ActionId(id)
-        for _,profileKey in ipairs({'UserKeyMap','UserDebugKeyMap'}) do
-            for key,action in pairs(Prefs.GetFromCurrentProfile(profileKey) or {}) do
-                if action==actionId and type(key)=='string' then
-                    local base=string.match(key,'([^%-]+)$')
-                    if base then
-                        -- FAF's IsKeyDown accepts only its enum of special keys;
-                        -- ordinary letters raise an error instead of returning false.
-                        local ok,down=pcall(IsKeyDown,base)
-                        if ok and down then return base end
-                    end
-                end
-            end
-        end
-    end
-
-    function keys:HeldAbsoluteKey(id)
-        local actionId=absolutePrefix .. string.gsub(id, '.', function(c)
-            return string.format('%02X', string.byte(c))
-        end)
-        for _,profileKey in ipairs({'UserKeyMap','UserDebugKeyMap'}) do
-            for key,action in pairs(Prefs.GetFromCurrentProfile(profileKey) or {}) do
-                if action==actionId and type(key)=='string' then
-                    local base=string.match(key,'([^%-]+)$')
-                    if base then
-                        local ok,down=pcall(IsKeyDown,base)
-                        if ok and down then return base end
-                    end
-                end
-            end
-        end
     end
 
     function keys:Validate(bindings)

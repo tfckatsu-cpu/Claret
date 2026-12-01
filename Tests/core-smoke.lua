@@ -27,6 +27,7 @@ broken:Destroy()
 
 -- Integration: ReUI startup, option changes, probe callbacks and session destruction.
 local controls, posts, modules, warnings, hooks, pres = {}, {}, {}, {}, {}, {}
+local failMinimapStart=false
 local cargoSelections, cargoDestroyed, cargoResets = {}, false, 0
 local cargoApiResult = true
 local cargoPassenger, indicatedPassenger, indicatorFails = {}, nil, false
@@ -39,7 +40,7 @@ local function variable()
 end
 local function control(parent)
     local self = { parent = parent, destroyed = false, needsFrame = false,
-        Depth = variable(), Top = variable(), Left = variable() }
+        Depth = variable(), Top = variable(), Left = variable(), Width = variable(), Height = variable() }
     function self:SetNeedsFrameUpdate(value) self.needsFrame = value end
     function self:SetSolidColor() end
     function self:DisableHitTest() self.hitTest = false end
@@ -117,11 +118,11 @@ local game = {
         Hook = function(path, name, callback) hooks[name] = callback end },
         UI = { FloorLayoutFor = function() return layout end,
             FloorLayouter = function(scale)
-                return setmetatable({Scale = scale}, {__call = function(layouter, item)
+                return setmetatable({Scale = scale, ScaleNumber = function(_, value) return math.floor(value * scale) end}, {__call = function(layouter, item)
                     return setmetatable({
                         AtTopCenterIn = function(self) item.selectionHud = true; return self end,
-                        Width = function(self, width) item.logicalWidth = width; item.Width = function() return width * layouter.Scale end; return self end,
-                        Height = function(self, height) item.logicalHeight = height; item.Height = function() return height * layouter.Scale end; return self end,
+                        Width = function(self, width) item.logicalWidth = width; item.Width:Set(width * layouter.Scale); return self end,
+                        Height = function(self, height) item.logicalHeight = height; item.Height:Set(height * layouter.Scale); return self end,
                         AtLeftTopIn = function(self, _, x, y) item.x, item.y = x, y; return self end,
                     }, getmetatable(layout))
                 end})
@@ -158,7 +159,10 @@ game.import = function(path)
     if path == '/mods/ClaretUI/modules/UiSection.lua' then return {} end
     if path == '/mods/ClaretCore/modules/Minimap.lua' then return {Create=function() return {
         ManualToggle=function() end, LayoutChanged=function() end,
-        Start=function() return function() end end,
+        Start=function()
+            if failMinimapStart then error('minimap start failure') end
+            return function() end
+        end,
     } end} end
     if path == '/mods/ClaretCore/modules/TransportCargo.lua' then return {Create=function(isReplay)
         assert(isReplay == false)
@@ -211,6 +215,31 @@ assert(option:Get() == false, 'probe must be disabled by default')
 option:Set(true) -- Exercise the probe lifecycle explicitly.
 assert(options.Mods.ClaretCore.selectionEnabled == nil, 'the removed panel has no setting')
 local core = main.Main(false)
+assert(core.GetAPIVersion()==1 and core.HasCapability('module_registry_v1'), 'Core exposes v1 capabilities')
+local api=core.APIv1
+local moduleEvents=0
+local eventOwner={}
+assert(api.SubscribeModules(eventOwner,function() moduleEvents=moduleEvents+1 end), 'module change subscription succeeds')
+assert(api.RegisterModule({id='test.example',title='Example'}), 'v1 module registers')
+assert(moduleEvents==1 and api.GetModuleState('test.example').id=='test.example', 'v1 reports registration state')
+assert(not api.RegisterModule({id='claret.ui',title='Impostor'}), 'public API rejects official namespace')
+assert(not api.RegisterModule({id='test.example',title='Duplicate'}), 'public API rejects duplicate module IDs')
+assert(not api.RegisterFeature('hotbuild',function() end,makeOption(false)), 'v1 reserves the official feature alias')
+assert(not api.RegisterFeature('claret.ui',function() end,makeOption(false)), 'v1 reserves canonical feature IDs')
+assert(core.RegisterFeature('hotbuild',function() end,makeOption(true)), 'legacy short feature IDs still work')
+local official=game.import('/mods/ClaretCore/modules/OfficialModules.lua')
+assert(official.RegisterHotbuildFeature(function() end,makeOption(false)), 'official feature survives an earlier legacy alias')
+assert(official.RegisterHotbuild({id='ui',title='Hotbuild'}), 'official module uses its fixed canonical ID')
+assert(api.GetModuleState('claret.hotbuild') and not api.GetModuleState('claret.ui'),
+    'a wrong supplied ID cannot redirect the official entry')
+api.UnsubscribeModules(eventOwner)
+assert(api.Localization.Register('test_api',{en={label='Private'},ru={label='Личное'}}), 'v1 localization registers')
+core.Localization.Register('legacy',{en={['test_api.label']='Legacy'},ru={['test_api.label']='Старое'}})
+assert(api.Localization.Text('test_api.label')=='Private', 'legacy localization cannot overwrite v1 strings')
+local firstTheme=api.GetTheme()
+local originalColor=firstTheme.Colors.text
+firstTheme.Colors.text='changed'
+assert(api.GetTheme().Colors.text==originalColor, 'design tokens are returned as copies')
 local cargoSelection = {{id='transport'}}
 assert(not core.AppendTransportCargo(cargoSelection) and #cargoSelections == 0,
     'Core cargo API stays unavailable before the UI is ready')
@@ -231,11 +260,18 @@ assert(starts == 0, 'external module must wait for Core UI')
 game.ReUI.ClaretCore = core
 game.import('/mods/ClaretUI/Options.lua')
 game.import('/mods/ClaretUI/Main.lua').Main(false)
+assert(api.GetModuleState('claret.ui'), 'UI registers its official module')
+assert(core.RegisterFeature('claretui',function() end,makeOption(false)),
+    'legacy feature alias also remains usable after official registration')
 local uiOptions = options.Mods.ClaretUI
 assert(not uiOptions.selectionHud:Get())
 assert(not hooks.OnSelectionChanged, 'Core uses the existing FAF selection observer')
 assert(#controls == 1 and #posts == 1, 'UI must be deferred')
 posts[1]()
+assert(core.GetFeatureState('hotbuild')=='running' and api.GetFeatureState('claret.hotbuild')=='disabled',
+    'legacy state queries prefer their exact ID over a different official feature')
+assert(core.GetFeatureState('claretui')=='disabled' and api.GetFeatureState('claret.ui')=='running',
+    'legacy and official UI feature states remain independently queryable')
 assert(welcomeCreated == 1, 'welcome window is created with the game UI')
 assert(core.AppendTransportCargo(cargoSelection) and cargoSelections[1] == cargoSelection,
     'Core exposes the cargo API and forwards the transport selection after UI readiness')
@@ -255,6 +291,12 @@ extensionOption:Set(true); assert(starts == 2)
 local lateOption = makeOption(true)
 assert(core.RegisterFeature('late', function() end, lateOption))
 assert(core.GetFeatureState('late') == 'running')
+local brokenOption={Get=function() return true end,OnChanged={
+    Add=function() error('subscription failure') end,Remove=function() end,
+}}
+assert(not core.RegisterFeature('retry-feature',function() end,brokenOption), 'failed feature binding is isolated')
+assert(core.RegisterFeature('retry-feature',function() end,makeOption(true)), 'failed feature registration leaves its ID reusable')
+assert(api.GetFeatureState('retry-feature')=='running', 'retried feature is running')
 local function driverCount()
     local count = 0
     for _, c in ipairs(controls) do if not c.destroyed and c.needsFrame then count = count + 1 end end
@@ -462,6 +504,19 @@ assert(next(uiOptions.selectionHud.OnChanged.callbacks) == nil)
 previousReads = selectionReads; changeSelection(nil, selected)
 assert(selectionReads == previousReads)
 option:Set(true); assert(driverCount() == 0)
+local failedSession=main.Main(false)
+failMinimapStart=true
+posts[#posts]()
+assert(not failedSession.RegisterModule({id='failed.session',title='Failed'}),
+    'failed UI startup disposes the partially initialized session')
+failMinimapStart=false
+local retrySession=main.Main(false)
+local controlsBeforeRetry=#controls
+posts[#posts]()
+local retryOwner=controls[controlsBeforeRetry+1]
+assert(retrySession.RegisterModule({id='retry.session',title='Retry'}),
+    'a failed startup releases the official bridge for a new session')
+retryOwner:Destroy()
 
 local Registry = game.import('/mods/ClaretCore/modules/Registry.lua')
 local r = Registry.Create(report, function() end)

@@ -84,19 +84,48 @@ local function Prune(owner)
 end
 
 local function Discover(owner)
-    local previous = GetSelectedUnits()
-    Game.SetIgnoreSelection(true)
-    local ok, units = pcall(SelectEngineers)
-    local restored, restoreError = pcall(SelectUnits, previous)
-    Game.SetIgnoreSelection(false)
-    if not ok or not restored then
-        if not owner.discoveryFailed then
-            WARN('[ClaretUI] Engineer discovery failed: ' .. tostring(not ok and units or restoreError))
+    local failures = {}
+    local function Failed(stage, reason)
+        table.insert(failures, { stage, reason })
+    end
+    local gotPrevious, previous = pcall(GetSelectedUnits)
+    local units
+    if not gotPrevious then
+        Failed('selection snapshot', previous)
+    else
+        local suppressed, suppressResult = pcall(Game.SetIgnoreSelection, true)
+        if not suppressed or suppressResult == false then
+            Failed('selection suppression; state unknown', suppressResult)
+        else
+            local ok, discovered = pcall(SelectEngineers)
+            if ok then units = discovered else Failed('discovery', discovered) end
+            local restored, restoreResult = pcall(SelectUnits, previous)
+            if not restored or restoreResult == false then
+                Failed('selection restore; state unknown', restoreResult)
+            end
+            local reset, resetResult = pcall(Game.SetIgnoreSelection, false)
+            if not reset or resetResult == false then
+                Failed('selection suppression restore; state unknown', resetResult)
+            end
         end
-        owner.discoveryFailed = true
+    end
+    if table.getn(failures) > 0 then
+        local messages = {}
+        for _, failure in ipairs(failures) do
+            local printable, message = pcall(tostring, failure[2])
+            table.insert(messages, failure[1] .. ': '
+                .. (printable and type(message) == 'string' and message or '<unprintable error>'))
+        end
+        local signature = table.concat(messages, ' | ')
+        if owner.discoveryFailed ~= signature then
+            for _, message in ipairs(messages) do
+                WARN('[ClaretUI] Engineer discovery failed: ' .. message)
+            end
+        end
+        owner.discoveryFailed = signature
         return
     end
-    owner.discoveryFailed = false
+    owner.discoveryFailed = nil
 
     Prune(owner)
     if units then

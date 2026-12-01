@@ -58,6 +58,7 @@ local satellite=unit(categories('EXPERIMENTAL','AIR')); satellite.blueprint={Blu
 local satelliteLauncher=unit(categories('EXPERIMENTAL','STRUCTURE')); satelliteLauncher.blueprint={BlueprintId='xeb2402'}
 local mobileLand=unit(categories('LAND','MOBILE'))
 local engineerLand=unit(categories('LAND','MOBILE','ENGINEER'))
+local sacuLand=unit(categories('LAND','MOBILE','ENGINEER','SUBCOMMANDER'))
 local landExperimental=unit(categories('LAND','MOBILE','EXPERIMENTAL')); landExperimental.blueprint={BlueprintId='uel0401'}
 local airExperimental=unit(categories('AIR','MOBILE','EXPERIMENTAL')); airExperimental.blueprint={BlueprintId='xsa0402'}
 local uefShield=unit(categories('MOBILE','SHIELD','UEF','TECH2','LAND')); uefShield.blueprint={BlueprintId='uel0307'}
@@ -95,6 +96,10 @@ modules['/lua/ui/game/construction.lua'].DecreaseBuildCountInQueue=function(coun
 end
 modules['/lua/ui/game/construction.lua'].RefreshUI=function() refreshCount=refreshCount+1 end
 modules['/mods/ASE/modules/Main.lua']=ase
+modules['/mods/ClaretHotbuild/modules/ObjectMarker.lua']={Execute=function()
+ calls.objectMarker=(calls.objectMarker or 0)+1
+ return true
+end}
 local environment=setmetatable({
  import=function(path) return assert(modules[path],path) end,
  ConExecute=function(command)
@@ -139,7 +144,7 @@ local environment=setmetatable({
    selectedForCommand={transport}
    return
   end
-  if category=='LAND MOBILE' then selectedForCommand={mobileLand,megalith,engineerLand}; return end
+   if category=='LAND MOBILE' then selectedForCommand={mobileLand,megalith,engineerLand,sacuLand}; return end
   if category=='EXPERIMENTAL MOBILE LAND' then selectedForCommand={megalith,satellite,landExperimental}; return end
   if category=='EXPERIMENTAL AIR' then selectedForCommand={satellite,airExperimental}; return end
   if category=='EXPERIMENTAL' then selectedForCommand={satellite,satelliteLauncher}; return end
@@ -397,6 +402,13 @@ for _, ping in ipairs({'marker','alert','move','attack'}) do
         'ping is dispatched with a selection')
     assert(ContextActions.Execute(action,{selection={},focusArmy=1}), 'ping is independent of the selection')
 end
+local objectMarker=ContextActions.Get('ping_object_marker')
+assert(objectMarker and objectMarker.global)
+assert(ContextActions.Execute(objectMarker,{selection={},focusArmy=1})
+ and ContextActions.Execute(objectMarker,{selection={acu},focusArmy=1})
+ and calls.objectMarker==2,'object marker dispatch does not depend on selection')
+assert(not ContextActions.Execute(objectMarker,{selection={},focusArmy=1,isReplay=true})
+ and calls.objectMarker==2,'replay blocks marker dispatch')
 
 aseActive=true
 environment.__active_mods={{uid='advanced-selection-extension-v03'}}
@@ -454,12 +466,17 @@ assert(ContextActions.Get('select_acu').selectionPolicy=='exclusive'
 assert(ContextActions.Execute(ContextActions.Get('select_satellites'),{selection={},focusArmy=1,isReplay=false,orders={}})
     and #calls.selected==1 and calls.selected[1]==satellite,
     'satellite action selects the unit ID while filtering out its launcher')
-assert(ContextActions.Execute(ContextActions.Get('select_land_army_screen'),{selection={},focusArmy=1,isReplay=false,orders={}})
-    and #calls.selected==1 and calls.selected[1]==mobileLand and cycleCalls[#cycleCalls].onScreen==true,
-    'screen army filtering excludes engineers and Scathis')
-assert(ContextActions.Execute(ContextActions.Get('select_land_army_map'),{selection={},focusArmy=1,isReplay=false,orders={}})
-    and #calls.selected==1 and calls.selected[1]==mobileLand and cycleCalls[#cycleCalls].onScreen==false,
-    'map army filtering excludes engineers and Scathis')
+for _,area in ipairs({'screen','map'}) do
+    local action=ContextActions.Get('select_land_army_'..area)
+    assert(ContextActions.Execute(action,{selection={},focusArmy=1,isReplay=false,orders={}})
+        and #calls.selected==2 and calls.selected[1]==mobileLand and calls.selected[2]==sacuLand
+        and cycleCalls[#cycleCalls].onScreen==(area=='screen'),
+        area..' army includes SACUs but excludes ordinary engineers and Scathis')
+    assert(ContextActions.SelectionMatches(action,calls.selected)
+        and not ContextActions.SelectionMatches(action,{engineerLand})
+        and not ContextActions.SelectionMatches(action,{megalith}),
+        area..' army recognizes an existing selection using the same filter')
+end
 assert(ContextActions.Execute(ContextActions.Get('select_experimentals'),{selection={},focusArmy=1,isReplay=false,orders={}})
     and #calls.selected==1 and calls.selected[1]==landExperimental,
     'mobile land experimental action filters Scathis and satellite')
@@ -691,12 +708,13 @@ context.orders.RULEUCC_Move=true
 local engOne,engTwo=unit(categories('ENGINEER','MOBILE','TECH1')),unit(categories('ENGINEER','MOBILE','TECH1'))
 local engThree=unit(categories('ENGINEER','MOBILE','TECH2'))
 local engFour=unit(categories('ENGINEER','MOBILE','TECH3'))
-local engAcu=unit(categories('ENGINEER','COMMAND'))
-local engSacu=unit(categories('ENGINEER','SUBCOMMANDER'))
+local engAcu=unit(categories('ENGINEER','MOBILE','COMMAND'))
+local engSacu=unit(categories('ENGINEER','MOBILE','SUBCOMMANDER'))
 for i,u in ipairs({engOne,engTwo,engThree,engAcu,engSacu,engFour}) do
  u.entityId=i
  function u:GetEntityId() return self.entityId end
  function u:GetPosition() return self.position end
+ function u:GetCommandQueue() return self.queue or {} end
 end
 engOne.position={20,0,0}; engTwo.position={3,0,0}; engThree.position={9,0,0}
 engAcu.position={1,0,0}; engSacu.position={2,0,0}
@@ -727,7 +745,27 @@ assert(ContextActions.Execute(ContextActions.Get('select_engineers_t3'),context)
 context.selection={}; selectedForCommand={}; mousePosition={0,0,0}
 assert(ContextActions.Execute(ContextActions.Get('select_engineers_all'),context)
  and selectedForCommand[1]==engTwo,'all tiers selects nearest across tech levels')
+local addIdle=ContextActions.Get('select_idle_engineers_all')
+engTwo.queue={{}}; engFour.queue={}
+context.selection={}; selectedForCommand={}
+assert(ContextActions.Execute(addIdle,context) and selectedForCommand[1]==engFour,
+ 'idle selection skips a closer busy T1 engineer and selects T3')
+context.selection=selectedForCommand
+assert(ContextActions.Execute(addIdle,context) and selectedForCommand[2]==engThree,
+ 'idle selection accumulates an engineer from another tier')
+assert(not ContextActions.SelectionMatches(addIdle,{engTwo}),
+ 'busy engineer does not satisfy idle selection override')
+assert(not ContextActions.SelectionMatches(addIdle,{engAcu})
+ and not ContextActions.SelectionMatches(addIdle,{engSacu}),
+ 'idle command units do not satisfy engineer selection override')
+engOne.queue={{}}; engThree.queue={{}}; engFour.queue={{}}
+context.selection=selectedForCommand
+local idleResult,idleOutcome=ContextActions.ExecuteWithOutcome(addIdle,context)
+assert(not idleResult and idleOutcome=='not_found','no idle candidate reports not found for fallback')
+engOne.queue=nil; engTwo.queue=nil; engThree.queue=nil; engFour.queue=nil
 context.selection={}; selectedForCommand={}; mousePosition=nil
+local missingIdle,missingIdleOutcome=ContextActions.ExecuteWithOutcome(addIdle,context)
+assert(not missingIdle and missingIdleOutcome=='unavailable','missing cursor does not trigger fallback')
 assert(not ContextActions.Execute(addT1,context) and #selectedForCommand==0,
  'missing mouse position leaves selection unchanged')
 mousePosition={0,0,0}

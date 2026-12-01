@@ -40,10 +40,6 @@ assert(registered[idX] and registered[idY],'each saved binding registers a FAF u
 assert(registered[idX].category=='Claret Hotbuild')
 assert(registered[idX].action=='UI_Lua import("/mods/ClaretHotbuild/modules/Runtime.lua").Execute("x", IsKeyDown(16))')
 assert(descriptions[idX]=='Example' and descriptions[idY]=='Second')
-profile.UserKeyMap['W']=idX
-module.IsKeyDown=function(key) if key=='W' then error('Invalid enum value W') end return false end
-assert(keys:HeldKey('x')==nil,'unsupported letter key must not prevent the action from executing')
-profile.UserKeyMap['W']=nil
 assert(profile.UserKeyActions.ClaretHotbuild_OLD==nil,'stale Claret action is removed')
 assert(profile.UserKeyActions.ForeignAction.action=='foreign','other mod actions remain intact')
 assert(profile.UserKeyMap['Ctrl-O']==nil and profile.UserDebugKeyMap['Alt-O']==nil,

@@ -1,4 +1,4 @@
-# Claret Cinema 0.1.11
+# Claret Cinema 0.1.12
 
 Claret Cinema is a UI-only mod for footage capture. It requires Claret Core and ReUI, not Claret Hotbuild.
 

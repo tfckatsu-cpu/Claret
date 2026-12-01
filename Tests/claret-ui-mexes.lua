@@ -307,6 +307,110 @@ local function marker(tier, color)
     end
 end
 assert(not arrow())
+do
+    local game, commands = modules['/lua/ui/game/gamemain.lua'], modules['/lua/ui/game/commandmode.lua']
+    local getSelected, selectUnits, discover = env.GetSelectedUnits, env.SelectUnits, env.UISelectionByCategory
+    local setIgnore, cacheMode, restoreMode, warn = game.SetIgnoreSelection,
+        commands.CacheAndClearCommandMode, commands.RestoreCommandMode, env.WARN
+    local poison=setmetatable({}, {__tostring=function() error('formatter failed') end})
+    local nonString=setmetatable({}, {__tostring=function() return {} end})
+    local function scenario(fail, expected, firstWarning)
+        local events, warnings, reads = {}, {}, 0
+        selection=fail.previousNil and nil or (fail.previous or {a})
+        if fail.previousNil then selection=nil end
+        local previous=selection
+        ignored=false; cached=false; commandMode='build'; order=nil
+        if fail.background then commandMode=false end
+        env.GetSelectedUnits=function()
+            reads=reads+1
+            if reads==1 and fail.snapshot then error('snapshot error') end
+            return selection
+        end
+        commands.CacheAndClearCommandMode=function()
+            table.insert(events,'cache')
+            if fail.cacheBefore then error('cache before') end
+            cached=commandMode
+            commandMode=false
+            if fail.cacheAfter then error('cache after') end
+            if fail.cacheReject then return false end
+        end
+        game.SetIgnoreSelection=function(value)
+            local step=value and 'on' or 'off'
+            table.insert(events,step)
+            if fail[step..'Before'] then error(step..' before') end
+            ignored=value
+            if fail[step..'After'] then error(step..' after') end
+            if fail[step..'Reject'] then return false end
+        end
+        env.UISelectionByCategory=function()
+            table.insert(events,'discover')
+            if fail.discoverBefore then error('discover before') end
+            selection=candidates
+            if fail.discoverPoison then error(poison) end
+            if fail.discoverNonString then error(nonString) end
+            if fail.discoverAfter then error('discover after') end
+        end
+        env.SelectUnits=function(units)
+            table.insert(events,'selection')
+            if fail.selectionBefore then error('selection before') end
+            selection=units
+            if fail.selectionPoison then error(poison) end
+            if fail.selectionAfter then error('selection after') end
+            if fail.selectionReject then return false end
+        end
+        commands.RestoreCommandMode=function()
+            table.insert(events,'mode')
+            if fail.modeBefore then error('mode before') end
+            commandMode=cached
+            cached=false
+            if fail.modeAfter then error('mode after') end
+        end
+        env.WARN=function(message) table.insert(warnings,message) end
+        if fail.background then now=now+2; beat()
+        else env.RunKey('claret_mex_upgrade_T1_idle') end
+        assert(table.concat(events,',')==expected, 'failure cleanup order: '..table.concat(events,','))
+        assert(not order, 'failed discovery must not issue an upgrade from retained mexes')
+        assert(warnings[1] and warnings[1]:find(firstWarning,1,true), 'first failure is retained for diagnosis')
+        if fail.discoverAfter and not fail.selectionAfter and not fail.selectionBefore and not fail.selectionReject then
+            assert(selection==previous, 'discovery failure restores the exact prior selection')
+        end
+        return warnings
+    end
+    scenario({snapshot=true},'', 'snapshot error')
+    scenario({cacheBefore=true},'cache','cache before')
+    scenario({cacheAfter=true},'cache','cache after')
+    scenario({cacheReject=true},'cache','command mode cache')
+    scenario({onBefore=true},'cache,on','on before')
+    scenario({onAfter=true},'cache,on','on after')
+    scenario({onReject=true},'cache,on','selection suppression')
+    scenario({discoverBefore=true},'cache,on,discover,selection,off,mode','discover before')
+    scenario({discoverAfter=true},'cache,on,discover,selection,off,mode','discover after')
+    scenario({discoverAfter=true,previousNil=true},'cache,on,discover,selection,off,mode','discover after')
+    scenario({discoverAfter=true,previous={}},'cache,on,discover,selection,off,mode','discover after')
+    scenario({discoverAfter=true,previous={{dead=true}}},'cache,on,discover,selection,off,mode','discover after')
+    scenario({discoverPoison=true},'cache,on,discover,selection,off,mode','<unprintable error>')
+    scenario({discoverNonString=true},'cache,on,discover,selection,off,mode','<unprintable error>')
+    scenario({selectionPoison=true},'cache,on,discover,selection,off','<unprintable error>')
+    local both=scenario({discoverAfter=true,selectionAfter=true,offAfter=true},
+        'cache,on,discover,selection,off','discover after')
+    assert(#both==4 and both[2]:find('selection after',1,true) and both[3]:find('off after',1,true)
+        and both[4]:find('skipped',1,true), 'cleanup failures and skipped mode are separately reported')
+    scenario({selectionBefore=true},'cache,on,discover,selection,off','selection before')
+    scenario({selectionReject=true},'cache,on,discover,selection,off','selection restore')
+    scenario({offBefore=true},'cache,on,discover,selection,off','off before')
+    scenario({offReject=true},'cache,on,discover,selection,off','selection suppression restore')
+    scenario({modeAfter=true},'cache,on,discover,selection,off,mode','mode after')
+    scenario({modeBefore=true},'cache,on,discover,selection,off,mode','mode before')
+    local priorCandidates=candidates
+    candidates={unit(99,1,'t1','t2')}
+    scenario({background=true,discoverAfter=true},'cache,on,discover,selection,off,mode','discover after')
+    assert(countLabel.text=='2', 'failed background scan retains known mexes and excludes new candidates')
+    candidates=priorCandidates
+    env.GetSelectedUnits, env.SelectUnits, env.UISelectionByCategory = getSelected, selectUnits, discover
+    game.SetIgnoreSelection, commands.CacheAndClearCommandMode, commands.RestoreCommandMode = setIgnore, cacheMode, restoreMode
+    env.WARN=warn
+    selection=original; ignored=false; cached=false; commandMode=false
+end
 env.RunKey('claret_mex_select_T1_idle')
 assert(#selection == 2)
 click(1,{Right=true})
@@ -394,6 +498,21 @@ updater:OnFrame(0.01)
 assert(arrow() and not marker(1))
 options.mexOverlay.value=true
 updater:OnFrame(0.01)
+env.SetVisible(env,false)
+assert(panel.hidden and updater.frames and marker(1,'red') and arrow(),
+    'markers and arrows stay active when the panel is disabled')
+options.mexOverlay:Set(false)
+assert(panel.hidden and updater.frames and arrow() and not marker(1),
+    'arrow-only mode works without the panel')
+options.mexNumbers:Set(false)
+assert(panel.hidden and not updater.frames and not arrow() and not marker(1),
+    'all tracking stops when the panel and both marker options are disabled')
+options.mexOverlay:Set(true)
+assert(panel.hidden and updater.frames and marker(1,'red') and not arrow(),
+    'enabling badges restarts tracking without showing the panel')
+options.mexNumbers:Set(true)
+assert(arrow(), 'enabling the arrow alongside badges works with the panel hidden')
+env.SetVisible(env,true)
 activePlate=assert(marker(1,'red'))
 assert(activePlate == arrow())
 options.mexOverlay.value=false
@@ -543,12 +662,37 @@ assertLayout({true,true,true,true,true,true,true})
 env.SetVisible(env,false)
 assert(panel.hidden and updater.frames, 'markers remain enabled even after all mexes disappear')
 cleanup()
-assert(panel.destroyed and updater.destroyed and not beat and not scale.OnChanged.callback and not mode.OnChanged.callback and not locked.OnChanged.callback and not transparency.OnChanged.callback)
+assert(panel.destroyed and updater.destroyed and not beat and not scale.OnChanged.callback and not mode.OnChanged.callback and not locked.OnChanged.callback and not transparency.OnChanged.callback and not options.mexOverlay.OnChanged.callback and not options.mexNumbers.OnChanged.callback)
 local newPanelIndex = #controls + 1
 options.mexPanelPosition = option(savedPosition)
 env.Start(env,{Defer=function(_,fn) cleanup=fn end},false,options)
 env.SetVisible(env,true)
 local restored = controls[newPanelIndex]
 assert(restored.Left() == 140 and restored.Top() == 80 and position.saves == 1)
+cleanup()
+-- Cold start with shipped defaults: panel off, badges on, arrows off.
+local cold = unit(10,1,'t1','t2')
+candidates = {cold}
+options.mexOverlay.value, options.mexNumbers.value = true, false
+local firstColdControl = #controls + 1
+env.Start(env,{Defer=function(_,fn) cleanup=fn end},false,options)
+local coldPanel, coldUpdater = controls[firstColdControl], nil
+for _, item in ipairs(controls) do
+    if not item.destroyed and item.parent == status and item.OnFrame then coldUpdater=item end
+end
+local beforeDiscovery = discoveryCalls
+env.SetVisible(env,false)
+assert(coldPanel.hidden and coldUpdater.frames and marker(1,'white'),
+    'default badge is visible at cold start while the panel stays hidden')
+assert(discoveryCalls == beforeDiscovery + 1, 'cold startup discovers only once')
+local previousSelection = selection
+env.RunKey('claret_mex_select_T1_idle')
+assert(selection == previousSelection, 'panel hotkeys remain inactive in marker-only mode')
+options.mexOverlay:Set(false)
+assert(not coldUpdater.frames and coldPanel.hidden)
+local stopped = discoveryCalls
+now = now + 2
+beat()
+assert(discoveryCalls == stopped, 'no background discovery while panel and markers are disabled')
 cleanup()
 print('Mex panel visibility, restored drag location, actions and marker transitions passed')

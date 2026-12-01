@@ -147,6 +147,93 @@ local marker = markers[1]
 assert(marker.passThrough and not marker.hidden and marker.color == 'red', 'idle marker is visible and passes input through')
 assert(marker.texture:match('tier%-1%.png$') and marker.Left() == 104
     and marker.Width() == 18 and marker.alpha == 1, 'unit tier, viewport offset and larger default size determine marker appearance')
+assert(marker.Top() == 152, 'indicator is below the projected engineer, away from the pause indicator')
+
+do
+    local game=modules['/lua/ui/game/gamemain.lua']
+    local getSelected, selectUnits, discover = env.GetSelectedUnits, env.SelectUnits, env.UISelectionByCategory
+    local setIgnore, warn = game.SetIgnoreSelection, env.WARN
+    local poison=setmetatable({}, {__tostring=function() error('formatter failed') end})
+    local nonString=setmetatable({}, {__tostring=function() return {} end})
+    local function scenario(fail, expected, firstWarning)
+        local events, warnings, reads = {}, {}, 0
+        selected=fail.previous or originalSelection
+        if fail.previousNil then selected=nil end
+        local previous=selected
+        if fail.newCandidate then unit(6,1,1) end
+        ignoreSelection=false
+        env.GetSelectedUnits=function()
+            reads=reads+1
+            if reads==1 and fail.snapshot then error('snapshot error') end
+            return selected
+        end
+        game.SetIgnoreSelection=function(value)
+            local step=value and 'on' or 'off'
+            table.insert(events,step)
+            if fail[step..'Before'] then error(step..' before') end
+            ignoreSelection=value
+            if fail[step..'After'] then error(step..' after') end
+            if fail[step..'Reject'] then return false end
+        end
+        env.UISelectionByCategory=function()
+            table.insert(events,'discover')
+            if fail.discoverBefore then error('discover before') end
+            selected=selectable
+            if fail.discoverPoison then error(poison) end
+            if fail.discoverNonString then error(nonString) end
+            if fail.discoverAfter then error('discover after') end
+        end
+        env.SelectUnits=function(units)
+            table.insert(events,'selection')
+            if fail.selectionBefore then error('selection before') end
+            selected=units
+            if fail.selectionPoison then error(poison) end
+            if fail.selectionAfter then error('selection after') end
+            if fail.selectionReject then return false end
+        end
+        env.WARN=function(message) table.insert(warnings,message) end
+        sync({ArmyTransfer={}})
+        frame()
+        assert(table.concat(events,',')==expected, 'engineer cleanup order: '..table.concat(events,','))
+        assert(warnings[1] and warnings[1]:find(firstWarning,1,true), 'engineer first failure is retained')
+        if fail.discoverAfter and not fail.selectionAfter and not fail.selectionBefore and not fail.selectionReject then
+            assert(selected==previous, 'engineer discovery restores the exact prior selection')
+        end
+        if fail.newCandidate then
+            assert(#markers==1, 'failed engineer scan does not track the newly discovered engineer')
+            table.remove(selectable)
+            unitsById[6]=nil
+        end
+        env.GetSelectedUnits, env.SelectUnits, env.UISelectionByCategory = getSelected, selectUnits, discover
+        game.SetIgnoreSelection, env.WARN = setIgnore, warn
+        selected=originalSelection; ignoreSelection=false
+        sync({ArmyTransfer={}})
+        frame()
+        return warnings
+    end
+    scenario({snapshot=true},'', 'snapshot error')
+    scenario({onBefore=true},'on','on before')
+    scenario({onAfter=true},'on','on after')
+    scenario({onReject=true},'on','selection suppression')
+    scenario({discoverBefore=true},'on,discover,selection,off','discover before')
+    scenario({discoverAfter=true},'on,discover,selection,off','discover after')
+    scenario({discoverAfter=true,previousNil=true},'on,discover,selection,off','discover after')
+    scenario({discoverAfter=true,previous={}},'on,discover,selection,off','discover after')
+    scenario({discoverAfter=true,previous={{dead=true}}},'on,discover,selection,off','discover after')
+    scenario({discoverPoison=true},'on,discover,selection,off','<unprintable error>')
+    scenario({discoverNonString=true},'on,discover,selection,off','<unprintable error>')
+    scenario({selectionPoison=true},'on,discover,selection,off','<unprintable error>')
+    scenario({selectionAfter=true,newCandidate=true},'on,discover,selection,off','selection after')
+    scenario({selectionAfter=true},'on,discover,selection,off','selection after')
+    local both=scenario({discoverAfter=true,selectionAfter=true,offAfter=true},
+        'on,discover,selection,off','discover after')
+    assert(#both==3 and both[2]:find('selection after',1,true) and both[3]:find('off after',1,true),
+        'engineer cleanup failures are reported after the primary error')
+    scenario({selectionBefore=true},'on,discover,selection,off','selection before')
+    scenario({selectionReject=true},'on,discover,selection,off','selection restore')
+    scenario({offBefore=true},'on,discover,selection,off','off before')
+    scenario({offReject=true},'on,discover,selection,off','selection suppression restore')
+end
 
 local oldX = marker.Left()
 first.point.x = 17

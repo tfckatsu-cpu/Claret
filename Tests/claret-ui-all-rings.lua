@@ -33,7 +33,7 @@ function GetMouseWorldPos() return cursor end
 function GetRolloverInfo() return rollover end
 function IsKeyDown(key) return keys[key] end
 function IsDestroyed() return false end
-function UI_DrawCircle(position, radius) table.insert(draws, { position = position, radius = radius }) end
+function UI_DrawCircle(position, radius, color) table.insert(draws, { position = position, radius = radius, color = color }) end
 ReUI = { Core = { Hook = function(path, key, callback) viewApi[key] = callback(viewApi[key]) end } }
 
 local env = setmetatable({}, { __index = _G })
@@ -150,6 +150,27 @@ command = {}
 keys = { [18] = true }
 world:OnUpdateCursor()
 assert(#Render(world) == 1 and AtRadius(draws, 28) == cursor, 'Alt shows the reclaim radius')
+keys = {}
+local transportPosition = { 45, 0, 50 }
+local transport = { categories = { [128] = true } }
+function transport:GetInterpolatedPosition() return transportPosition end
+rollover = { userUnit = transport }
+world:OnUpdateCursor()
+assert(not AtRadius(Render(world), 11), 'disabled transport circle stays hidden')
+options.ringsTransportTest:Set(true)
+world:OnUpdateCursor()
+assert(AtRadius(Render(world), 11) == transportPosition and draws[1].color == 'ffaa55ff',
+    'purple radius 11 follows hovered transport with engineer selected')
+options.ringsTransportTest:Set(false)
+assert(not AtRadius(Render(world), 11), 'disabling hides the transport circle immediately')
+options.ringsTransportTest:Set(true)
+selection = {}
+world:OnUpdateCursor()
+assert(not AtRadius(Render(world), 11), 'transport circle requires an eligible selection')
+selection = { builder }
+rollover = { userUnit = builder }
+world:OnUpdateCursor()
+assert(not AtRadius(Render(world), 11), 'non-transport hover does not draw a circle')
 world.CursorOverWorld = false
 assert(#Render(world) == 0 and #Render(minimap) == 0, 'leaving the world clears the preview')
 rings.SetVisible(rings, false)

@@ -2,7 +2,8 @@ table.getn = table.getn or function(value) return #value end
 local callbacks, children = {}, {}
 local env = setmetatable({ LOC = function(text) return text end }, { __index = _G })
 local function Control(parent)
-    local control = { parent = parent, Depth = { Set = function() end } }
+    local control = { parent = parent, Depth = { Set = function() end }, Left = { Set = function() end },
+        Top = { Set = function() end }, Width = { Set = function() end }, Height = { Set = function() end } }
     function control:DisableHitTest() self.clickThrough = true end
     function control:SetSolidColor(color) self.fill = color end
     function control:SetTexture(path) self.texture = path end
@@ -20,7 +21,8 @@ end
 
 local screen = { Width = function() return 1280 end, Height = function() return 1024 end }
 local function Layouter(scale)
-    return function(control)
+    return setmetatable({ ScaleNumber = function(_, value) return math.floor(value * scale) end }, {
+        __call = function(_, control)
         local layout = {}
         function layout:Fill(parent)
             control.Width, control.Height = parent.Width, parent.Height
@@ -34,7 +36,7 @@ local function Layouter(scale)
         function layout:AtLeftCenterIn(_, offset) control.x = offset * scale; return self end
         function layout:AtLeftTopIn() return self end
         return layout
-    end
+    end })
 end
 assert(loadfile('../mods/ClaretUI/modules/LocalizationStrings.lua', 't', env))()
 local strings = env.Strings.en
@@ -149,6 +151,16 @@ assert(label.x + label:GetStringAdvance(label.text) < narrowCard.Width() and nar
 root.Width = rootWidth
 display:Clear()
 
+for _, hq in ipairs({
+    { 'hq_land', '2', 'HQ Т2 Лэнд — готов.' },
+    { 'hq_air', '3', 'HQ Т3 Аир — готов.' },
+    { 'hq_naval', '2', 'HQ Т2 Флот — готов.' },
+}) do
+    display:Show('hq', hq[1], hq[2])
+    assert(Parts(Cards()[1])[1].text == hq[3], 'Unexpected Russian HQ label: ' .. hq[1])
+    display:Clear()
+end
+
 display:Show('acu', nil, { id = 'DamageStabilization', unitId = 'UEL0001', name = 'Repair system' })
 label = Parts(Cards()[1])[1]
 assert(label.text == 'Нано — готово.', 'The UEF upgrade should use the approved Russian noun and neuter form')
@@ -172,6 +184,9 @@ assert(Parts(Cards()[1])[1].text == 'Билли нюка — готова.', 'Th
 display:Clear()
 display:Show('acu', nil, { id = 'NaniteTorpedoTube', unitId = 'url0001', name = 'Torpedo launcher' })
 assert(Parts(Cards()[1])[1].text == 'Торпеды — готовы.', 'Torpedoes should use the plural form')
+display:Clear()
+display:Show('acu', nil, { id = 'HeatSink', name = 'Rate of fire' })
+assert(Parts(Cards()[1])[1].text == 'Скорострельность повышена.', 'The rate of fire alert should describe the improvement')
 display:Clear()
 display:Show('smd', nil, { added = 1, stock = 3 })
 assert(Parts(Cards()[1])[1].text == 'СМД +1 · в запасе 3', 'The SMD line should show both counts')

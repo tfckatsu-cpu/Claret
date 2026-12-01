@@ -66,6 +66,22 @@ assert(cat:DisplayName('Имя', 'test', { Interface = { HelpText = '<LOC help>H
 assert(cat:DisplayName('Имя', 'test', { General = { UnitName = '<LOC unit>Unit name' } }) == 'Unit name')
 env.ReUI.ClaretCore.Localization.GetLanguage = function() return 'ru' end
 assert(cat:DisplayName('Разведчик', 'uea0101', data.scout) == 'Разведчик')
+local function factoryName(cats)
+    return cat:DisplayName('Имя из игры', 'factory', { Categories = cats })
+end
+assert(factoryName({'STRUCTURE','FACTORY','LAND','SUPPORTFACTORY'}) == 'Вспомогательный завод наземной техники')
+assert(factoryName({'STRUCTURE','FACTORY','AIR','SUPPORTFACTORY'}) == 'Вспомогательный авиазавод')
+for _, tier in ipairs({'TECH1','TECH2','TECH3'}) do
+    assert(factoryName({'STRUCTURE','FACTORY','NAVAL',tier}) == 'Верфь')
+    assert(factoryName({'STRUCTURE','FACTORY','NAVAL','SUPPORTFACTORY',tier}) == 'Вспомогательная верфь')
+end
+assert(factoryName({'STRUCTURE','FACTORY','AIR','EXPERIMENTAL','ORBITALSYSTEM'}) == 'Имя из игры',
+    'Novax must not be renamed as an air factory')
+assert(factoryName({'STRUCTURE','FACTORY','NAVAL','RESEARCH','TECH2'}) == 'Верфь — штаб')
+assert(factoryName({'STRUCTURE','FACTORY','NAVAL','RESEARCH','TECH3'}) == 'Верфь — штаб')
+env.ReUI.ClaretCore.Localization.GetLanguage = function() return 'en' end
+assert(factoryName({'STRUCTURE','FACTORY','NAVAL','TECH1'}) == 'Shipyard')
+assert(factoryName({'STRUCTURE','FACTORY','NAVAL','SUPPORTFACTORY','TECH3'}) == 'Support Shipyard')
 env.ReUI = nil
 local function display(name, id, categories)
     return renamed:DisplayName(name, id, { Categories = categories or {} })

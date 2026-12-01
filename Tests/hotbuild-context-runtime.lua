@@ -121,11 +121,19 @@ runtimeEnvironment=setmetatable({
         selected=units
         if #units==0 and commandModule.endOnDeselect then commandModule.EndCommandMode() end
     end,
-    UISelectionByCategory=function(category)
+    UISelectionByCategory=function(category, _, onScreen)
+        if commandModule.selectFixture then
+            return commandModule.selectFixture((onScreen and '+inview ' or '')..category)
+        end
         if category=='ENGINEER TECH1' or category=='MOBILE ENGINEER TECH1' then selected=engineerCandidates end
     end,
     ConExecute=function(command)
         selectCalls[#selectCalls+1]=command
+        if commandModule.selectFixture then
+            local category=command:match('^UI_SelectByCategory (.+)$')
+            assert(category, 'selection fixture only handles category selection commands')
+            return commandModule.selectFixture(category)
+        end
         if command=='UI_Lua import("/lua/keymap/misckeyactions.lua").CycleIdleFactories()' and cycleFactory then
             selected={cycleFactory}
         end
@@ -183,6 +191,7 @@ runtimeEnvironment=setmetatable({
         if path=='/lua/keymap/unitkeygroups.lua' then return {unitkeygroups={}} end
         if path=='/lua/keymap/smartselection.lua' then
             return {smartSelect=function(category)
+                if commandModule.selectFixture then return commandModule.selectFixture(category) end
                 assert(category=='AIR HIGHALTAIR ANTIAIR -BOMBER -EXPERIMENTAL' and #selected==0)
                 selectCalls[#selectCalls+1]=category
                 if commandModule.fighterSelection then selected={commandModule.fighterSelection} end
@@ -738,6 +747,25 @@ local engineerB=makeUnit('ENGINEER','MOBILE','TECH1','CANNOT_BUILD'); engineerB.
 local engineerC=makeUnit('ENGINEER','MOBILE','TECH1','CANNOT_BUILD'); engineerC.entityId=3
 local engineerD=makeUnit('ENGINEER','MOBILE','TECH1','CANNOT_BUILD'); engineerD.entityId=4
 local engineerE=makeUnit('ENGINEER','MOBILE','TECH1','CANNOT_BUILD'); engineerE.entityId=5
+do
+    local originalIsKeyDown=runtimeEnvironment.IsKeyDown
+    runtimeEnvironment.IsKeyDown=function(key) return key=='F8' or originalIsKeyDown(key) end
+    runtimeEnvironment.ForkThread=function() error('engineer selection must not start a hold thread') end
+    engineerCandidates={engineerA,engineerB,engineerC}; selected={}
+    assert(service:ExecuteMappedComposite('ctxAdd','F8') and #selected==1,
+        'held key performs exactly one engineer selection step')
+    assert(service:ExecuteMappedComposite('ctxAdd','F8') and #selected==2,
+        'a subsequent press still accumulates another engineer')
+    assert(service.contextModel:Put({id='ctxAbsoluteEngineers',name='Absolute engineers',absolute=true,
+        rows={{context='empty',action='select_engineers_t1'}}}))
+    selected={}
+    assert(service:ExecuteAbsolute('ctxAbsoluteEngineers','F8') and #selected==1,
+        'absolute engineer selection does not start a hold thread')
+    assert(service:ExecuteAbsolute('ctxAbsoluteEngineers','F8') and #selected==2,
+        'absolute engineer selection still accumulates on another press')
+    runtimeEnvironment.IsKeyDown=originalIsKeyDown
+    runtimeEnvironment.ForkThread=nil
+end
 engineerCandidates={engineerA,engineerB,engineerC,engineerD,engineerE}; selected={}; testNow=5
 assert(service:Execute('add','ctxAdd') and #selected==1 and selected[1]==engineerA,'first press selects one engineer')
 testNow=25
@@ -799,8 +827,13 @@ do
 end
 local cursorEligible=true
 local cursorCalls=0
+local cursorLateReject,cursorChecks=false,0
 modules['/mods/ClaretHotbuild/modules/ContextUpgrade.lua']={
-    Available=function() return cursorEligible end,
+    Available=function()
+        cursorChecks=cursorChecks+1
+        if cursorLateReject and cursorChecks>1 then return false end
+        return cursorEligible
+    end,
     Execute=function() cursorCalls=cursorCalls+1; return true end,
 }
 assert(service.contextModel:Put({id='cursor_priority',name='Cursor',rows={
@@ -836,6 +869,14 @@ local commandsBeforeFallback=#commandCalls
 assert(service:Execute('cursor_build_priority','cursor_priority') and #commandCalls==commandsBeforeFallback+1
     and commandCalls[#commandCalls][1]=='build' and commandCalls[#commandCalls][2].name=='ueb1101',
     'the same buildable preset proceeds through the ordinary builder path when rollover is invalid')
+cursorEligible=true; cursorLateReject=true; cursorChecks=0
+selected={makeUnit('ENGINEER')}
+commandsBeforeFallback=#commandCalls
+local cursorBeforeLate=cursorCalls
+assert(not service:Execute('cursor_build_priority','cursor_priority')
+ and #commandCalls==commandsBeforeFallback and cursorCalls==cursorBeforeLate,
+ 'a cursor action claimed before a late rejection does not run a build fallback')
+cursorLateReject=false
 
 -- Factory cycle continuation is accepted after the first press selects a factory.
 assert(service.contextModel:Put({id='cycle_factory',name='Factory cycle',rows={{context='empty',action='cycle_idle_factories'}}}))
@@ -899,6 +940,54 @@ do
     assert(service:ExecuteKeyboardComposite('air_legacy_units') and #commandCalls==before+4)
     selected={transport,scout}
     assert(not service:ExecuteKeyboardComposite('air_legacy_units') and #commandCalls==before+4)
+end
+do
+    local fighter=makeUnit('MOBILE','AIR','HIGHALTAIR','ANTIAIR')
+    local bomber=makeUnit('MOBILE','AIR','BOMBER')
+    local gunship=makeUnit('MOBILE','AIR','GROUNDATTACK')
+    local stinger=makeUnit('MOBILE','AIR','GROUNDATTACK','TRANSPORTATION')
+    local scout=makeUnit('MOBILE','AIR','INTELLIGENCE')
+    local land=makeUnit('MOBILE','LAND')
+    local sacu=makeUnit('MOBILE','LAND','SUBCOMMANDER','ENGINEER')
+    local ship=makeUnit('MOBILE','NAVAL')
+    local cases={
+        {'air','select_air_army_map','select_air_army_screen','+excludeengineers AIR MOBILE',{fighter,bomber,gunship,stinger,scout}},
+        {'fighter','select_fighters','select_fighters_screen','AIR HIGHALTAIR ANTIAIR -BOMBER -EXPERIMENTAL',{fighter}},
+        {'bomber','select_bombers','select_bombers_screen','AIR BOMBER',{bomber}},
+        {'gunship','select_gunships','select_gunships_screen','AIR GROUNDATTACK',{gunship,stinger},'transport'},
+        {'scout','select_all_scouts','select_scouts_screen','AIR INTELLIGENCE',{scout}},
+        {'transport','select_transport_map','select_transport_screen','AIR TRANSPORTATION',{stinger}},
+        {'land','select_land_army_map','select_land_army_screen','LAND MOBILE',{land,sacu},'sacu'},
+        {'navy','select_naval_army_map','select_naval_army_screen','MOBILE NAVAL',{ship}},
+    }
+    for _,case in ipairs(cases) do
+        for variant=2,3 do
+            local kind,id,units=case[1],case[variant],case[5]
+            local screen=variant==3
+            local expected=(screen and '+inview ' or '')..case[4]
+            local rows={{context='empty',action=id},{context=kind,action=id}}
+            if case[6] then rows[#rows+1]={context=case[6],action=id} end
+            assert(service.contextModel:Put({id='refresh_selection',name='Refresh',selectionOverride=screen,rows=rows}),
+                id..' can be assigned both with and without a selection')
+            local presses=0
+            local reinforcement=setmetatable({categories=units[1].categories,entityId=124},getmetatable(units[1]))
+            commandModule.selectFixture=function(category)
+                presses=presses+1
+                assert(category==expected and #selected==(presses==1 and 0 or #units),
+                    id..' uses the correct range without clearing the current selection on the second press')
+                selected={}
+                for _,unit in ipairs(units) do selected[#selected+1]=unit end
+                if presses==2 then selected[#selected+1]=reinforcement end
+            end
+            selected={}
+            assert(service:ExecuteKeyboardComposite('refresh_selection') and #selected==#units,
+                id..' initially selects the group')
+            assert(service:ExecuteKeyboardComposite('refresh_selection') and presses==2
+                and #selected==#units+1 and selected[#selected]==reinforcement,
+                id..' refreshes the group on the next press')
+            commandModule.selectFixture=nil
+        end
+    end
 end
 do
     local fighter=makeUnit('MOBILE','AIR','HIGHALTAIR','ANTIAIR')

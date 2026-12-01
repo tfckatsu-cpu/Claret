@@ -95,4 +95,33 @@ assert(merged.uel0002 == relations.uel0002 and table.getn(collisions) == 1
     and collisions[1].claret.key == 'Q',
     'native label collisions are reported in sorted metadata')
 
+bindings.queue={entries={{kind='blueprint',id='claret_unit_template_1'}}}
+bindings.queue2={entries={{kind='blueprint',id='claret_unit_template_2'}}}
+bindings.direct={entries={{kind='blueprint',id='uel0301'}}}
+local queueAssignments={
+    {key='Z',ref={kind='preset',id='queue'}},
+    {key='A',ref={kind='preset',id='queue2'}},
+}
+local queueRecords={
+    claret_unit_template_1={unitTemplate=true,queueData={{'ueb0201',1,true},{'uel0301',2,false},{'uel0302',1,false}}},
+    claret_unit_template_2={unitTemplate=true,queueData={{'uel0301',1,false}}},
+}
+local function resolve(id) return queueRecords[id] end
+local queueLabels=module.Build(model,queueAssignments,resolve)
+assert(queueLabels.uel0301.key=='A' and queueLabels.uel0301.templateFallback
+    and queueLabels.uel0301.ambiguous and not queueLabels.ueb0201 and not queueLabels.uel0302,
+    'first produced unit ignores a leading factory upgrade and resolves conflicts deterministically')
+local nativeUnit={key='N'}
+local nativeMerged=module.Merge({uel0301=nativeUnit},queueLabels)
+assert(nativeMerged.uel0301==nativeUnit,'native unit binding takes precedence over a template fallback')
+table.insert(queueAssignments,{key='D',ref={kind='preset',id='direct'}})
+local directLabels=module.Build(model,queueAssignments,resolve)
+assert(directLabels.uel0301.key=='D' and not directLabels.uel0301.templateFallback,
+    'direct Claret unit binding takes precedence over template fallbacks')
+queueRecords.claret_unit_template_1=nil
+queueRecords.claret_unit_template_2=nil
+table.remove(queueAssignments,3)
+assert(not module.Build(model,queueAssignments,resolve).uel0301,
+    'deleted or changed templates do not produce stale relations')
+
 print('PASS: build key labels map preset blueprints, preserve modifiers, and report multi-key ambiguity')
