@@ -30,19 +30,54 @@ local function T(key)
 end
 
 local function Discover(onScreen)
-    local previous = GetSelectedUnits()
-    Commands.CacheAndClearCommandMode()
-    Game.SetIgnoreSelection(true)
-    local ok, selection = pcall(function()
-        UISelectionByCategory(category, false, onScreen, false, false)
-        return GetSelectedUnits() or {}
-    end)
-    SelectUnits(previous)
-    Game.SetIgnoreSelection(false)
-    Commands.RestoreCommandMode(true)
-    if ok then return selection end
-    WARN('[ClaretUI] Mex selection failed: ' .. tostring(selection))
-    return {}
+    local failures = {}
+    local function Failed(stage, reason)
+        table.insert(failures, { stage, reason })
+    end
+    local gotPrevious, previous = pcall(GetSelectedUnits)
+    if not gotPrevious then
+        Failed('selection snapshot', previous)
+    else
+        local cached, cacheResult = pcall(Commands.CacheAndClearCommandMode)
+        if not cached or cacheResult == false then
+            Failed('command mode cache; state unknown', cacheResult)
+        else
+            local suppressed, suppressResult = pcall(Game.SetIgnoreSelection, true)
+            if not suppressed or suppressResult == false then
+                Failed('selection suppression; state unknown', suppressResult)
+                Failed('command mode restore skipped', 'suppression state unknown')
+            else
+                local ok, selection = pcall(function()
+                    UISelectionByCategory(category, false, onScreen, false, false)
+                    return GetSelectedUnits() or {}
+                end)
+                if not ok then Failed('discovery', selection) end
+                local restored, restoreResult = pcall(SelectUnits, previous)
+                if not restored or restoreResult == false then
+                    Failed('selection restore; state unknown', restoreResult)
+                end
+                local reset, resetResult = pcall(Game.SetIgnoreSelection, false)
+                if not reset or resetResult == false then
+                    Failed('selection suppression restore; state unknown', resetResult)
+                end
+                if restored and restoreResult ~= false and reset and resetResult ~= false then
+                    local modeRestored, modeResult = pcall(Commands.RestoreCommandMode, true)
+                    if not modeRestored or modeResult == false then
+                        Failed('command mode restore; state unknown', modeResult)
+                    end
+                else
+                    Failed('command mode restore skipped', 'selection or suppression state unknown')
+                end
+                if table.getn(failures) == 0 then return selection end
+            end
+        end
+    end
+    for _, failure in ipairs(failures) do
+        local printable, message = pcall(tostring, failure[2])
+        WARN('[ClaretUI] Mex selection failed: ' .. failure[1] .. ': '
+            .. (printable and type(message) == 'string' and message or '<unprintable error>'))
+    end
+    return nil
 end
 
 local function Owned(unit, army)
@@ -124,6 +159,7 @@ local function Run(owner, ids, action, visibleOnly)
     local army = GetFocusArmy()
     if session ~= owner or not owner.enabled or owner.replay or army < 1 then return end
     local fresh = Discover(visibleOnly == true)
+    if not fresh then return end
     if not visibleOnly and owner.army == army then fresh = MergeMexes(owner.units, fresh, army) end
     local groups = Inspect(fresh, army)
     local units, orders = {}, {}
@@ -692,7 +728,7 @@ function Start(self, scope, isReplay, options)
         -- Background discovery briefly changes the engine's selection.
         if now >= self.nextDiscovery and GetGameTimeSeconds() >= 15
             and not Commands.GetCommandMode()[1] and not GetInputCapture() then
-            fresh = Discover(false)
+            fresh = Discover(false) or {}
             self.nextDiscovery = now + 1
         end
         local units, retainTarget = MergeMexes(self.units, fresh, army)

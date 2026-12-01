@@ -25,6 +25,19 @@ assert(#equivalents:Variants('uel0401')==1,'experimentals are not interchangeabl
 assert(#equivalents:Variants('uel9999')==1,'never flatten parent hotkey groups')
 local ambiguous=module.Create(catalog,{Bad={'uel0201','uel9999','url0107'}})
 assert(#ambiguous:Variants('url0107')==1,'ambiguous faction variants must not pick arbitrarily')
+assert(#ambiguous:CertainVariants('url0107')==1,'strict matches reject ambiguous groups')
+record('urb1101','CYBRAN','T1','STRUCTURE')
+record('ueb1199','UEF','T1','STRUCTURE')
+local overlap=module.Create(catalog,{
+    First={'ueb1101','uab1101'}, Second={'uab1101','ueb1199','urb1101'},
+})
+assert(#overlap:CertainVariants('ueb1101')==1,'reciprocal ambiguity rejects one-way equivalent')
+assert(#overlap:CertainVariants('uab1101')==1,'overlapping UEF choices reject foreign mapping')
+local reverseOverlap=module.Create(catalog,{
+    Second={'uab1101','ueb1199','urb1101'}, First={'ueb1101','uab1101'},
+})
+assert(#reverseOverlap:CertainVariants('ueb1101')==1,'strict results do not depend on group order')
+assert(#equivalents:CertainVariants('ueb1101')==2,'strict matching preserves direct unambiguous equivalents')
 local rows=equivalents:Rows({{kind='blueprint',id='ueb1101'},{kind='blueprint',id='uab1101'},
     {kind='blueprint',id='ueb1301'},{kind='blueprint',id='ueb1101'}})
 assert(#rows==3 and rows[1].last==2 and rows[2].first==3,'only adjacent equivalents collapse')

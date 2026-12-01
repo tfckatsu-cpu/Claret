@@ -38,7 +38,7 @@ local function Build(root, layout, memory)
 
     local function Button(parent, value, x, y, w, h, size, click, right, hover)
         local control = Panel(parent, x, y, w, h, C.raised)
-        local edge = Theme.Outline(control, L, w, h)
+        local edge = Theme.Outline(control, L, w, h, C.border, parent == root and 2 or nil)
         local label = Text(control, value, 0, 0, size)
         L(label):AtCenterIn(control)
         local item = {control = control, label = label}
@@ -77,9 +77,15 @@ local function Build(root, layout, memory)
         return item
     end
 
-    local tab = Button(root, '', 0, 0, 354, 48, M.buttonText)
-    tab.Style(C.selected, C.selectedBorder, true)
-    tab.label:SetColor(C.accentText)
+    local switchPage, watcher
+    local tabWidth, tabGap, tabHeight = 272, 8, M.rowHeight + 8
+    local settingsWidth, settingsTop = 2 * tabWidth + tabGap, tabHeight + M.panelGap
+    local settingsTab = Button(root, '', 0, 0, tabWidth, tabHeight, M.buttonText, function() switchPage('settings') end)
+    local tab = Button(root, '', tabWidth + tabGap, 0, tabWidth, tabHeight, M.buttonText, function() switchPage('keyboard') end)
+    local settingsMarker = Panel(settingsTab.control, 0, 8, 4, tabHeight - 16, C.accent)
+    local keyboardMarker = Panel(tab.control, 0, 8, 4, tabHeight - 16, C.accent)
+    settingsMarker:DisableHitTest()
+    keyboardMarker:DisableHitTest()
     Panel(frame, 24, 20, 4, 24, C.accent):DisableHitTest()
     local title = Text(frame, '', 40, 16, M.title, C.text, true)
     local instructions = Text(frame, '', 24, 54, M.secondaryText, C.muted)
@@ -136,14 +142,21 @@ local function Build(root, layout, memory)
         Text(popup, T('cinema.assigned', Assignment(chord)), 16, 62, 13)
     end
 
+    local dockSettings, dockHeight
     local function Size()
+        if state.page == 'settings' then
+            local height = settingsTop + dockHeight
+            L(root):Width(settingsWidth):Height(height)
+            layout.setSize(settingsWidth, height)
+            return
+        end
         local h = state.dialog and 920 or memory.numpad and 850 or 570
         frame.desiredHeight = h
         L(frame):Height(h)
-        L(root):Height(56 + h)
+        L(root):Width(1080):Height(56 + h)
         L(legend):AtLeftTopIn(frame, 24, memory.numpad and 800 or 510)
         L(status):AtLeftTopIn(frame, 24, memory.numpad and 824 or 540)
-        layout.setHeight(56 + h)
+        layout.setSize(1080, 56 + h)
     end
 
     local function CloseDialog(resize)
@@ -153,6 +166,21 @@ local function Build(root, layout, memory)
         if dialog.escape then Escape.PopEscapeHandler() end
         dialog.overlay:Destroy()
         if resize then Size() end
+    end
+    switchPage = function(page)
+        if state.page == page then return end
+        CloseDialog(false)
+        state.hover = nil
+        Tooltip(nil)
+        state.page = page
+        frame:SetHidden(page ~= 'keyboard')
+        dockSettings:SetHidden(page ~= 'settings')
+        settingsMarker:SetHidden(page ~= 'settings')
+        keyboardMarker:SetHidden(page ~= 'keyboard')
+        tab.Style(page == 'keyboard' and C.selected or C.raised, page == 'keyboard' and C.selectedBorder or C.border, true)
+        settingsTab.Style(page == 'settings' and C.selected or C.raised, page == 'settings' and C.selectedBorder or C.border, true)
+        if watcher then watcher:SetNeedsFrameUpdate(page == 'keyboard') end
+        Size()
     end
 
     local toggleButton = Button(frame, '', 204, 92, 256, 36, M.buttonText, function()
@@ -309,10 +337,12 @@ local function Build(root, layout, memory)
         CloseDialog(false)
         Size()
         tab.label:SetText(T('cinema.keyboard'))
+        settingsTab.label:SetText(T('cinema.dock_settings'))
         title:SetText(T('cinema.keyboard'))
         instructions:SetText(T('cinema.instructions'))
         legend:SetText(T('cinema.legend'))
         numpad.label:SetText(T(memory.numpad and 'cinema.numpad_open' or 'cinema.numpad_closed'))
+        if dockSettings then dockSettings:OnLanguageChanged() end
         for _, cell in ipairs(state.keys) do
             if cell.mouseLabel then cell.item.label:SetText(T(cell.mouseLabel)) end
         end
@@ -320,7 +350,7 @@ local function Build(root, layout, memory)
         Refresh()
     end
 
-    local watcher = Group(frame)
+    watcher = Group(frame)
     watcher:DisableHitTest()
     watcher.OnFrame = function()
         local ctrl, shift, alt = IsKeyDown(17), IsKeyDown(16), IsKeyDown(18)
@@ -331,7 +361,7 @@ local function Build(root, layout, memory)
     end
     local oldHide = root.OnHide
     root.OnHide = function(self, hidden)
-        watcher:SetNeedsFrameUpdate(not hidden)
+        watcher:SetNeedsFrameUpdate(not hidden and state.page == 'keyboard')
         if hidden then
             state.hover = nil
             Tooltip(nil)
@@ -350,11 +380,12 @@ local function Build(root, layout, memory)
     root.CanLeave = function() CloseDialog(true); return true end
     root.OnLanguageChanged = Language
 
+    dockSettings, dockHeight = import(base .. 'DockSettings.lua').Create(root, layout, Runtime, settingsWidth)
+    L(dockSettings):AtLeftTopIn(root, 0, settingsTop)
     DrawRows(keyboard, false)
     DrawNumpad()
+    switchPage('settings')
     Language()
-    watcher:SetNeedsFrameUpdate(true)
-    watcher:OnFrame()
     Runtime.Subscribe(root, Refresh)
 end
 

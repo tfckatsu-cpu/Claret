@@ -5,7 +5,7 @@ description: Work on the Claret project and its FAF mods: studying sources, Lua,
 
 # Claret / FAF
 
-Before changing anything read `AGENTS.md` and `Stage/stage-1-status.md`; for UI work read `Context/ui-rules.md` and `Context/ui-style.md`. The knowledge-base map is `Context/README.md`, current facts are in `Context/quick-reference.md`. Sources in `Context/sources` and other mods are read-only; the working mods are `../mods/ClaretCore` and `../mods/ClaretHotbuild`. Do not copy other mods' code. Follow the user's instructions and the current access limits.
+Before changing anything read `AGENTS.md` and local `Stage/stage-1-status.md` when available. Start with `Context/README.md` and use its owner route; for UI work read `Context/ui-rules.md` and `Context/ui-style.md`. Follow the edit permissions in `AGENTS.md`. For third-party references use the exact installed mod read-only or its matching upstream revision; historical copies and decompilations are not default context. Follow the licence audit for reuse.
 
 ## Cheap delegation
 

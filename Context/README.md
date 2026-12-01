@@ -1,8 +1,8 @@
-# Claret knowledge base
+# Claret maintainer reference
 
-Agent-facing reference for the Claret project. Written in English; the chat with the user stays in Russian. Everything here describes the current code unless a document says otherwise. When a document and the code disagree, the code wins — then fix the document in the same task.
+Engineering guidance for changing Claret. For general FAF UI modding, start with the [public guide](../KnowledgeBase/README.md) instead. When a Claret document and the relevant code disagree, verify the code and update the owning document.
 
-Current versions are listed in `quick-reference.md`. The local working checkout also records pending FAF checks in its private stage notes.
+For versions, identify the tree first: `Main.lua` and `mod_info.lua` in the repository's `mods/` describe the mirror builds, and those under the sibling `../mods/` describe the working builds. Private `Stage/` notes record local checks and pending work.
 
 ## How to choose a file
 
@@ -25,7 +25,8 @@ Current versions are listed in `quick-reference.md`. The local working checkout 
 | Release, version bump, sync, commit, rollback | `release-checklist.md` |
 | "Why is it like this?", architecture choices | `decisions.md` |
 | "Does it work?", downgrade, deferred modules, unverified scenarios | `known-limitations.md` |
-| Other mods, versions, UIDs, licenses, cross-mod dependencies | `mod-inventory.md`, `license-audit.md`, `dependency-map.md` |
+| Claret cross-mod dependencies | [Claret edges](dependency-map.md#claret-edges-current) |
+| Other mods: current API, historical versions or licences | [Sources](#sources), `license-audit.md` |
 | Performance work | `performance-hotspots.md` |
 | Naming, wording, glossary | `localization-glossary.md` |
 
@@ -47,10 +48,10 @@ If a task spans two areas (for example a Hotbuild UI change), read the feature o
 | `known-limitations.md` | accepted gaps, unverified scenarios, downgrade |
 | `performance-hotspots.md` | measurement method and candidate hotspots |
 | `localization-glossary.md` | terms and wording rules |
-| `mod-inventory.md` | installed mods, versions, UIDs |
+| `mod-inventory.md` | dated reference inventory: versions, UIDs, archived comparisons |
 | `license-audit.md` | licenses and required notices |
-| `dependency-map.md` | cross-mod dependencies |
-| `feature-catalog.md` | features of *reference* mods, not Claret |
+| `dependency-map.md` | Claret edges and a separately labelled historical third-party survey |
+| `feature-catalog.md` | dated survey of *reference* mods, not current Claret features |
 
 Rules that used to live in several files now live in one owner and are linked from the others. When adding a rule, put it in the owner and link it — do not copy paragraphs.
 
@@ -66,8 +67,10 @@ Rules that used to live in several files now live in one owner and are linked fr
 
 ## Sources
 
-- `../KnowledgeBase/` — derived, self-contained AI-facing copy: entry router, cheat sheet, topic files and the native key-action list. It has no authority of its own: change the owner document here first, then regenerate the copy.
+- [`../KnowledgeBase/`](../KnowledgeBase/README.md) — a standalone public guide based on Claret experience, with versioned examples. Change Claret rules in their owner document here; when a change also affects public guidance, update the relevant guide page. Do not use the guide as a current Claret build inventory.
 
-- `sources/` — read-only copies of other mods (git-ignored); start from `sources/SOURCES.md`.
-- `.local/reui-decompiled/` — decompiled ReUI reference; check the installed version before relying on an API.
+- For current third-party behavior, inspect the matching installed mod under the sibling `../mods/` read-only. Record manifest version/UID, the file or symbol, and the check date. If it is unavailable locally, use a matching upstream release or revision, not an arbitrary newer checkout.
+- Historical surveys can name a dated archive path as provenance without requiring that archive. The ignored `sources/` cache is not part of normal onboarding. Open it only to reproduce a finding that actually depends on a historical snapshot.
+- Keep raw engine dumps under `.local/` and search only the relevant fragment. The optional [native action index](../KnowledgeBase/native-key-actions.md) is a dated lookup, not a document to read up front.
+- `.local/reui-decompiled/` is the preserved ReUI bytecode research snapshot. For a new local run and its limits, see [ReUI notes](reui-notes.md#local-research-tools).
 - `claret-ui-reference.png` — visual reference.

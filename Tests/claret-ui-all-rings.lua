@@ -25,7 +25,7 @@ function import(path)
     error('Unexpected import: ' .. path)
 end
 
-categories = { REPAIR = 1, RECLAIM = 2, xrl0403 = 4, ENGINEER = 8, FACTORY = 16 }
+categories = { REPAIR = 1, RECLAIM = 2, xrl0403 = 4, ENGINEER = 8, FACTORY = 16, COMMAND = 32, SUBCOMMANDER = 64, TRANSPORTATION = 128 }
 function EntityCategoryContains(category, unit) return unit.categories[category] end
 function Vector(x, y, z) return { x, y, z } end
 function GetSelectedUnits() return selection end
@@ -33,7 +33,7 @@ function GetMouseWorldPos() return cursor end
 function GetRolloverInfo() return rollover end
 function IsKeyDown(key) return keys[key] end
 function IsDestroyed() return false end
-function UI_DrawCircle(position, radius) table.insert(draws, { position = position, radius = radius }) end
+function UI_DrawCircle(position, radius, color) table.insert(draws, { position = position, radius = radius, color = color }) end
 ReUI = { Core = { Hook = function(path, key, callback) viewApi[key] = callback(viewApi[key]) end } }
 
 local env = setmetatable({}, { __index = _G })
@@ -67,6 +67,7 @@ for _, key in ipairs({
     'ringsDirectFire', 'ringsIndirectFire', 'ringsAntiAir', 'ringsAntiNavy', 'ringsCountermeasure',
     'ringsRadar', 'ringsSonar', 'ringsOmni', 'ringsCounterIntel', 'ringsActualBuild', 'ringsMinimap',
     'ringSelectionKey', 'ringBuildKey',
+    'ringsTransportTest',
 }) do
     local option = { value = true, OnChanged = {} }
     function option:Get() return self.value end
@@ -78,6 +79,7 @@ for _, key in ipairs({
 end
 options.ringsActualBuild.value = false
 options.ringsMinimap.value = false
+options.ringsTransportTest.value = false
 options.ringSelectionKey.value = 'CONTROL'
 options.ringBuildKey.value = 'SHIFT'
 local bp = {
@@ -89,7 +91,7 @@ local bp = {
     Footprint = { SizeX = 2, SizeZ = 3 },
 }
 __blueprints = { url0001 = bp, target = { Physics = { SkirtSizeX = 4, SkirtSizeZ = 6 } } }
-local builder = { categories = { [7] = true, [24] = true } }
+local builder = { categories = { [7] = true, [24] = true, [104] = true } }
 function builder:GetBlueprint() return bp end
 function builder:GetEntityId() return 17 end
 function builder:GetInterpolatedPosition() return { 12, 0, 35 } end
@@ -148,6 +150,27 @@ command = {}
 keys = { [18] = true }
 world:OnUpdateCursor()
 assert(#Render(world) == 1 and AtRadius(draws, 28) == cursor, 'Alt shows the reclaim radius')
+keys = {}
+local transportPosition = { 45, 0, 50 }
+local transport = { categories = { [128] = true } }
+function transport:GetInterpolatedPosition() return transportPosition end
+rollover = { userUnit = transport }
+world:OnUpdateCursor()
+assert(not AtRadius(Render(world), 11), 'disabled transport circle stays hidden')
+options.ringsTransportTest:Set(true)
+world:OnUpdateCursor()
+assert(AtRadius(Render(world), 11) == transportPosition and draws[1].color == 'ffaa55ff',
+    'purple radius 11 follows hovered transport with engineer selected')
+options.ringsTransportTest:Set(false)
+assert(not AtRadius(Render(world), 11), 'disabling hides the transport circle immediately')
+options.ringsTransportTest:Set(true)
+selection = {}
+world:OnUpdateCursor()
+assert(not AtRadius(Render(world), 11), 'transport circle requires an eligible selection')
+selection = { builder }
+rollover = { userUnit = builder }
+world:OnUpdateCursor()
+assert(not AtRadius(Render(world), 11), 'non-transport hover does not draw a circle')
 world.CursorOverWorld = false
 assert(#Render(world) == 0 and #Render(minimap) == 0, 'leaving the world clears the preview')
 rings.SetVisible(rings, false)

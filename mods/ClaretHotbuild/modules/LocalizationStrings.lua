@@ -40,14 +40,20 @@ Strings = {
         ["hotbuild.action.select_transport_double.description"] = "Selects one idle transport; while a transport remains selected, each press selects all transports on the map.",
         ["hotbuild.action.select_radars.label"] = "Select all radars",
         ["hotbuild.action.select_sensors.label"] = "Select all sensors",
-        ["hotbuild.action.select_all_scouts.label"] = "Select all air scouts",
-        ["hotbuild.action.select_bombers.label"] = "All bombers",
-        ["hotbuild.action.select_fighters.label"] = "All fighters",
+        ["hotbuild.action.select_all_scouts.label"] = "Air scouts on map",
+        ["hotbuild.action.select_scouts_screen.label"] = "Air scouts on screen",
+        ["hotbuild.action.select_bombers.label"] = "Bombers on map",
+        ["hotbuild.action.select_bombers_screen.label"] = "Bombers on screen",
+        ["hotbuild.action.select_fighters.label"] = "Fighters on map",
+        ["hotbuild.action.select_fighters_screen.label"] = "Fighters on screen",
         ["hotbuild.action.build_storage_nearest.label"] = "Build storages around mex",
         ["hotbuild.action.build_storage_nearest.description"] = "Immediately uses selected non-ACU engineers to build storages around the nearest idle mex within 3 units of the cursor.",
         ["hotbuild.action.build_fabs_nearest.label"] = "Build mass fabs around mex",
         ["hotbuild.action.build_fabs_nearest.description"] = "Immediately uses selected non-ACU T2/T3 engineers to build fabricators around the nearest idle mex within 3 units of the cursor.",
-        ["hotbuild.action.select_gunships.label"] = "All gunships",
+        ["hotbuild.action.select_gunships.label"] = "Gunships on map",
+        ["hotbuild.action.select_gunships_screen.label"] = "Gunships on screen",
+        ["hotbuild.action.select_air_army_screen.label"] = "Aircraft on screen",
+        ["hotbuild.action.select_air_army_map.label"] = "Aircraft on map",
         ["hotbuild.action.select_land_army_screen.label"] = "Land army on screen",
         ["hotbuild.action.select_land_army_map.label"] = "Land army on map",
         ["hotbuild.action.select_naval_army_screen.label"] = "Naval army on screen",
@@ -209,14 +215,20 @@ Strings = {
         ["hotbuild.action.select_transport_double.description"] = "Выбирает один свободный транспорт; пока транспорт выделен, каждое нажатие выбирает все транспорты на карте.",
         ["hotbuild.action.select_radars.label"] = "Выбрать все радары",
         ["hotbuild.action.select_sensors.label"] = "Выбрать все сенсоры",
-        ["hotbuild.action.select_all_scouts.label"] = "Выбрать всех воздушных разведчиков",
-        ["hotbuild.action.select_bombers.label"] = "Все бомбардировщики",
-        ["hotbuild.action.select_fighters.label"] = "Все истребители",
+        ["hotbuild.action.select_all_scouts.label"] = "Воздушные разведчики на карте",
+        ["hotbuild.action.select_scouts_screen.label"] = "Воздушные разведчики на экране",
+        ["hotbuild.action.select_bombers.label"] = "Бомбардировщики на карте",
+        ["hotbuild.action.select_bombers_screen.label"] = "Бомбардировщики на экране",
+        ["hotbuild.action.select_fighters.label"] = "Истребители на карте",
+        ["hotbuild.action.select_fighters_screen.label"] = "Истребители на экране",
         ["hotbuild.action.build_storage_nearest.label"] = "Обстроить мекс хранилищами",
         ["hotbuild.action.build_storage_nearest.description"] = "Сразу строит Storage вокруг ближайшей свободной mex в пределах 3 единиц от курсора выбранными инженерами, кроме ACU.",
         ["hotbuild.action.build_fabs_nearest.label"] = "Обстроить мекс массфабами",
         ["hotbuild.action.build_fabs_nearest.description"] = "Сразу строит Fabs вокруг ближайшей свободной mex в пределах 3 единиц от курсора выбранными инженерами T2/T3, кроме ACU.",
-        ["hotbuild.action.select_gunships.label"] = "Все штурмовики",
+        ["hotbuild.action.select_gunships.label"] = "Штурмовики на карте",
+        ["hotbuild.action.select_gunships_screen.label"] = "Штурмовики на экране",
+        ["hotbuild.action.select_air_army_screen.label"] = "Вся авиация на экране",
+        ["hotbuild.action.select_air_army_map.label"] = "Вся авиация на карте",
         ["hotbuild.action.select_land_army_screen.label"] = "Наземная армия на экране",
         ["hotbuild.action.select_land_army_map.label"] = "Наземная армия на карте",
         ["hotbuild.action.select_naval_army_screen.label"] = "Водные войска на экране",
@@ -434,6 +446,30 @@ Strings.en['hotbuild.domain_header.gate'] = 'Gates'; Strings.ru['hotbuild.domain
 
 Strings.en['hotbuild.keyboard.instructions'] = 'Left-click to assign, right-click to clear. Ctrl, Shift, and Alt show combinations.'; Strings.ru['hotbuild.keyboard.instructions'] = 'ЛКМ — назначить, ПКМ — снять назначение. Ctrl, Shift и Alt показывают сочетания.'
 Strings.en['hotbuild.keyboard.group.selection'] = 'Unit selection'; Strings.ru['hotbuild.keyboard.group.selection'] = 'Выбор юнитов'
+Strings.en['hotbuild.keyboard.picker.factories'] = 'Factories'; Strings.ru['hotbuild.keyboard.picker.factories'] = 'Заводы'
+Strings.en['hotbuild.keyboard.picker.air'] = 'Air'; Strings.ru['hotbuild.keyboard.picker.air'] = 'Авиация'
+Strings.en['hotbuild.keyboard.picker.land'] = 'Land'; Strings.ru['hotbuild.keyboard.picker.land'] = 'Наземные'
+Strings.en['hotbuild.keyboard.picker.naval'] = 'Navy'; Strings.ru['hotbuild.keyboard.picker.naval'] = 'Флот'
+Strings.en['hotbuild.keyboard.picker.builders'] = 'Builders'; Strings.ru['hotbuild.keyboard.picker.builders'] = 'Строители'
+Strings.en['hotbuild.keyboard.picker.other'] = 'Other'; Strings.ru['hotbuild.keyboard.picker.other'] = 'Прочее'
+Strings.en['hotbuild.keyboard.picker.exclusive'] = 'Claret exclusives'; Strings.ru['hotbuild.keyboard.picker.exclusive'] = 'Эксклюзив Claret'
+Strings.en['hotbuild.keyboard.picker.exclusive_build'] = 'Mex construction'; Strings.ru['hotbuild.keyboard.picker.exclusive_build'] = 'Обстройка мексов'
+Strings.en['hotbuild.keyboard.picker.exclusive_ping'] = 'Pings'; Strings.ru['hotbuild.keyboard.picker.exclusive_ping'] = 'Пинги'
+Strings.en['hotbuild.keyboard.picker.exclusive_rings'] = 'Range rings'; Strings.ru['hotbuild.keyboard.picker.exclusive_rings'] = 'Радиусы'
+Strings.en['hotbuild.keyboard.colors.setting'] = 'Key colors'; Strings.ru['hotbuild.keyboard.colors.setting'] = 'Цвета клавиш'
+Strings.en['hotbuild.keyboard.colors.short.building'] = 'Build'; Strings.ru['hotbuild.keyboard.colors.short.building'] = 'Строительный'
+Strings.en['hotbuild.keyboard.colors.short.action'] = 'Action'; Strings.ru['hotbuild.keyboard.colors.short.action'] = 'Действие'
+Strings.en['hotbuild.keyboard.colors.short.composite'] = 'Multi'; Strings.ru['hotbuild.keyboard.colors.short.composite'] = 'Мульт.'
+Strings.en['hotbuild.keyboard.colors.short.exclusive'] = 'Exclusive'; Strings.ru['hotbuild.keyboard.colors.short.exclusive'] = 'Эксклюзив'
+Strings.en['hotbuild.keyboard.colors.short.mixed'] = 'Mixed'; Strings.ru['hotbuild.keyboard.colors.short.mixed'] = 'Смеш.'
+Strings.en['hotbuild.keyboard.colors.short.foreign'] = 'FAF'; Strings.ru['hotbuild.keyboard.colors.short.foreign'] = 'FAF'
+Strings.en['hotbuild.keyboard.colors.save_error'] = 'Could not save key colors.'; Strings.ru['hotbuild.keyboard.colors.save_error'] = 'Не удалось сохранить цвета клавиш.'
+Strings.en['hotbuild.keyboard.colors.restore_error'] = 'Could not restore the key color preference.'; Strings.ru['hotbuild.keyboard.colors.restore_error'] = 'Не удалось восстановить настройку цветов.'
+Strings.en['hotbuild.keyboard.colors.core_required'] = 'Key colors need a newer Claret Core.'; Strings.ru['hotbuild.keyboard.colors.core_required'] = 'Для цветов нужна новая версия Claret Core.'
+Strings.en['hotbuild.keyboard.colors.kind.building'] = 'Type: building'; Strings.ru['hotbuild.keyboard.colors.kind.building'] = 'Тип: стройка'
+Strings.en['hotbuild.keyboard.colors.kind.action'] = 'Type: action'; Strings.ru['hotbuild.keyboard.colors.kind.action'] = 'Тип: действие'
+Strings.en['hotbuild.keyboard.colors.kind.composite'] = 'Type: multifunction'; Strings.ru['hotbuild.keyboard.colors.kind.composite'] = 'Тип: мультифункциональное'
+Strings.en['hotbuild.keyboard.colors.kind.exclusive'] = 'Type: Claret exclusive'; Strings.ru['hotbuild.keyboard.colors.kind.exclusive'] = 'Тип: эксклюзив Claret'
 Strings.en['hotbuild.keyboard.group.split'] = 'Split selection'; Strings.ru['hotbuild.keyboard.group.split'] = 'Разделение выделения'
 Strings.en['hotbuild.keyboard.group.acu'] = 'ACU and abilities'; Strings.ru['hotbuild.keyboard.group.acu'] = 'ACU и способности'
 Strings.en['hotbuild.keyboard.group.transport'] = 'Transport'; Strings.ru['hotbuild.keyboard.group.transport'] = 'Транспорт'
@@ -804,7 +840,7 @@ Strings.en['hotbuild.keyboard_editor.s039'] = 'Reassign'; Strings.ru['hotbuild.k
 Strings.en['hotbuild.keyboard_editor.s040'] = 'List is empty'; Strings.ru['hotbuild.keyboard_editor.s040'] = 'Список пуст'
 Strings.en['hotbuild.keyboard_editor.s041'] = ' of '; Strings.ru['hotbuild.keyboard_editor.s041'] = ' из '
 Strings.en['hotbuild.keyboard_editor.s042'] = 'Close'; Strings.ru['hotbuild.keyboard_editor.s042'] = 'Закрыть'
-Strings.en['hotbuild.keyboard_editor.s043'] = 'Filled cells have an assignment. The tooltip shows the selected combination.'; Strings.ru['hotbuild.keyboard_editor.s043'] = 'Закрашена — сочетание занято. Подсказка показывает выбранное сочетание.'
+Strings.en['hotbuild.keyboard_editor.s043'] = 'Red outline: another mod or FAF binding. Hover for the current combination.'; Strings.ru['hotbuild.keyboard_editor.s043'] = 'Красная рамка — назначение FAF или другого мода. Наведите для подробностей.'
 Strings.en['hotbuild.keyboard_editor.s044'] = 'This combination has no assignment.'; Strings.ru['hotbuild.keyboard_editor.s044'] = 'На этом сочетании нет назначения.'
 Strings.en['hotbuild.keyboard_editor.s045'] = 'Could not clear assignment.'; Strings.ru['hotbuild.keyboard_editor.s045'] = 'Не удалось снять назначение.'
 Strings.en['hotbuild.keyboard_editor.s046'] = 'Assignments cleared.'; Strings.ru['hotbuild.keyboard_editor.s046'] = 'Назначения сняты.'

@@ -11,10 +11,11 @@ Load('modules/Localization.lua', strings)()
 local commands = {}
 Load('modules/Commands.lua', commands)()
 local section
+local language = 'en'
 local locale = {
     Register = function(namespace, value) return namespace == 'cinema' and value == strings.Strings end,
     Text = function(key, value)
-        local text = assert(strings.Strings.en[key], 'missing Cinema label: ' .. key)
+        local text = assert(strings.Strings[language][key], 'missing Cinema label: ' .. key)
         return value and string.format(text, value) or text
     end,
     Fold = string.lower,
@@ -27,7 +28,7 @@ local core = {
     Localization = locale,
 }
 
-local controls, escape, fields = {}, {}, {}
+local controls, escape, fields, sliders = {}, {}, {}, {}
 local function Lazy(read)
     return setmetatable({Set = function(self, anchor) self.anchor = anchor end}, {
         __call = function(self) return self.anchor and self.anchor() or read() end,
@@ -49,12 +50,16 @@ local function Control(parent, label)
     end
     function c:OnDestroy() end
     function c:SetColor() end
-    function c:DisableHitTest() end
-    function c:SetNeedsFrameUpdate() end
+    function c:SetTexture(texture) self.texture = texture end
+    function c:SetAlpha(value) self.alpha = value end
+    function c:DisableHitTest() self.hitTestDisabled = true end
+    function c:SetNeedsFrameUpdate(value) self.needsFrame = value end
+    function c:GetRootFrame() return self end
     c.Width = Lazy(function() return c.label and string.len(c.label) * 6 or 1920 end)
     c.Height = Lazy(function() return 1080 end)
     function c:Right() return 384 end
     c.Left = Lazy(function() return 0 end)
+    c.Top = Lazy(function() return 0 end)
     c.Depth = Lazy(function() return 0 end)
     return c
 end
@@ -74,13 +79,37 @@ local function Click(text, right)
     label.parent:HandleEvent({Type = 'ButtonPress', Modifiers = {Right = right}})
 end
 
-local chain = setmetatable({}, {__index = function() return function(self) return self end end})
+local function layoutFor(control)
+    return setmetatable({}, {__index = function(self, name)
+        return function(_, owner, x, y)
+            if name == 'AtLeftTopIn' then control.layoutX, control.layoutY = x, y end
+            if name == 'AtLeftCenterIn' then control.layoutX, control.centerYIn = x, owner end
+            if name == 'AtCenterIn' then control.centerYIn, control.centerXIn = owner, owner end
+            if name == 'Width' then control.layoutWidth = owner end
+            if name == 'Height' then control.layoutHeight = owner end
+            return self
+        end
+    end})
+end
 local afterUI
+local animations = false
 local reui = {
-    ClaretCore = core, Require = function() end, UI = {FloorLayouter = function() return function() return chain end end},
+    ClaretCore = core, Require = function() end, UI = {FloorLayouter = function() return layoutFor end},
     Core = {OnPostCreateUI = function(callback) afterUI = callback end},
 }
 local active, hud, changed, toggle = false, 'H', nil, 'Ctrl-Alt-F9'
+local dockSettings = {side = 'left', locked = true, scale = 100}
+local dockListeners, dockWrites, rejectDock = {}, 0, false
+local function GetDock()
+    return {side = dockSettings.side, locked = dockSettings.locked, scale = dockSettings.scale, y = dockSettings.y}
+end
+local function SetDock(value)
+    dockWrites = dockWrites + 1
+    if rejectDock then return false, 'cinema.dock_save_failed' end
+    dockSettings = value
+    for _, callback in pairs(dockListeners) do callback() end
+    return true
+end
 local choices = {}
 for _, choice in ipairs(commands.Choices) do table.insert(choices, choice) end
 table.insert(choices, {id = 'faf:debug_bones', label = 'cinema.bone_names', reason = 'cinema.needs_local_view', group = 'debug'})
@@ -103,17 +132,26 @@ local runtime = {
     Clear = function() hud = ''; changed(); return true end,
     Subscribe = function(owner, callback) changed = callback end,
     Unsubscribe = function() changed = nil end,
+    GetDockSettings = GetDock, SetDockSettings = SetDock,
+    SubscribeDock = function(owner, callback) dockListeners[owner] = callback end,
+    UnsubscribeDock = function(owner) dockListeners[owner] = nil end,
 }
 local directorSpecs = {}
 Load('modules/Director.lua', directorSpecs)()
 local captured = {}
 local motionListener
 local drawerChanged
+local drawerAuto = false
+local curveFirst, curveSecond, curvePreset = 0, 1, 'smooth'
+local postedDrag
 local drawerChord, drawerBlocked = 'Ctrl-G', false
 local tooltip
 local demoCamera = {SaveSettings = function() return {Focus = {x = 1, y = 2, z = 3}, Zoom = 45} end}
 local drawerRuntime = {
     GetState = runtime.GetState,
+    GetAutoHideHud = function() return drawerAuto end,
+    GetCommandChanged = function() return false end,
+    ToggleAutoHideHud = function() drawerAuto = not drawerAuto; return true end,
     GetChord = function(id) if id == 'move_origin' then return drawerChord, drawerBlocked end end,
     Toggle = function() return true end,
     RunDrawer = function(id)
@@ -122,8 +160,17 @@ local drawerRuntime = {
     end,
     Subscribe = function(owner, callback) drawerChanged = callback end,
     Unsubscribe = function() drawerChanged = nil end,
+    GetDockSettings = GetDock, SetDockSettings = SetDock,
+    SubscribeDock = runtime.SubscribeDock, UnsubscribeDock = runtime.UnsubscribeDock,
 }
 local drawerDirector = {
+    GetCurve = function() return curveFirst, curveSecond, curvePreset end,
+    SetCurve = function(a, b) curveFirst, curveSecond, curvePreset = a, b, 'custom'; return true end,
+    SetCurvePreset = function(id)
+        local values = directorSpecs.CurvePresets[id]
+        curveFirst, curveSecond, curvePreset = values[1], values[2], id
+        return true
+    end,
     GetVisual = function(id)
         for _, spec in ipairs(directorSpecs.Visual) do if spec.id == id then return spec.initial end end
     end,
@@ -144,15 +191,18 @@ local stubs = {
     ['/mods/ClaretCore/modules/Theme.lua'] = {
         Colors = setmetatable({}, {__index = function(self, field) return field end}),
         Metrics = {buttonText = 15, title = 22, heading = 18, secondaryText = 14, text = 16, label = 13,
-            buttonHeight = 36, rowHeight = 40, panelGap = 16},
+            buttonHeight = 36, rowHeight = 40, panelGap = 16, padding = 24, caption = 12},
         Fonts = {body = 'b', heading = 'h'},
-        Outline = function() return function() end end,
+        Outline = function() return function() end, function() end end,
         RoundedPanel = function(control, layout, width, height, fill, border)
             assert(fill and border, 'supply the shared palette to RoundedPanel')
             control:SetSolidColor(fill)
             return function(w, h) control.panelHeight = h end
         end,
-        SettingsSwitch = function() return function() end end,
+        SettingsSwitch = function(row, _, w, h)
+            row.switchWidth, row.switchHeight = w, h
+            return function(on) row.switchOn = on end
+        end,
     },
     ['/lua/maui/group.lua'] = {Group = Control},
     ['/lua/maui/edit.lua'] = {Edit = function(parent)
@@ -163,22 +213,39 @@ local stubs = {
     ['/lua/maui/bitmap.lua'] = {Bitmap = function(parent, texture)
         local bitmap = Control(parent)
         bitmap.texture = texture
-        function bitmap:SetSolidColor() end
+        function bitmap:SetSolidColor(color) self.color = color end
         return bitmap
     end},
+    ['/lua/maui/dragger.lua'] = {Dragger = function() return Control() end},
     ['/lua/maui/slider.lua'] = {IntegerSlider = function(parent, vertical, start, finish, indent, thumb, over, down)
         assert(thumb and over and down, 'supply drawer-specific slider artwork for all three states')
         local c = Control(parent)
+        c.Width = Lazy(function() return c.layoutWidth end)
+        c.Left = Lazy(function() return c.layoutX end)
+        c.Right = Lazy(function() return c.Left() + c.Width() end)
         c._background = Control(c)
         c._thumb = Control(c)
+        c._thumb.Width = Lazy(function() return c._thumb.layoutWidth end)
+        function c._thumb:HandleEvent() return true end
         function c._background:SetSolidColor() end
-        function c:CalculateValueFromMouse(x) return x end
-        function c:SetValue(value) self.value = value end
+        function c._background:HandleEvent(event)
+            c:SetValue(c:CalculateValueFromMouse(event.MouseX, event.MouseY))
+            c:OnValueSet(c:GetValue())
+        end
+        function c:CalculateValueFromMouse(x)
+            return start + (x - self:Left()) * (finish - start) / (self:Width() - self._thumb:Width())
+        end
+        function c:SetValue(value)
+            self.value = math.floor(math.max(start, math.min(finish, value)) / indent) * indent
+            if self.OnValueChanged then self:OnValueChanged(self.value) end
+        end
+        function c:GetValue() return self.value end
+        table.insert(sliders, c)
         return c
     end},
     ['/lua/ui/uiutil.lua'] = {
         CreateText = Control, SetupEditStd = function() end, SkinnableFile = function(path) return path end,
-        GetAnimationPrefs = function() return false end,
+        GetAnimationPrefs = function() return animations end,
     },
     ['/lua/ui/game/tooltip.lua'] = {
         CreateMouseoverDisplay = function(control, display) tooltip = display.text end,
@@ -192,6 +259,12 @@ local stubs = {
 }
 local function Import(path) return assert(stubs[path], 'unexpected import: ' .. path) end
 local editor = {ReUI = reui, import = Import, IsKeyDown = function() return false end}
+local styledSlider = {import = Import}
+Load('modules/Slider.lua', styledSlider)()
+stubs['/mods/ClaretCinema/modules/Slider.lua'] = styledSlider
+local dockEditor = {ReUI = reui, import = Import}
+Load('modules/DockSettings.lua', dockEditor)()
+stubs['/mods/ClaretCinema/modules/DockSettings.lua'] = dockEditor
 Load('modules/KeyboardEditor.lua', editor)()
 stubs['/mods/ClaretCinema/modules/KeyboardEditor.lua'] = editor
 local picker = {}
@@ -202,11 +275,85 @@ Load('Main.lua', main)()
 main.Main(false)
 assert(section and section.id == 'cinema', 'replace the Cinema placeholder through the public Core API')
 assert(type(afterUI) == 'function', 'defer mounting the drawer until FAF has built its game UI')
-local height
-local page = section.inline(Control(), {scale = 1, setHeight = function(value) height = value end})
+local height, width
+local page = section.inline(Control(), {scale = 1, setSize = function(w, h) width, height = w, h end})
 assert(not changed, 'defer keyboard construction until Core shows its host')
 page:AfterParentShow()
-assert(height == 626 and Find('Cinema: OFF · Ctrl-Alt-F9'), 'show the collapsed keyboard and its active toggle chord')
+assert(width == 552 and height == 268 and Find('Drawer button') and not Find('Show NumPad') and dockWrites == 0,
+    'open compact dock settings in the first Cinema tab')
+local lock = assert(Find('Lock button position'))
+local value = assert(Find('100%'))
+local right = assert(Find('Right')).parent
+local scaleSlider = assert(sliders[1])
+assert(lock.hitTestDisabled and not lock.parent.hitTestDisabled and lock.centerYIn == lock.parent
+    and lock.parent.switchWidth == width and lock.parent.switchHeight == lock.parent.layoutHeight,
+    'use the full centered lock row as the shared toggle hit area')
+assert(scaleSlider.parent == value.parent and value.Left() + value.Width() == scaleSlider:Right()
+    and scaleSlider:Right() == right.layoutX + right.layoutWidth
+    and scaleSlider.layoutY + scaleSlider.layoutHeight <= scaleSlider.parent.layoutHeight
+    and not Find('−') and not Find('+'),
+    'place the slider and right-aligned percentage entirely inside the size row')
+Click('Lock button position', true)
+assert(dockSettings.locked and dockWrites == 0, 'right-click does not change the lock')
+Click('Lock button position')
+assert(not dockSettings.locked and not lock.parent.switchOn, 'click the row label to toggle the lock')
+Click('Lock button position')
+assert(dockSettings.locked and lock.parent.switchOn, 'click again to restore the saved lock')
+Click('Right')
+assert(dockSettings.side == 'right' and Find('● Right'), 'show the selected dock side without relying on color')
+local before = dockWrites
+Click('● Right')
+assert(dockWrites == before, 'do not write unchanged settings')
+Click('Left')
+local trackStart = scaleSlider:Left() + scaleSlider._thumb:Width() / 2
+local travel = scaleSlider:Width() - scaleSlider._thumb:Width()
+local function ClickTrack(percent)
+    scaleSlider._background:HandleEvent({Type = 'ButtonPress', MouseX = trackStart + travel * (percent - 50) / 150})
+end
+local function Scrub(x, y)
+    scaleSlider:SetValue(scaleSlider:CalculateValueFromMouse(x, y))
+end
+local function EndScrub()
+    scaleSlider:OnValueSet(scaleSlider:GetValue())
+    scaleSlider:OnEndChange()
+end
+local grab = trackStart + travel / 3
+scaleSlider._thumb:HandleEvent({Type = 'ButtonPress', MouseX = grab})
+Scrub(grab + travel * 11 / 150, 0)
+assert(Find('110%') and dockSettings.scale == 100 and dockWrites == before + 1,
+    'preview the rounded percentage without saving while dragging')
+EndScrub()
+assert(dockSettings.side == 'left' and dockSettings.scale == 110 and Find('110%'),
+    'commit the dock scale independently on release')
+ClickTrack(50)
+ClickTrack(50)
+assert(dockSettings.scale == 50 and dockWrites == before + 3, 'reach 50% without writing it twice')
+ClickTrack(200)
+assert(dockSettings.scale == 200 and dockWrites == before + 4, 'reach 200% at the other end')
+rejectDock = true
+ClickTrack(190)
+assert(Find('200%') and scaleSlider:GetValue() == 200 and Find('Could not save button settings.'),
+    'restore both the saved percentage and thumb position if saving fails')
+rejectDock = false
+ClickTrack(104)
+assert(Find('100%') and not Find('Could not save button settings.'), 'round a track click and clear the error on success')
+SetDock({side = 'left', locked = true, scale = 103})
+local savedWrites = dockWrites
+scaleSlider._thumb:HandleEvent({Type = 'ButtonPress', MouseX = grab})
+Scrub(grab, 15)
+EndScrub()
+assert(Find('103%') and dockSettings.scale == 103 and dockWrites == savedWrites,
+    'preserve an existing off-grid scale when the thumb is grabbed without horizontal motion')
+ClickTrack(100)
+language = 'ru'
+page:OnLanguageChanged()
+assert(Find('Кнопка шторки') and Find('Закрепить положение кнопки') and Find('● Слева') and Find('100%'),
+    'localize dock controls without losing their current state')
+language = 'en'
+page:OnLanguageChanged()
+Click('Keyboard')
+assert(width == 1080 and height == 626 and Find('Cinema: OFF · Ctrl-Alt-F9'),
+    'expand for the keyboard in the second tab')
 Click('Show NumPad')
 assert(height == 906 and Find('Num7'), 'render the additional NumPad keys and resize the settings panel')
 Click('Hide NumPad')
@@ -236,12 +383,12 @@ field:OnTextChanged('bone')
 assert(Find('Show bone names · Replay or offline game only') and not Find('Camera test 12'),
     'search across groups, not only the selected tab')
 Click('Cinema controls')
-Click('Move To')
-assert(Find('Move To: capture start') and Find('Stop camera motion') and not Find('Pan: capture start'))
+Click('A → B')
+assert(Find('A → B: set point A') and Find('Stop camera motion') and not Find('Pan: set point A'))
 Click('Pan')
-assert(Find('Pan: capture start') and Find('Stop camera motion') and not Find('Spin: play'))
+assert(Find('Pan: set point A') and Find('Stop camera motion') and not Find('Spin: play'))
 Click('Spin')
-assert(Find('Spin: play') and Find('Stop camera motion') and not Find('Move To: capture start'))
+assert(Find('Spin: play') and Find('Stop camera motion') and not Find('A → B: set point A'))
 Click('Cinema controls')
 Click('Hide / restore the HUD')
 assert(hud == 'Ctrl-G' and height == 626 and table.getn(escape) == 0, 'assign the key and close its picker')
@@ -258,8 +405,21 @@ assert(escape[1]() and height == 626 and table.getn(escape) == 0, 'Escape closes
 page:Destroy()
 assert(not changed, 'destroying the settings section removes runtime subscriptions')
 
-local drawer = {ReUI = reui, import = Import, WARN = function(message) error(message) end}
+local drawer = {ReUI = reui, import = Import, WARN = function(message) error(message) end,
+    PostDragger = function(root, key, drag) postedDrag = drag end}
 Load('modules/Drawer.lua', drawer)()
+for _, scale in ipairs({0.75, 1, 1.5}) do
+    local top, height = drawer.PixelSpan(7, 12, 108, scale)
+    assert(top + height - 1 == math.floor(7 + 108 * scale),
+        'vertical axis reaches the horizontal baseline at fractional scale')
+    local previousEnd
+    for i = 0, 127 do
+        local left, width = drawer.PixelSpan(7, 12 + 376 * i / 128, 12 + 376 * (i + 1) / 128, scale)
+        assert(width >= 1 and (not previousEnd or left <= previousEnd + 1),
+            'curve segment rectangles remain joined at fractional UI scales')
+        previousEnd = left + width - 1
+    end
+end
 local edge = drawer.Create(Control(), drawerDirector, drawerRuntime)
 local dock
 for _, control in ipairs(controls) do
@@ -271,24 +431,93 @@ assert(tooltip == 'Open Cinema drawer', 'explain the icon until it is clicked')
 dock:HandleEvent({Type = 'ButtonPress'})
 assert(not tooltip and Find('Near field of view') and Find('Shadow resolution'),
     'open the drawer with the original general controls')
+assert(not Find('FAF easing'), 'the General page does not offer the FAF easing switch')
+local dense = sliders[7]
+dense.Width = Lazy(function() return 384 end)
+dense._thumb.Width = Lazy(function() return 16 end)
+dense._thumb:HandleEvent({Type = 'ButtonPress', MouseX = 88, MouseY = 12})
+assert(dense:CalculateValueFromMouse(88, 12) == 924,
+    'pressing and releasing the dense shadow slider without moving preserves its exact value')
+assert(dense:CalculateValueFromMouse(88, 30) == 924,
+    'vertical thumb motion does not change the slider value')
+assert(dense:CalculateValueFromMouse(89, 30) == 935,
+    'dragging the thumb right changes its value relative to the exact starting value')
+dense:OnEndChange()
+assert(not Find('Hide HUD') and Find('Hide HUD and cursor during flight'), 'replace the manual HUD button with an auto-hide switch')
+Click('Hide HUD and cursor during flight')
+assert(drawerAuto, 'the auto-hide settings row is clickable')
 local pane = assert(Find('Claret Cinema')).parent
 local generalHeight = assert(pane.panelHeight)
-Click('Move To')
-assert(Find('Capture start · Ctrl-G') and Find('Capture end') and Find('Duration, s'), 'show the move editor and assigned chord')
+Click('A → B')
+assert(Find('Set point A · Ctrl-G') and Find('Set point B') and Find('Duration, s'), 'show the move editor and assigned chord')
+assert(Find('Time → flight progress') and Find('Smooth') and Find('Linear'), 'show the flight curve and presets')
+Click('Linear')
+assert(curvePreset == 'linear', 'select a curve preset')
+local movePage = assert(Find('Time → flight progress')).parent
+local plot, handle, otherHandle
+for _, item in ipairs(controls) do
+    if item.parent == movePage and item.color == 'surface' then plot = item end
+end
+for _, item in ipairs(controls) do
+    if item.texture == '/mods/ClaretCinema/textures/ui/thumb.png'
+        and item.parent and item.parent.parent == plot then
+        local candidate = item.parent
+        if not handle then handle = candidate
+        elseif candidate.layoutX < handle.layoutX then otherHandle, handle = handle, candidate
+        else otherHandle = candidate end
+    end
+end
+assert(handle and otherHandle and handle.layoutX < otherHandle.layoutX, 'show two independently positioned curve control points')
+plot.Height = Lazy(function() return 120 end)
+handle:HandleEvent({Type = 'ButtonPress', MouseY = 50, MouseX = 20, KeyCode = 1})
+assert(postedDrag, 'capture a graph handle drag')
+local startFirst = curveFirst
+local startSecond = curveSecond
+postedDrag:OnMove(20, 50)
+assert(curveFirst == startFirst and curvePreset == 'linear', 'grabbing a handle does not jump or change preset')
+postedDrag:OnMove(20, 40)
+assert(curveFirst > startFirst and curveSecond == startSecond and curvePreset == 'custom',
+    'left handle edits only the first control point')
+local beforeRelease = curveFirst
+postedDrag:OnRelease(20, 30)
+assert(curveFirst > beforeRelease, 'apply the final pointer position on release')
+local firstAfter = curveFirst
+local beforeSecond = curveSecond
+otherHandle:HandleEvent({Type = 'ButtonPress', MouseY = 50, MouseX = 20, KeyCode = 1})
+postedDrag:OnMove(20, 40)
+assert(curveFirst == firstAfter and curveSecond > beforeSecond, 'right handle edits only the second control point')
+postedDrag:OnRelease(20, 35)
+assert(curveFirst == firstAfter and curveSecond > beforeSecond, 'right handle release preserves the first point')
+otherHandle:HandleEvent({Type = 'ButtonPress', MouseY = 50, MouseX = 20, KeyCode = 1})
+postedDrag:OnMove(20, 1000)
+assert(curveSecond == curveFirst, 'right control point clamps at the left control point')
+postedDrag:OnRelease(20, 1000)
+Click('Linear')
+handle:HandleEvent({Type = 'ButtonPress', MouseY = 50, MouseX = 20, KeyCode = 1})
+postedDrag:OnMove(20, -1000)
+assert(curveFirst == curveSecond, 'left control point clamps at the right control point')
+postedDrag:OnRelease(20, -1000)
 assert(pane.panelHeight < generalHeight, 'remove empty space below a shorter tab')
-Click('Capture start · Ctrl-G')
+Click('Set point A · Ctrl-G')
 assert(captured.moveorigin and Find('XYZ 1 / 2 / 3   ·   Zoom 45.00'), 'show a newly captured pose')
-local captureButton = assert(Find('Capture start · Ctrl-G')).parent
+local captureButton = assert(Find('Set point A · Ctrl-G')).parent
 captureButton:HandleEvent({Type = 'MouseEnter'})
-assert(tooltip == 'Capture start · Ctrl-G', 'show the full chord in the tooltip')
+assert(tooltip == 'Set point A · Ctrl-G', 'show the full chord in the tooltip')
 drawerChord, drawerBlocked = 'Ctrl-Shift-Alt-PrintScreen', true
 drawerChanged('bindings')
-assert(Find('Capture start · … !') and tooltip:find('Blocked by Claret menu', 1, true),
+assert(Find('Set point A · … !') and tooltip:find('Blocked by Claret menu', 1, true),
     'retain the blocked indicator and update an open tooltip')
 drawerChord = nil
 drawerChanged('bindings')
-assert(not tooltip and Find('Capture start'), 'clearing a hovered binding dismisses its tooltip')
+assert(not tooltip and Find('Set point A'), 'clearing a hovered binding dismisses its tooltip')
+handle:HandleEvent({Type = 'ButtonPress', MouseY = 50, MouseX = 20, KeyCode = 1})
+local staleDrag = postedDrag
 Click('Pan')
+local savedCurve = curveFirst
+assert(staleDrag.destroyed, 'switching tabs cancels the active curve drag')
+staleDrag:OnMove(20, 10)
+staleDrag:OnRelease(20, 10)
+assert(curveFirst == savedCurve, 'stale drag callbacks cannot edit the curve after a tab switch')
 assert(Find('Pan speed on X') and Find('Pan speed on Z') and Find('Duration, s'), 'show adjustable pan controls')
 Click('Spin')
 assert(Find('Rotation speed') and Find('Zoom speed') and Find('Stop'), 'show the spin transport')
@@ -303,4 +532,74 @@ dock:HandleEvent({Type = 'ButtonPress'})
 assert(Find('Rotation speed'), 'reopen on the active tab')
 edge:Destroy()
 assert(not motionListener, 'release the camera status callback on UI teardown')
+animations = true
+local animatedOwner = drawer.Create(Control(), drawerDirector, drawerRuntime)
+local animatedDock
+for _, control in ipairs(controls) do
+    if control.texture == '/mods/ClaretCinema/textures/ui/camera.png'
+        and control.parent and control.parent.parent == animatedOwner then animatedDock = control.parent end
+end
+assert(animatedDock, 'create an animated Cinema dock')
+animatedDock:HandleEvent({Type = 'ButtonPress'})
+local animatedPane = assert(Find('Claret Cinema')).parent
+assert(animatedPane.Left.anchor and animatedPane.Top.anchor and animatedPane.needsFrame,
+    'anchor the animated drawer to the dock')
+animatedPane:OnFrame(0.08)
+assert(animatedPane.needsFrame, 'opening continues its transition')
+animatedPane:OnFrame(0.08)
+assert(not animatedPane.needsFrame, 'finish opening without frame updates')
+animatedDock:HandleEvent({Type = 'ButtonPress'})
+animatedPane:OnFrame(0.08)
+assert(animatedPane.alpha == 0.5, 'closing fades like the shared menu')
+animatedDock:HandleEvent({Type = 'ButtonPress'})
+animatedPane:OnFrame(0.08)
+assert(animatedPane.alpha == 1 and not animatedPane.hidden,
+    'reopening during close restores opacity and the final position')
+animatedDock:HandleEvent({Type = 'ButtonPress'})
+animatedPane:OnFrame(0.16)
+assert(animatedPane.hidden and animatedPane.alpha == 1 and not animatedPane.needsFrame,
+    'completed closing hides the drawer and restores opacity for reopening')
+animatedOwner:Destroy()
+animations = false
+dockSettings = {side = 'left', locked = false, scale = 100}
+local dragFrame = Control()
+dragFrame.Height:Set(function() return 1440 end)
+local dragOwner = drawer.Create(dragFrame, drawerDirector, drawerRuntime)
+local dragDock
+for _, control in ipairs(controls) do
+    if control.texture == '/mods/ClaretCinema/textures/ui/camera.png'
+        and control.parent and control.parent.parent == dragOwner then dragDock = control.parent end
+end
+dragDock.Height:Set(function() return 40 end)
+dragDock.Width:Set(function() return 48 end)
+dragDock:HandleEvent({Type = 'ButtonPress', MouseX = 0, MouseY = 160, KeyCode = 1})
+local drag = postedDrag
+drag:OnMove(0, 360)
+drag:OnRelease(0, 360)
+assert(dockSettings.y and dockSettings.y > 0 and not Find('Near field of view'),
+    'dragging saves the vertical position without opening the drawer')
+dragDock:HandleEvent({Type = 'ButtonPress', MouseX = 0, MouseY = 360, KeyCode = 1})
+drag = postedDrag
+drag:OnRelease(0, 360)
+assert(Find('Near field of view'), 'an unlocked click opens the drawer on release')
+dragDock:HandleEvent({Type = 'ButtonPress', MouseX = 0, MouseY = 360, KeyCode = 1})
+drag = postedDrag
+local beforeReturn = dockSettings.y
+drag:OnMove(0, 400)
+drag:OnRelease(0, 360)
+assert(Find('Near field of view') and dockSettings.y == beforeReturn,
+    'a drag back to the origin never becomes a click or rewrites position')
+SetDock({side = 'left', locked = false, scale = 100, y = 177 / 1400})
+local beforePixelReturn = dockSettings
+assert(dragDock.Top() == 177, 'restore the 177 pixel position over 1400 pixels of travel')
+dragDock:HandleEvent({Type = 'ButtonPress', MouseX = 0, MouseY = 177, KeyCode = 1})
+drag = postedDrag
+drag:OnMove(0, 220)
+drag:OnRelease(0, 177)
+assert(dockSettings == beforePixelReturn and dragDock.Top() == 177,
+    'round-trip drag does not write or shift the saved pixel')
+SetDock({side = 'right', locked = true, scale = 100, y = dockSettings.y})
+dragDock:HandleEvent({Type = 'ButtonPress'})
+assert(not Find('Near field of view'), 'locking position does not block clicking')
+dragOwner:Destroy()
 print('PASS: Cinema mounts the keyboard and operates the separate edge drawer')

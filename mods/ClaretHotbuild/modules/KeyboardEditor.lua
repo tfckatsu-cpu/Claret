@@ -89,21 +89,82 @@ local function T(key, first, second, third)
     return key
 end
 
-local function OrganizeChoices(choices)
+local exclusiveGroups={
+    build_storage_nearest=1, build_fabs_nearest=1,
+    ping_object_marker=2,
+    claret_strategic_rings_create=3, claret_strategic_rings_vision=3,
+}
+
+local function AssignmentKind(ref)
+    if not ref then return nil end
+    if ref.kind=='preset' then return 'building' end
+    if ref.kind=='composite' then return 'composite' end
+    if ref.kind=='action' then return exclusiveGroups[ref.id or ''] and 'exclusive' or 'action' end
+    return nil
+end
+local kindTokens={building='keyBuilding',action='keyAction',composite='keyComposite',exclusive='keyExclusive'}
+
+local function OrganizeChoices(choices, exclusive)
+    if exclusive then
+        local names={'hotbuild.keyboard.picker.exclusive_build','hotbuild.keyboard.picker.exclusive_ping',
+            'hotbuild.keyboard.picker.exclusive_rings'}
+        local sections={{},{},{}}
+        for _,choice in ipairs(choices) do
+            local id=(choice.ref or choice).id or ''
+            local group=exclusiveGroups[id]
+            if group then table.insert(sections[group],choice) end
+        end
+        local result={}
+        for i,items in ipairs(sections) do
+            table.sort(items,function(a,b) return (a.label or '')<(b.label or '') end)
+            if table.getn(items)>0 then
+                table.insert(result,{heading=T(names[i]),id='exclusive'..i,level=1})
+                for _,item in ipairs(items) do table.insert(result,item) end
+            end
+        end
+        return result
+    end
     local names={'hotbuild.keyboard.group.selection','hotbuild.keyboard.group.split','hotbuild.keyboard.group.acu','hotbuild.keyboard.group.transport',
         'hotbuild.keyboard.group.build','hotbuild.keyboard.group.toggle','hotbuild.keyboard.group.orders','hotbuild.keyboard.group.air',
         'hotbuild.keyboard.group.communication'}
     local sections={{},{},{},{},{},{},{},{},{}}
     for _,choice in ipairs(choices) do
         local ref=choice.ref or choice
-        table.insert(sections[ActionSection(ref.id or '')],choice)
+        if not exclusiveGroups[ref.id or ''] then
+            table.insert(sections[ActionSection(ref.id or '')],choice)
+        end
+    end
+    local selectionNames={'hotbuild.keyboard.picker.factories','hotbuild.keyboard.picker.air',
+        'hotbuild.keyboard.picker.land','hotbuild.keyboard.picker.naval',
+        'hotbuild.keyboard.picker.builders','hotbuild.keyboard.picker.other'}
+    local selection={{},{},{},{},{},{}}
+    for _,choice in ipairs(sections[1]) do
+        local id=(choice.ref or choice).id or ''
+        local category=6
+        if string.find(id,'factor') then category=1
+        elseif string.find(id,'air') or string.find(id,'bomber') or string.find(id,'fighter')
+            or string.find(id,'gunship') or string.find(id,'scout') or string.find(id,'transport') then category=2
+        elseif string.find(id,'land') or id=='select_experimentals' or id=='select_t3_stealth'
+            or id=='select_t3_mml' then category=3
+        elseif string.find(id,'naval') then category=4
+        elseif string.find(id,'engineer') or string.find(id,'acu') then category=5 end
+        table.insert(selection[category],choice)
     end
     local result={}
     for i,items in ipairs(sections) do
         table.sort(items,function(a,b) return (a.label or '')<(b.label or '') end)
         if table.getn(items)>0 then
-            table.insert(result,{heading=T(names[i])})
-            for _,item in ipairs(items) do table.insert(result,item) end
+            table.insert(result,{heading=T(names[i]),id='section'..i,level=1})
+            if i==1 then
+                for j,subitems in ipairs(selection) do
+                    if table.getn(subitems)>0 then
+                        table.insert(result,{heading=T(selectionNames[j]),id='selection'..j,level=2})
+                        for _,item in ipairs(subitems) do table.insert(result,item) end
+                    end
+                end
+            else
+                for _,item in ipairs(items) do table.insert(result,item) end
+            end
         end
     end
     return result
@@ -112,6 +173,14 @@ end
 function Create(parent, service, embedded, perf)
     local shellStart=perf and perf:Now()
     local Theme=import('/mods/ClaretCore/modules/Theme.lua'); local C=Theme.Colors
+    local function HoverFill(fill)
+        if fill==C.accent then return C.accentHover end
+        for _,token in pairs(kindTokens) do
+            if fill==rawget(C,token) then return rawget(C,token..'Hover') or C.accentHover end
+        end
+        if fill==rawget(C,'keyMixed') then return rawget(C,'keyMixedHover') or C.accentHover end
+        return C.hover
+    end
     local Group=import('/lua/maui/group.lua').Group
     local Bitmap=import('/lua/maui/bitmap.lua').Bitmap
     local UI=import('/lua/ui/uiutil.lua')
@@ -220,14 +289,22 @@ function Create(parent, service, embedded, perf)
             return input
         end
         local status=Text(frame,'',24,540,13,C.muted)
+        local colorError=false
         local function Status(message,isError,arg1,arg2,arg3)
             if type(message)=='string' and string.sub(message,1,9)=='hotbuild.' then message=T(message,arg1,arg2,arg3) end
+            colorError=false
             status:SetText(Short(message,140)); status:SetColor(isError and C.danger or C.muted)
         end
         Panel(frame, 24, 20, 4, 24, C.accent):DisableHitTest()
         Text(frame, 'hotbuild.page.keyboard.title', 40, 16, Theme.Metrics.title)
         Text(frame, 'hotbuild.keyboard.instructions', 24, 54, Theme.Metrics.secondaryText, C.muted)
         local modifier={ctrl=false,shift=false,alt=false}
+        local Prefs=import('/lua/user/prefs.lua')
+        local colorPreference='ClaretHotbuildKeyboardColors'
+        local paletteAvailable=rawget(C,'keyBuilding') and rawget(C,'keyAction') and rawget(C,'keyComposite')
+            and rawget(C,'keyExclusive') and rawget(C,'keyMixed')
+        local prefOk,prefValue=pcall(Prefs.GetFromCurrentProfile,colorPreference)
+        local colorsEnabled=paletteAvailable and prefOk and prefValue==true or false
         local manual={ctrl=false,shift=false,alt=false}
         local held={ctrl=false,shift=false,alt=false}
         local assignments={}; local keys={}
@@ -255,6 +332,12 @@ function Create(parent, service, embedded, perf)
                     local detail=tostring(a.label or ref.id or T('hotbuild.keyboard.no_assignment'))
                     local suffix=(a.legacy or ref.legacy) and T('hotbuild.keyboard.legacy') or ''
                     local context=FormatContext(a.context)
+                    if colorsEnabled then
+                        local kind=AssignmentKind(ref)
+                        if kind then Add(T('hotbuild.keyboard.colors.kind.'..kind),C.muted) end
+                        local linkedKind=AssignmentKind(a.linkedRef)
+                        if linkedKind then Add(T('hotbuild.keyboard.colors.kind.'..linkedKind),C.muted) end
+                    end
                     if ref.kind=='preset' then
                         Add(T('hotbuild.keyboard.claret_hotbuild'),C.accentText)
                         Add(T('hotbuild.keyboard.building',tostring(a.presetLabel or detail)..suffix))
@@ -397,8 +480,8 @@ function Create(parent, service, embedded, perf)
                         if assignment.doubleLabel then actions=actions..ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s004')..assignment.doubleLabel end
                     end
                 end
-                buildingText:SetText(Short(ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s005')..building,74))
-                actionsText:SetText(Short(ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s006')..actions..(table.getn(other)>0 and (ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s007')..table.concat(other,', ')) or ''),74))
+                buildingText:SetText(Short(ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s005')..building,50))
+                actionsText:SetText(Short(ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s006')..actions..(table.getn(other)>0 and (ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s007')..table.concat(other,', ')) or ''),50))
                 if doubleButton then
                     local options=actionsRef and actionsRef.kind=='action' and service:GetDoubleChoices(actionsRef.id) or {}
                     if table.getn(options)>0 then doubleButton:Show() else doubleButton:Hide() end
@@ -439,7 +522,8 @@ function Create(parent, service, embedded, perf)
                 return true
             end
             local function ClearSlot(which)
-                local ref=which=='building' and buildingRef or actionsRef
+                local ref
+                if which=='building' then ref=buildingRef else ref=actionsRef end
                 if not ref then DialogStatus(ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s016'),false); return end
                 local cleared,message=service:Clear(ref,key,CloneModifiers(chosenModifier))
                 if cleared==false then DialogStatus(message or ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s017'),true); return end
@@ -447,8 +531,8 @@ function Create(parent, service, embedded, perf)
                 DialogStatus(message or ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s018'),false)
                 Status(message or ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s019'))
             end
-            Button(box,ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s020'),608,48,128,24,function() ClearSlot('building') end,false)
-            Button(box,ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s021'),608,72,128,24,function() ClearSlot('actions') end,false)
+            Button(box,ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s020'),552,48,128,24,function() ClearSlot('building') end,false)
+            Button(box,ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s021'),552,72,128,24,function() ClearSlot('actions') end,false)
             doubleButton=Button(box,ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s022'),412,684,236,28,function()
                 if actionsRef and actionsRef.kind=='action' then OpenDouble(actionsRef) end
             end,false)
@@ -457,7 +541,10 @@ function Create(parent, service, embedded, perf)
             for _,items in ipairs({choices.presets or {},choices.composites or {}}) do
                 table.sort(items,function(a,b) return (a.label or '')<(b.label or '') end)
             end
-            local groups={{ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s023'),OrganizeChoices(choices.actions or {})},{ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s024'),choices.composites or {}},{ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s025'),choices.presets or {}}}
+            local groups={{ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s023'),OrganizeChoices(choices.actions or {})},
+                {T('hotbuild.keyboard.picker.exclusive'),OrganizeChoices(choices.actions or {},true)},
+                {ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s024'),choices.composites or {}},
+                {ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s025'),choices.presets or {}}}
             local selectedGroup=1; local top=1; local visible=13; local currentChoices={}; local rangeLabel; local DrawChoices
             local search=SearchField(box,24,142,712,96)
             local searchText=''
@@ -481,21 +568,28 @@ function Create(parent, service, embedded, perf)
                 rows[i]=Button(list,'',8,y+6,676,34,function() end,false)
             end
             local function FilterChoices(items)
-                if searchText=='' then return items end
-                local filtered,heading={},nil
+                local filtered,heading,subheading={},nil,nil
                 for _,choice in ipairs(items) do
                     if choice.heading then
-                        heading=choice
-                    else
-                        local ref=choice.ref or choice
-                        local values={choice.label or '',choice.searchLabel or '',ref.id or ''}
-                        if type(choice.context)=='table' then
-                            for _,context in ipairs(choice.context) do table.insert(values,context) end
-                        elseif choice.context then table.insert(values,choice.context) end
-                        local searchable=Fold(table.concat(values,' '))
-                        if string.find(searchable,searchText,1,true) then
-                            if heading then table.insert(filtered,heading); heading=nil end
+                        if choice.level==1 then heading=choice; subheading=nil
+                        else subheading=choice end
+                        if searchText=='' and (choice.level==1 or (heading and heading.expanded)) then
                             table.insert(filtered,choice)
+                        end
+                    else
+                        if searchText=='' then
+                            if (not heading or heading.expanded) and (not subheading or subheading.expanded) then
+                                table.insert(filtered,choice)
+                            end
+                        else
+                            local ref=choice.ref or choice
+                            local values={choice.label or '',choice.searchLabel or '',ref.id or ''}
+                            if type(choice.context)=='table' then
+                                for _,context in ipairs(choice.context) do table.insert(values,context) end
+                            elseif choice.context then table.insert(values,choice.context) end
+                            if string.find(Fold(table.concat(values,' ')),searchText,1,true) then
+                                table.insert(filtered,choice)
+                            end
                         end
                     end
                 end
@@ -552,20 +646,33 @@ function Create(parent, service, embedded, perf)
                     CloseDialog()
                 end
             end
+            local function DrawHeading(choice,i)
+                local prefix=choice.expanded and '▾ ' or '▸ '
+                local indent=choice.level==2 and 24 or 8
+                local row=Button(list,prefix..choice.heading,indent,(i-1)*37+6,684-indent,34,function()
+                    choice.expanded=not choice.expanded
+                    DrawChoices()
+                end,false)
+                row:SetBaseStyle(C.surface,C.border)
+                row:SetTextColor(C.accentText)
+                row.Depth:Set(function() return list.Depth()+2 end)
+                local handler=row.HandleEvent
+                row.HandleEvent=function(self,e)
+                    if e.Type=='WheelRotation' then return list.HandleEvent(list,e) end
+                    return handler(self,e)
+                end
+                return row
+            end
             DrawChoices=function()
                 currentChoices=FilterChoices(groups[selectedGroup][2] or {})
                 local count=table.getn(currentChoices)
-                top=math.max(1,math.min(top,math.max(1,count-visible+1)))
-                for i=1,visible do
+                top=math.max(1,math.min(top,math.max(1,count-12)))
+                for i=1,13 do
                     local choice=currentChoices[top+i-1]; local row=rows[i]
                     if choice and choice.heading then
                         if shiftButtons[i] then shiftButtons[i]:Destroy(); shiftButtons[i]=nil end
                         row:Destroy()
-                        rows[i]=Button(list,choice.heading,8,(i-1)*37+6,676,34,function() end,false)
-                        rows[i]:SetBaseStyle(C.surface,C.border)
-                        rows[i]:SetTextColor(C.accentText)
-                        rows[i].Depth:Set(function() return list.Depth()+2 end)
-                        rows[i]:DisableHitTest()
+                        rows[i]=DrawHeading(choice,i)
                     elseif choice then
                         if shiftButtons[i] then shiftButtons[i]:Destroy(); shiftButtons[i]=nil end
                         local selectedChoice=choice
@@ -633,7 +740,7 @@ function Create(parent, service, embedded, perf)
                         if shiftButtons[i] then shiftButtons[i]:Hide() end
                     end
                 end
-                local range=count==0 and ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s040') or (top..'–'..math.min(count,top+visible-1)..ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s041')..count)
+                local range=count==0 and ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s040') or (top..'–'..math.min(count,top+12)..ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s041')..count)
                 rangeLabel:SetText(range)
             end
             search.OnTextChanged=function(self,value)
@@ -652,7 +759,7 @@ function Create(parent, service, embedded, perf)
             end
             for i,g in ipairs(groups) do
                 local groupIndex=i
-                groupButtons[i]=Button(box,g[1],24+(i-1)*238,100,226,36,function() PickGroup(groupIndex) end,i==selectedGroup)
+                groupButtons[i]=Button(box,g[1],24+(i-1)*180,100,172,36,function() PickGroup(groupIndex) end,i==selectedGroup)
             end
             Button(box,ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s042'),638,12,98,32,function() CloseDialog() end,false)
             DrawChoices()
@@ -669,6 +776,27 @@ function Create(parent, service, embedded, perf)
         local numpad,BuildNumpad
         local numpadOpen=service.keyboardNumpadOpen==true
         local legend=Text(frame,T('hotbuild.keyboard_editor.s043'),24,510,13,C.muted)
+        local colorLegend=Group(frame)
+        L(colorLegend):AtLeftTopIn(frame,516,92):Width(540):Height(36)
+        colorLegend:DisableHitTest()
+        local legendItems={
+            {'keyBuilding','building'},
+            {'keyAction','action'},
+            {'keyComposite','composite'},
+            {'keyExclusive','exclusive'},
+            {'keyMixed','mixed'},
+            {false,'foreign'},
+        }
+        local legendX=0
+        for _,item in ipairs(legendItems) do
+            local swatch=Panel(colorLegend,legendX,11,14,14,item[1] and (rawget(C,item[1]) or C.accent) or C.accent)
+            swatch:DisableHitTest()
+            local text=T('hotbuild.keyboard.colors.short.'..item[2])
+            local label=Text(colorLegend,text,legendX+18,10,13,C.text)
+            label:DisableHitTest()
+            legendX=legendX+18+math.ceil(label:GetStringAdvance(text)/ratio)+10
+        end
+        if not colorsEnabled then colorLegend:Hide() end
         UpdateHeight=function()
             local desired=numpadOpen and 850 or 570
             L(legend):AtLeftTopIn(frame,24,numpadOpen and 800 or 510)
@@ -692,6 +820,35 @@ function Create(parent, service, embedded, perf)
             toggleNumpad:SetLabel(numpadOpen and T('hotbuild.keyboard.numpad_open') or T('hotbuild.keyboard.numpad_closed'))
             UpdateHeight()
         end,false)
+        local colorRow=Panel(frame,200,92,300,36,C.raised)
+        local colorLabel=Text(colorRow,T('hotbuild.keyboard.colors.setting'),12,9,14,C.text)
+        colorLabel:DisableHitTest()
+        local paintColorSwitch=Theme.SettingsSwitch(colorRow,L,300,36,ratio,true)
+        paintColorSwitch(colorsEnabled)
+        colorRow.HandleEvent=function(self,event)
+            if event.Type=='ButtonPress' and event.Modifiers and event.Modifiers.Left then
+                if not paletteAvailable then Status(T('hotbuild.keyboard.colors.core_required'),true); colorError=true; return true end
+                local previous=colorsEnabled
+                local readOk,savedValue=pcall(Prefs.GetFromCurrentProfile,colorPreference)
+                if not readOk then Status(T('hotbuild.keyboard.colors.save_error'),true); colorError=true; return true end
+                local ok=pcall(function()
+                    Prefs.SetToCurrentProfile(colorPreference,not previous)
+                    SavePreferences()
+                end)
+                if not ok then
+                    local restored=pcall(Prefs.SetToCurrentProfile,colorPreference,savedValue)
+                    Status(T(restored and 'hotbuild.keyboard.colors.save_error' or 'hotbuild.keyboard.colors.restore_error'),true)
+                    colorError=true
+                    return true
+                end
+                colorsEnabled=not previous
+                paintColorSwitch(colorsEnabled)
+                if colorsEnabled then colorLegend:Show() else colorLegend:Hide() end
+                if colorError then Status('',false) end
+                Refresh()
+            end
+            return true
+        end
         local function DrawKey(owner,key,x,y,w,display,height)
             local h=height or 50; local cell=Panel(owner,x,y,w,h,C.raised); local outline=Theme.Outline(cell,L,w,h,C.border)
             local caption=display or key
@@ -699,7 +856,7 @@ function Create(parent, service, embedded, perf)
             local label=Text(cell,caption,0,9,string.len(caption)>6 and 11 or 14,C.text); L(label):AtCenterIn(cell)
             cell.HandleEvent=function(self,e)
                 local state=keyButtons[key]
-                if e.Type=='MouseEnter' then hoverKey=key; ShowKeyTooltip(key); self:SetSolidColor(C.hover); label:SetColor(C.text); outline(C.selectedBorder)
+                if e.Type=='MouseEnter' then hoverKey=key; ShowKeyTooltip(key); self:SetSolidColor(HoverFill(state.fill)); label:SetColor(C.text); outline(state.hasForeign and C.danger or C.selectedBorder)
                 elseif e.Type=='MouseExit' then
                     if hoverKey==key then hoverKey=nil; ShowKeyTooltip(nil) end
                     self:SetSolidColor(state.fill); label:SetColor(state.textColor); outline(state.hasForeign and C.danger or state.outlineColor)
@@ -768,17 +925,33 @@ function Create(parent, service, embedded, perf)
         Refresh=function()
             for _,button in pairs(keyButtons) do
                 button.fill=C.raised; button.textColor=C.text; button.outlineColor=C.border; button.hasForeign=false
+                button.kinds=colorsEnabled and {} or nil
             end
             for _,a in ipairs(assignments) do
                 local button=keyButtons[a.key]
                 if button and ComboIndex(a.modifiers)==ComboIndex(modifier) then
-                    button.fill=C.accent
-                    button.textColor=C.text; button.outlineColor=C.selectedBorder
-                    if a.foreign then button.hasForeign=true; button.outlineColor=C.danger end
+                    button.fill=C.accent; button.outlineColor=C.selectedBorder
+                    if a.foreign then button.hasForeign=true
+                    elseif colorsEnabled then
+                        local kind=AssignmentKind(a.ref)
+                        if kind then button.kinds[kind]=true end
+                        local linked=AssignmentKind(a.linkedRef)
+                        if linked then button.kinds[linked]=true end
+                    end
                 end
             end
-            for _,button in pairs(keyButtons) do
-                button.cell:SetSolidColor(button.fill); button.label:SetColor(button.textColor); button.outline(button.outlineColor)
+            for key,button in pairs(keyButtons) do
+                if colorsEnabled then
+                    local count,kind=0,nil
+                    for name in pairs(button.kinds) do count=count+1; kind=name end
+                    if count>1 then button.fill=rawget(C,'keyMixed') or C.accent
+                    elseif kind then button.fill=rawget(C,kindTokens[kind]) or C.accent
+                    elseif button.hasForeign then button.fill=C.accent
+                    else button.fill=C.raised end
+                end
+                if button.hasForeign then button.outlineColor=C.danger end
+                button.cell:SetSolidColor(hoverKey==key and not uiState.dialog and HoverFill(button.fill) or button.fill)
+                button.label:SetColor(button.textColor); button.outline(button.outlineColor)
             end
             if hoverKey then ShowKeyTooltip(hoverKey) end
         end

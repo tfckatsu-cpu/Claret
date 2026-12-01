@@ -1,13 +1,13 @@
-# Claret: current facts
+# Claret: product overview
 
-Snapshot of decisions and versions. The map of the knowledge base is `README.md`.
+Stable product conventions. Start with the [maintainer reference](README.md) to find the owner of a specific rule.
 
-Local versions as of 2026-11-21: Claret Core 0.10.41 (mod 60, build 20261121-73), Claret UI 0.2.136 (mod 138, build 20261121-139), and Claret Hotbuild 0.10.61 (mod 86, build 20261121-171). ReUI Main 1.3.2, Core 1.7.0, Options 1.2.0. The installed game is FAF 3841 (`f643861f`). See the local stage notes when available for in-game confirmation.
+Read `Main.lua` and `mod_info.lua` in the tree you are working on for the actual mod version, build stamp where present, and UID. See the [ReUI notes](reui-notes.md) for audited version-specific APIs and local `Stage/` notes for in-game results.
 
 ## Product shape
 
 - Ecosystem of separate UI-only mods with a shared Core. Core provides the feature registry, menu, theme, localization and selection diagnostics; it never imports Hotbuild.
-- Working mods: `../mods/ClaretCore`, `../mods/ClaretHotbuild`, and `../mods/ClaretUI`. Other mods, `Context/sources/` and the game folder are read-only.
+- Working-tree layout and edit permissions: [AGENTS.md](../AGENTS.md#scope-and-permissions).
 - Settings live in **F10 → Claret** through `ReUI.ClaretCore.RegisterSettingsSection`; there are no ReUI Options tabs for Claret.
 - Hotbuild is always active: there is no toggle, and a saved `enabled=false` is ignored.
 - The menu is a compact launcher plus a standard panel; the Core section is compact (552×408), Hotbuild keeps the standard size. Hotbuild has three pages: Keyboard, Hotbuild, Contexts.
@@ -36,9 +36,9 @@ Local versions as of 2026-11-21: Claret Core 0.10.41 (mod 60, build 20261121-73)
 
 - UI work: read `ui-rules.md` and `ui-style.md`. Menu: `menu-rules.md`. Hotbuild: `hotbuild-rules.md`.
 - LuaPlus: no `#`, no `continue`, no `goto`, `table.getn`, `import`; ≤32 upvalues per function; module tables are strict.
-- Tests: `node Tests/check-core.cjs --quiet` — auto-discovery and static checks. Green is required before a task is done.
+- Local test commands and what their results mean: [testing.md](testing.md).
 - Version identity: `Version` in `Main.lua` = `ReUI` in `mod_info.lua` = README heading. Use `BuildStamp` to identify builds where present; keep release notes in commits and PRs.
-- After in-game confirmation: sync only the changed paths with `Tools/Sync-ClaretMods.ps1`, review the diff, commit separately, push to `dev`.
+- Release and mirror sync procedure: [release-checklist.md](release-checklist.md).
 
 ## Reference material
 

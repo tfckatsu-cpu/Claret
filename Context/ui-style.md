@@ -10,9 +10,11 @@ Use a flat dark interface without gradients, glow, or decorative borders. Hierar
 
 Selection Info uses the shared HUD value tokens in Core 0.10.27. Assign `hudMass`, `hudEnergy`, `hudHealth`, `hudShield`, `hudDamage`, or `hudValue` to the number. Keep headings and captions in `muted` so the values remain the focal point.
 
-Shell buttons and navigation rows have a subtle 2 px corner radius. When opening and fully closing, the panel group shifts briefly over 160 ms; the launcher fades in, and the group fades out on full close. Opening the right-hand panel and Hotbuild windows uses a short shift that does not change the opacity of nested controls. Stop frame updates when the transition ends. The radius does not yet apply to controls inside Hotbuild editors.
+Shell buttons and navigation rows have a subtle 2 px corner radius. When opening and fully closing, the panel group shifts briefly over 160 ms; the launcher fades in, and the group fades out on full close. Opening the right-hand panel and Hotbuild windows uses a short shift that does not change the opacity of nested controls. The Cinema drawer uses the same short quadratic shift and closing fade, while staying anchored beside its dock; restore its opacity after it is hidden. Stop frame updates when the transition ends. The radius does not yet apply to controls inside Hotbuild editors.
 
 The menu consists of a compact standalone launcher and a settings panel to its right. The Hotbuild keyboard fits its controls vertically, and Claret UI fits both dimensions. On first open, show the launcher; selecting a section opens settings. Reopening the menu in the same match restores the open section or launcher. The settings close button returns to the launcher; the launcher close button closes everything. Before closing or switching sections, check `CanLeave` and preserve the editor if the user cancels. Support Escape and temporary key capture; panels do not capture the keyboard or intercept game commands. Panels can be dragged independently by their headers and retain their positions within the current match when reopened.
+
+The launcher draws a subtle divider before the first third-party extension when it follows Core or an official module. Registration and ordering rules belong to `menu-rules.md`; use the existing border token, row dimensions, scrolling, and shared scale.
 
 ## Dimensions, text, and scale
 
@@ -28,9 +30,11 @@ The Claret UI feature navigation matches the Core launcher rows (confirmed by th
 
 - Buttons: neutral secondary buttons and one accent primary action; default, hover, pressed, focus, and disabled states. Label deletion actions clearly.
 - Binary settings across Claret use `Theme.SettingsSwitch` from Claret Core, including settings rendered by inline sections. Use the compact variant in compact cards. The shared component places the outlined switch on the right and combines thumb position, color, and a filled or hollow dot to show its state. Keep the full settings row clickable. Make future switch style changes in `Theme.SettingsSwitch` so every section updates together.
-- Fields and lists: label, visible focus, and error text; native Combo controls retain FAF behavior. Sliders show their value and provide a usable drag target.
+- Fields and lists: label, visible focus, and error text; native Combo controls retain FAF behavior. Claret sliders follow Cinema's style: a thin neutral track with a burgundy filled portion, a round pink thumb with normal/hover/pressed artwork, and an accent-colored numeric value aligned to the right of the label. Keep the larger transparent native drag target and map clicks to the thumb center; preserve each setting's step and save-on-release behavior. Check both endpoints and UI scale in FAF.
 - Key combinations: separate readable keycaps, explicit change and clear actions; capture mode looks distinct, Escape cancels it, and conflicts are explained in text.
+- Hotbuild keyboard has an optional, default-off profile setting for category-colored key fills. Core owns the dark blue building, green action, purple multifunction, teal Claret-exclusive and brown mixed tokens and their brighter hover variants. A compact swatch legend sits beside the switch. Foreign-only bindings have burgundy fill; foreign bindings retain their red outline in either mode, including on hover. The user confirmed the result in FAF; individual scale and compatibility scenarios were not reported.
 - Headings and descriptions: size and contrast reflect hierarchy. Pair the `warning` color with text; do not rely on color alone.
+- QoL uses compact 384×40 settings rows matching Claret UI. Unavailable features show a short explanation with the shared warning surface, border, and text colors.
 - Scrollbars: visible when content overflows, support wheel and pointer input. Tooltips must not permanently cover important actions.
 - Tabs: keep size and position stable; the selected state must be recognizable without color alone. Provide disabled and focus states for all interactive elements where applicable.
 

@@ -1,5 +1,8 @@
 -- Individual actions for the context binding editor. IDs are saved in profiles.
 -- Contexts describe unit types used to prioritize mixed selections.
+-- Contract v1: Execute(action, context, bindingId) is hookable for keyboard
+-- select_gunships/select_fighters, and Runtime marks replaced Move commands.
+CtrlSelectionContract = 1
 local function T(key, first, second, third)
     local core = ReUI and ReUI.ClaretCore
     local localization = core and core.Localization
@@ -50,6 +53,7 @@ function IsArmyContext(kind)
     return kind=='land' or kind=='navy' or combatAirContexts[kind]==true
 end
 
+local fighterCategory = 'AIR HIGHALTAIR ANTIAIR -BOMBER -EXPERIMENTAL'
 local definitions = {
     {id='select_acu', labelKey='hotbuild.action.select_acu.label', contexts={'empty'}, select='UI_SelectByCategory +nearest +goto COMMAND', selectionPolicy='exclusive'},
     {id='select_acu_only', labelKey='hotbuild.action.select_acu_only.label', contexts={'empty'}, select='UI_SelectByCategory +nearest COMMAND', selectionPolicy='exclusive'},
@@ -66,21 +70,29 @@ local definitions = {
     {id='select_radars', labelKey='hotbuild.action.select_radars.label', contexts={'empty'}, select='UI_SelectByCategory INTELLIGENCE STRUCTURE RADAR,INTELLIGENCE STRUCTURE OMNI', selectionPolicy='exclusive'},
     {id='select_sensors', labelKey='hotbuild.action.select_sensors.label', contexts={'empty'}, select='UI_SelectByCategory INTELLIGENCE STRUCTURE RADAR,INTELLIGENCE STRUCTURE OMNI,INTELLIGENCE SONAR NAVAL', selectionPolicy='exclusive'},
     {id='select_all_scouts', labelKey='hotbuild.action.select_all_scouts.label', contexts={'empty','scout'}, select='UI_SelectByCategory AIR INTELLIGENCE', selectionPolicy='exclusive'},
-    {id='select_bombers', labelKey='hotbuild.action.select_bombers.label', contexts={'empty'}, select='UI_SelectByCategory AIR BOMBER', selectionPolicy='exclusive'},
-    {id='select_fighters', labelKey='hotbuild.action.select_fighters.label', contexts={'empty'}, special='smart_fighters', selectionPolicy='exclusive'},
+    {id='select_scouts_screen', labelKey='hotbuild.action.select_scouts_screen.label', contexts={'empty','scout'}, select='UI_SelectByCategory +inview AIR INTELLIGENCE', selectionPolicy='exclusive', hidden=true, compositeOnly=true},
+    {id='select_bombers', labelKey='hotbuild.action.select_bombers.label', contexts={'empty','bomber'}, select='UI_SelectByCategory AIR BOMBER', selectionPolicy='exclusive'},
+    {id='select_bombers_screen', labelKey='hotbuild.action.select_bombers_screen.label', contexts={'empty','bomber'}, select='UI_SelectByCategory +inview AIR BOMBER', selectionPolicy='exclusive'},
+    {id='select_fighters', labelKey='hotbuild.action.select_fighters.label', contexts={'empty','fighter'}, special='smart_fighters', selectionPolicy='exclusive'},
+    {id='select_fighters_screen', labelKey='hotbuild.action.select_fighters_screen.label', contexts={'empty','fighter'}, special='smart_fighters', onScreen=true, selectionPolicy='exclusive'},
     {id='build_storage_nearest', labelKey='hotbuild.action.build_storage_nearest.label', descriptionKey='hotbuild.action.build_storage_nearest.description', contexts={'engineer'}, special='build_storage_nearest'},
     {id='build_fabs_nearest', labelKey='hotbuild.action.build_fabs_nearest.label', descriptionKey='hotbuild.action.build_fabs_nearest.description', contexts={'engineer'}, special='build_fabs_nearest'},
-    {id='select_gunships', labelKey='hotbuild.action.select_gunships.label', contexts={'empty'}, select='UI_SelectByCategory AIR GROUNDATTACK', selectionPolicy='exclusive'},
-    {id='select_land_army_screen', labelKey='hotbuild.action.select_land_army_screen.label', contexts={'empty'}, special='select_land_army_screen', selectionPolicy='exclusive'},
-    {id='select_land_army_map', labelKey='hotbuild.action.select_land_army_map.label', contexts={'empty'}, special='select_land_army_map', selectionPolicy='exclusive'},
-    {id='select_naval_army_screen', labelKey='hotbuild.action.select_naval_army_screen.label', contexts={'empty'}, select='UI_SelectByCategory +inview MOBILE NAVAL', selectionPolicy='exclusive'},
-    {id='select_naval_army_map', labelKey='hotbuild.action.select_naval_army_map.label', contexts={'empty'}, select='UI_SelectByCategory MOBILE NAVAL', selectionPolicy='exclusive'},
+    -- Stingers classify as transports; land SACUs classify as builders.
+    -- Allow the same action in both rows so these mixed selections can refresh.
+    {id='select_gunships', labelKey='hotbuild.action.select_gunships.label', contexts={'empty','gunship','transport'}, select='UI_SelectByCategory AIR GROUNDATTACK', selectionPolicy='exclusive'},
+    {id='select_gunships_screen', labelKey='hotbuild.action.select_gunships_screen.label', contexts={'empty','gunship','transport'}, select='UI_SelectByCategory +inview AIR GROUNDATTACK', selectionPolicy='exclusive'},
+    {id='select_air_army_screen', labelKey='hotbuild.action.select_air_army_screen.label', contexts={'empty','air'}, select='UI_SelectByCategory +inview +excludeengineers AIR MOBILE', selectionPolicy='exclusive', hidden=true, compositeOnly=true},
+    {id='select_air_army_map', labelKey='hotbuild.action.select_air_army_map.label', contexts={'empty','air'}, select='UI_SelectByCategory +excludeengineers AIR MOBILE', selectionPolicy='exclusive', hidden=true, compositeOnly=true},
+    {id='select_land_army_screen', labelKey='hotbuild.action.select_land_army_screen.label', contexts={'empty','land','sacu'}, special='select_land_army_screen', selectionPolicy='exclusive'},
+    {id='select_land_army_map', labelKey='hotbuild.action.select_land_army_map.label', contexts={'empty','land','sacu'}, special='select_land_army_map', selectionPolicy='exclusive'},
+    {id='select_naval_army_screen', labelKey='hotbuild.action.select_naval_army_screen.label', contexts={'empty','navy'}, select='UI_SelectByCategory +inview MOBILE NAVAL', selectionPolicy='exclusive'},
+    {id='select_naval_army_map', labelKey='hotbuild.action.select_naval_army_map.label', contexts={'empty','navy'}, select='UI_SelectByCategory MOBILE NAVAL', selectionPolicy='exclusive'},
     {id='select_experimentals', labelKey='hotbuild.action.select_experimentals.label', contexts={'empty'}, special='select_mobile_land_experimentals', selectionPolicy='exclusive'},
     {id='select_satellites', labelKey='hotbuild.action.select_satellites.label', contexts={'empty'}, special='select_satellites', selectionPolicy='exclusive'},
     {id='select_land_experimentals', labelKey='hotbuild.action.select_land_experimentals.label', contexts={'empty'}, select='UI_SelectByCategory EXPERIMENTAL LAND', selectionPolicy='exclusive'},
     {id='select_air_experimentals', labelKey='hotbuild.action.select_air_experimentals.label', contexts={'empty'}, special='select_air_experimentals', selectionPolicy='exclusive'},
-    {id='select_transport_screen', labelKey='hotbuild.action.select_transport_screen.label', contexts={'empty'}, select='UI_SelectByCategory +inview AIR TRANSPORTATION', selectionPolicy='exclusive'},
-    {id='select_transport_map', labelKey='hotbuild.action.select_transport_map.label', contexts={'empty'}, select='UI_SelectByCategory AIR TRANSPORTATION', selectionPolicy='exclusive'},
+    {id='select_transport_screen', labelKey='hotbuild.action.select_transport_screen.label', contexts={'empty','transport'}, select='UI_SelectByCategory +inview AIR TRANSPORTATION', selectionPolicy='exclusive'},
+    {id='select_transport_map', labelKey='hotbuild.action.select_transport_map.label', contexts={'empty','transport'}, select='UI_SelectByCategory AIR TRANSPORTATION', selectionPolicy='exclusive'},
     {id='select_engineers_t1', labelKey='hotbuild.action.select_engineers_t1.label', contexts={'empty','engineer'}, special='next_engineer_t1', selectionPolicy='accumulate', continuation='accumulate'},
     {id='select_engineers_t2', labelKey='hotbuild.action.select_engineers_t2.label', contexts={'empty','engineer'}, special='next_engineer_t2', selectionPolicy='accumulate', continuation='accumulate'},
     {id='select_engineers_t3', labelKey='hotbuild.action.select_engineers_t3.label', contexts={'empty','engineer'}, special='next_engineer_t3', selectionPolicy='accumulate', continuation='accumulate'},
@@ -860,7 +872,7 @@ function Execute(action, context, bindingId)
         if not missileOrder then return false end
         import('/lua/ui/game/commandmode.lua').StartCommandMode('order',{name=missileOrder})
     elseif special=='smart_fighters' then
-        import('/lua/keymap/smartselection.lua').smartSelect('AIR HIGHALTAIR ANTIAIR -BOMBER -EXPERIMENTAL')
+        import('/lua/keymap/smartselection.lua').smartSelect((action.onScreen and '+inview ' or '')..fighterCategory)
     elseif special=='select_satellites' then return SelectSatellites()
     elseif special=='select_land_army_screen' then return SelectLandArmy(true)
     elseif special=='select_land_army_map' then return SelectLandArmy(false)
@@ -937,7 +949,7 @@ local function TargetMatches(action, unit)
     end
     local special=action.special
     local category=action.select and string.gsub(action.select, '^UI_SelectByCategory%s+', '')
-    if special=='smart_fighters' then category='AIR HIGHALTAIR ANTIAIR -BOMBER -EXPERIMENTAL'
+    if special=='smart_fighters' then category=fighterCategory
     elseif special=='select_satellites' then return BlueprintId(unit)=='xea0002'
     elseif special=='select_land_army_screen' or special=='select_land_army_map' then
         return IsLandArmyUnit(unit)

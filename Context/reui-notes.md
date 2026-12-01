@@ -98,7 +98,7 @@ Fact: Units requires Selection, which requires Options. Using the cache also add
 
 Fact: LINQ includes lazy iterators, enumeration objects, sorting, and ToArray materialization. Not every chain means full extra traversals; some operations combine lazy traversal. It is also not proven faster than a specialized loop. A simple loop is acceptable for a Claret hot path even if the UI uses ReUI.
 
-Fact: LINQ.lua header says copyright 2025 4z0t and All rights reserved, while root `sources/LICENSE` says MIT, copyright 2022 4z0t. Clarify license scope before copying/forking; no legal conclusion is made here. Sources were not modified.
+Historical observation: the reviewed `LINQ.lua` header says copyright 2025 4z0t and All rights reserved, while the reference repository's root notice says MIT, copyright 2022 4z0t. See the [licence audit](license-audit.md); verify the scope for a specific revision before reuse.
 
 ### 8. Versions and hypothesis checks
 
@@ -111,3 +111,13 @@ To answer the performance question, compare A: minimal UI; B: ReUI only, with Qo
 ## Recovered Installed ReUI Family
 
 2026-11-13: at the user's request, all 92 bytecode Lua files from 9 installed ReUI/ReUI.* mods were decompiled; 68 text files were not duplicated. Architecture map, method, versions, and limitations: [.local/reui-decompiled/README.md](.local/reui-decompiled/README.md); file-by-file index: [.local/reui-decompiled/index.md](.local/reui-decompiled/index.md). All 92 disassembly round-trips matched byte-for-byte; Lua output passed syntax parsing. Execution in FAF and semantic equivalence were not verified. Originals were not changed. Construction 1.3.0 is already readable: its `SetupConstructionControl` replaces the construction cluster; its built-in cargo marker is linked to `TransportCargoContext` and `DisplayBPID(..., "down")`. This is not a replacement of the entire bottom HUD.
+
+## Local research tools
+
+The existing `.local/reui-decompiled/` snapshot, its notice and the old normalized outputs are historical. The local helpers under `.tools/` work in the separate ignored `Context/.local/reui-work/` directory, including its `.normalized/` intermediates. They read installed ReUI mods without editing them:
+
+1. `node .tools/reui-decompile.cjs` creates an inventory in a fresh work directory; it refuses to replace an existing manifest.
+2. `node .tools/reui-decompile.cjs --verify` checks the current working inventory's source hashes. `--decompile` is an explicit write operation on the work directory, requiring the locally configured Java/unluac tools.
+3. `node .tools/reui-index.cjs` indexes files successfully recovered in the same inventory, checking the source marker and verified disassembly hash. It uses the preserved `LICENSE.reference.txt` from the historical snapshot, not the cached mod copies. The notice is provenance, not a grant for every file.
+
+These are maintainer-only helpers, not prerequisites for modders using the public guide. Inspect dated artifacts as evidence; neither a round trip nor Lua 5.1 parsing demonstrates equivalent behavior in FAF.

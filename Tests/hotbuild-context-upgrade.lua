@@ -18,6 +18,8 @@ local function unit(id, army, categories, upgrade, position)
     function value:GetBlueprint() return { BlueprintId = self.id, General = { UpgradesTo = upgrade } } end
     function value:GetPosition() return self.position end
     function value:GetFocus() return self.focus end
+    function value:GetEntityId() return 100 end
+    function value:GetCommandQueue() return self.queue or {} end
     return value
 end
 
@@ -69,17 +71,26 @@ local commandModule = {
 }
 local gameMain = { SetIgnoreSelection = function(value) ignoreSelection=value end }
 local worldView = { viewLeft = { CursorOverWorld=true } }
+local importHook
 local nativeUpgrade = { UpgradeStructure=function(pause)
     local unit=rollover and rollover.userUnit
     table.insert(nativeUpgrades,{unit=unit,pause=pause})
     if failIssue then error('simulated issue failure') end
-    if unit then table.insert(issued,{name='UNITCOMMAND_Upgrade',blueprint=unit:GetBlueprint().General.UpgradesTo,count=1,clear=false,unit=unit}) end
-end }
+    if unit then
+        local upgrades=unit.nativeUpgrades or {unit:GetBlueprint().General.UpgradesTo}
+        table.insert(issued,{name='UNITCOMMAND_Upgrade',blueprint=upgrades[1],count=1,clear=false,unit=unit})
+    end
+ end,
+ GetUpgradesOfUnit=function(unit) return unit.nativeUpgrades or {unit:GetBlueprint().General.UpgradesTo} end,
+}
 function import(path)
     if path == '/lua/ui/game/commandmode.lua' then return commandModule end
     if path == '/lua/ui/game/gamemain.lua' then return gameMain end
     if path == '/lua/ui/game/worldview.lua' then return worldView end
-    if path == '/lua/ui/game/hotkeys/upgrade-structure.lua' then return nativeUpgrade end
+    if path == '/lua/ui/game/hotkeys/upgrade-structure.lua' then
+        if importHook then importHook() end
+        return nativeUpgrade
+    end
     error('unexpected import: '..path)
 end
 
@@ -97,6 +108,7 @@ assert(issued[1].unit == target and issued[1].blueprint == 'ueb1201'
     and nativeUpgrades[1].unit==target and nativeUpgrades[1].pause==false)
 assert(table.getn(selected) == 0 and command.mode == 'build' and not ignoreSelection,
     'temporary discovery/issue restores selection and command mode')
+context.claretCursorUpgradeClaim=nil
 
 -- The rollover action also works with a building selected and restores it.
 local selectedBuilding = unit('ueb1107', 1, { STRUCTURE=true }, 'ueb1207')
@@ -108,6 +120,7 @@ assert(issued[table.getn(issued)].unit == target and selected[1] == selectedBuil
     'upgrade under cursor preserves a non-empty building selection')
 selected = {}
 context.selection = {}
+context.claretCursorUpgradeClaim=nil
 
 -- Pause action delegates to FAF's native pause-after-upgrade routine.
 local pauseAction='upgrade_structure_pause'
@@ -124,15 +137,69 @@ assert(not env.Available(action, context) and not env.Execute(action, context)
     and not env.CanUpgradeUnderCursor(context))
 assert(table.getn(issued) == issueCount and table.getn(selected) == 0)
 
--- A live own structure already upgrading is ineligible under the cursor.
+-- Plain cursor upgrades delegate a queued next tier to FAF even while legacy
+-- eligibility (still used by pause and mex chaining) rejects the active focus.
 target.focus=focusedOn('ueb1201')
 rollover={userUnit=target}
-assert(not env.CanUpgradeUnderCursor(context) and not env.Available(action,context),
-    'a structure with an active focus cannot be upgraded again')
+target.nativeUpgrades={'ueb1301'}
+context.claretCursorUpgradeClaim=nil
+local beforeNative=#nativeUpgrades
+assert(not env.CanUpgradeUnderCursor(context) and env.Available(action,context) and env.Execute(action,context)
+    and #nativeUpgrades==beforeNative+1 and issued[#issued].blueprint=='ueb1301',
+    'queued T3 delegates exactly once to native despite legacy active-upgrade rejection')
+assert(not env.Available(pauseAction,context),'paused upgrade retains the legacy active-focus guard')
+context.claretCursorUpgradeClaim=nil
+target.nativeUpgrades=nil
 target.focus=focusedOn('ueb9999')
 assert(env.CanUpgradeUnderCursor(context),
     'an unrelated production focus does not block an otherwise valid upgrade')
 target.focus=nil
+
+-- Native eligibility is pinned to the original rollover for a single press.
+do
+    local function fresh() return {isReplay=false,focusArmy=1,selection={},resolvedContext='cursor'} end
+    local second=unit('ueb1108',1,{STRUCTURE=true},'ueb1208')
+    local savedHelper=nativeUpgrade.GetUpgradesOfUnit
+    selected={}; rollover={userUnit=target}
+    local press=fresh()
+    assert(env.Available(action,press),'first target claims an eligible cursor press')
+    rollover={userUnit=second}
+    local previous=#nativeUpgrades
+    assert(not env.Execute(action,press) and #nativeUpgrades==previous,
+        'another eligible rollover cannot steal the claimed press')
+    rollover={userUnit=target}
+    press=fresh()
+    assert(env.Available(action,press))
+    local importCalls=0
+    importHook=function()
+        importCalls=importCalls+1
+        if importCalls==3 then rollover={userUnit=second} end
+    end
+    previous=#nativeUpgrades
+    assert(not env.Execute(action,press) and #nativeUpgrades==previous,
+        'target drift during the final native import is rejected')
+    importHook=nil
+    rollover={entityId=target.id}
+    assert(not env.Available(action,fresh()),
+        'entity-ID-only targets cannot be delegated to native rollover.userUnit')
+    rollover={userUnit=target}
+    nativeUpgrade.GetUpgradesOfUnit=function() return {} end
+    assert(not env.Available(action,fresh()),'definitive empty native list is unavailable')
+    nativeUpgrade.GetUpgradesOfUnit=nil
+    assert(env.Available(action,fresh()),'missing native helper retains the legacy check initially')
+    nativeUpgrade.GetUpgradesOfUnit=function() return {bad='ueb1201'} end
+    assert(env.Available(action,fresh()),'malformed native result uses the legacy initial check')
+    local calls=0
+    nativeUpgrade.GetUpgradesOfUnit=function()
+        calls=calls+1
+        if calls==1 then return {'ueb1301'} end
+        error('late native failure')
+    end
+    press=fresh(); previous=#nativeUpgrades
+    assert(env.Available(action,press) and not env.Execute(action,press) and #nativeUpgrades==previous,
+        'a late native failure aborts a claimed press without a legacy retry')
+    nativeUpgrade.GetUpgradesOfUnit=savedHelper
+end
 
 -- The selected-extractor action upgrades all eligible members in place.
 local batch = {mexA, mexB, mexC, target, enemy}

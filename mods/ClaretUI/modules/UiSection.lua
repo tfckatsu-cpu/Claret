@@ -229,7 +229,7 @@ function Create(parent, layout, options, coreOptions)
     local selected
     local detailLeft = LIST_WIDTH + DETAIL_GAP
 
-    -- Match the two-pixel corners and outline of Core's Interactive control.
+    -- Match the shape and pixel-safe outline of Core's launcher rows.
     local function ButtonSurface(control, width, height)
         local function Part(x, y, w, h)
             local part = Bitmap(control)
@@ -239,15 +239,10 @@ function Create(parent, layout, options, coreOptions)
             return part
         end
         local fills = { Part(2, 0, width - 4, height), Part(0, 2, width, height - 4) }
-        local borders = {
-            Part(2, 0, width - 4, 1), Part(2, height - 1, width - 4, 1),
-            Part(0, 2, 1, height - 4), Part(width - 1, 2, 1, height - 4),
-            Part(1, 1, 1, 1), Part(width - 2, 1, 1, 1),
-            Part(1, height - 2, 1, 1), Part(width - 2, height - 2, 1, 1),
-        }
+        local paintOutline = Theme.Outline(control, L, width, height, C.border, 2)
         return function(fill, edge)
             for _, part in ipairs(fills) do part:SetSolidColor(fill) end
-            for _, part in ipairs(borders) do part:SetSolidColor(edge) end
+            paintOutline(edge)
         end
     end
 

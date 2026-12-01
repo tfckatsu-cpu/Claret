@@ -1,8 +1,8 @@
-# Claret Core — test build 0.10.41
+# Claret Core — test build 0.10.43
 
 **Settings size** offers 100%, 125%, and 150% in the Core section. The default 125% keeps the original size. The saved size applies when the settings menu next opens and is capped to fit the screen.
 
-Shared foundation for Claret, UID `claret-core-002`. Requires ReUI. Core works on its own and does not depend on Claret Hotbuild.
+Shared foundation for Claret, UID `claret-core-004`. Requires ReUI. Core works on its own and does not depend on Claret Hotbuild.
 
 Claret UI exposes the minimap options under F10 → Claret → UI → Minimap. Manual minimap visibility remains under FAF control; automatic hiding does not save over that preference. The user confirmed the features and manual closing in game on 2026-11-20; compatibility with other minimap mods was not specified.
 

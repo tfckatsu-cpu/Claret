@@ -143,7 +143,6 @@ function Create(isReplay)
     local adapter
     local contextTemplates
     local keys = Keys.Create()
-    local holdModule
     local continuation = import('/mods/ClaretHotbuild/modules/ContextRepeat.lua').Create(ContextActions)
 
     local function RunAction(action,context,id)
@@ -284,33 +283,21 @@ function Create(isReplay)
         return true,result,result and actionId or T('hotbuild.runtime.s002')
     end
 
-    local function RunEngineerStart(binding,context,id,chord,presetId)
+    local function RunEngineerStart(binding,context,id)
         if not binding or not ContextActions.MatchesContext(context.selection,'empty') then return false end
         local row=service.contextModel:ResolveRow(binding,'empty')
         local action=row and row.action and ContextActions.Get(row.action)
         if not action or not action.special or not string.find(action.special,'^next_engineer_') then return false end
-        local key=chord and keys:HeldChord(chord) or (presetId and keys:HeldKey(presetId))
-        if key and not holdModule then holdModule=import('/mods/ClaretHotbuild/modules/EngineerHold.lua') end
-        local hold=key and holdModule
-        if hold and hold.Active(key) then return true,true,action.id end
         continuation:Clear()
         local called,result=pcall(ExecuteRow,binding,'empty',action,context,id)
         if not called then return true,false,tostring(result) end
         if result then
             continuation:Remember(id,action,context)
-            if hold then
-                hold.Start(key,function()
-                    if not service.active or IsKeyCaptureActive() or service.isReplay then hold.Stop(key); return end
-                    local fresh=adapter:Context(service.isReplay)
-                    local handled,added=continuation:Continue(id,fresh)
-                    if not handled or not added then hold.Stop(key) end
-                end)
-            end
         end
         return true,result,result and action.id or T('hotbuild.runtime.s005')
     end
 
-    local function RunSelectionOverride(binding,context,id,chord,presetId)
+    local function RunSelectionOverride(binding,context,id)
         if not binding or not binding.selectionOverride then return false end
         if binding.keepBuilders then
             local selected=ContextActions.PresentContexts(context.selection)
@@ -354,7 +341,7 @@ function Create(isReplay)
         context.selection={}
         context.resolvedContext='empty'
         continuation:Clear()
-        local matched,result,message=RunEngineerStart(binding,context,id,chord,presetId)
+        local matched,result,message=RunEngineerStart(binding,context,id)
         if not matched then
             local called,executed=pcall(ExecuteRow,binding,'empty',action,context,id)
             if called then
@@ -422,7 +409,6 @@ function Create(isReplay)
     function service:Start(scope)
         scope:Defer(function()
             self.active = false
-            if holdModule then holdModule.StopAll() end
             continuation:Clear()
             if cycleMenu then cycleMenu:Destroy(); cycleMenu=nil end
             if contextTemplates then contextTemplates:Destroy(); contextTemplates=nil end
@@ -460,11 +446,11 @@ function Create(isReplay)
         local activeChord=chord or quickChord
         local dispatchId=activeChord and ('keyboard:pair:'..activeChord) or id
         local composite=activeContext and self.contextModel:Get(activeContext)
-        local selectionMatched,selectionResult,selectionMessage=RunSelectionOverride(composite,context,dispatchId,activeChord,id)
+        local selectionMatched,selectionResult,selectionMessage=RunSelectionOverride(composite,context,dispatchId)
         if selectionMatched then return selectionResult,selectionMessage end
         local cursorMatched,cursorResult,cursorMessage=RunCursor(composite,context,dispatchId)
         if cursorMatched then return cursorResult,cursorMessage end
-        local engineerMatched,engineerResult,engineerMessage=RunEngineerStart(composite,context,dispatchId,activeChord,id)
+        local engineerMatched,engineerResult,engineerMessage=RunEngineerStart(composite,context,dispatchId)
         if engineerMatched then return engineerResult,engineerMessage end
         local continued, continuationResult, continuationMessage = continuation:Continue(dispatchId, context)
         if continued then return continuationResult, continuationMessage end
@@ -583,25 +569,14 @@ function Create(isReplay)
             return adapter:Context(self.isReplay)
         end)
         if not contextOk then return false, tostring(context) end
-        local selectionMatched,selectionResult,selectionMessage=RunSelectionOverride(composite,context,continuationId,activeChord)
+        local selectionMatched,selectionResult,selectionMessage=RunSelectionOverride(composite,context,continuationId)
         if selectionMatched then return selectionResult,selectionMessage end
         context.absolute=true
         local actual=context
         if action.continuation=='accumulate' and action.special and string.find(action.special,'^next_engineer_') then
-            local key=chord and keys:HeldChord(chord) or (type(keys.HeldAbsoluteKey)=='function' and keys:HeldAbsoluteKey(id) or nil)
-            if key and not holdModule then holdModule=import('/mods/ClaretHotbuild/modules/EngineerHold.lua') end
-            local hold=key and holdModule
-            if hold and hold.Active(key) then return true,action.id end
             continuation:Clear()
             local called,result=pcall(ExecuteRow,composite,'empty',action,actual,continuationId)
             if not called then return nil,'Absolute context action failed: '..tostring(result) end
-            if hold and self.active and not IsKeyCaptureActive() then
-                hold.Start(key,function()
-                    if not self.active or IsKeyCaptureActive() or self.isReplay then hold.Stop(key); return end
-                    local fresh=adapter:Context(self.isReplay); fresh.absolute=true
-                    RunAction(action,fresh,continuationId)
-                end)
-            end
             if result then RememberComposite(continuationId,action,actual) end
             return result,result and action.id or T('hotbuild.runtime.s009')
         end
@@ -694,11 +669,11 @@ function Create(isReplay)
         if not good then return false,tostring(context) end
         local activeChord=chord or quickChord
         local continuationId=activeChord and ('keyboard:pair:'..activeChord) or ('keyboard:composite:'..compositeId)
-        local selectionMatched,selectionResult,selectionMessage=RunSelectionOverride(composite,context,continuationId,activeChord)
+        local selectionMatched,selectionResult,selectionMessage=RunSelectionOverride(composite,context,continuationId)
         if selectionMatched then return selectionResult,selectionMessage end
         local cursorMatched,cursorResult,cursorMessage=RunCursor(composite,context,continuationId)
         if cursorMatched then return cursorResult,cursorMessage end
-        local engineerMatched,engineerResult,engineerMessage=RunEngineerStart(composite,context,continuationId,activeChord)
+        local engineerMatched,engineerResult,engineerMessage=RunEngineerStart(composite,context,continuationId)
         if engineerMatched then return engineerResult,engineerMessage end
         local continued,continueResult,continueMessage=continuation:Continue(continuationId,context)
         if continued then return continueResult,continueMessage end
@@ -911,7 +886,6 @@ function Create(isReplay)
 
     function service:OpenContextEditor(parent,layout,memory)
         if self.editor and not IsDestroyed(self.editor) then return self.editor end
-        if holdModule then holdModule.StopAll() end
         continuation:Clear()
         if cycleMenu then cycleMenu:Hide() end
         keys:Stop()
@@ -932,7 +906,6 @@ function Create(isReplay)
 
     function service:OpenEditor(parent, layout, memory)
         if self.editor and not IsDestroyed(self.editor) then return self.editor end
-        if holdModule then holdModule.StopAll() end
         continuation:Clear()
         if cycleMenu then cycleMenu:Hide() end
         keys:Stop()
@@ -954,7 +927,6 @@ function Create(isReplay)
     function service:OpenKeyboardEditor(parent,layout,perf)
         if self.editor and not IsDestroyed(self.editor) then return self.editor end
         local prepareStart=perf and perf:Now()
-        if holdModule then holdModule.StopAll() end
         continuation:Clear()
         if cycleMenu then cycleMenu:Hide() end
         keys:Stop()
@@ -979,7 +951,6 @@ function Create(isReplay)
 
     function service:Destroy()
         self.active = false
-        if holdModule then holdModule.StopAll() end
         continuation:Clear()
         if self.editor and not IsDestroyed(self.editor) then self.editor:Destroy() end
         self.editor = nil

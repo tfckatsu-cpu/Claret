@@ -6,7 +6,8 @@ local function variable(value)
     return setmetatable({value=value, Set=function(self,v) self.value=v end}, {__call=function(self) return self.value end})
 end
 local function control(parent, text)
-    local c = {parent=parent, text=text, visible=true, Width=variable(1920), Height=variable(1080), Depth=variable(0)}
+    local c = {parent=parent, text=text, visible=true, Width=variable(1920), Height=variable(1080), Depth=variable(0),
+        Left=variable(0), Top=variable(0)}
     function c:SetAlpha(value) self.alpha=value end
     function c:SetNeedsFrameUpdate(value) self.updating=value end
     function c:OnDestroy() end
@@ -22,14 +23,14 @@ local function control(parent, text)
     objects[#objects+1]=c
     return c
 end
-local function layout(c)
+local layout = setmetatable({ScaleNumber=function(_,value) return value end}, {__call=function(_,c)
     local l = {}
     function l:Width(w) c.Width:Set(w); return self end
     function l:Height(h) c.Height:Set(h); return self end
     function l:AtLeftTopIn(parent,x,y) c.x=x; c.y=y; return self end
     function l:AtCenterIn(parent) return self end
     return l
-end
+end})
 local modules = {
     ['/lua/maui/group.lua']={Group=control},
     ['/lua/maui/bitmap.lua']={Bitmap=control},
@@ -163,9 +164,12 @@ local ok,id=service:Execute('b1'); assert(ok and id=='unit1')
 local active
 for _,c in ipairs(objects) do if c.OnFrame and c.visible and not c.destroyed then active=c end end
 assert(active and active.updating)
-ok,id=service:Execute('b1'); assert(ok and id=='claret_template_cycle','skip unavailable and advance into template')
-active:OnFrame(0.01); assert(active.visible,'template preview follows claretEntry, not first blueprint name')
-ok,id=service:Execute('b1'); assert(ok and id=='unit2','advance from template into next building')
+ ok,id=service:Execute('b1'); assert(ok and id=='claret_template_cycle','skip unavailable and advance into template')
+ active:OnFrame(0.01); assert(active.visible,'template preview follows claretEntry, not first blueprint name')
+ mode={'build',{name='unit1',claretEntry='claret_template_cycle'}}
+ ok,id=service:Execute('b1'); assert(ok and id=='unit1','same template in a foreign mode restarts preset cycling')
+ ok,id=service:Execute('b1'); assert(ok and id=='claret_template_cycle','owned preset mode continues cycling')
+ ok,id=service:Execute('b1'); assert(ok and id=='unit2','advance from template into next building')
 mode={false,{}};active:OnFrame(0.01);assert(not active.visible)
 ok,id=service:Execute('b1');assert(ok and id=='unit1','restart after cancel')
 cleanup(); assert(active.destroyed and not service.active)

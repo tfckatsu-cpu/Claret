@@ -1,14 +1,19 @@
 table.getn = function(value) return #value end
 local controls = {}
 local function property()
-    return setmetatable({Set = function() end}, {__call = function() return 0 end})
+    return setmetatable({value = 0, Set = function(self, value) self.value = value end}, {
+        __call = function(self)
+            if type(self.value) == 'function' then return self.value() end
+            return self.value
+        end,
+    })
 end
 local function control(parent)
     local item = {parent = parent, Depth = property(), Width = property(), Height = property(),
         Left = property(), Right = property(), Top = property(), Bottom = property()}
-    function item:DisableHitTest() end
+    function item:DisableHitTest() self.clickThrough = true end
     function item:EnableHitTest() end
-    function item:SetSolidColor() end
+    function item:SetSolidColor(color) self.fill = color end
     function item:SetColor() end
     function item:SetText(value) self.text = value end
     function item:SetFont() end
@@ -35,17 +40,35 @@ local function option(initial)
     end
     return value
 end
-local function layouter()
-    return setmetatable({}, {__index = function(self) return function() return self end end})
+local function floorLayouter(scale)
+    local function pixels(value) return math.floor(value * scale) end
+    return setmetatable({ScaleNumber = function(_, value) return pixels(value) end}, {__call = function(_, item)
+        local layout = {}
+        function layout:AtLeftTopIn(parent, x, y)
+            item.Left:Set(function() return parent.Left() + pixels(x) end)
+            item.Top:Set(function() return parent.Top() + pixels(y) end)
+            return self
+        end
+        function layout:AtRightIn(parent, offset)
+            item.Width:Set(function() return parent.Left() + parent.Width() - item.Left() - pixels(offset) end)
+            return self
+        end
+        function layout:AtBottomIn(parent, offset)
+            item.Height:Set(function() return parent.Top() + parent.Height() - item.Top() - pixels(offset) end)
+            return self
+        end
+        function layout:Fill(parent)
+            return self:AtLeftTopIn(parent, 0, 0):AtRightIn(parent, 0):AtBottomIn(parent, 0)
+        end
+        function layout:Width(value) item.Width:Set(pixels(value)); return self end
+        function layout:Height(value) item.Height:Set(pixels(value)); return self end
+        function layout:AtCenterIn() return self end
+        return layout
+    end})
 end
-local metrics = {panelGap=16, rowHeight=40, coreRowHeight=56, heading=18, secondaryText=14,
-    buttonText=15, text=16, launcherText=18, label=13, caption=12}
-local theme = {Colors = {text='text', muted='muted', accentText='accent', surface='surface',
-    canvas='canvas', border='border', hover='hover', pressed='pressed', selected='selected',
-    selectedBorder='selectedBorder'}, Metrics=metrics, Fonts={body='body', heading='heading'},
-    SettingsSwitch=function() return function() end end}
+local theme
 local env = setmetatable({ReUI={
-    UI={FloorLayouter=function() return layouter end},
+    UI={FloorLayouter=floorLayouter},
     ClaretCore={Localization={Text=function(key) return key end}},
 }, import=function(path)
     if path == '/mods/ClaretCore/modules/Theme.lua' then return theme end
@@ -71,6 +94,8 @@ local env = setmetatable({ReUI={
     end} end
     error('unexpected import ' .. path)
 end}, {__index=_G})
+theme = setmetatable({}, {__index=env})
+assert(loadfile('../mods/ClaretCore/modules/Theme.lua', 't', theme))()
 assert(loadfile('../mods/ClaretUI/modules/UiSection.lua', 't', env))()
 env.ReUI.Options = {OptionValue=option, Mods=setmetatable({}, {__newindex=function(self, key, values)
     for _, field in ipairs(env.import('/mods/ClaretUI/modules/SelectionHudFields.lua').Fields) do
@@ -81,8 +106,13 @@ end})}
 assert(loadfile('../mods/ClaretUI/Options.lua', 't', env))()
 local options = env.ReUI.Options.Mods.ClaretUI
 local auto, border = option(false), option(false)
+local scale, host = 0.8, control(nil)
 local height
-local section = env.Create(control(nil), {scale=1, setSize=function(width, h) height=h end},
+local section = env.Create(host, {scale=scale, setSize=function(width, h)
+    height=h
+    host.Width:Set(math.floor(width * scale))
+    host.Height:Set(math.floor(h * scale))
+end},
     options, {minimapAutoHide=auto, minimapBorderless=border})
 local function findLabel(label, ancestor)
     for _, item in ipairs(controls) do
@@ -101,12 +131,37 @@ local function pressLabel(label, ancestor)
     assert(item.parent.HandleEvent, 'label parent must respond to input: ' .. label)
     item.parent:HandleEvent({Type='ButtonPress'})
 end
+local function assertOutline(label, color, ancestor)
+    local owner = assert(findLabel(label, ancestor)).parent
+    local top, bottom, left, right
+    for _, part in ipairs(controls) do
+        if part.parent == owner and part.fill == color then
+            local x, y = part.Left() - owner.Left(), part.Top() - owner.Top()
+            local w, h = part.Width(), part.Height()
+            if w > 0 and h > 0 then
+                assert(part.clickThrough and x >= 0 and y >= 0
+                    and x + w <= owner.Width() and y + h <= owner.Height())
+                top = top or (y == 0 and h == 1 and w > 1)
+                bottom = bottom or (y + h == owner.Height() and h == 1 and w > 1)
+                left = left or (x == 0 and w == 1 and h > 1)
+                right = right or (x + w == owner.Width() and w == 1 and h > 1)
+            end
+        end
+    end
+    assert(top and bottom and left and right, label .. ' retains its four one-pixel borders')
+end
+local colors = theme.Colors
+assertOutline('claretui.positions.title', colors.border)
 pressLabel('claretui.positions.title')
+assertOutline('claretui.positions.title', colors.selectedBorder)
+assertOutline('claretui.positions.enabled', colors.border)
 assert(not options.revealPositions:Get())
 pressLabel('claretui.positions.enabled')
 assert(options.revealPositions:Get() and options.revealPositions.saves == 1)
 local durationRow = assert(findLabel('claretui.positions.duration')).parent
 pressLabel('claretui.positions.five_minutes', durationRow)
+assertOutline('claretui.positions.five_minutes', colors.selectedBorder, durationRow)
+assertOutline('claretui.positions.ten_minutes', colors.border, durationRow)
 assert(options.revealPositionsDuration:Get() == 300 and options.revealPositionsDuration.saves == 1)
 pressLabel('claretui.positions.ten_minutes', durationRow)
 assert(options.revealPositionsDuration:Get() == 600)
@@ -134,6 +189,7 @@ assert(border:Get() and border.saves == 1, 'border switch must save its own Core
 assert(section.CanLeave(), 'the section must permit closing')
 print('PASS: minimap settings are reachable and update independent Core options')
 pressLabel('claretui.tab.rings')
+assertOutline('claretui.setting.rings_advanced', colors.border)
 local collapsedHeight = height
 local attackRow = assert(findLabel('claretui.setting.rings_attack_key')).parent
 local buildRow = assert(findLabel('claretui.setting.rings_build_key')).parent

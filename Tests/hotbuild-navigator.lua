@@ -5,7 +5,8 @@ local function variable(value)
     return setmetatable({value=value, Set=function(self,v) self.value=v end}, {__call=function(self) return self.value end})
 end
 local function control(parent, text)
-    local c = {parent=parent, text=text, Width=variable(0), Height=variable(0), Depth=variable(0)}
+    local c = {parent=parent, text=text, Width=variable(0), Height=variable(0), Depth=variable(0),
+        Left=variable(0), Top=variable(0)}
     function c:SetSolidColor(value) self.color=value end
     function c:SetColor(value) self.textColor=value end
     function c:SetText(value) self.text=value end
@@ -15,14 +16,14 @@ local function control(parent, text)
     objects[#objects+1]=c
     return c
 end
-local function layout(c)
+local layout=setmetatable({ScaleNumber=function(_,value) return value end}, {__call=function(_,c)
     local l={}
     function l:Width(w) c.Width:Set(w); return self end
     function l:Height(h) c.Height:Set(h); return self end
     function l:AtLeftTopIn(parent,x,y) c.x=x; c.y=y; return self end
     function l:AtCenterIn(parent) c.centered=true; return self end
     return l
-end
+end})
 local modules={
     ['/lua/maui/group.lua']={Group=control},
     ['/lua/maui/bitmap.lua']={Bitmap=control},
@@ -34,7 +35,7 @@ themeModule.import=function(path) return assert(modules[path],path) end
 assert(loadfile('../mods/ClaretCore/modules/Theme.lua','t',themeModule))()
 modules['/mods/ClaretCore/modules/Theme.lua']=themeModule
 local env=setmetatable({
-    ReUI={UI={FloorLayouter=function(scale) return function(c) return layout(c) end end}},
+    ReUI={UI={FloorLayouter=function() return layout end}},
     import=function(path) return assert(modules[path],path) end,
 },{__index=_G})
 local navigatorModule=setmetatable({},{__index=env})

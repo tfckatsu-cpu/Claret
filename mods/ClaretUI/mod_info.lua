@@ -1,6 +1,6 @@
 name = 'Claret UI'
-uid = 'claret-ui-140'
-version = 140
+uid = 'claret-ui-141'
+version = 141
 description = [[
 [EN] Requires Claret Core and ReUI.
 Optional interface features: ACU health and upgrade icons, selection stats, engineer and mex markers, range previews, notifications, and allied information sharing.
@@ -15,4 +15,4 @@ selectable = true
 enabled = true
 exclusive = false
 ui_only = true
-ReUI = 'ClaretUI=0.2.137'
+ReUI = 'ClaretUI=0.2.138'

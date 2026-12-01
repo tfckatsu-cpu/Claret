@@ -13,7 +13,8 @@ local function variable(value)
 end
 local function control(parent, text)
     local c = { parent = parent, text = text, destroyed = false, visible = true,
-        Width = variable(1920), Height = variable(1080), Depth = variable(0) }
+        Width = variable(1920), Height = variable(1080), Depth = variable(0),
+        Left = variable(0), Top = variable(0) }
     function c:OnDestroy() end
     function c:Destroy()
         if self.destroyed then return end
@@ -32,7 +33,10 @@ local function control(parent, text)
     objects[#objects + 1] = c
     return c
 end
-local layout = setmetatable({}, { __index = function(self) return function() return self end end })
+local layout = setmetatable({ScaleNumber = function(_, value) return value end}, {
+    __call = function(self) return self end,
+    __index = function(self) return function() return self end end,
+})
 local root = control(nil)
 local function normalize(key)
     local ctrl = key:find('Ctrl-', 1, true) and 'Ctrl-' or ''
@@ -41,7 +45,7 @@ local function normalize(key)
     return ctrl .. shift .. alt .. key:match('([^-]+)$')
 end
 local environment = setmetatable({
-    ReUI = { ClaretCore = { Localization = testLocalization }, UI = { FloorLayouter = function() return function() return layout end end } },
+    ReUI = { ClaretCore = { Localization = testLocalization }, UI = { FloorLayouter = function() return layout end } },
     LOC = function(text) return text end,
     __blueprints = {
         uea0101 = { BlueprintId = 'uea0101', General = { UnitName = 'Snoop' }, Description = 'Air scout',

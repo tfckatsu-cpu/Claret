@@ -21,6 +21,8 @@ Names and links below are copied from manifests for source attribution. No code 
 | CinematicsMod | speed2 | not specified | v1; Context/sources/MainMods/CinematicsMod/mod_info.lua |
 | Ctrl | 4z0t |  | v2; Context/sources/MainMods/Ctrl/mod_info.lua |
 | dear-windowing | (Jip) Willem Wijnia | not specified | v9; `../mods/dear-windowing/mod_info.lua` and `modules/window-docked-left.lua`; behavioral reference for folding the shooting drawer (2026-11-27). |
+| DelisAcuVetBar | Deli | not specified | v2; `../mods/DelisAcuVetBar/mod_info.lua` and `modules/vetbar.lua`; behavioral reference for Claret UI's ACU Health veterancy indicator (2026-11-28). |
+| ACU veterancy faction emblems | Reference artwork supplied by the project owner | Chat attachments | Seraphim, UEF, Aeon and Cybran silhouettes traced into transparent HUD textures (2026-11-28). |
 | DelisRedundantEcoHelp | Deli |  | v3; Context/sources/MainMods/DelisRedundantEcoHelp/mod_info.lua |
 | DynamicSelectionInfo | Nuggets HotCheese | Not specified | v3 / ReUI module 1.2.0; installed `../mods/DynamicSelectionInfo/mod_info.lua`, checked 2026-11-20. Selection HUD behaviour reference. |
 | Strategic Missile Construction Alerts | SonofaMitch | Not specified | v2; installed `../mods/StrategicMissileAlerts/mod_info.lua` and `modules/NukeAlerts.lua`, checked 2026-11-20. Behaviour reference for missile notifications. |

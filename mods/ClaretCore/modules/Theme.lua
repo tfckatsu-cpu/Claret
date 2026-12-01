@@ -42,6 +42,16 @@ Colors = {
     keyCombo5 = 'ffff7785', -- Ctrl + Alt
     keyCombo6 = 'ff9ccc65', -- Shift + Alt
     keyCombo7 = 'ff7986cb', -- Ctrl + Shift + Alt
+    keyBuilding = 'ff244b70',
+    keyAction = 'ff285a3c',
+    keyComposite = 'ff563a70',
+    keyExclusive = 'ff145b60',
+    keyMixed = 'ff705024',
+    keyBuildingHover = 'ff315f87',
+    keyActionHover = 'ff37734e',
+    keyCompositeHover = 'ff6a4b86',
+    keyExclusiveHover = 'ff1d6e73',
+    keyMixedHover = 'ff805a29',
 }
 -- Logical units, before the shared FloorLayouter scale.
 Metrics = { launcherWidth=248, launcherHeight=400, panelWidth=1128, panelHeight=1110,
@@ -111,7 +121,47 @@ local PanelShadowEdges = {
     bottom = '/mods/ClaretCore/textures/ui/panel-shadow-bottom.png',
     left = '/mods/ClaretCore/textures/ui/panel-shadow-left.png',
     right = '/mods/ClaretCore/textures/ui/panel-shadow-right.png',
-}local PANEL_BLUR = 16
+}
+local PANEL_BLUR = 16
+
+local function PlacePixels(part, owner, x, y, width, height)
+    part.Left:Set(function() return owner.Left() + x end)
+    part.Top:Set(function() return owner.Top() + y end)
+    part.Width:Set(width)
+    part.Height:Set(height)
+end
+
+local function BorderStrip(Bitmap, control, color, depthOffset)
+    local line = Bitmap(control)
+    line.Depth:Set(function() return control.Depth() + depthOffset end)
+    line:SetSolidColor(color)
+    line:DisableHitTest()
+    return line
+end
+
+local function PlaceBorder(lines, control, layout, w, h, radius)
+    -- Work in screen pixels so thickness never floors to zero and the far
+    -- edges end at the same pixel as the scaled control dimensions.
+    local width, height = layout:ScaleNumber(w), layout:ScaleNumber(h)
+    local thickness = math.max(1, layout:ScaleNumber(1))
+    local inset = layout:ScaleNumber(radius or 0)
+    local sideInset = math.max(inset, thickness)
+    local span = math.max(0, width - inset * 2)
+    local sideSpan = math.max(0, height - sideInset * 2)
+    PlacePixels(lines[1], control, inset, 0, span, thickness)
+    PlacePixels(lines[2], control, inset, height - thickness, span, thickness)
+    PlacePixels(lines[3], control, 0, sideInset, thickness, sideSpan)
+    PlacePixels(lines[4], control, width - thickness, sideInset, thickness, sideSpan)
+    if lines[5] then
+        local corner = math.max(0, inset - thickness)
+        -- With a one-pixel radius the edges already meet diagonally.
+        local size = corner > 0 and thickness or 0
+        PlacePixels(lines[5], control, corner, corner, size, size)
+        PlacePixels(lines[6], control, width - inset, corner, size, size)
+        PlacePixels(lines[7], control, corner, height - inset, size, size)
+        PlacePixels(lines[8], control, width - inset, height - inset, size, size)
+    end
+end
 
 -- Turns a solid panel into a rounded surface: the control keeps its size and hit
 -- area, its own fill becomes transparent, and fills, corner masks and a soft
@@ -151,10 +201,7 @@ function RoundedPanel(control, layout, width, height, color, borderColor, shadow
     fills[5] = Part(control, 0, height - radius * 2, radius * 2, radius * 2, color, PanelFillCorners.bl, 1)
     fills[6] = Part(control, width - radius * 2, height - radius * 2, radius * 2, radius * 2, color, PanelFillCorners.br, 1)
     if borderColor then
-        edges[1] = Part(control, radius, 0, width - radius * 2, 1, borderColor, nil, 2)
-        edges[2] = Part(control, radius, height - 1, width - radius * 2, 1, borderColor, nil, 2)
-        edges[3] = Part(control, 0, radius, 1, height - radius * 2, borderColor, nil, 2)
-        edges[4] = Part(control, width - 1, radius, 1, height - radius * 2, borderColor, nil, 2)
+        for i = 1, 4 do edges[i] = BorderStrip(Bitmap, control, borderColor, 2) end
         rings[1] = Part(control, 0, 0, radius * 2, radius * 2, borderColor, PanelRingCorners.tl, 2)
         rings[2] = Part(control, width - radius * 2, 0, radius * 2, radius * 2, borderColor, PanelRingCorners.tr, 2)
         rings[3] = Part(control, 0, height - radius * 2, radius * 2, radius * 2, borderColor, PanelRingCorners.bl, 2)
@@ -180,39 +227,30 @@ function RoundedPanel(control, layout, width, height, color, borderColor, shadow
         layout(fills[5]):AtLeftTopIn(control, 0, h - radius * 2):Width(radius * 2):Height(radius * 2)
         layout(fills[6]):AtLeftTopIn(control, w - radius * 2, h - radius * 2):Width(radius * 2):Height(radius * 2)
         if borderColor then
-            layout(edges[1]):AtLeftTopIn(control, radius, 0):Width(math.max(0, w - radius * 2)):Height(1)
-            layout(edges[2]):AtLeftTopIn(control, radius, h - 1):Width(math.max(0, w - radius * 2)):Height(1)
-            layout(edges[3]):AtLeftTopIn(control, 0, radius):Width(1):Height(math.max(0, h - radius * 2))
-            layout(edges[4]):AtLeftTopIn(control, w - 1, radius):Width(1):Height(math.max(0, h - radius * 2))
-            layout(rings[1]):AtLeftTopIn(control, 0, 0):Width(radius * 2):Height(radius * 2)
-            layout(rings[2]):AtLeftTopIn(control, w - radius * 2, 0):Width(radius * 2):Height(radius * 2)
-            layout(rings[3]):AtLeftTopIn(control, 0, h - radius * 2):Width(radius * 2):Height(radius * 2)
-            layout(rings[4]):AtLeftTopIn(control, w - radius * 2, h - radius * 2):Width(radius * 2):Height(radius * 2)
+            PlaceBorder(edges, control, layout, w, h, radius)
+            local size = layout:ScaleNumber(radius * 2)
+            local right, bottom = layout:ScaleNumber(w) - size, layout:ScaleNumber(h) - size
+            PlacePixels(rings[1], control, 0, 0, size, size)
+            PlacePixels(rings[2], control, right, 0, size, size)
+            PlacePixels(rings[3], control, 0, bottom, size, size)
+            PlacePixels(rings[4], control, right, bottom, size, size)
         end
     end
     Place(width, height)
     return Place
 end
 
--- Borders are four static strips, independent of faction-specific UI textures.
-function Outline(control, layout, width, height, color)
+-- Four strips; cornerRadius adds diagonal steps for small rounded controls.
+function Outline(control, layout, width, height, color, cornerRadius)
     local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
     local lines = {}
-    local positions = {{0,0,width,1},{0,height-1,width,1},{0,1,1,height-2},{width-1,1,1,height-2}}
-    for _, p in ipairs(positions) do
-        local line = Bitmap(control)
-        line.Depth:Set(function() return control.Depth() + 1 end)
-        line:SetSolidColor(color or Colors.border)
-        line:DisableHitTest()
-        layout(line):AtLeftTopIn(control,p[1],p[2]):Width(p[3]):Height(p[4])
-        table.insert(lines,line)
+    for i = 1, cornerRadius and 8 or 4 do
+        lines[i] = BorderStrip(Bitmap, control, color or Colors.border, 1)
     end
     local function Resize(w,h)
-        local pos={{0,0,w,1},{0,h-1,w,1},{0,1,1,h-2},{w-1,1,1,h-2}}
-        for i,line in ipairs(lines) do
-            local p=pos[i]; layout(line):AtLeftTopIn(control,p[1],p[2]):Width(p[3]):Height(p[4])
-        end
+        PlaceBorder(lines, control, layout, w, h, cornerRadius)
     end
+    Resize(width, height)
     return function(value)
         for _, line in ipairs(lines) do line:SetSolidColor(value) end
     end, Resize

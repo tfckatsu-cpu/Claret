@@ -55,7 +55,8 @@ local function control(parent)
     return item
 end
 local function layouter(scale)
-    return function(item)
+    return setmetatable({ ScaleNumber = function(_, value) return math.floor(value * scale) end }, {
+        __call = function(_, item)
         local layout = {}
         function layout:Width(w) item.Width:Set(math.floor(w * scale)); return self end
         function layout:Height(h) item.Height:Set(math.floor(h * scale)); return self end
@@ -77,7 +78,7 @@ local function layouter(scale)
             return self
         end
         return layout
-    end
+    end })
 end
 local modules = {
     ['/mods/ClaretCore/modules/Localization.lua'] = { Localization = localization },

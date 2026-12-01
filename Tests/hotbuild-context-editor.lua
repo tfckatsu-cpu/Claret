@@ -355,7 +355,7 @@ do
     catalog:ScrollSetTop('Vert',1)
 end
 clickIn(frame,'Под курсором')
-clickIn(frame,'Улучшить структуру под курсором')
+clickIn(frame,'Улучшить здание под курсором')
 clickAcu(frame)
 clickIn(frame,'Overcharge')
 -- Rebuilding a grouped catalog must survive selection, filtering, and scrolling.
@@ -399,7 +399,7 @@ assert(savedUsage and string.find(savedUsage,'Активно: 2',1,true) and str
 local firstActionColor
 for _,c in ipairs(controls) do
     if c.parent and inside(c,frame) and type(c.text)=='string'
-        and string.find(c.text,'Улучшить структуру под курсором',1,true) then firstActionColor=c.parent.color end
+        and string.find(c.text,'Улучшить здание под курсором',1,true) then firstActionColor=c.parent.color end
 end
 assert(firstActionColor=='selected','catalog selection refreshes for the first row after switching saved sets')
 local function tileIn(root,text)
@@ -496,6 +496,14 @@ stableSearch.text='ремонт'; stableSearch:OnTextChanged('ремонт')
 local stableRepair=findIn(stableFrame,'Ремонт')
 assert(stableRepair and not stableRepair.hidden,
     'selecting ACU refreshes the compatible action catalog')
+do
+    clickIn(stableFrame,'Ничего не выделено')
+    stableSearch.text='Вся авиация'; stableSearch:OnTextChanged(stableSearch.text)
+    local stableCatalog=catalogIn(stableFrame)
+    assert(stableCatalog and findIn(stableCatalog,'Авиация')
+        and findIn(stableCatalog,'Вся авиация на карте') and findIn(stableCatalog,'Вся авиация на экране'),
+        'No selection offers both all-air selectors in its Air action group')
+end
 stableSearch.text=''; stableSearch:OnTextChanged('')
 stableFrame:Destroy()
 
@@ -591,7 +599,7 @@ local emptyName
 for _,c in ipairs(controls) do if c.parent==emptyFrame and c.OnTextChanged and c.Width()==330 then emptyName=c end end
 assert(emptyName and emptyName.text=='Created empty','clicking the dynamically-created saved row selects that record')
 clickIn(emptyFrame,'Под курсором')
-clickIn(emptyFrame,'Улучшить структуру под курсором')
+clickIn(emptyFrame,'Улучшить здание под курсором')
 clickIn(emptyFrame,'Сохранить')
 local withEmpty=emptyService.contextModel:Get('context_1')
 local hasCursor=false
@@ -902,7 +910,7 @@ for _,entry in ipairs({{'Наземные','land'},{'Авиация','air'},{'Ф
     {'Истребители','fighter'},{'Бомбардировщики','bomber'},{'Штурмовики','gunship'}}) do
     selectGroupTile(entry[1]); assertCatalog(entry[2])
 end
-selectGroupTile('Наземные'); clickIn(groupFrame,'Атака по площади'); clickIn(groupFrame,'Сохранить')
+selectGroupTile('Наземные'); clickIn(groupFrame,'Атаковать цель'); clickIn(groupFrame,'Сохранить')
 assert(groupService.contextModel:ResolveAction('groups','land')=='attack' and groupService.contextModel:ResolveAction('groups','air')=='move',
     'land override leaves air inheriting units: land='..tostring(groupService.contextModel:ResolveAction('groups','land'))..' air='..tostring(groupService.contextModel:ResolveAction('groups','air')))
 selectGroupTile('Наземные'); clickIn(groupFrame,'Отключить'); clickIn(groupFrame,'Сохранить')
@@ -930,7 +938,7 @@ selectGroupTile('Под курсором')
 for _,id in ipairs({'upgrade_structure_under_cursor','upgrade_structure_pause'}) do
     assert(actions.Supports(id,'cursor'),id..' is supported by the cursor tile')
 end
-assert(findIn(groupFrame,'Улучшение с паузой'), 'cursor upgrade uses the new localized action name')
+assert(findIn(groupFrame,'Улучшить здание под курсором и поставить на пауз…'), 'cursor upgrade uses the new localized action name')
 selectGroupTile('Ничего не выделено')
 assert(not findIn(groupFrame,'Погрузить в транспорт'),
     'load into transports is unavailable in multifunction actions')
@@ -939,7 +947,7 @@ assert(actions.SupportsComposite('upgrade_mex_select_next','empty')
     and not actions.SupportsComposite('upgrade_mex_select_next','mex')
     and actions.ContinuationTargets(actions.Get('upgrade_mex_select_next'))[1]=='mex',
     'the empty-selection chain reserves the extractor tile')
-assert(not findIn(groupFrame,'Улучшить структуру под курсором'),
+assert(not findIn(groupFrame,'Улучшить здание под курсором'),
     'cursor-only upgrade action is absent from the empty-selection catalog')
 do
     local function option(label)
@@ -1151,8 +1159,8 @@ end
 assert(modeSearch,'catalog has search')
 modeSearch:OnTextChanged('Режим огня')
 assert(not findIn(commandGroupFrame,'Режим огня'),'obsolete fire mode is absent from the picker')
-modeSearch:OnTextChanged('Приоритет целей')
-assert(findIn(commandGroupFrame,'Приоритет целей') and findIn(commandGroupFrame,'Армия'),
+modeSearch:OnTextChanged('Приоритет цели')
+assert(findIn(commandGroupFrame,'Приоритет цели по типу юнита под курсором') and findIn(commandGroupFrame,'Армия'),
     'compatible native command remains under the Army group header')
 commandGroupFrame:Destroy()
 local function offerScenario(rows,answer)

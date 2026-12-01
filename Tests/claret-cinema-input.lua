@@ -64,6 +64,8 @@ local prefs = {
     GetFromCurrentProfile = function(key) return settings[key] end,
     SetToCurrentProfile = function(key, value) settings[key] = value end,
 }
+local dockPreferences = setmetatable({}, {__index = _G})
+assert(loadfile(root .. 'modules/DockPreferences.lua', 't', dockPreferences))()
 local events = {}
 local env = setmetatable({
     IN_ClearKeyMap = Clear,
@@ -80,6 +82,7 @@ local env = setmetatable({
     import = function(path)
         if path == '/lua/user/prefs.lua' then return prefs end
         if path == '/mods/ClaretCinema/modules/Commands.lua' then return commandEnv end
+        if path == '/mods/ClaretCinema/modules/DockPreferences.lua' then return dockPreferences end
         if path == '/mods/ClaretCinema/modules/NativeActions.lua' then return native end
         if path == '/mods/ClaretCinema/modules/Director.lua' then return director end
         if path == '/mods/ClaretCinema/modules/KeyboardLayout.lua' then return layout end

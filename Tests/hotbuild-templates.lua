@@ -126,5 +126,19 @@ all.shield3extra={id='shield3extra',name='Other shield',faction='CYBRAN',tech='T
 table.insert(groups.Shield,'shield3extra')
 local ambiguous=convertedModule.Create(factionBase,function() return factionSource end,groups)
 assert(#ambiguous:TemplateVariants(originalId)==1)
+local strictProvider={Variants=function(_,blueprint)
+ if blueprint=='power1' then return {all.power1,all.power2} end
+ return {all.shield1}
+end}
+local strictCatalog=convertedModule.Create(factionBase,function() return factionSource end,nil,strictProvider)
+assert(#strictCatalog:List({faction='AEON'})==0 and #strictCatalog:List({faction='UEF'})==1,
+ 'strict conversion requires a certified equivalent for every cell and retains the original')
+local fullProvider={Variants=function(_,blueprint)
+ if blueprint=='power1' then return {all.power1,all.power2} end
+ return {all.shield1,all.shield2}
+end}
+local noCross=convertedModule.Create(factionBase,function() return factionSource end,nil,fullProvider,function() return false end)
+assert(#noCross:List({faction='UEF'})==1 and #noCross:List({faction='AEON'})==0,
+ 'context conversion can respect disabled all-race templates')
 factionSource={}; converted:RefreshTemplates(); assert(not converted:Get(originalId))
 print('PASS: complete four-faction template conversion, stable old IDs, row equivalents, geometry, source immutability, missing/ambiguous mappings and source deletion')

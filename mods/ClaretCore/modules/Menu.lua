@@ -331,6 +331,7 @@ function Create(keyBinding, scaleOption, publicLocalization)
             local root,initialSection,state=ctx.root,ctx.initialSection,ctx.state
             local Focus,CancelCapture,Unbind=ctx.Focus,ctx.CancelCapture,ctx.Unbind
             local sections,sectionCount,memory,oldDestroy=ctx.sections,ctx.sectionCount,ctx.memory,ctx.oldDestroy
+            local hairline=math.max(1,L:ScaleNumber(1))
             L(root):Fill(parent); root.Depth:Set(parent:GetTopmostDepth()+20); root:DisableHitTest()
             local function Surface(owner,x,y,w,h,color)
                 local b=Bitmap(owner); b:SetSolidColor(color or C.surface)
@@ -347,19 +348,15 @@ function Create(keyBinding, scaleOption, publicLocalization)
                 local b=Group(owner); L(b):AtLeftTopIn(owner,x,y):Width(w):Height(h)
                 b.Depth:Set(function() return owner.Depth()+1 end)
                 local fills={Surface(b,2,0,w-4,h,normal or C.raised),Surface(b,0,2,w,h-4,normal or C.raised)}
-                local borders={Surface(b,2,0,w-4,1,C.border),Surface(b,2,h-1,w-4,1,C.border),
-                    Surface(b,0,2,1,h-4,C.border),Surface(b,w-1,2,1,h-4,C.border),
-                    Surface(b,1,1,1,1,C.border),Surface(b,w-2,1,1,1,C.border),
-                    Surface(b,1,h-2,1,1,C.border),Surface(b,w-2,h-2,1,1,C.border)}
+                local paintOutline=Theme.Outline(b,L,w,h,C.border,2)
                 for _,part in ipairs(fills) do part:DisableHitTest() end
-                for _,part in ipairs(borders) do part:DisableHitTest() end
                 local item={control=b,enabled=true,normal=normal or C.raised,action=action}
                 function item.paint()
                     local fill=not item.enabled and C.surface or item.pressed and C.pressed
                         or item.hover and C.hover or item.normal
                     local edge=transparent and C.transparent or item.focused and C.accentText or item.selected and C.selectedBorder or C.border
                     for _,part in ipairs(fills) do part:SetSolidColor(fill) end
-                    for _,part in ipairs(borders) do part:SetSolidColor(edge) end
+                    paintOutline(edge)
                     if item.label then item.label:SetColor(item.enabled and C.text or C.disabledText) end
                 end
                 function item:SetEnabled(value) self.enabled=value; self.paint() end
@@ -581,9 +578,11 @@ function Create(keyBinding, scaleOption, publicLocalization)
                 right.control:Show()
                 -- Cover the internal edges where the two rounded surfaces share a header and body.
                 local joinHalf=2*metrics.panelRadius
-                L(state.columnJoin):AtLeftTopIn(state.panel,split-joinHalf,1):Width(2*joinHalf)
+                L(state.columnJoin):AtLeftTopIn(state.panel,split-joinHalf,0):Width(2*joinHalf)
                     :Height(headerHeight+math.min(leftHeight,rightHeight)-metrics.panelRadius-1)
-                L(state.columnTop):AtLeftTopIn(state.panel,split-joinHalf,0):Width(2*joinHalf):Height(1)
+                state.columnJoin.Top:Set(function() return state.panel.Top()+hairline end)
+                L(state.columnTop):AtLeftTopIn(state.panel,split-joinHalf,0):Width(2*joinHalf)
+                state.columnTop.Height:Set(hairline)
                 state.columnJoin:Show()
                 state.columnTop:Show()
                 for _,part in ipairs(state.panelParts) do part:Show() end
@@ -625,6 +624,7 @@ function Create(keyBinding, scaleOption, publicLocalization)
             state.title:SetFont(Theme.Fonts.heading,metrics.title*ratio)
             state.panelClose=Button(state.panel,'×',width-64,16,40,function() closePanel() end,{})
             state.headerDivider=Surface(state.panel,24,72,width-48,1,C.border); state.headerDivider:DisableHitTest()
+            state.headerDivider.Height:Set(hairline)
             state.panel:Hide()
             AttemptLeave=function(intent,action)
                 if state.closing or state.tearingDown or state.actionClosing or state.actionDestroying or state.actionMounting
@@ -1174,6 +1174,7 @@ function Create(keyBinding, scaleOption, publicLocalization)
                     if (section._claretGroup=='extension' or section._claretGroup=='legacy')
                         and previous and (previous._claretGroup=='official' or previous._claretGroup=='core') then
                         local separator=Surface(state.navigation,4,(index-state.top)*48-5,launcherWidth-32,1,C.border)
+                        separator.Height:Set(hairline)
                         separator:DisableHitTest()
                     end
                     local fullTitle,titleError=ctx.SafeTitle(registry,section)

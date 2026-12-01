@@ -8,12 +8,24 @@ function Create(start, report)
     local active = false
     local disposed = false
     local busy = false
+    local destroyRequested = false
     local cleanups = {}
     local scope
     local failure
     local startingFailure
+    local hasStartingFailure = false
     local state = 'disabled'
     local controller = {}
+
+    local function SafeString(value)
+        local ok, result = pcall(tostring, value)
+        if ok and type(result) == 'string' then return result end
+        return '<unprintable error>'
+    end
+
+    local function SafeReport(message)
+        pcall(report, message)
+    end
 
     -- A fresh scope per start prevents callbacks from older runs being reused.
     local function NewScope()
@@ -33,7 +45,7 @@ function Create(start, report)
             return function(sender, value)
                 if self.closed then return end
                 local ok, err = pcall(callback, sender, value)
-                if not ok then controller:Fail(tostring(err)) end
+                if not ok and not self.closed then controller:Fail(err) end
             end
         end
         function current:Bind(event, callback)
@@ -66,31 +78,51 @@ function Create(start, report)
     end
 
     local function Clean()
-        if scope then scope.closed = true end
+        if not scope then return end
+        scope.closed = true
         for i = table.getn(cleanups), 1, -1 do
             local callback = cleanups[i]
             cleanups[i] = nil
             local ok, err = pcall(callback)
             if not ok then
-                report('cleanup failed: ' .. tostring(err))
+                SafeReport('cleanup failed: ' .. SafeString(err))
             end
         end
+        scope = nil
+    end
+
+    local function FinishDestroy()
+        if not destroyRequested then return end
+        active = false
+        state = 'disabled'
+        failure = nil
+        Clean()
+        disposed = true
+        state = 'disposed'
+        destroyRequested = false
+        startingFailure = nil
+        hasStartingFailure = false
     end
 
     function controller:Fail(message)
         if disposed then return end
         if busy then
-            startingFailure = tostring(message)
+            startingFailure = message
+            hasStartingFailure = true
             return
         end
         if not active then return end
         busy = true
         active = false
-        failure = tostring(message)
+        failure = SafeString(message)
+        local reportMessage = 'feature failed: ' .. failure
         state = 'error'
         Clean()
+        FinishDestroy()
+        startingFailure = nil
+        hasStartingFailure = false
         busy = false
-        report('feature failed: ' .. failure)
+        SafeReport(reportMessage)
     end
 
     ---@param enabled boolean
@@ -106,16 +138,22 @@ function Create(start, report)
         if enabled then
             scope = NewScope()
             startingFailure = nil
+            hasStartingFailure = false
             failure = nil
             local ok, err = pcall(start, scope)
-            if ok and not startingFailure then
-                active = true
-                state = 'running'
-            else
-                failure = startingFailure or tostring(err)
+            local failed = not ok or hasStartingFailure
+            local startupError = err
+            if hasStartingFailure then startupError = startingFailure end
+            startingFailure = nil
+            hasStartingFailure = false
+            if failed then
+                failure = SafeString(startupError)
                 state = 'error'
                 Clean()
-                report('start failed: ' .. failure)
+                SafeReport('start failed: ' .. failure)
+            elseif not destroyRequested then
+                active = true
+                state = 'running'
             end
         else
             active = false
@@ -123,8 +161,13 @@ function Create(start, report)
             failure = nil
             Clean()
         end
+        FinishDestroy()
+        startingFailure = nil
+        hasStartingFailure = false
+        local result = active == enabled
+        if disposed and enabled then result = false end
         busy = false
-        return active == enabled
+        return result
     end
 
     ---@return boolean
@@ -137,10 +180,12 @@ function Create(start, report)
     end
 
     function controller:Destroy()
-        if disposed then return end
-        self:SetEnabled(false)
-        disposed = true
-        state = 'disposed'
+        if disposed or destroyRequested then return end
+        destroyRequested = true
+        if busy then return end
+        busy = true
+        FinishDestroy()
+        busy = false
     end
 
     return controller

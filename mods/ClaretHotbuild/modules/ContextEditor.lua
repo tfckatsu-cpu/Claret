@@ -616,7 +616,7 @@ function Create(parent, service, embedded, memory)
                 or string.find(id,'land_army') or string.find(id,'naval_army') or string.find(id,'experimentals') then return 3 end
             if context=='air' or context=='fighter' or context=='bomber' or context=='gunship'
                 or context=='scout' or string.find(id,'scout') or string.find(id,'bomber')
-                or string.find(id,'fighter') or string.find(id,'gunship') or string.find(id,'air_experimentals') then return 4 end
+                or string.find(id,'fighter') or string.find(id,'gunship') or string.find(id,'air_army') then return 4 end
             if context=='transport' or string.find(id,'transport') then return 5 end
             if context=='factory' or context=='mex' or context=='missiles' or context=='silo_tactical'
                 or context=='silo_nuclear' or string.find(id,'radar') or string.find(id,'sensor')

@@ -1,4 +1,4 @@
-# Claret UI — test build 0.2.137
+# Claret UI — test build 0.2.138
 
 **Show installed ACU upgrades** adds icons below the left edge of the ACU Health panel. An installed upgrade replaces the icons for its prerequisites. The icons disappear on commander death.
 
@@ -74,6 +74,8 @@ Open **F10 → Claret → UI → Engineer Indicators** to show tier numbers belo
 
 Claret reuses off-screen markers and updates their positions every frame while they are visible. Position and colour updates stop when the markers are fully transparent. Colour checks are spread across frames, targeting an update every 200 ms per visible engineer. The pool adds at most 24 new markers per frame. Roster discovery uses FAF's category selector every two seconds, deferring while a command mode or input capture is active. Existing unit sync data supplements discovery between scans.
 
+Discovery reports setup or cleanup failures and does not use a failed scan. FAF does not expose the prior selection-suppression state, so compatibility with nested selection suppression by other mods cannot be guaranteed.
+
 **Optimize display** is off by default. Turn it on to draw at most 128 markers at once. Idle engineers have priority, and existing markers are kept first among engineers with the same status. Shown markers follow the camera every frame. Engineers without markers are scanned in batches, with a target sweep of about 200 ms at 60 FPS for 600 engineers. New markers may appear gradually after a fast pan. When the option is switched on during a match, the pool gradually frees excess controls.
 
 **Idle engineers only** is off by default and can be used with or without display optimization. The red marker fades in when FAF reports that an engineer becomes idle and fades out when work starts. Each transition takes about 150 ms. Claret stops checking the engineer's screen position after the marker has faded and continues to sample its idle state in batches.
@@ -115,9 +117,11 @@ The panel takes a snapshot on each visible selection event and hides when select
 
 ## Requirements
 
-Claret Core 0.10.27 or newer and ReUI (Core 1.7.0, UI 1.0.0, Options 1.2.0). Client-side only.
+Claret Core 0.10.42 or newer and ReUI (Core 1.7.0, UI 1.0.0, Options 1.2.0). Client-side only.
 
 ## Mass extractors
+
+If mex discovery or its cleanup fails, the current manual action is aborted and the failure is logged. When selection or suppression state is unknown, the cached command mode is not restarted. FAF's shared command-mode cache and inaccessible prior suppression state still prevent a general guarantee for nested operations or other mods.
 
 In **F10 → Claret → UI → Mex Overhaul**, turn on **Show mex panel**. **Panel display** switches immediately between **Static** (all seven cells) and **Adaptive** (only tiers with mexes). Adaptive mode hides the panel when no mexes are present and resizes immediately as tiers appear or disappear. Cells are created only for tiers included in the current layout. The backdrop exists only while the panel has cells to show. Map marker projection runs independently of the panel's layout and visibility in adaptive mode. T1 and T2 each show idle, paused, and upgrading cells. T3 has only an idle cell. Three DDS files from the installed Redux ACU Icons v1 pack by macdeffy identify the tier. The icons display at 36 logical pixels. The installed folder is named ASI Medium. Macdeffy granted reuse with credit in the [Redux Strategic Icons thread](https://forum.faforever.com/topic/2926/redux-strategic-icons). A gold arrow identifies upgrading mexes and the FAF pause mark identifies paused upgrades. Hover over a cell for its controls. Hold the left mouse button over a cell and move the pointer to drag the panel. Releasing the button after a drag saves the position in logical screen units and flushes it to disk. A click still activates the cell. **Lock panel position** disables dragging and saves the lock setting in the profile.
 

@@ -27,7 +27,7 @@ Fact: FAF3840, `C:/ProgramData/FAForever/gamedata/lua.nx2` (checked 2026-11-14),
 
 ## Corrections to Reference Claims
 
-Fact: the official [FAF syntax documentation](https://faforever.github.io/fa/development/start-here/lua-syntax) describes LuaPlus 5.01, `continue`, `!=`, bitwise `&`, `|`, and shifts; `^` means XOR, and exponentiation uses `math.pow`. Therefore the ban on bitwise operators in sources/AGENTS.md is incorrect as a description of the engine. Avoiding special syntax for external tools is a separate concern. `#` is described as the start of a comment, not a length operator.
+Fact: the official [FAF syntax documentation](https://faforever.github.io/fa/development/start-here/lua-syntax) describes LuaPlus 5.01, `continue`, `!=`, bitwise `&`, `|`, and shifts; `^` means XOR, and exponentiation uses `math.pow`. A third-party repository's coding rules are not evidence of engine syntax. Claret can prohibit valid engine syntax for tooling compatibility. `#` is described as the start of a comment, not a length operator.
 
 Source on available library differences: the [official documentation](https://faforever.github.io/fa/development), section “Specifics to the Lua environment.” `io`/`os` are restricted to initialization; do not design ordinary UI file configuration as in desktop Lua.
 

@@ -10,7 +10,7 @@ local function variable(value)
     end})
 end
 local function control(parent,text)
-    local c={parent=parent,text=text,visible=true,Width=variable(0),Height=variable(0),
+    local c={parent=parent,text=text,visible=true,Width=variable(0),Height=variable(0),Left=variable(0),Top=variable(0),
         Depth=variable(parent and parent.Depth()+1 or 0)}
     function c:SetText(v) self.text=v end
     function c:GetStringAdvance(v) return utf8.len(v)*7 end
@@ -32,15 +32,23 @@ local function control(parent,text)
     controls[#controls+1]=c
     return c
 end
-local function layout(c)
+local layout=setmetatable({ScaleNumber=function(_,value) return value end}, {__call=function(_,c)
     local l={}
     function l:Width(v) c.Width:Set(v); return self end
     function l:Height(v) c.Height:Set(v); return self end
     function l:AtLeftTopIn(parent,x,y) c.x=x; c.y=y; return self end
     function l:AtCenterIn(parent,top) c.centered=true; c.centerOffset=top or 0; return self end
     return l
-end
+end})
+local prefs,writes,failSave,failRead,failRestore={},0,false,false,false
 local modules={
+    ['/lua/user/prefs.lua']={
+        GetFromCurrentProfile=function(key) if failRead then error('read failed') end; return prefs[key] end,
+        SetToCurrentProfile=function(key,value)
+            if failRestore and value==true then error('restore failed') end
+            writes=writes+1; prefs[key]=value
+        end,
+    },
     ['/lua/maui/group.lua']={Group=control},
     ['/lua/maui/bitmap.lua']={Bitmap=control},
     ['/lua/maui/edit.lua']={Edit=function(parent) local c=control(parent); function c:GetText() return self.text or '' end; return c end},
@@ -63,7 +71,7 @@ local theme=setmetatable({},{__index=_G})
 theme.import=function(path) return assert(modules[path],path) end
 assert(loadfile('../mods/ClaretCore/modules/Theme.lua','t',theme))()
 modules['/mods/ClaretCore/modules/Theme.lua']=theme
-local env=setmetatable({LOG=function() end,IsKeyDown=function(key) return heldKeys[key] or false end, ReUI={ClaretCore={Localization=testLocalization},UI={FloorLayouter=function() return function(c) return layout(c) end end}},
+local env=setmetatable({LOG=function() end,SavePreferences=function() if failSave then error('save failed') end end,IsKeyDown=function(key) return heldKeys[key] or false end, ReUI={ClaretCore={Localization=testLocalization},UI={FloorLayouter=function() return layout end}},
     import=function(path) return assert(modules[path],path) end},{__index=_G})
 local editorModule=setmetatable({},{__index=env})
 assert(loadfile('../mods/ClaretHotbuild/modules/KeyboardEditor.lua','t',editorModule))()
@@ -79,12 +87,25 @@ local assignments={
     {key='W',modifiers={},label='Second binding',ref={kind='action',id='action'}},
     {key='Q',modifiers={},label='Claret binding',ref={kind='action',id='action'}},
     {key='B',modifiers={},label='Building · Composite',presetLabel='Building',linkedLabel='Composite',linkedRef={kind='composite',id='comp'},ref={kind='preset',id='existing'}},
+    {key='V',modifiers={},label='Action only',ref={kind='action',id='action'}},
+    {key='N',modifiers={},label='Building only',ref={kind='preset',id='existing'}},
+    {key='T',modifiers={},label='Exclusive',ref={kind='action',id='ping_object_marker'}},
+    {key='Y',modifiers={},label='Multi',ref={kind='composite',id='comp'}},
 }
 local calls={sets={},clears={},validates={},chords={}}
 local choices={
     presets={{ref={kind='preset',id='fresh'},label='Preset Fresh'},{ref={kind='preset',id='blocked'},label='Blocked Choice'},{ref={kind='preset',id='link'},label='Link Choice'}},
     composites={{ref={kind='composite',id='comp'},label='Composite Choice'}},
-    actions={{ref={kind='action',id='action'},label='Select Engineer',context={'Engineer'},description='Select nearby engineers'}},
+    actions={{ref={kind='action',id='action'},label='Select Engineer',context={'Engineer'},description='Select nearby engineers'},
+        {ref={kind='action',id='select_air_factories_map'},label='Air factory map'},
+        {ref={kind='action',id='build_storage_nearest'},label='Mex storage'},
+        {ref={kind='action',id='build_fabs_nearest'},label='Mex fabs'},
+        {ref={kind='action',id='ping_object_marker'},label='Object marker'},
+        {ref={kind='action',id='claret_strategic_rings_create'},label='Range ring'},
+        {ref={kind='action',id='claret_strategic_rings_vision'},label='Vision ring'},
+        {ref={kind='action',id='select_experimentals'},label='Land experimental'},
+        {ref={kind='action',id='select_t3_stealth'},label='Land stealth'},
+        {ref={kind='action',id='select_t3_mml'},label='Land mml'}},
 }
 local service={}
 function service:GetAssignments() return assignments end
@@ -183,8 +204,55 @@ local function pressKey(title)
     return key
 end
 local q=findKey('Q'); assert(q and q.color==theme.Colors.accent)
+assert(writes==0,'opening keyboard does not write profile settings')
+clickText('Цвета клавиш')
+assert(prefs.ClaretHotbuildKeyboardColors==true and q.color==theme.Colors.keyAction
+    and findKey('N').color==theme.Colors.keyBuilding and findKey('Y').color==theme.Colors.keyComposite
+    and findKey('T').color==theme.Colors.keyExclusive and findKey('B').color==theme.Colors.keyMixed,
+    'enabled colors distinguish action, building, multifunction, exclusive and mixed')
+assert(findText('Строительный') and findText('Действие') and findText('Мульт.')
+    and findText('Эксклюзив') and findText('Смеш.') and findText('FAF'),
+    'color legend shows category labels')
+assert(findKey('F3').color==theme.Colors.accent and hasOutlineColor(findKey('F3'),theme.Colors.danger),
+    'foreign-only assignments have burgundy fill and warning outline')
+local foreignMixed=findKey('F2')
+assert(foreignMixed.color==theme.Colors.keyAction and hasOutlineColor(foreignMixed,theme.Colors.danger),
+    'foreign warning survives a later Claret assignment')
+foreignMixed:HandleEvent({Type='MouseEnter'})
+assert(foreignMixed.color==theme.Colors.keyActionHover and hasOutlineColor(foreignMixed,theme.Colors.danger),
+    'hover brightens the category fill and retains the foreign warning')
+foreignMixed:HandleEvent({Type='MouseExit'})
+assert(foreignMixed.color==theme.Colors.keyAction,'mouse exit restores the category fill')
+failRead=true
+local beforeReadFailure=writes
+clickText('Цвета клавиш')
+assert(writes==beforeReadFailure and prefs.ClaretHotbuildKeyboardColors==true,
+    'a failed profile read aborts without writing')
+failRead=false
+failSave=true
+clickText('Цвета клавиш')
+assert(prefs.ClaretHotbuildKeyboardColors==true and q.color==theme.Colors.keyAction
+    and findText('Не удалось сохранить цвета клавиш.'),'failed save restores the last preference and UI')
+failSave=false
+clickText('Цвета клавиш')
+assert(prefs.ClaretHotbuildKeyboardColors==false and q.color==theme.Colors.accent
+    and not findText('Не удалось сохранить цвета клавиш.'),
+    'disabling restores the legacy key palette')
+q:HandleEvent({Type='MouseEnter'})
+assert(q.color==theme.Colors.accentHover,'hover retains the occupied appearance in legacy mode')
+q:HandleEvent({Type='MouseExit'})
+clickText('Цвета клавиш')
+failSave=true; failRestore=true
+clickText('Цвета клавиш')
+assert(findText('Не удалось восстановить настройку цветов.'),'failed rollback reports an actionable error')
+failSave=false; failRestore=false
+prefs.ClaretHotbuildKeyboardColors=true
+clickText('Цвета клавиш')
 service.failChord=true; q:HandleEvent({Type='ButtonPress',Modifiers={Right=true}})
 assert(q.color==theme.Colors.accent and findText('Ошибка снятия.'),'failed right-click preserves the key')
+clickText('Цвета клавиш')
+assert(findText('Ошибка снятия.'),'changing colors does not clear unrelated keyboard errors')
+clickText('Цвета клавиш')
 service.failChord=false; q:HandleEvent({Type='ButtonPress',Modifiers={Right=true}})
 assert(q.color==theme.Colors.raised and calls.chords[#calls.chords].key=='Q','right-click clears the Claret chord')
 findKey('W'):HandleEvent({Type='ButtonPress',Modifiers={Right=true}})
@@ -307,11 +375,39 @@ local dialogBack
 for _,c in ipairs(controls) do if c.parent==modal and c.Width()==760 and c.Height()==760 then dialogBack=c end end
 assert(dialogBack and dialogBack.Depth()<modal.Depth()+2 and dialogBack.hitTestDisabled,
     'modal background sits behind interactive content and does not block its hit tests')
-assert(findText('Select Engineer'), 'first tab is selected when the chooser opens')
+assert(not findText('Select Engineer') and findText('▸ Приказы и прочее'), 'action categories start collapsed')
+clickText('▸ Выбор юнитов')
+assert(findText('▸ Заводы') and not findText('Air factory map'),'nested categories start collapsed')
+clickText('▸ Заводы')
+assert(findText('Air factory map'),'nested category reveals its actions')
+clickText('▸ Наземные')
+assert(findText('Land experimental') and findText('Land stealth') and findText('Land mml'),
+    'land selectors with non-domain IDs appear under land')
+clickText('▾ Выбор юнитов')
+local search
+for _,c in ipairs(controls) do if c.parent==modal and c.x==52 and c.y==142 and c.OnTextChanged then search=c end end
+assert(search,'picker search field exists')
+search:OnTextChanged('factory')
+assert(findText('Air factory map') and not findText('▸ Выбор юнитов'),'search finds actions inside collapsed categories')
+search:OnTextChanged('')
+assert(not findText('Air factory map'),'clearing search restores collapsed category state')
+assert(not findText('▸ Обстройка мексов'),'exclusive actions do not appear in ordinary categories')
+clickText('Эксклюзив Claret')
+assert(findText('▸ Обстройка мексов') and findText('▸ Пинги') and findText('▸ Радиусы'),
+    'exclusive actions are grouped by purpose')
+clickText('▸ Обстройка мексов')
+assert(findText('Mex storage') and findText('Mex fabs') and not findText('Object marker'),'exclusive groups expand independently')
+clickText('▸ Радиусы')
+assert(findText('Range ring') and findText('Vision ring'),'both ring actions are available')
+search:OnTextChanged('marker')
+assert(findText('Object marker'),'exclusive search includes collapsed categories')
+search:OnTextChanged('')
+assert(findText('Mex storage') and not findText('Object marker'),'clearing search restores exclusive expansion state')
 local firstTab=clickText('Мультифункциональные'); assert(findText('Composite Choice'),'composite choices are displayed')
 firstTab:HandleEvent({Type='MouseEnter'}); firstTab:HandleEvent({Type='MouseExit'})
 assert(firstTab.color==theme.Colors.accent,'selected modal tab remains selected after hover exit')
-local actionTab=clickText('Бинды'); assert(findText('Select Engineer'),'context action choices are displayed')
+local actionTab=clickText('Бинды'); clickText('▸ Приказы и прочее')
+assert(findText('Select Engineer'),'opening a category displays its actions')
 actionTab:HandleEvent({Type='MouseEnter'}); actionTab:HandleEvent({Type='MouseExit'})
 assert(actionTab.color==theme.Colors.accent and firstTab.color==theme.Colors.raised,
     'modal tab selection updates and survives hover transitions')
@@ -349,7 +445,7 @@ for _,baseConflict in ipairs({false,true}) do
     service.shiftConflict=true
     service.baseConflict=baseConflict
     calls.sets={}
-    pressKey('Q'); clickText('Бинды'); clickText('+ Shift')
+    pressKey('Q'); clickText('Бинды'); clickText('▸ Приказы и прочее'); clickText('+ Shift')
     assert(#calls.sets==0 and #escapeHandlers==2,'+ Shift checks conflicts before saving either chord')
     clickText('Переназначить')
     if baseConflict then
@@ -365,7 +461,7 @@ for _,baseConflict in ipairs({false,true}) do
 end
 service.shiftConflict=nil
 service.baseConflict=nil
-pressKey('C'); clickText('Бинды'); clickText('Select Engineer')
+pressKey('C'); clickText('Бинды'); clickText('▸ Приказы и прочее'); clickText('Select Engineer')
 assert(findText('Двойное нажатие') and findText('Все такие юниты') and #escapeHandlers==2,
     'eligible action immediately offers the allowed second press')
 clickText('Все такие юниты')
@@ -397,6 +493,18 @@ clickButtonAtY('Снять стройку',48)
 assert(calls.clears[#calls.clears].ref==presetRef and calls.clears[#calls.clears].key=='B'
     and findText('Стройка: пусто') and findText('Действия: пусто'),
     'building-slot clear targets the preset ref and refreshes the open dialog')
+escapeHandlers[#escapeHandlers]()
+pressKey('V')
+local clearsBefore=#calls.clears
+clickButtonAtY('Снять стройку',48)
+assert(#calls.clears==clearsBefore and findText('Действия: Action only'),
+    'clearing an empty building slot does not clear an action')
+escapeHandlers[#escapeHandlers]()
+pressKey('N')
+clearsBefore=#calls.clears
+clickButtonAtY('Снять действия',72)
+assert(#calls.clears==clearsBefore and findText('Стройка: Building only'),
+    'clearing an empty action slot does not clear a building')
 escapeHandlers[#escapeHandlers]()
 pressKey('A'); local modal
 for _,c in ipairs(controls) do if c.Width()==760 and c.Height()==760 and c.parent and c.parent.Width()==1080 and not c.destroyed then modal=c end end

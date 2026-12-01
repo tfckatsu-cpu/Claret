@@ -4,12 +4,11 @@
 
 ## Runner
 
-Command: `node Tests/check-core.cjs` from the repository root.
+The portable pattern is to test logic with the smallest fake engine edge, then check the effects that only the game can establish. The runner below is **Claret's example**, not required tooling for your mod.
 
-- `--quiet` prints one summary line; without it every test prints `PASS:` plus the parse summary.
-- `--only <substring>` runs a subset.
-- **Auto-discovery**: every `Tests/*.lua` runs; files ending in `-helper.lua` are shared helpers and are skipped. Adding a file is enough — never edit a list.
-- Tests load production modules from `../mods/...` (the live mod folders), so originals and project mirrors must stay identical.
+- In a Claret clone, install locked dependencies with `npm ci --prefix Tests --ignore-scripts`, then run `node Tests/check-core.cjs --target repo --quiet` to test `mods/` without FAF. Use `--target live` to check installed working mods in the sibling `../mods/` instead.
+- `--only <substring>` runs a subset and fails if nothing matches. For a valid selection, the static checks still run first.
+- **Auto-discovery**: regular `Tests/*.lua` files run except `*-helper.lua`. The summary reports the target, build IDs, and counts of test **files**, not assertions.
 - Phase 1 parses every mod Lua file with Lua 5.1 grammar. Phase 2 runs each test in **Fengari** (Lua 5.3 with a `math.mod` shim).
 - The baseline is "all green". The count grows; never record a fixed number as a target.
 
@@ -19,9 +18,9 @@ Command: `node Tests/check-core.cjs` from the repository root.
 |---|---|
 | `#` operator | forbidden in production Lua — LuaPlus reads it as a comment marker and the module fails to load |
 | `continue` | forbidden as an identifier |
-| Localization | every referenced localization key exists in both `en` and `ru`; all registered tables share one key set |
+| Localization | selected EN/RU key sets and literal references are checked; the check does not validate every runtime-generated key |
 | Architecture | `ClaretCore` must not `import('/mods/ClaretHotbuild...')` |
-| Version identity | `Version` in `Main.lua` = `ReUI` in `mod_info.lua` = README heading; `BuildStamp` = newest CHANGELOG build |
+| Version identity | `Version` in `Main.lua` = `ReUI` in `mod_info.lua` = README heading |
 
 ## Anatomy of a test
 
@@ -30,8 +29,9 @@ local modules = {}
 local env = setmetatable({ ... engine stubs ... }, { __index = _G })
 env.import = function(path)
     if modules[path] then return modules[path] end
-    local chunk = assert(loadfile('../mods/ClaretHotbuild/modules/Thing.lua', 't', env))
-    modules[path] = chunk()
+    local module = setmetatable({}, { __index = env })
+    assert(loadfile('..' .. path, 't', module))()
+    modules[path] = module -- FAF import exposes the module environment, not the chunk's return value.
     return modules[path]
 end
 assert(loadfile('../mods/ClaretHotbuild/modules/Thing.lua', 't', env))()
@@ -83,8 +83,8 @@ A real case: 14 red tests once hid a broken module load, and a hand-kept test li
 Stubs prove nothing about rendering, input, focus or orders. When a real check is needed:
 
 - One scenario at a time; note version, map/scenario, UI scale, observed result, limitation.
-- Quick reload in a test match: reveal the hidden top panel, press "Menu (F10)", then "Restart game", wait for the new match. Allowed for testing; never restart an important or networked game without separate permission.
-- Read the log with `node .tools/faf-log.cjs`; open the raw `game.log` only for a specific fragment, from the end.
+- In a disposable local test match, use F10 → Restart game when you have permission to restart. Do not disturb live or networked games.
+- Read a small fragment from the end of `game.log` and redact personal paths before sharing it. Claret's local checkout can also use its optional `.tools/faf-log.cjs` helper.
 - `ClaretHotbuild/modules/OpenPerf.lua`, gated by `probeEnabled`, logs the hotbuild open path for timing work.
 - Performance measurements are run by the user (`performance.md`), not inferred from a single session.
 

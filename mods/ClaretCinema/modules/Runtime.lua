@@ -3,6 +3,8 @@ local controls, director
 local pendingOwner, pendingRecover
 local path = '/mods/ClaretCinema/modules/Runtime.lua'
 local listeners = {}
+local dockListeners = {}
+local dockPreferences
 local preference = 'ClaretCinemaBindings'
 local settings = {actions = {hud = 'H'}}
 local autoHideHud = false
@@ -47,6 +49,20 @@ function Unsubscribe(owner) listeners[owner] = nil end
 function GetChoices() return choices end
 function GetDirector() return director end
 function GetAutoHideHud() return autoHideHud end
+function SubscribeDock(owner, callback) dockListeners[owner] = callback end
+function UnsubscribeDock(owner) dockListeners[owner] = nil end
+function GetDockSettings()
+    if dockPreferences then return dockPreferences.Get() end
+    return {side = 'left', locked = true, scale = 100}
+end
+function SetDockSettings(candidate)
+    if not dockPreferences then return false, 'cinema.save_failed' end
+    local ok, reason = dockPreferences.Set(candidate)
+    if not ok and reason == 'rollback' then WARN('[ClaretCinema] Dock preference rollback failed') end
+    return ok, not ok and (reason == 'read' and 'cinema.dock_read_failed'
+        or reason == 'quarantine' and 'cinema.dock_quarantine'
+        or reason == 'rollback' and 'cinema.dock_rollback' or 'cinema.dock_save_failed') or nil
+end
 function GetCommandChanged(id) return controls and controls.GetChanged(id) or false end
 
 function ToggleAutoHideHud()
@@ -234,6 +250,12 @@ function Start(isReplay)
     local layout = import('/mods/ClaretCinema/modules/KeyboardLayout.lua')
     local prefs = import('/lua/user/prefs.lua')
     autoHideHud = prefs.GetFromCurrentProfile('ClaretCinemaAutoHideHud') == true
+    dockPreferences = import('/mods/ClaretCinema/modules/DockPreferences.lua').Create(prefs, SavePreferences, function()
+        for _, callback in pairs(dockListeners) do
+            local ok, message = pcall(callback)
+            if not ok then WARN('[ClaretCinema] Dock refresh failed: ' .. tostring(message)) end
+        end
+    end)
     local saved = prefs.GetFromCurrentProfile(preference)
     local legacy = prefs.GetFromCurrentProfile('ClaretCinemaHudKey')
     settings = {actions = {}}
