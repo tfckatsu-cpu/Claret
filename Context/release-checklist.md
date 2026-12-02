@@ -1,11 +1,18 @@
 # Release checklist
 
-Use for every task that changes shipped mod files. Docs-only changes skip the game step but follow steps 4–7.
+Use for every task that changes shipped mod files. Docs-only changes skip mod versioning, FAF verification, and mirror sync; the branch, approval, and publication rules still apply.
 
 ## 1. Scope
 
 - List the relative paths changed in this task only. Do not mix unrelated work.
 - No external runtimes, no game-file changes, no simulation changes (`ui_only = true`).
+
+## Branch and PR policy
+
+- `main` is the only permanent branch and the target for PRs. Do not write to `main` directly or use `dev` for new changes.
+- Keep at most one open PR per component. Use branches such as `component/ui/mex-overlays`: `component/<id>/<slug>`, where `<id>` is `core`, `ui`, `hotbuild`, `qol`, `cinema`, or `shared` (cross-project docs/tooling only) and the slug is lowercase kebab case.
+- If an unambiguous open same-repository PR covers the component, append approved commits to its latest head. Create another branch from current `origin/main` only when there is no overlapping open PR. Do not overwrite or reset an existing branch.
+- Use `component/integration/<slug>` when components must land together (for example, a changed API or dependency UID). Record the covered components as `Components: core, hotbuild` in the PR body, and resolve any overlap with an open PR before publishing. See the `claret-topic-pr` skill for selection and publication checks.
 
 ## 2. Version identity (when mod code changes)
 
@@ -29,8 +36,8 @@ Use for every task that changes shipped mod files. Docs-only changes skip the ga
 
 ## 3. Local checks
 
-- Focused: `node Tests/check-core.cjs --only <pattern>`.
-- Full: `node Tests/check-core.cjs --quiet` — must be all green.
+- Focused: `node Tests/check-core.cjs --target live --only <pattern>` from the primary checkout. The `live` runner resolves `../mods/` relative to the checkout; do not use it from an unrelated worktree.
+- Full: `node Tests/check-core.cjs --target live --quiet` on the working mods, and `node Tests/check-core.cjs --target repo --quiet` on the exact prepared PR snapshot. See [runner setup](testing.md). Both must be green for shipped changes.
 - Static checks run first: `#`, `continue`, localization parity, Core↛Hotbuild, version identity.
 
 ## 4. In-game verification (user)
@@ -40,21 +47,22 @@ Use for every task that changes shipped mod files. Docs-only changes skip the ga
 
 ## 5. Sync originals → mirrors
 
-From the repository root:
+From PowerShell at the component branch checkout or linked worktree root:
 
-```
-powershell -NoProfile -File .\Tools\Sync-ClaretMods.ps1 -Mod <ClaretCore|ClaretHotbuild|ClaretUI|ClaretCinema|ClaretQoL> -Paths '<path1>','<path2>'
+```powershell
+.\Tools\Sync-ClaretMods.ps1 -Mod ClaretUI -Paths @('Main.lua', 'README.md') -WhatIf
 ```
 
-- Only the files listed in step 1. The script copies originals to mirrors, stops on conflicts and verifies SHA-256.
-- Deletions are not synced: remove the mirror file with `git rm` in the same commit and mention it.
+- Review the **whole-file** diff with the original for each approved path; do not copy unrelated live edits. Remove `-WhatIf` only to perform the approved copy. The script reads originals beside the primary checkout and writes mirrors only in the invoking checkout; it stops on conflicts and checks SHA-256.
+- The script validates the component against `-Mod` locally, not against GitHub PRs. For integration pass the approved full list to each invocation, e.g. `-CoveredMods @('ClaretCore', 'ClaretHotbuild')`. This argument is only for integration branches. `shared`, `main`, `dev`, and detached HEAD cannot sync mod mirrors.
+- Deletions are not synced: with explicit approval, remove the mirror file with `git rm` in the same commit and mention it.
 - Never copy a mirror back over an original.
 
-## 6. Review and commit
+## 6. Review, commit, and publish
 
 - `git status` and `git diff` — only task files staged.
-- One descriptive commit for the task; body explains the change and the risk.
-- Push `dev` only: `git push origin dev`. No force-push, no PRs without a request.
+- Use a descriptive commit for each approved task. Review the entire PR comparison against current `main`, not just the new commit.
+- Publish only the explicitly approved commit/ref to the agreed component branch after checking the live PR and refs. Never force-push or push directly to `main`. PR creation, publication, and merge are not implied by approval to prepare changes.
 
 ## 7. Close the task
 

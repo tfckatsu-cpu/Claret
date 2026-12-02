@@ -88,4 +88,5 @@ These instructions govern changes to Claret. When using the repository as a refe
 - Performance measurements are done by the user; method in `Context/performance-hotspots.md`.
 
 ## Git (when connected)
-- Load the `claret-git-workflow` Skill only when syncing mirrors, committing or pushing. No commit, push or PR without the user's confirmation; `dev` branch only.
+- `main` is the only permanent branch and receives changes through PRs. Reuse an open PR for the component instead of opening one per fix. See [the branch and PR policy](Context/release-checklist.md#branch-and-pr-policy).
+- Load `claret-git-workflow` for mirror sync, commits, or pushes and `claret-topic-pr` for PR selection or publication. No commit, push, or PR without the user's confirmation. Never push directly to `main`.
