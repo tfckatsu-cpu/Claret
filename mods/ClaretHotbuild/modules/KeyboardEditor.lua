@@ -93,6 +93,7 @@ local exclusiveGroups={
     build_storage_nearest=1, build_fabs_nearest=1,
     ping_object_marker=2,
     claret_strategic_rings_create=3, claret_strategic_rings_vision=3,
+    claret_selection_lock=4, claret_selection_lock_hover=4,
 }
 
 local function AssignmentKind(ref)
@@ -107,8 +108,8 @@ local kindTokens={building='keyBuilding',action='keyAction',composite='keyCompos
 local function OrganizeChoices(choices, exclusive)
     if exclusive then
         local names={'hotbuild.keyboard.picker.exclusive_build','hotbuild.keyboard.picker.exclusive_ping',
-            'hotbuild.keyboard.picker.exclusive_rings'}
-        local sections={{},{},{}}
+            'hotbuild.keyboard.picker.exclusive_rings','hotbuild.keyboard.group.selection'}
+        local sections={{},{},{},{}}
         for _,choice in ipairs(choices) do
             local id=(choice.ref or choice).id or ''
             local group=exclusiveGroups[id]

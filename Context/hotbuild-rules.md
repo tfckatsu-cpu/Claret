@@ -42,6 +42,8 @@
 
 - Instant self-destruct is available for every non-empty selection context and invokes FAF on the current selection. Composite bindings require every selected context to resolve to the same action.
 
+- Selection lock is enabled in matches, not replays, by user decision. Separate Claret-exclusive actions toggle selected units or the owned unit under the world cursor in the left view; neither has a default key or composite row, and the cursor action requires its own key. Locks are match-local and remove locked units only from mixed selections. Correction is deferred: a locked unit in the transient mixed selection can receive an order before correction; ordinary timing has not been verified. The user-supplied gold padlock texture has a transparent background and is centered below the projected interpolated unit position without intercepting input. This feature-local marker is an approved exception to ClaretUI's overlay ownership; Hotbuild does not depend on ClaretUI. While the verified active Delis Better Selection Control v6 UID is present, the Hotbuild lock is inert and saved assignments are preserved. No Delis code or assets are used. Multiplayer, cursor targeting, marker scale and cleanup require in-game checks.
+
 ## Current data model (verified 0.10.38, 2026-11-18)
 
 - ClaretHotbuildKeyboard pairs are the single source of truth: `chord -> preset / composite / action` plus an optional double action. Dispatch, the keyboard editor and compatibility checks read pairs; FAF key maps are rebuilt from them.

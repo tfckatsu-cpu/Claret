@@ -543,6 +543,14 @@ assert(not failedKey and failedMessage and not preferences.UserKeyMap.C,
 assert(engineKeyMap.A and not engineKeyMap.C,'engine rollback restores previous mapping and removes a partial write')
 preferences.UserKeyMap.B='ClaretHotbuildAbsolute_6374784162736F6C757465'
 service:RefreshKeys()
+do
+    local hover={kind='action',id='claret_selection_lock_hover'}
+    local ok,_,conflict=service.keyboardBindings:Validate(hover,'B',{})
+    assert(not ok and conflict and conflict.kind=='conflict', 'hover lock detects legacy composite conflict')
+    assert(not service.keyboardBindings:Set(hover,'B',{}) and
+        preferences.UserKeyMap.B=='ClaretHotbuildAbsolute_6374784162736F6C757465',
+        'unconfirmed hover assignment preserves legacy composite mapping')
+end
 local targetUnit=makeUnit('COMMAND')
 simulateSelection=targetUnit
 selected={makeUnit('FACTORY')}
@@ -1022,6 +1030,22 @@ do
     commandModule.fighterSelection=nil
     assert(not service:ExecuteKeyboardComposite('select_override') and selected[1]==bomber,
         'a selector with no targets restores the original selection')
+    local restoredThroughLock, markerUpdates, selectedToggles, hoverToggles
+    service.selectionLock={
+        Restore=function(_,units) restoredThroughLock=units; selected=units end,
+        Toggle=function() selectedToggles=(selectedToggles or 0)+1; return true end,
+        ToggleHovered=function() hoverToggles=(hoverToggles or 0)+1; return true end,
+    }
+    service.selectionLockView={Wake=function() markerUpdates=true end}
+    assert(not service:ExecuteKeyboardComposite('select_override') and restoredThroughLock==selected
+        and selected[1]==bomber,'failed-selector restore uses the narrow selection-lock bypass')
+    assert(service:ExecuteKeyboardAction('claret_selection_lock') and markerUpdates and selectedToggles==1 and not hoverToggles,
+        'standalone lock keyboard action toggles the controller and wakes the marker updater')
+    markerUpdates=false
+    assert(service:ExecuteKeyboardAction('claret_selection_lock_hover') and markerUpdates and hoverToggles==1 and selectedToggles==1,
+        'hover lock action toggles the controller and wakes the marker updater')
+    service.selectionLock,service.selectionLockView=nil,nil
+    assert(not service:ExecuteKeyboardAction('claret_selection_lock'),'gated lock action is inert without a controller')
     commandMode={false,false}
     commandModule.fighterSelection=fighter
     assert(service.contextModel:Put({id='fighter_order',name='Fighter move',selectionOverride=true,rows={
@@ -1229,6 +1253,18 @@ assert(service:Commit({id='pair_preset',name='Pair preset',key='',entries={{kind
 assert(service:Commit({id='pair_preset_2',name='Pair preset 2',key='',entries={{kind='blueprint',id='ueb1101'}}}))
 local pairPreset={kind='preset',id='pair_preset'}
 local pairComposite={kind='composite',id='pair_empty'}
+do
+local hoverLock={kind='action',id='claret_selection_lock_hover'}
+assert(#service.keyboardBindings:KeysFor(hoverLock)==0, 'hover lock has no default assignment')
+assert(service.keyboardBindings:Set(hoverLock,'F10',{ctrl=true,alt=true}), 'hover lock can be assigned separately')
+assert(not service.keyboardBindings:Set(pairPreset,'F10',{ctrl=true,alt=true}),
+    'a preset cannot be paired with the hover lock')
+assert(service.keyboardBindings:Set(pairPreset,'F11',{ctrl=true,alt=true}), 'preset can be assigned independently')
+assert(not service.keyboardBindings:Set(hoverLock,'F11',{ctrl=true,alt=true}),
+    'hover lock cannot be paired with an existing preset')
+assert(service.keyboardBindings:Clear(hoverLock,'F10',{ctrl=true,alt=true}))
+assert(service.keyboardBindings:Clear(pairPreset,'F11',{ctrl=true,alt=true}))
+end
 assert(service.keyboardBindings:Set(pairPreset,'Z',{}),'preset slot can be assigned to an unoccupied chord')
 assert(service.keyboardBindings:Set(pairComposite,'Z',{}),'compatible composite fills the other slot without confirmation')
 local chordPair=preferences.ClaretHotbuildKeyboard.assignments.Z
