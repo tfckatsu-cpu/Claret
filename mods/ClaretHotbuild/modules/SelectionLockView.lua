@@ -1,0 +1,179 @@
+local Group = import('/lua/maui/group.lua').Group
+local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
+local Helpers = import('/lua/maui/layouthelpers.lua')
+local World = import('/lua/ui/game/worldview.lua')
+local Theme = import('/mods/ClaretCore/modules/Theme.lua')
+
+local function Padlock(parent)
+    local icon = Bitmap(parent)
+    icon:DisableHitTest()
+    icon.Depth:Set(function() return parent.Depth() + 1 end)
+    icon:SetTexture('/mods/ClaretHotbuild/textures/selection-lock.png', 0)
+    return icon
+end
+
+function Create(owner, gameMain, controller, fail)
+    local root = Group(owner)
+    root:DisableHitTest()
+    root.Left:Set(owner.Left)
+    root.Top:Set(owner.Top)
+    root.Right:Set(owner.Right)
+    root.Bottom:Set(owner.Bottom)
+    root.Depth:Set(function() return owner.Depth() + 80 end)
+
+    local alive = true
+    local hookedView, wrapper, previous
+    local markers = {}
+    local frameView, frameLeft, frameTop, frameWidth, frameHeight
+    local markerWidth, markerHeight, markerOffset
+    local visible = false
+
+    local function Unhook()
+        local view, installed, old = hookedView, wrapper, previous
+        hookedView, wrapper, previous = nil, nil, nil
+        if view and not IsDestroyed(view) and view.HandleEvent == installed then
+            view.HandleEvent = old
+        end
+    end
+
+    local function Hook(view)
+        if hookedView == view then return end
+        Unhook()
+        if not view or IsDestroyed(view) then return end
+        local old = view.HandleEvent
+        if type(old) ~= 'function' then return end
+        local function HandleEvent(self, event)
+            local result = old(self, event)
+            if result then return result end
+            if alive and visible and hookedView == view and wrapper == HandleEvent
+                and World.viewLeft == view and not IsDestroyed(view)
+                and controller:HasLocks() and event and event.Type == 'ButtonDClick' then
+                local ok, handled = pcall(controller.DoubleClick, controller, view, event)
+                if not ok then fail(handled)
+                elseif handled then return true end
+            end
+            return result
+        end
+        hookedView, wrapper, previous = view, HandleEvent, old
+        view.HandleEvent = HandleEvent
+    end
+
+    local function ClearMarkers()
+        for id, marker in pairs(markers) do
+            if not IsDestroyed(marker.icon) then marker.icon:Destroy() end
+            markers[id] = nil
+        end
+    end
+
+    local function Visit(id, unit)
+        local marker = markers[id]
+        if marker then marker.seen = true end
+        if not visible then return end
+        local position = unit:GetInterpolatedPosition()
+        local point = position and frameView:Project(position)
+        local onScreen = point and point.x >= 0 and point.x < frameWidth
+            and point.y >= 0 and point.y < frameHeight
+        if not onScreen then
+            if marker then marker.icon:Hide() end
+            return
+        end
+        if not marker then
+            marker = { icon = Padlock(root), seen = true }
+            markers[id] = marker
+        end
+        local icon = marker.icon
+        if marker.size ~= markerWidth then
+            icon.Width:Set(markerWidth)
+            icon.Height:Set(markerHeight)
+            marker.size = markerWidth
+        end
+        icon.Left:Set(math.max(frameLeft, math.min(frameLeft + frameWidth - markerWidth,
+            math.floor(frameLeft + point.x - markerWidth / 2))))
+        icon.Top:Set(math.max(frameTop, math.min(frameTop + frameHeight - markerHeight,
+            math.floor(frameTop + point.y + markerOffset))))
+        icon:Show()
+    end
+
+    local function Update()
+        if not alive or IsDestroyed(root) then return end
+        local view = World.viewLeft
+        if view and IsDestroyed(view) then view = nil end
+        if not view or gameMain.gameUIHidden or view:IsHidden() then
+            if visible then
+                for _, marker in pairs(markers) do marker.icon:Hide() end
+            end
+            visible = false
+            frameView = nil
+            return
+        end
+        Hook(view)
+        visible = true
+        frameView = view
+        frameLeft, frameTop = view.Left(), view.Top()
+        frameWidth, frameHeight = view.Right() - frameLeft, view.Bottom() - frameTop
+        local pixel = Helpers.GetPixelScaleFactor()
+        markerWidth = math.max(1, math.floor(Theme.Metrics.secondaryText * pixel))
+        markerHeight = markerWidth
+        markerOffset = math.floor(4 * pixel)
+        for _, marker in pairs(markers) do
+            marker.seen = false
+        end
+        controller:Visit(Visit)
+        for id, marker in pairs(markers) do
+            if not marker.seen then
+                if not IsDestroyed(marker.icon) then marker.icon:Destroy() end
+                markers[id] = nil
+            end
+        end
+        if not controller:HasLocks() then
+            visible = false
+            ClearMarkers()
+            root:SetNeedsFrameUpdate(false)
+        end
+    end
+
+    local function GuardedUpdate()
+        local ok, err = pcall(Update)
+        if not ok then fail(err); return false end
+        return true
+    end
+    root.OnFrame = GuardedUpdate
+    local oldDestroy = root.OnDestroy
+    root.OnDestroy = function(self)
+        alive = false
+        local detached, detachError = pcall(Unhook)
+        local cleared, clearError = pcall(ClearMarkers)
+        if oldDestroy then oldDestroy(self) end
+        if not detached then fail(detachError)
+        elseif not cleared then fail(clearError) end
+    end
+    root:SetNeedsFrameUpdate(false)
+
+    local result = {}
+    local function Wake()
+        if not alive or IsDestroyed(root) then return end
+        if controller:HasLocks() then
+            Update()
+            if controller:HasLocks() then root:SetNeedsFrameUpdate(true) end
+        else
+            visible = false
+            ClearMarkers()
+            root:SetNeedsFrameUpdate(false)
+        end
+    end
+    function result:Wake()
+        local ok, err = pcall(Wake)
+        if not ok then fail(err) end
+    end
+    function result:Destroy()
+        if not alive then return end
+        alive = false
+        if not IsDestroyed(root) then
+            root:Destroy()
+        else
+            Unhook()
+            ClearMarkers()
+        end
+    end
+    return result
+end

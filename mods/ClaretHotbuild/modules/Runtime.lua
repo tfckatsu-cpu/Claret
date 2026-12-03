@@ -355,7 +355,10 @@ function Create(isReplay)
         end
         local selected=GetSelectedUnits() or {}
         if table.getn(selected)==0 then
-            if table.getn(original)>0 then SelectUnits(original) end
+            if table.getn(original)>0 then
+                if service.selectionLock then service.selectionLock:Restore(original)
+                else SelectUnits(original) end
+            end
             if not row.fallback and result then result=false; message=T('hotbuild.runtime.s002') end
         elseif result and replacingTargetOrder and ContextActions.SelectionMatches(action,selected) then
             -- Selection changes can end command mode before the new order is ready.
@@ -620,6 +623,20 @@ function Create(isReplay)
 
     function service:ExecuteKeyboardAction(actionId,chord)
         if not self.active or self.isReplay or IsKeyCaptureActive() then return false end
+        if actionId=='claret_selection_lock' or actionId=='claret_selection_lock_hover' then
+            if not self.selectionLock then
+                return false,T(self.selectionLockReason or 'hotbuild.selection_lock.unavailable')
+            end
+            local toggle=actionId=='claret_selection_lock_hover' and self.selectionLock.ToggleHovered
+                or self.selectionLock.Toggle
+            local ok,toggled=pcall(toggle,self.selectionLock)
+            if not ok then
+                if self.selectionLockFail then self.selectionLockFail(toggled) end
+                return false,T('hotbuild.selection_lock.unavailable')
+            end
+            if toggled then self.selectionLockView:Wake() end
+            return toggled,toggled and actionId or T('hotbuild.runtime.s012')
+        end
         local action=ContextActions.Get(actionId)
         if not action then return false,T('hotbuild.runtime.s011') end
         local good,context=pcall(function()
