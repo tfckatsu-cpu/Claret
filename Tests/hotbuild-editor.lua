@@ -47,12 +47,7 @@ local modules = {
         return c
     end},
     ['/lua/ui/uiutil.lua']={bodyFont='Arial', SetupEditStd=function() end, CreateText=control,
-        UIFile=function(path) return path end,
-        CreateVertScrollbarFor=function(panel)
-            assert(panel.GetScrollValues and panel.ScrollSetTop and panel.ScrollLines and panel.ScrollPages)
-            panel:GetScrollValues()
-            return control(panel)
-        end},
+        UIFile=function(path) return path end},
 }
 local equivalenceModule = {}
 assert(loadfile('../mods/ClaretHotbuild/modules/Equivalents.lua','t',setmetatable(equivalenceModule,{__index=_G})))()
@@ -62,6 +57,7 @@ local themeModule=setmetatable({},{__index=_G})
 themeModule.import=function(path) return assert(modules[path],path) end
 assert(loadfile('../mods/ClaretCore/modules/Theme.lua','t',themeModule))()
 modules['/mods/ClaretCore/modules/Theme.lua']=themeModule
+dofile('Tests/hotbuild-editor-controls-helper.lua').Load(modules,control)
 local env=setmetatable({ReUI={ClaretCore={Localization=testLocalization},UI={FloorLayouter=function() return layout end}},import=function(path) return assert(modules[path],path) end},{__index=_G})
 local records={}
 for i=1,45 do records[i]={id='unit'..i,name='Unit '..i,faction='UEF',tech='T1',icon='icon',description='Description'} end
@@ -149,7 +145,7 @@ end
 local function pickerSearchField()
     for i=#edits,1,-1 do
         local field=edits[i]
-        if alive(field) and field.Width()==656 then return field end
+        if alive(field) and field.OnTextChanged and field~=edits[1] then return field end
     end
 end
 local function pickerRow(text)

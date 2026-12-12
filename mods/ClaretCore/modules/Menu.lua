@@ -376,8 +376,8 @@ function Create(keyBinding, scaleOption, publicLocalization)
                 end
                 table.insert(list,item); return item
             end
-            local function Button(owner,label,x,y,w,action,list)
-                local item=Interactive(owner,x,y,w,metrics.buttonHeight,action,list)
+            local function Button(owner,label,x,y,w,action,list,buttonHeight)
+                local item=Interactive(owner,x,y,w,buttonHeight or metrics.buttonHeight,action,list)
                 item.label=Text(item.control,label,0,0); L(item.label):AtCenterIn(item.control)
                 return item
             end
@@ -804,9 +804,9 @@ function Create(keyBinding, scaleOption, publicLocalization)
                 if state.content then state.content:Destroy(); state.content=nil end
                 local selectedEntry=state.selected and registry:Get(state.selected)
                 local section=selectedEntry and selectedEntry.definition
-                SetPanelSize(section and section.id=='core' and metrics.corePanelWidth or width,
-                    section and section.id=='core' and metrics.corePanelHeight or height)
                 local compactCore=section and section.id=='core'
+                local coreHeight=compactCore and metrics.corePanelHeight or nil
+                SetPanelSize(compactCore and metrics.corePanelWidth or width,coreHeight or height,coreHeight)
                 local contentInset=compactCore and 16 or 24
                 state.contentInset=contentInset
                 state.content=Group(state.panel); L(state.content):AtLeftTopIn(state.panel,contentInset,88):Width(state.panelWidth-contentInset*2):Height(state.panelHeight-112)
@@ -822,6 +822,7 @@ function Create(keyBinding, scaleOption, publicLocalization)
                 -- Simple registered settings are virtualized as whole rows. Inline editors
                 -- own their own scrollable content and remain mounted while they are active.
                 local contentHeight=state.panelHeight-112
+                local coreStatus=compactCore and Status(state.content,12,contentHeight-metrics.text,cardWidth-24)
                 local rowCount=table.getn(section.toggles or {})+table.getn(section.selectors or {})
                 local totalHeight=(rowCount>0 and 28 or 0)+rowCount*optionStep
                 if (section.id=='core' and keyBinding) or table.getn(section.actions or {})>0 then totalHeight=totalHeight+20 end
@@ -881,7 +882,7 @@ function Create(keyBinding, scaleOption, publicLocalization)
                     local description=toggle.descriptionKey and T(toggle.descriptionKey) or toggle.description
                     if description and description~='' then Text(item.control,description,16,compactCore and 32 or 36,C.muted) end
                     local paintSwitch=Theme.SettingsSwitch(item.control,L,cardWidth,optionHeight,ratio,compactCore)
-                    status=Status(item.control,compactCore and 12 or 416,compactCore and 38 or 54,compactCore and cardWidth-24 or 240)
+                    status=coreStatus or Status(item.control,416,54,240)
                     update=function()
                         paintSwitch(option:Get())
                     end
@@ -921,7 +922,7 @@ function Create(keyBinding, scaleOption, publicLocalization)
                             update()
                         end,state.contentItems,C.surface)
                         local selectorLabel=Text(item.control,selector.labelKey and T(selector.labelKey) or selector.label or '',16,12)
-                        if selector.segmented then L(selectorLabel):AtLeftTopIn(item.control,16,compactCore and 18 or 24) end
+                        if selector.segmented and not compactCore then L(selectorLabel):AtLeftTopIn(item.control,16,24) end
                         local description=selector.descriptionKey and T(selector.descriptionKey) or selector.description
                         if description and description~='' then
                             Text(item.control,description,16,selector.segmented and 44 or 36,C.muted)
@@ -934,7 +935,8 @@ function Create(keyBinding, scaleOption, publicLocalization)
                                 local buttonHeight=compactCore and 28 or 32
                                 local buttonGap=4
                                 local x=cardWidth-16-(table.getn(values)*buttonWidth+(table.getn(values)-1)*buttonGap)+(index-1)*(buttonWidth+buttonGap)
-                                local button=Interactive(item.control,x,compactCore and 14 or 16,buttonWidth,buttonHeight,function()
+                                 local buttonY=compactCore and (optionHeight-buttonHeight)/2 or 16
+                                 local button=Interactive(item.control,x,buttonY,buttonWidth,buttonHeight,function()
                                     local previous=option:Get()
                                     if previous==choiceId then return end
                                     local saved,saveError=pcall(function()
@@ -956,7 +958,7 @@ function Create(keyBinding, scaleOption, publicLocalization)
                             for index,choice in ipairs(values) do
                                 AddChoiceButton(index,choice)
                             end
-                            status=Status(item.control,16,compactCore and 38 or 54,compactCore and cardWidth-32 or 480)
+                             status=coreStatus or Status(item.control,16,54,480)
                             update=function()
                                 for _,choice in ipairs(choices) do
                                     choice.button.selected=option:Get()==choice.id
@@ -966,7 +968,7 @@ function Create(keyBinding, scaleOption, publicLocalization)
                             end
                         else
                             local valueLabel=Text(item.control,current,compactCore and 320 or 468,compactCore and 20 or 28,C.accentText)
-                            status=Status(item.control,compactCore and 264 or 416,compactCore and 38 or 54,compactCore and cardWidth-280 or 240)
+                             status=coreStatus or Status(item.control,416,54,240)
                             update=function()
                                 if selector.getLabel then valueLabel:SetText(selector.getLabel())
                                 else
@@ -985,35 +987,32 @@ function Create(keyBinding, scaleOption, publicLocalization)
                 end
                 if section.id=='core' and keyBinding then
                     if Visible(y,controlHeight) then
-                    local rowWidth=compactCore and cardWidth or 672
-                    local row=Surface(state.content,0,y-offset,rowWidth,controlHeight,C.surface)
-                    local outline=Theme.Outline(row,L,rowWidth,controlHeight)
-                    Text(row,T('core.menu.open_menu'),compactCore and 12 or 16,compactCore and 18 or 22)
+                     local row=Surface(state.content,0,y-offset,cardWidth,controlHeight,C.surface)
+                     local outline=Theme.Outline(row,L,cardWidth,controlHeight)
+                     Text(row,T('core.menu.open_menu'),12,(controlHeight-metrics.text)/2)
                     local caps
                     local clear
-                    local status=Status(row,compactCore and 12 or 16,compactCore and 38 or 46)
+                     local status=coreStatus
                     local function Keys(value,listening)
                         if caps then caps:Destroy() end
-                        local capsX=compactCore and 140 or 168
-                        local capsWidth=compactCore and 112 or 196
-                        local capsHeight=compactCore and 32 or 40
-                        caps=Group(row); L(caps):AtLeftTopIn(row,capsX,compactCore and 14 or 12):Width(capsWidth):Height(capsHeight)
+                         local capsWidth=104
+                         local capsHeight=28
+                         caps=Group(row); L(caps):AtLeftTopIn(row,132,(controlHeight-capsHeight)/2):Width(capsWidth):Height(capsHeight)
                         caps.Depth:Set(function() return row.Depth()+1 end)
                         caps:EnableHitTest(); caps.HandleEvent=function() return true end
                         Tooltip.AddControlTooltip(caps,{text=listening and T('core.menu.press_combo_cancel') or (value~='' and value or T('core.menu.unassigned'))},0,480)
-                        if listening or value=='' then Text(caps,listening and T('core.menu.press_combo_ellipsis') or T('core.menu.unassigned'),0,compactCore and 5 or 8,C.muted); return end
+                         local capTextY=(capsHeight-metrics.text)/2
+                         if listening or value=='' then Text(caps,listening and T('core.menu.press_combo_ellipsis') or T('core.menu.unassigned'),0,capTextY,C.muted); return end
                         local x,start=0,1
                         while start<=string.len(value) do
                             local a,b,part=string.find(value,'([^%-]+)',start)
                             if not a then break end
-                            local capSpacing=compactCore and 8 or 12
-                            local width=compactCore and math.max(24,string.len(part)*6+8) or math.max(28,string.len(part)*7+12)
-                            local capHeight=compactCore and 28 or 32
-                            local capTextY=compactCore and 5 or 8
+                             local capSpacing=8
+                             local width=math.max(24,string.len(part)*6+8)
                             if x+width>capsWidth then Text(caps,'…',x,capTextY,C.muted); break end
                             if x>0 then Text(caps,'+',x-capSpacing,capTextY,C.muted) end
-                            local cap=Surface(caps,x,0,width,capHeight,C.raised); cap:DisableHitTest()
-                            Theme.Outline(cap,L,width,capHeight,C.muted)
+                             local cap=Surface(caps,x,0,width,capsHeight,C.raised); cap:DisableHitTest()
+                             Theme.Outline(cap,L,width,capsHeight,C.muted)
                             local label=Text(cap,part,0,0); L(label):AtCenterIn(cap)
                             x=x+width+capSpacing; start=b+1
                         end
@@ -1049,13 +1048,15 @@ function Create(keyBinding, scaleOption, publicLocalization)
                             end}
                         state.receiver:AcquireKeyboardFocus(true)
                     end
-                    local buttonY=compactCore and 10 or 16
-                    Button(row,T('core.menu.edit'),compactCore and 268 or 376,buttonY,compactCore and 84 or 104,StartCapture,state.contentItems)
-                    clear=Button(row,T('core.menu.clear_combo'),compactCore and 360 or 488,buttonY,compactCore and 144 or 168,function()
+                     local buttonHeight=metrics.coreControlButtonHeight
+                     local buttonY=(controlHeight-buttonHeight)/2
+                     Button(row,T('core.menu.edit'),244,buttonY,76,StartCapture,state.contentItems,buttonHeight)
+                     clear=Button(row,T('core.menu.clear_combo_short'),328,buttonY,60,function()
                         CancelCapture(true)
                         local success,message=keyBinding:Set('')
                         Refresh(); status(success and T('core.menu.saved_f10') or message,not success,success)
-                    end,state.contentItems)
+                     end,state.contentItems,buttonHeight)
+                     Tooltip.AddControlTooltip(clear.control,{text=T('core.menu.clear_combo')},0,480)
                     Refresh()
                     end
                     y=y+controlStep
@@ -1108,7 +1109,13 @@ function Create(keyBinding, scaleOption, publicLocalization)
                                 if not success then ctx.ReportFailure('Inline editor refresh after show failed',refreshError) end
                             end
                         else
-                            state.inlineHost:Hide(); state.inlineVisible=false
+                            local host, inlineEditor=state.inlineHost,state.inlineVisible and state.inlineEditor
+                            state.inlineVisible=false
+                            if inlineEditor and inlineEditor.BeforeParentHide then
+                                local success,hideError=pcall(inlineEditor.BeforeParentHide,inlineEditor)
+                                if not success then ctx.ReportFailure('Inline editor cleanup before hide failed',hideError) end
+                            end
+                            if state.inlineHost==host and not state.inlineVisible then host:Hide() end
                         end
                     end
                 end

@@ -55,11 +55,13 @@ Colors = {
 }
 -- Logical units, before the shared FloorLayouter scale.
 Metrics = { launcherWidth=248, launcherHeight=400, panelWidth=1128, panelHeight=1110,
-    corePanelWidth=552, corePanelHeight=408, coreCardWidth=520, coreRowHeight=56,
-    coreRowStep=64, coreControlHeight=56,
+    corePanelWidth=432, corePanelHeight=368, coreCardWidth=400, coreRowHeight=40,
+    coreRowStep=48, coreControlHeight=44, coreControlButtonHeight=32,
     panelGap=16, padding=24, text=16, secondaryText=14, buttonText=15, launcherText=18,
     title=22, heading=18, label=13, caption=12, glyph=20, panelRadius=8,
-    rowHeight=40, buttonHeight=36, fieldHeight=36 }
+    rowHeight=40, buttonHeight=36, fieldHeight=36,
+    helpBadgeSize=24, helpPadding=12, helpLineGap=4,
+    markerLayoutBoard=320, markerLayoutHandle=28 }
 -- Flat faction marks, rasterized from the SVG masters in textures/factions.
 FactionIcons = {
     UEF = '/mods/ClaretCore/textures/factions/uef-32.dds',
@@ -279,13 +281,21 @@ function SettingsSwitch(row, layout, rowWidth, rowHeight, textScale, compact)
     state.Depth:Set(function() return row.Depth() + 2 end)
     layout(state):AtLeftTopIn(row, x - 32, math.floor((rowHeight - Metrics.text) / 2))
 
-    return function(on)
+    return function(on, disabled)
         state:SetText(on and '●' or '○')
-        state:SetColor(on and Colors.accentText or Colors.muted)
-        switch:SetSolidColor(on and Colors.accent or Colors.surface)
-        paintOutline(on and Colors.selectedBorder or Colors.muted)
+        state:SetColor(disabled and Colors.disabledText or on and Colors.accentText or Colors.muted)
+        switch:SetSolidColor(not disabled and on and Colors.accent or Colors.surface)
+        paintOutline(disabled and Colors.disabled or on and Colors.selectedBorder or Colors.muted)
         layout(thumb):AtLeftTopIn(switch, on and width - thumbWidth - 4 or 4, 4)
-        thumb:SetSolidColor(on and Colors.text or Colors.muted)
+        thumb:SetSolidColor(disabled and Colors.disabled or on and Colors.text or Colors.muted)
     end
+end
+
+function HelpBadge(row, layout, textScale, spec)
+    return import('/mods/ClaretCore/modules/HelpBadge.lua').Create(row, layout, textScale, spec)
+end
+
+function InfoBadge(row, layout, textScale, spec)
+    return import('/mods/ClaretCore/modules/HelpBadge.lua').Create(row, layout, textScale, spec, true)
 end
 

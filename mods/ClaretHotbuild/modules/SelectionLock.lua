@@ -18,9 +18,41 @@ function DelisActive(mods)
     return false
 end
 
+local function CopyRoster(list)
+    if type(list) ~= 'table' then return nil end
+    local copy, members, count = {}, {}, 0
+    for i, unit in ipairs(list) do
+        if members[unit] then return nil end
+        copy[i], members[unit], count = unit, true, i
+    end
+    for key in pairs(list) do
+        if copy[key] == nil then return nil end
+    end
+    return copy, members, count
+end
+
+local function BuilderSubset(source, result, old, added)
+    if source == result then return nil end
+    local copy, _, count = CopyRoster(result)
+    if not count or count == 0 or count >= table.getn(source) then return nil end
+    local i = 1
+    for _, unit in ipairs(source) do
+        if rawequal(unit, copy[i]) then i = i + 1
+        elseif old[unit] or not added[unit] then return nil end
+    end
+    if i == count + 1 then return copy end
+end
+
 function Create(config)
+    local filterMixed = config.FilterMixed
+    assert(type(filterMixed) == 'function', 'selection lock filter required')
     local locks = {}
     local alive, generation, restoring = true, 0, 0
+    local builderEpoch, correcting = 0, false
+    local builder = config.Builder
+    if type(builder) ~= 'table' or type(builder.Capture) ~= 'function'
+        or type(builder.IsCurrent) ~= 'function' or type(builder.Apply) ~= 'function'
+        or type(config.CanBuildSelection) ~= 'function' then builder = nil end
     local current
     local service = {}
 
@@ -79,14 +111,7 @@ function Create(config)
     end
 
     local function Mixed(selection)
-        local unlocked, hasLocked = {}, false
-        local army = GetFocusArmy()
-        -- A group consisting solely of locked units is an intentional selection.
-        for _, unit in ipairs(selection) do
-            if Locked(unit, army) then hasLocked = true
-            else table.insert(unlocked, unit) end
-        end
-        if hasLocked and table.getn(unlocked) > 0 then return unlocked end
+        return filterMixed(selection, Locked, GetFocusArmy())
     end
 
     local function Schedule(work)
@@ -96,40 +121,81 @@ function Create(config)
         end)
     end
 
+    local function CaptureBuilder(frame, old, added)
+        if type(added) ~= 'table' or table.getn(added) == 0 or not config.CanBuildSelection() then return end
+        local context = builder.Capture()
+        if type(context) ~= 'table' then return end
+        local before, prior = CopyRoster(old)
+        local delta, additions, count = CopyRoster(added)
+        if not before or not count or count == 0 or (count < 2 and not rawget(context, 'skipAssisting')) then return end
+        frame.builder = {
+            context = context, before = before, delta = delta,
+            prior = prior, additions = additions, army = GetFocusArmy(),
+        }
+    end
+
+    local function ApplyBuilder(frame, source, apply)
+        local data = frame.builder
+        if not config.CanBuildSelection() or not builder.IsCurrent(data.context)
+            or GetFocusArmy() ~= data.army then return nil end
+        local input = CopyRoster(source)
+        if not input then return nil end
+        return BuilderSubset(source, apply(input, data.before, data.delta, data.context),
+            data.prior, data.additions)
+    end
+
     local function Finish(frame)
         if not alive or frame.generation ~= generation then return end
         local candidate = frame.candidate or empty
-        if not service:HasLocks() then
-            config.Notify(candidate)
-            return
-        end
+        local hasLocks = not frame.bypassLock and service:HasLocks()
         local count = table.getn(candidate)
         if frame.stockChanged or (count > 0 and not frame.stockChecked) then
             -- The stock path owns the correction (or the contract is unknown).
             -- Its subsequent unignored callback is authoritative.
+            if not hasLocks then config.Notify(candidate) end
             return
         end
-        if frame.restoring or count < 2 or not Mixed(candidate) then
-            config.Notify(candidate)
-            return
-        end
+        local lockPending = hasLocks and not frame.restoring and count >= 2 and not not Mixed(candidate)
+        local builderPending = frame.builder and frame.builderEpoch == builderEpoch and frame.stockChecked and count >= 2
+        -- Builder-only work must not hide a selection change from quick repeat.
+        if not lockPending then config.Notify(candidate) end
+        if not lockPending and not builderPending then return end
         local snapshot = {}
         for i, unit in ipairs(candidate) do snapshot[i] = unit end
         Schedule(function()
             if not alive or frame.generation ~= generation or restoring > 0 or config.IsIgnored() then return end
+            if not lockPending and frame.builderEpoch ~= builderEpoch then return end
             local live = GetSelectedUnits()
             if not live then return end -- Unknown at this point, not a confirmed empty selection.
             if not SameSelection(snapshot, live) then
                 config.Notify(live)
                 return
             end
-            local filtered = service:HasLocks() and Mixed(live)
-            if not filtered then config.Notify(live); return end
+            local mixed = not frame.bypassLock and service:HasLocks() and Mixed(live)
+            -- A new lock must not turn a builder-only event into a second correction.
+            if not lockPending and mixed then return end
+            local filtered = lockPending and mixed
+            if builderPending and frame.builderEpoch == builderEpoch then
+                -- An optional policy or UI guard failure must not disable the lock.
+                local ok, built = pcall(ApplyBuilder, frame, filtered or live, builder.Apply)
+                if ok and built then filtered = built end
+            end
+            if not filtered then
+                if lockPending then config.Notify(live) end
+                return
+            end
             local army = GetFocusArmy()
             for _, unit in ipairs(live) do
-                if not Valid(unit, army) then config.Notify(live); return end
+                if not Valid(unit, army) then
+                    if lockPending then config.Notify(live) end
+                    return
+                end
             end
-            SelectUnits(filtered)
+            local previous = correcting
+            correcting = frame
+            local ok, err = pcall(SelectUnits, filtered)
+            correcting = previous
+            if not ok then error(err, 0) end
             if not alive or frame.generation ~= generation or config.IsIgnored() then return end
             -- A synchronous callback already notified; a late callback can do
             -- the same. Only accept a fallback read of the exact corrected set.
@@ -148,16 +214,36 @@ function Create(config)
         if frame and frame.candidate == selection then
             frame.stockChecked = frame.stockChecked or changed == false
             frame.stockChanged = frame.stockChanged or changed == true
+            -- FAF can remove low-priority units before its delayed SelectUnits.
+            -- Its follow-up event no longer carries the original additions.
+            local applyAssist = frame.builder and rawget(builder, 'ApplyAssist')
+            if changed == true and type(filtered) == 'table' and type(applyAssist) == 'function' then
+                local ok, result = pcall(ApplyBuilder, frame, filtered, applyAssist)
+                if ok and result then filtered = result end
+            end
         end
         return filtered, changed
     end
 
     function service:ObserveSelection(original, ignored, old, candidate, added, removed)
         if not alive then return original(old, candidate, added, removed) end
+        builderEpoch = builderEpoch + 1
         local previous, frame = current, nil
         if not ignored then
             generation = generation + 1
-            frame = { generation = generation, candidate = candidate, restoring = restoring > 0 }
+            -- The selection event owns the modifier snapshot, not the deferred job.
+            -- Also preserve it through synchronous reentry from our own correction.
+            local bypassLock
+            if correcting then
+                bypassLock = correcting.bypassLock
+            elseif service:HasLocks() and config.IsShiftHeld then
+                bypassLock = config.IsShiftHeld()
+            end
+            frame = { generation = generation, candidate = candidate, restoring = restoring > 0,
+                builderEpoch = builderEpoch, bypassLock = bypassLock }
+            if builder and not frame.restoring and not correcting then
+                pcall(CaptureBuilder, frame, old, added)
+            end
         end
         current = frame
         local ok, result = pcall(original, old, candidate, added, removed)

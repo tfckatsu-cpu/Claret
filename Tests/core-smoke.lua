@@ -147,6 +147,7 @@ game.import = function(path)
     end
     if path == '/lua/ui/game/commandmode.lua' then return { GetCommandMode = function() return { false } end } end
     if path == '/lua/maui/layouthelpers.lua' then return {GetPixelScaleFactor = function() return 1.25 end} end
+    if path == '/lua/user/prefs.lua' then return {GetFromCurrentProfile = function() return {} end} end
     if path == '/lua/enhancementcommon.lua' then return {GetEnhancements = function(id)
         if id == 'acu' then return {Shield = 'ShieldUpgrade'} end
     end} end
@@ -439,7 +440,7 @@ for _, percent in ipairs({50, 200, 150}) do
     assert(panel.Left() == 125 and panel.Top() == 145 and samples == readCount)
 end
 core.Localization.SetLanguage('ru')
-assert(core.Localization.Text('claretui.selection.title') == 'Информация выделения')
+assert(core.Localization.Text('claretui.selection.title') == 'Данные выделения')
 assert(hudText(panel, 'Юниты') and hudText(panel, 'Масса/с') and hudText(panel, 'Энергия/с')
     and hudText(panel, 'БП') and samples == readCount)
 assert(hudText(panel, 'Уничтожено') and hudText(panel, 'Собрано') and hudText(panel, 'ХП'))

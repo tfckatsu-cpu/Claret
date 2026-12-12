@@ -1,6 +1,9 @@
-table.getn = table.getn or function(t) return #t end
+local table = setmetatable({ getn = function(t) return #t end }, { __index = table })
 local warnings = {}
-local env = setmetatable({WARN = function(message) table.insert(warnings, message) end}, {__index = _G})
+local env = setmetatable({
+    table = dofile('Tests/lua50-sizes-helper.lua')(),
+    WARN = function(message) table.insert(warnings, message) end,
+}, {__index = _G})
 assert(loadfile('../mods/ClaretCinema/modules/Director.lua', 't', env))()
 
 local function Pose(x, y, z)
@@ -146,6 +149,83 @@ assert(director.SetVisual(env.Visual[1], 65) and commands[1] == 'cam_NearFOV 65'
 assert(not director.SetVisual(env.Visual[1], 200) and not commands[2], 'reject out-of-range slider values')
 assert(director.ResetVisual() and commands[2] == 'cam_NearFOV 80' and not commands[3],
     'reset only the visual settings Cinema adjusted')
+camera.pose = Pose(0, 0, 0)
+assert(director.Capture('move', 'target'), 'capture a fresh B pose for the multi-leg route')
+for index = 1, env.MaxWaypoints do
+    camera.pose = Pose(index * 10, 0, 0)
+    assert(director.CaptureWaypoint(), 'append a waypoint in capture order')
+end
+assert(not director.CaptureWaypoint() and director.WaypointCount() == 6, 'bound the route to C through H')
+assert(director.RemoveWaypoint(2) and director.GetWaypoint(2).Focus.x == 30,
+    'removing a middle waypoint closes the gap without reordering the survivors')
+assert(director.JumpWaypoint(2) and camera.pose.Focus.x == 30, 'visit a selected waypoint')
+camera.pose = Pose(20, 0, 0)
+assert(director.CaptureWaypoint(2) and director.GetWaypoint(2).Focus.x == 20,
+    'replace an existing pose without adding a route step')
+assert(director.WaypointCount() == 5 and director.GetWaypoint(3).Focus.x == 40,
+    'replacement keeps the waypoint count and the next pose intact')
+camera.pose = Pose(-17, 0, 0)
+now = 20
+assert(director.Set('move', env.Motion.move[1], 2) and director.SetCurvePreset('linear')
+    and director.Play('move', true), 'start a linear multi-leg preview from the current view')
+now = 22
+assert(frame() and camera.pose.Focus.x == 0, 'request the exact B pose at its boundary')
+assert(director.RemoveWaypoint(1) and director.Set('move', env.Motion.move[1], 9) and director.SetCurvePreset('easeIn'),
+    'edit the next route while the preview is running')
+now = 27
+assert(frame() and math.abs(camera.pose.Focus.x - 30) < 0.00001,
+    'a late frame advances across several legs using the original route, timing and easing')
+now = 100
+assert(frame() and camera.pose.Focus.x == 60 and director.IsActive(), 'snap the original final point before returning')
+assert(not frame() and camera.pose.Focus.x == -17, 'return to the pre-preview pose on the following frame')
+assert(director.Play('move', true), 'start a replacement preview with the edited route')
+now = 200
+assert(frame() and camera.pose.Focus.x == 60 and director.Stop(), 'allow Stop between the final point and preview return')
+assert(not frame() and camera.pose.Focus.x == 60, 'a stopped route never restores the earlier view')
+
+while director.WaypointCount() > 0 do
+    assert(director.RemoveWaypoint(1), 'clear the previous route')
+end
+assert(director.WaypointCount() == 0 and not director.GetWaypoint(1),
+    'removing the last extra waypoint leaves only the target')
+local start = Pose(0, 0, 0)
+local corner = Pose(20, 0, 0)
+local finish = Pose(20, 0, 20)
+start.Heading, corner.Heading, finish.Heading = 3, -3.1, -2.9
+start.Zoom, corner.Zoom, finish.Zoom = 20, 40, 50
+camera.pose = corner
+assert(director.Capture('move', 'target'), 'capture the corner of the continuous route')
+camera.pose = finish
+assert(director.CaptureWaypoint(), 'capture the end of the continuous route')
+assert(director.WaypointCount() == 1 and director.GetWaypoint(1).Focus.z == 20,
+    'the first waypoint added after clearing the route becomes its new final leg')
+camera.pose, now = start, 210
+assert(director.Set('move', env.Motion.move[1], 2) and director.SetCurvePreset('smooth')
+    and director.Play('move', false), 'start a continuous right-angle flight')
+local function Sample(time)
+    now = time
+    assert(frame(), 'the sampled route is still active')
+    return camera.pose
+end
+local nearStart = Sample(210.001)
+assert(math.abs(nearStart.Focus.x) < 0.0001, 'smooth easing starts the whole route at rest')
+local before, at, after = Sample(211.999), Sample(212), Sample(212.001)
+assert(at.Focus.x == 20 and at.Focus.z == 0 and at.Heading == corner.Heading and at.Zoom == 40,
+    'the curve passes through the saved position and camera settings')
+local dx, dz = at.Focus.x - before.Focus.x, at.Focus.z - before.Focus.z
+assert(dx > 0.005 and dz > 0.005 and math.abs(after.Focus.x - at.Focus.x - dx) < 0.0001
+    and math.abs(after.Focus.z - at.Focus.z - dz) < 0.0001,
+    'the corner has the same nonzero velocity on both sides')
+local headingStep = at.Heading - before.Heading + 2 * math.pi
+assert(headingStep > 0 and math.abs(after.Heading - at.Heading - headingStep) < 0.00001
+    and math.abs(after.Zoom - at.Zoom - (at.Zoom - before.Zoom)) < 0.0001,
+    'rotation takes the short arc across the wrap and zoom is smooth at the join')
+local nearFinish = Sample(213.999)
+assert(math.abs(nearFinish.Focus.z - 20) < 0.0001, 'smooth easing brings the whole route to rest')
+now = 214
+assert(not frame() and camera.pose.Focus.x == 20 and camera.pose.Focus.z == 20,
+    'the flight ends at the exact final pose after four seconds')
+
 assert(director.Play('move', false), 'start a flight before teardown')
 oldFrame = frame
 director.Destroy()

@@ -8,6 +8,7 @@ Choices = {
     {id = 'boxes', label = 'cinema.boxes'},
     {id = 'move_origin', label = 'cinema.bind_move_origin', group = 'move'},
     {id = 'move_target', label = 'cinema.bind_move_target', group = 'move'},
+    {id = 'move_append', label = 'cinema.bind_move_append', group = 'move'},
     {id = 'move_jump_origin', label = 'cinema.bind_move_jump_origin', group = 'move'},
     {id = 'move_jump_target', label = 'cinema.bind_move_jump_target', group = 'move'},
     {id = 'move_play', label = 'cinema.bind_move_play', group = 'move'},

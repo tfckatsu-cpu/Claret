@@ -66,6 +66,7 @@ local environment = setmetatable({
     SavePreferences = function() if failSave then error('disk save failure') end; saveCount = saveCount + 1 end,
     WARN = function(text) warnings[#warnings + 1] = text end,
 }, { __index = _G })
+local scrollbar = dofile('Tests/hotbuild-editor-controls-helper.lua').MauiScrollbar(control)
 local mapper = {
     NormalizeKeyBinding = normalize,
     GetCurrentKeyMap = function() local result={} for k,v in pairs(userKeyMap) do result[k]=v end for k,v in pairs(userDebugKeyMap) do result[k]=v end return result end,
@@ -104,6 +105,7 @@ environment.import = function(path)
     if path == '/lua/maui/group.lua' then return { Group = control } end
     if path == '/lua/maui/bitmap.lua' then return { Bitmap = control } end
     if path == '/lua/maui/edit.lua' then return { Edit = function(parent) return control(parent, '') end } end
+    if path == '/lua/maui/scrollbar.lua' then return scrollbar end
     if path == '/lua/maui/layouthelpers.lua' then return { GetPixelScaleFactor = function() return 1 end } end
     if path == '/lua/ui/game/tooltip.lua' then return {
         AddAutoUpdatedControlTooltip = function() end, DestroyMouseoverDisplay = function() end,
@@ -129,7 +131,6 @@ environment.import = function(path)
         end,
         CreateText = function(parent, text) return control(parent, text) end,
         UIFile = function(path) return path end,
-        CreateVertScrollbarFor = function(parent) return control(parent) end,
     } end
     if modules[path] then return modules[path] end
     local module = setmetatable({}, { __index = environment })

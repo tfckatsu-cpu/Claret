@@ -57,16 +57,10 @@ local modules = {
     end},
     ['/lua/ui/uiutil.lua']={bodyFont='Arial', SetupEditStd=function(field)
         assert(field.Width()>0 and field.Height()>0,'editor field geometry must be assigned before SetupEditStd')
-        assert(field.Height()==36 and (field.Width()==656 or field.Width()==300),
+        assert(field.Height()==26 and (field.Width()==644 or field.Width()==330),
             'editor field uses its requested geometry before SetupEditStd: '..field.Width()..'x'..field.Height())
         configuredEditSizes[#configuredEditSizes+1]={width=field.Width(),height=field.Height()}
-    end, CreateText=control,
-        UIFile=function(path) return path end,
-        CreateVertScrollbarFor=function(panel)
-            assert(panel.GetScrollValues and panel.ScrollSetTop and panel.ScrollLines and panel.ScrollPages)
-            panel:GetScrollValues()
-            return control(panel)
-        end},
+    end, CreateText=control, UIFile=function(path) return path end},
 }
 local equivalenceModule = {}
 assert(loadfile('../mods/ClaretHotbuild/modules/Equivalents.lua','t',setmetatable(equivalenceModule,{__index=_G})))()
@@ -76,6 +70,7 @@ local themeModule=setmetatable({},{__index=_G})
 themeModule.import=function(path) return assert(modules[path],path) end
 assert(loadfile('../mods/ClaretCore/modules/Theme.lua','t',themeModule))()
 modules['/mods/ClaretCore/modules/Theme.lua']=themeModule
+dofile('Tests/hotbuild-editor-controls-helper.lua').Load(modules,control)
 local env=setmetatable({ReUI={ClaretCore={Localization=testLocalization},UI={FloorLayouter=function() return layout end}},import=function(path) return assert(modules[path],path) end},{__index=_G})
 local diagnostics={}
 local probeEnabled=false
@@ -133,7 +128,7 @@ local frame=env.Create(control(),service,nil,{bindingId='b1'})
 local hint=false
 for _,c in ipairs(objects) do if c.text=='используется на клавишах: F2, Ctrl-K' then hint=true end end
 assert(hint,'preset shows assigned keys as a read-only hint')
-assert(#configuredEditSizes==1 and configuredEditSizes[1].width==300,
+assert(#configuredEditSizes==1 and configuredEditSizes[1].width==330,
     'editor name field is configured only after its layout is assigned')
 local viewport,visibleBuildRows
 for _,c in ipairs(objects) do
@@ -177,19 +172,19 @@ local function click(label,right)
  end
  error('missing: '..label)
 end
--- The picker is rebuilt on every cell click: its 656-wide search field is the
+-- The picker is rebuilt on every cell click: its search field is the
 -- newest live Edit, while edits[1] is the persistent binding name field.
 local function pickerSearch()
  for i=#edits,1,-1 do
   local field=edits[i]; local node=field; local alive=true
   while node do if node.destroyed then alive=false; break end; node=node.parent end
-  if alive and field.Width()==656 then return field end
+  if alive and field.OnTextChanged and field~=edits[1] then return field end
  end
  error('missing picker search field')
 end
 click('+')
 local _sizes=''; for i,s in ipairs(configuredEditSizes) do _sizes=_sizes..i..':'..s.width..'x'..s.height..' ' end
-assert(#configuredEditSizes==2 and configuredEditSizes[2].width==656,
+assert(#configuredEditSizes==2 and configuredEditSizes[2].width==644,
     'catalog search field is configured only after its layout is assigned: '..#configuredEditSizes..' ['.._sizes..']')
 assert(#edits==2,'picker adds exactly one search field per open: '..#edits)
 pickerSearch():SetText('Template saved')

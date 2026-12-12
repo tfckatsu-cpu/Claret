@@ -4,6 +4,7 @@ ReUI.Options.Mods['ClaretCore'] = {
     welcomeDismissed = ReUI.Options.OptionValue(false),
     minimapAutoHide = ReUI.Options.OptionValue(false),
     minimapBorderless = ReUI.Options.OptionValue(false),
+    markerLayout = ReUI.Options.OptionValue({}),
     language = ReUI.Options.OptionValue('auto'), -- Migrated once to EN/RU during startup.
 }
 

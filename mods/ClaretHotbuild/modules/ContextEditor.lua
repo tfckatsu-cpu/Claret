@@ -5,8 +5,7 @@ local function T(key, first, second, third)
     return key
 end
 local function SearchText(key)
-    local reui=rawget(_G,'ReUI')
-    local core=reui and rawget(reui,'ClaretCore')
+    local core=ReUI and ReUI.ClaretCore
     local localization=core and core.Localization
     if localization and type(localization.SearchText)=='function' then return localization.SearchText(key) end
     return T(key)
@@ -31,11 +30,10 @@ local function Short(value, limit)
 end
 
 local function Fold(value)
-    value = string.lower(tostring(value or ''))
-    local upper = {'Ё','А','Б','В','Г','Д','Е','Ж','З','И','Й','К','Л','М','Н','О','П','Р','С','Т','У','Ф','Х','Ц','Ч','Ш','Щ','Ъ','Ы','Ь','Э','Ю','Я'}
-    local lower = {'ё','а','б','в','г','д','е','ж','з','и','й','к','л','м','н','о','п','р','с','т','у','ф','х','ц','ч','ш','щ','ъ','ы','ь','э','ю','я'}
-    for i=1,table.getn(upper) do value=string.gsub(value,upper[i],lower[i]) end
-    return value
+    local core=ReUI and ReUI.ClaretCore
+    local localization=core and core.Localization
+    if localization and type(localization.Fold)=='function' then return localization.Fold(value) end
+    return string.lower(tostring(value or ''))
 end
 
 function Create(parent, service, embedded, memory)
@@ -44,7 +42,6 @@ function Create(parent, service, embedded, memory)
     local C = Theme.Colors
     local Group = import('/lua/maui/group.lua').Group
     local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
-    local Edit = import('/lua/maui/edit.lua').Edit
     local UI = import('/lua/ui/uiutil.lua')
     local Helpers = import('/lua/maui/layouthelpers.lua')
     local Tooltip = import('/lua/ui/game/tooltip.lua')
@@ -55,15 +52,16 @@ function Create(parent, service, embedded, memory)
     local ratio = scale / pixel
     local L = ReUI.UI.FloorLayouter(scale)
     local frame = Group(parent)
-    local CloseConflictDialog
+    local Cleanup
     local oldDestroy = frame.OnDestroy
     frame.OnDestroy = function(self)
-        if CloseConflictDialog then CloseConflictDialog() end
+        if Cleanup then Cleanup() end
         Tooltip.DestroyMouseoverDisplay()
         oldDestroy(self)
     end
 
     local ok, err = pcall(function()
+        local Controls = import('/mods/ClaretHotbuild/modules/EditorControls.lua')
         L(frame):Width(1080):Height(920):AtCenterIn(parent)
         if embedded then
             L(frame):AtLeftTopIn(parent, 0, 0)
@@ -78,9 +76,9 @@ function Create(parent, service, embedded, memory)
             panelLayout:Width(w):Height(h)
             return p
         end
-        local function Text(owner, value, x, y, size, color)
+        local function Text(owner, value, x, y, size, color, font)
             if type(value)=='string' and string.sub(value,1,9)=='hotbuild.' then value=T(value) end
-            local t = UI.CreateText(owner, value or '', (size or 14) * ratio, Theme.Fonts.body)
+            local t = UI.CreateText(owner, value or '', (size or 14) * ratio, font or Theme.Fonts.body)
             t.Depth:Set(function() return owner.Depth()+2 end)
             t:SetColor(color or C.text); t:DisableHitTest(); L(t):AtLeftTopIn(owner, x, y)
             return t
@@ -88,25 +86,31 @@ function Create(parent, service, embedded, memory)
         local function Fit(text, value, width)
             value=tostring(value or '')
             if not text.GetStringAdvance then text:SetText(Short(value,math.floor(width/7))); return end
+            local pixelWidth=math.floor(width*scale)
+            if text:GetStringAdvance(value)<=pixelWidth then text:SetText(value); return end
             local shown=value
-            while text:GetStringAdvance(shown..'…')>width*ratio and string.len(shown)>0 do
+            while text:GetStringAdvance(shown..'…')>pixelWidth and string.len(shown)>0 do
                 local finish=string.len(shown)
                 while finish>1 and string.byte(shown,finish)>=128 and string.byte(shown,finish)<192 do finish=finish-1 end
                 shown=string.sub(shown,1,finish-1)
             end
-            if text:GetStringAdvance(value)<=width*ratio then shown=value else shown=shown..'…' end
-            text:SetText(shown)
+            text:SetText(shown..'…')
         end
         local function Button(owner, label, x, y, w, callback, primary)
             local normal = primary and C.accent or C.raised
             local selected = false
             local hovered = false
+            local enabled = true
             local h = Theme.Metrics.buttonHeight
             local b = Panel(owner, x, y, w, h, normal)
             local outline = Theme.Outline(b, L, w, h)
             local title = Text(b, label, 4, 0, Theme.Metrics.buttonText); L(title):AtCenterIn(b)
             local function Paint()
-                if hovered then
+                title:SetColor(enabled and C.text or C.disabledText)
+                if not enabled then
+                    b:SetSolidColor(C.surface)
+                    outline(C.border)
+                elseif hovered and not selected then
                     b:SetSolidColor(b.pressed and (primary and C.accentPressed or C.pressed) or (primary and C.accentHover or C.hover))
                     outline(C.selectedBorder)
                 else
@@ -119,70 +123,61 @@ function Create(parent, service, embedded, memory)
                 elseif e.Type == 'MouseExit' then hovered = false; self.pressed = false; Paint()
                 elseif e.Type == 'ButtonRelease' then self.pressed = false; Paint()
                 elseif e.Type == 'ButtonPress' and not (e.Modifiers and e.Modifiers.Right) then
-                    self.pressed = true; Paint(); callback(); return true
+                    if enabled and not selected then self.pressed = true; Paint(); callback() end
+                    return true
                 end
                 return true
             end
-            function b:SetLabel(value) title:SetText(value) end
+            function b:SetLabel(value)
+                label=value
+                Fit(title,(selected and '● ' or '')..label,w-16)
+            end
             function b:SetSelected(value)
                 selected=value
-                self:SetSolidColor(selected and C.selected or normal)
-                outline(selected and C.selectedBorder or C.border)
-                title:SetText((selected and '● ' or '')..label)
+                self:SetLabel(label)
+                Paint()
+            end
+            function b:SetEnabled(value)
+                enabled=value
+                if not enabled then self.pressed=false end
+                Paint()
             end
             return b
-        end
-        local function Field(owner, x, y, w, max)
-            local field = Edit(owner)
-            field.Depth:Set(function() return owner.Depth()+2 end)
-            L(field):AtLeftTopIn(owner, x, y):Width(w):Height(Theme.Metrics.fieldHeight)
-            UI.SetupEditStd(field, C.text, nil, C.text, C.selected, Theme.Fonts.body, Theme.Metrics.text * ratio, max)
-            field.OnEnterPressed = function() return true end
-            return field
-        end
-        local function SearchField(owner, x, y, w, max)
-            local plate = Panel(owner, x, y, w, Theme.Metrics.fieldHeight, C.surface)
-            plate:DisableHitTest()
-            local field = Edit(owner)
-            field.Depth:Set(function() return owner.Depth()+2 end)
-            L(field):AtLeftTopIn(owner, x + 28, y):Width(w - 28):Height(Theme.Metrics.fieldHeight)
-            UI.SetupEditStd(field, C.text, nil, C.text, C.surface, Theme.Fonts.body, Theme.Metrics.text * ratio, max)
-            field.OnEnterPressed = function() return true end
-            local mark = Bitmap(owner)
-            mark:SetTexture('/mods/ClaretHotbuild/textures/search-icon.dds')
-            mark.Depth:Set(function() return owner.Depth()+3 end)
-            mark:DisableHitTest()
-            L(mark):AtLeftTopIn(owner, x + 8, y + 10):Width(16):Height(16)
-            return field
         end
         local bg = Panel(frame, 0, 0, 1080, 920, C.canvas)
         bg.Depth:Set(frame.Depth); bg.HandleEvent = function() return true end
         Panel(frame, 24, 20, 4, 24, C.accent):DisableHitTest()
-        Text(frame, 'hotbuild.page.contexts.title', 40, 16, Theme.Metrics.title)
-        Text(frame, 'hotbuild.context_editor.s002', 24, 54, Theme.Metrics.secondaryText, C.muted)
+        Text(frame, 'hotbuild.page.contexts.title', 40, 16, Theme.Metrics.title, C.text, Theme.Fonts.heading)
+        Text(frame, 'hotbuild.context_editor.s002', 24, 50, Theme.Metrics.secondaryText, C.muted)
+        Panel(frame, 24, 232, 1032, 1, C.border):DisableHitTest()
+        Panel(frame, 24, 872, 1032, 1, C.border):DisableHitTest()
 
         memory = type(memory)=='table' and memory or {}
         local draft, dirty, loading = nil, false, false
         local saveButton
-        local selectedContext, leaveIntent, leaveDialog, leaveOverlay, leaveContinuation, leaveEscape, deleteIntent
+        local selectedContext, leaveDialog, leaveOverlay, leaveContinuation, leaveEscape
         local conflictDialog, conflictOverlay, conflictEscape
         local catalogTop, savedTop = 1, 1
-        local RefreshRows, RefreshCatalog, RefreshSaved
+        local RefreshRows, RefreshCatalog, RefreshSaved, ClearSearch
         local name
-        local nameWarning
         local Load, SaveDraft
         local draftStatus
-        local status = Text(frame, '', 24, 900, 13, C.muted)
+        local statusArea = Panel(frame, 24, 880, 1032, 36, C.canvas)
+        local status = Text(statusArea, '', 0, 10, 14, C.muted)
+        local statusMessage = ''
+        Tooltip.AddAutoUpdatedControlTooltip(statusArea,function()
+            return status:GetText()~=statusMessage and statusMessage or ''
+        end,function() return '' end)
         local function Status(message, isError)
-            status:SetText(Short(message, 150)); status:SetColor(isError and C.danger or C.muted)
+            statusMessage=message or ''
+            Fit(status,statusMessage,1032); status:SetColor(isError and C.danger or C.muted)
         end
         local function Change()
             if not loading then
-                dirty = true; leaveIntent = nil
-                Status(T('hotbuild.context_editor.s003'))
-                if draftStatus then draftStatus:SetText(T('hotbuild.context_editor.s004')); draftStatus:SetColor(C.muted) end
-                if RefreshSaved then RefreshSaved() end
-                if saveButton then saveButton:SetSolidColor(C.accent) end
+                dirty = true
+                Status('')
+                if draftStatus then draftStatus:SetText(T('hotbuild.context_editor.s004')); draftStatus:SetColor(C.warning) end
+                if saveButton then saveButton:SetEnabled(true) end
             end
         end
         local function CloseLeaveDialog()
@@ -190,7 +185,7 @@ function Create(parent, service, embedded, memory)
             if leaveDialog then leaveDialog:Destroy(); leaveDialog=nil end
             if leaveOverlay then leaveOverlay:Destroy(); leaveOverlay=nil end
         end
-        CloseConflictDialog=function()
+        local function CloseConflictDialog()
             if conflictEscape then Escape.PopEscapeHandler(); conflictEscape=nil end
             if conflictDialog then conflictDialog:Destroy(); conflictDialog=nil end
             if conflictOverlay then conflictOverlay:Destroy(); conflictOverlay=nil end
@@ -237,14 +232,14 @@ function Create(parent, service, embedded, memory)
             end
         end
         local function ShowLeaveDialog(intent,continuation)
-            CloseLeaveDialog(); leaveIntent=intent; leaveContinuation=continuation
+            CloseLeaveDialog(); leaveContinuation=continuation
             leaveOverlay=Panel(frame,0,0,1080,920,C.transparent); leaveOverlay.Depth:Set(function() return frame.Depth()+80 end)
             leaveOverlay.HandleEvent=function() return true end
             local dialogWidth,dialogHeight=560,224
             leaveDialog=Group(frame); L(leaveDialog):AtCenterIn(frame):Width(dialogWidth):Height(dialogHeight); leaveDialog.Depth:Set(function() return frame.Depth()+90 end)
             Theme.AnimateCentered(leaveDialog,frame,L)
             Escape.PushEscapeHandler(function()
-                CloseLeaveDialog(); leaveIntent=nil
+                CloseLeaveDialog()
                 if leaveContinuation then FinishLeave(false) end
             end); leaveEscape=true
             local back=Panel(leaveDialog,0,0,dialogWidth,dialogHeight,C.surface); back.Depth:Set(leaveDialog.Depth)
@@ -254,7 +249,7 @@ function Create(parent, service, embedded, memory)
             Button(leaveDialog,T('hotbuild.context_editor.s010'),24,156,160,function()
                 local saved=SaveDraft and SaveDraft()
                 if saved then
-                    CloseLeaveDialog(); leaveIntent=nil
+                    CloseLeaveDialog()
                     if leaveContinuation then FinishLeave(true)
                     elseif intent=='close' and not embedded then frame:Destroy() end
                 end
@@ -262,12 +257,13 @@ function Create(parent, service, embedded, memory)
             Button(leaveDialog,T('hotbuild.context_editor.s011'),200,156,160,function()
                 local current=draft and service.contextModel:Get(draft.id)
                 Load(current or service.contextModel:List()[1])
-                CloseLeaveDialog(); leaveIntent=nil
+                RefreshSaved(); RefreshRows(); RefreshCatalog()
+                CloseLeaveDialog()
                 if leaveContinuation then FinishLeave(true)
                 elseif intent=='close' and not embedded then frame:Destroy() end
             end)
             Button(leaveDialog,T('hotbuild.context_editor.s012'),376,156,160,function()
-                CloseLeaveDialog(); leaveIntent=nil
+                CloseLeaveDialog()
                 if leaveContinuation then FinishLeave(false) end
             end)
         end
@@ -277,19 +273,22 @@ function Create(parent, service, embedded, memory)
                 elseif continuation then leaveContinuation=continuation end
                 return false
             end
-            leaveIntent=nil; return true
+            return true
         end
         local contexts = service.contextActions.Contexts()
         local actions = service.contextActions.List()
-        local keyHint=Text(frame,'',344,154,12,C.muted)
-        draftStatus=Text(frame,'',344,174,12,C.muted)
+        local keyHint=Text(frame,'',344,144,13,C.muted)
+        local assignedKeys=''
+        draftStatus=Text(frame,'',888,144,14,C.muted)
         local function CreateSelectionOptions()
-            local width,height=300,Theme.Metrics.buttonHeight
-            local hint=Text(frame,'',24,220,Theme.Metrics.label,C.muted)
+            local height=Theme.Metrics.buttonHeight
+            local hint=Text(frame,'',24,210,Theme.Metrics.label,C.muted)
             local Refresh
-            local function CreateOption(x,field,labelKey,hintKey,requiresOverride)
-                local row=Panel(frame,x,176,width,height,C.raised)
-                local label=Text(row,labelKey,12,9,Theme.Metrics.secondaryText)
+            local function CreateOption(x,width,field,labelKey,hintKey,requiresOverride)
+                local row=Panel(frame,x,168,width,height,C.raised)
+                local outline=Theme.Outline(row,L,width,height)
+                local label=Text(row,'',12,9,Theme.Metrics.secondaryText)
+                Fit(label,T(labelKey),width-120)
                 local paint=Theme.SettingsSwitch(row,L,width,height,ratio,true)
                 local hovered=false
                 local function Available(binding)
@@ -313,86 +312,149 @@ function Create(parent, service, embedded, memory)
                     local enabled=Available(binding)
                     row:Show()
                     row:SetSolidColor(enabled and (hovered and C.hover or C.raised) or C.surface)
+                    outline(enabled and hovered and C.selectedBorder or C.border)
                     label:SetColor(enabled and C.text or C.disabledText)
-                    paint(enabled and binding[field] or false)
+                    paint(enabled and binding[field] or false,not enabled)
                 end
             end
-            local reset=CreateOption(24,'selectionOverride','hotbuild.context_editor.selection_override',
+            local reset=CreateOption(24,300,'selectionOverride','hotbuild.context_editor.selection_override',
                 'hotbuild.context_editor.selection_override_hint')
-            local keep=CreateOption(344,'keepBuilders','hotbuild.context_editor.keep_builders',
+            local keep=CreateOption(344,396,'keepBuilders','hotbuild.context_editor.keep_builders',
                 'hotbuild.context_editor.keep_builders_hint',true)
             Refresh=function(binding)
                 reset(binding)
                 keep(binding)
-                local key=binding and (binding.selectionOverride and 'hotbuild.context_editor.keep_builders_hint'
+                local key=binding and (binding.selectionOverride and 'hotbuild.context_editor.selection_override_hint'
                     or 'hotbuild.context_editor.keep_builders_disabled')
-                hint:SetText(key and T(key) or '')
+                Fit(hint,key and T(key) or '',1032)
             end
             return Refresh
         end
         local RefreshSelectionOptions=CreateSelectionOptions()
-        Load=function(binding)
+        local function NewBinding()
+            local i=1
+            while service.contextModel:Get('context_'..i) do i=i+1 end
+            return {id='context_'..i,name=T('hotbuild.context_editor.s140'),rows={}}
+        end
+        local function RefreshNameWarning(value)
+            local invalid=string.find(value,'[^ -~]')~=nil
+            name:SetInvalid(invalid)
+            Fit(keyHint,invalid and T('hotbuild.editor.status.invalid_name') or assignedKeys,520)
+            keyHint:SetColor(invalid and C.danger or C.muted)
+        end
+        Load=function(binding, preservedContext)
             loading = true
             draft = binding
             RefreshSelectionOptions(binding)
             memory.bindingId = binding and binding.id or nil
-            dirty = false; leaveIntent = nil; deleteIntent = nil; selectedContext = nil
-            if draftStatus then draftStatus:SetText('') end
+            dirty = false
+            selectedContext = preservedContext
+            if not preservedContext then
+                catalogTop=1
+                if ClearSearch then ClearSearch() end
+            end
             if draft then
-                for _, row in ipairs(draft.rows) do selectedContext = row.context; break end
-                name:SetText(draft.name)
-            else name:SetText('') end
+                if draft.absolute then selectedContext='empty'
+                elseif not selectedContext then
+                    for _, row in ipairs(draft.rows) do selectedContext=row.context; break end
+                end
+            end
+            local value=draft and draft.name or ''
+            name:SetText(value)
+            memory.contextId=selectedContext
             local keyboard=service.keyboardBindings
             local keys=draft and keyboard and keyboard.KeysFor and keyboard:KeysFor({kind='composite',id=draft.id}) or {}
-            keyHint:SetText(T('hotbuild.context_editor.s013')..(table.getn(keys)>0 and table.concat(keys,', ') or '—'))
+            assignedKeys=table.getn(keys)>0 and (T('hotbuild.context_editor.s013')..table.concat(keys,', '))
+                or T('hotbuild.context_editor.keys_empty')
+            RefreshNameWarning(value)
+            draftStatus:SetText('')
+            Status('')
             loading = false
-            if saveButton then saveButton:SetSolidColor(dirty and C.accent or C.disabled) end
-            if RefreshCatalog then RefreshCatalog() end
+            if saveButton then saveButton:SetEnabled(false) end
         end
-        name = Field(frame, 344, 112, 330, 128)
-        nameWarning = Text(frame, '', 344, 72, 13, C.danger)
-        name.OnTextChanged = function(self, value)
-            nameWarning:SetText(string.find(value, '[^ -~]') and T('hotbuild.editor.status.invalid_name') or '')
+        name = Controls.Field(frame,L,ratio,344,96,354,128)
+        local previousNameChanged=name.OnTextChanged
+        name.OnTextChanged = function(self, value, previous)
+            if previousNameChanged then previousNameChanged(self,value,previous) end
+            RefreshNameWarning(value)
             if draft and not loading then draft.name = value; Change() end
         end
-        Text(frame, T('hotbuild.context_editor.s014'), 24, 91, 12, C.muted)
-        Text(frame, T('hotbuild.context_editor.s015'), 344, 91, 12, C.muted)
-        local savedStatus = Text(frame, '', 24, 154, 12, C.muted)
-        local savedPicker = Panel(frame, 24, 112, 300, 38, C.raised)
+        Text(frame, T('hotbuild.context_editor.s014'), 24, 76, 13, C.muted)
+        Text(frame, T('hotbuild.context_editor.s015'), 344, 76, Theme.Metrics.secondaryText, C.text, Theme.Fonts.heading)
+        local savedPicker = Panel(frame, 24, 96, 300, 38, C.raised)
         local savedPickerOutline = Theme.Outline(savedPicker, L, 300, 38)
-        local savedPickerLabel = Text(savedPicker, '', 12, 0, 13)
-        L(savedPickerLabel):AtCenterIn(savedPicker)
+        local savedPickerLabel = Text(savedPicker, '', 12, 10, 15)
+        Text(savedPicker,'▾',272,10,15,C.muted)
         local savedList, savedOverlay, savedEscape
-        local savedTop, deleteIntent = 1, nil
+        local OpenSavedList
         local function CloseSavedList()
-            deleteIntent=nil
             if savedEscape then Escape.PopEscapeHandler(); savedEscape=nil end
             if savedList then savedList:Destroy(); savedList=nil end
             if savedOverlay then savedOverlay:Destroy(); savedOverlay=nil end
         end
-        local function OpenSavedList()
+        Cleanup=function()
+            CloseConflictDialog()
+            CloseLeaveDialog()
+            CloseSavedList()
+        end
+        local function ConfirmDelete(record)
+            CloseSavedList()
+            local function ReturnToList()
+                CloseConflictDialog()
+                OpenSavedList()
+            end
+            conflictOverlay=Panel(frame,0,0,1080,920,C.transparent)
+            conflictOverlay.Depth:Set(function() return frame.Depth()+80 end)
+            conflictOverlay.HandleEvent=function() return true end
+            conflictDialog=Group(frame)
+            L(conflictDialog):AtCenterIn(frame):Width(560):Height(208)
+            conflictDialog.Depth:Set(function() return frame.Depth()+90 end)
+            Theme.AnimateCentered(conflictDialog,frame,L)
+            Escape.PushEscapeHandler(ReturnToList); conflictEscape=true
+            local back=Panel(conflictDialog,0,0,560,208,C.surface)
+            back.Depth:Set(conflictDialog.Depth)
+            Theme.Outline(back,L,560,208,C.warningBorder)
+            Text(conflictDialog,'hotbuild.context_editor.s016',24,20,20,C.text,Theme.Fonts.heading)
+            local title=Text(conflictDialog,'',24,56,16)
+            Fit(title,record.name,512)
+            Tooltip.AddAutoUpdatedControlTooltip(back,function() return record.name end,function() return '' end)
+            local keyboard=service.keyboardBindings
+            local keys=keyboard and keyboard.KeysFor and keyboard:KeysFor({kind='composite',id=record.id}) or {}
+            local hasKeys=table.getn(keys)>0
+            local detail=Text(conflictDialog,hasKeys and 'hotbuild.context_editor.delete_keys'
+                or 'hotbuild.context_editor.s019',24,88,14,C.muted)
+            if hasKeys then Fit(detail,T('hotbuild.context_editor.delete_keys',table.concat(keys,', ')),512) end
+            Button(conflictDialog,T('hotbuild.context_editor.s020'),240,148,136,ReturnToList)
+            Button(conflictDialog,T('hotbuild.context_editor.s021'),392,148,144,function()
+                local success,message=service:CommitContext(nil,record.id,true)
+                if success then
+                    if draft and draft.id==record.id then Load(service.contextModel:List()[1] or NewBinding()) end
+                    RefreshSaved(); RefreshRows(); RefreshCatalog()
+                end
+                ReturnToList()
+                Status(success and T('hotbuild.context_editor.s022') or message,not success)
+            end,true)
+        end
+        OpenSavedList=function()
             CloseSavedList()
             local list=service.contextModel:List()
             savedOverlay=Panel(frame,0,0,1080,920,C.transparent); savedOverlay.Depth:Set(function() return frame.Depth()+80 end)
             savedOverlay.HandleEvent=function(self,e) if e.Type=='ButtonPress' then CloseSavedList() end; return true end
             local visibleRows=9
-            local listHeight=12+visibleRows*38
-            savedList=Group(frame); L(savedList):AtLeftTopIn(frame,24,152):Width(372):Height(listHeight)
-            Theme.AnimateAnchored(savedList,frame,L,24,152)
+            local listHeight=12+math.max(1,math.min(visibleRows,table.getn(list)))*38
+            savedList=Group(frame); L(savedList):AtLeftTopIn(frame,24,140):Width(372):Height(listHeight)
+            Theme.AnimateAnchored(savedList,frame,L,24,140)
             savedList.Depth:Set(function() return frame.Depth()+90 end)
             local back=Panel(savedList,0,0,372,listHeight,C.canvas); back.Depth:Set(savedList.Depth)
             Theme.Outline(back,L,372,listHeight)
-            local savedScrollbar
+            if table.getn(list)==0 then
+                Text(back,'hotbuild.context_editor.s032',12,16,14,C.muted)
+            end
             local slots={}
             local function MaxTop() return math.max(1,table.getn(list)-visibleRows+1) end
-            local function PaintDelete(slot)
-                local armed=slot.record and deleteIntent==slot.record.id
-                slot.delete:SetSolidColor(armed and C.selected or C.danger)
-                slot.deleteOutline(armed and C.accentText or C.border)
-                slot.deleteLabel:SetColor(armed and C.accentText or C.text)
-            end
             local function PaintSelect(slot,hovered)
                 local selected=slot.record and draft and draft.id==slot.record.id
+                slot.mark:SetText(selected and '✓' or '')
                 if hovered then slot.button:SetSolidColor(C.hover); slot.outline(C.selectedBorder)
                 else
                     slot.button:SetSolidColor(selected and C.selected or C.raised)
@@ -404,8 +466,9 @@ function Create(parent, service, embedded, memory)
                 for i,slot in ipairs(slots) do
                     local item=list[savedTop+i-1]; slot.record=item
                     if item then
-                        slot.button:Show(); slot.label:SetText(Short(item.name,52))
-                        slot.delete:Show(); PaintSelect(slot,false); PaintDelete(slot)
+                        slot.button:Show(); Fit(slot.label,item.name,256)
+                        slot.delete:Show(); PaintSelect(slot,false)
+                        slot.delete:SetSolidColor(C.raised); slot.deleteOutline(C.border)
                     else
                         slot.button:Hide(); slot.delete:Hide()
                     end
@@ -421,52 +484,30 @@ function Create(parent, service, embedded, memory)
             function savedList:ScrollSetTop(axis,value) savedTop=math.max(1,math.min(MaxTop(),math.floor(value))); RenderSaved() end
             function savedList:ScrollLines(axis,delta) self:ScrollSetTop(axis,savedTop+delta) end
             function savedList:ScrollPages(axis,delta) self:ScrollSetTop(axis,savedTop+delta*visibleRows) end
-            local function SyncScrollbar()
-                if table.getn(list)>visibleRows then
-                    if not savedScrollbar then
-                        savedScrollbar=UI.CreateVertScrollbarFor(savedList,-20)
-                        if savedScrollbar.Depth then savedScrollbar.Depth:Set(function() return savedList.Depth()+4 end) end
-                    end
-                    if savedScrollbar.Show then savedScrollbar:Show() end
-                elseif savedScrollbar and savedScrollbar.Hide then
-                    savedScrollbar:Hide()
-                end
-            end
-            for i=1,visibleRows do
-                local slot={}; local n=i
+            for i=1,math.min(visibleRows,table.getn(list)) do
+                local slot={}
                 slot.button=Panel(savedList,8,6+(i-1)*38,300,34,C.raised)
                 slot.outline=Theme.Outline(slot.button,L,300,34)
-                slot.label=Text(slot.button,'',10,0,Theme.Metrics.secondaryText); L(slot.label):AtCenterIn(slot.button)
-                slot.delete=Panel(savedList,314,6+(i-1)*38,34,34,C.danger)
+                slot.mark=Text(slot.button,'',8,8,Theme.Metrics.text,C.accentText)
+                slot.label=Text(slot.button,'',28,8,Theme.Metrics.secondaryText)
+                slot.delete=Panel(savedList,314,6+(i-1)*38,34,34,C.raised)
                 slot.deleteOutline=Theme.Outline(slot.delete,L,34,34)
-                slot.deleteLabel=Text(slot.delete,'×',0,0,19); L(slot.deleteLabel):AtCenterIn(slot.delete)
+                local deleteLabel=Text(slot.delete,'×',0,0,19,C.muted); L(deleteLabel):AtCenterIn(slot.delete)
                 slot.delete:Hide()
                 slot.delete.HandleEvent=function(self,e)
                     local record=slot.record
                     if not record then return true end
                     if e.Type=='MouseEnter' then
-                        self:SetSolidColor(deleteIntent==record.id and C.selected or C.hover)
-                        slot.deleteOutline(C.selectedBorder)
+                        self:SetSolidColor(C.hover)
+                        slot.deleteOutline(C.warningBorder)
                     elseif e.Type=='MouseExit' then
-                        PaintDelete(slot)
-                    elseif e.Type=='ButtonPress' or e.Type=='DoubleClick' then
+                        self:SetSolidColor(C.raised)
+                        slot.deleteOutline(C.border)
+                    elseif e.Type=='WheelRotation' then
+                        MoveTop(e.WheelRotation>0 and -1 or 1)
+                    elseif e.Type=='ButtonPress' and not (e.Modifiers and e.Modifiers.Right) then
                         if dirty then Status(T('hotbuild.editor.status.save_or_confirm'),true); return true end
-                        local recordId=record.id
-                        if deleteIntent~=recordId then
-                            deleteIntent=recordId
-                            RenderSaved()
-                            Status(T('hotbuild.context_editor.s023')..record.name..'»',true)
-                            return true
-                        end
-                        local success,message=service:CommitContext(nil,recordId,true)
-                        deleteIntent=nil
-                        if success then
-                            if draft and draft.id==recordId then Load(nil) end
-                            RefreshSaved(); RefreshRows()
-                        else
-                            RenderSaved()
-                        end
-                        Status(success and T('hotbuild.context_editor.s022') or message,not success)
+                        ConfirmDelete(record)
                     end
                     return true
                 end
@@ -479,10 +520,16 @@ function Create(parent, service, embedded, memory)
                     if e.Type=='MouseEnter' then PaintSelect(slot,true)
                     elseif e.Type=='MouseExit' then PaintSelect(slot,false)
                     elseif e.Type=='WheelRotation' then MoveTop(e.WheelRotation>0 and -1 or 1)
-                    elseif e.Type=='ButtonPress' and slot.record then
+                    elseif e.Type=='ButtonPress' and slot.record and not (e.Modifiers and e.Modifiers.Right) then
                         local record=slot.record
+                        CloseSavedList()
+                        if draft and draft.id==record.id then return true end
                         local function SelectSaved(accepted)
-                            if accepted then Load(service.contextModel:Get(record.id)); CloseSavedList(); RefreshSaved(); RefreshRows() end
+                            if accepted then
+                                Load(service.contextModel:Get(record.id)); RefreshSaved(); RefreshRows(); RefreshCatalog()
+                            else
+                                OpenSavedList()
+                            end
                         end
                         if MayLeave('select:'..record.id,SelectSaved) then SelectSaved(true) end
                         return true
@@ -494,33 +541,36 @@ function Create(parent, service, embedded, memory)
             end
             Escape.PushEscapeHandler(function() CloseSavedList() end); savedEscape=true
             RenderSaved()
-            SyncScrollbar()
+            if savedList:IsScrollable() then Controls.Scrollbar(savedList,L,-20) end
         end
         savedPicker.HandleEvent=function(self,e)
             if e.Type=='KeyDown' and e.RawKeyCode==27 and savedList then CloseSavedList(); return true end
             if e.Type=='MouseEnter' then self:SetSolidColor(C.hover); savedPickerOutline(C.selectedBorder)
             elseif e.Type=='MouseExit' then self:SetSolidColor(C.raised); savedPickerOutline(C.border)
-            elseif e.Type=='ButtonPress' then if savedList then CloseSavedList() else OpenSavedList() end; return true end
+            elseif e.Type=='ButtonPress' and not (e.Modifiers and e.Modifiers.Right) then
+                if savedList then CloseSavedList() else OpenSavedList() end
+                return true
+            end
             return true
         end
         frame.HandleEvent=function(self,e)
             if e.Type=='KeyDown' and e.RawKeyCode==27 and savedList then CloseSavedList(); return true end
             return false
         end
-        Tooltip.AddAutoUpdatedControlTooltip(savedPicker,function() return draft and draft.name or T('hotbuild.context_editor.s028') end,function() return T('hotbuild.context_editor.s029') end)
+        Tooltip.AddAutoUpdatedControlTooltip(savedPicker,function() return T('hotbuild.context_editor.s028') end,function() return T('hotbuild.context_editor.s029') end)
         RefreshSaved=function()
             local list = service.contextModel:List()
             savedTop = math.max(1, math.min(savedTop, math.max(1, table.getn(list) - 8)))
-            savedPickerLabel:SetText(draft and (Short(draft.name,28)..(dirty and '  •' or '')..'  ▼') or (table.getn(list)==0 and T('hotbuild.context_editor.s030') or T('hotbuild.context_editor.s031')) .. '  ▼')
-            savedStatus:SetText(table.getn(list)==0 and T('hotbuild.context_editor.s032') or '')
-            if savedList then OpenSavedList() end
+            local saved=draft and service.contextModel:Get(draft.id)
+            Fit(savedPickerLabel,saved and saved.name or T(table.getn(list)==0
+                and 'hotbuild.context_editor.s030' or 'hotbuild.context_editor.s031'),248)
         end
-        Button(frame,T('hotbuild.context_editor.s033'),690,112,110,function()
+        Button(frame,T('hotbuild.context_editor.s033'),720,96,156,function()
             local function CreateNew(accepted)
                 if not accepted then return end
                 CloseSavedList()
-                local i=1; while service.contextModel:Get('context_'..i) do i=i+1 end
-                Load({id='context_'..i,name=T('hotbuild.context_editor.s140'),rows={}}); Change(); RefreshSaved(); RefreshRows()
+                Load(NewBinding())
+                RefreshSaved(); Change(); RefreshRows(); RefreshCatalog()
             end
             if MayLeave('new',CreateNew) then CreateNew(true) end
         end)
@@ -531,7 +581,7 @@ function Create(parent, service, embedded, memory)
                 Status(T('hotbuild.editor.status.invalid_name'),true); return false
             end
             local success,message,compatibilityDetails=service:CommitContext(draft)
-            if success then Load(service.contextModel:Get(draft.id)); RefreshSaved(); RefreshRows() end
+            if success then Load(service.contextModel:Get(draft.id),selectedContext); RefreshSaved(); RefreshRows(); RefreshCatalog() end
             if not success and compatibilityDetails then
                 ShowConflictDialog(message)
             else
@@ -539,33 +589,25 @@ function Create(parent, service, embedded, memory)
             end
             return success
         end
-        saveButton=Button(frame,T('hotbuild.context_editor.s037'),808,112,110,function() SaveDraft() end,true)
-        saveButton:SetSolidColor(C.disabled)
-        local saveHandle=saveButton.HandleEvent
-        saveButton.HandleEvent=function(self,e)
-            local handled=saveHandle(self,e)
-            if not dirty and e.Type~='ButtonPress' then self:SetSolidColor(C.disabled)
-            elseif dirty and e.Type=='MouseExit' then self:SetSolidColor(C.accent) end
-            return handled
-        end
+        saveButton=Button(frame,T('hotbuild.context_editor.s037'),888,96,168,function() SaveDraft() end,true)
+        saveButton:SetEnabled(false)
 
-        Text(frame,'hotbuild.context_editor.s038',24,244,Theme.Metrics.heading)
-        Text(frame,'hotbuild.context_editor.actions_heading',552,244,Theme.Metrics.heading)
-        local usageText=Text(frame,T('hotbuild.context_editor.s040'),24,266,12,C.muted)
-        local contextPanel=Panel(frame,24,282,480,614,C.canvas)
+        Text(frame,'hotbuild.context_editor.s038',24,244,Theme.Metrics.heading,C.text,Theme.Fonts.heading)
+        local usageText=Text(frame,'',268,248,13,C.muted)
+        local contextPanel=Panel(frame,24,272,480,596,C.canvas)
         local contextButtons={}
         local function ApplyContextTileStyle(item)
             local color
-            if item.hovered and not item.blocked then color=C.hover
-            elseif item.contextSelected then color=C.selected
+            if item.contextSelected then color=C.selected
+            elseif item.hovered then color=C.hover
             elseif item.blocked then color=C.disabled
-            elseif item.isBuilder then color=C.raised
+            elseif item.isGroup then color=C.raised
             elseif item.hasAction then color=C.raised
             else color=C.surface end
             local outlineColor
             if item.contextSelected or (item.hovered and not item.blocked) then outlineColor=C.selectedBorder
             elseif item.blocked then outlineColor=C.warningBorder
-            else outlineColor=C.border end
+            else outlineColor=C.transparent end
             item.button:SetSolidColor(color)
             item.outline(outlineColor)
         end
@@ -630,11 +672,11 @@ function Create(parent, service, embedded, memory)
                 if id=='engineer' and row.context=='empty' and action
                     and action.continuation=='accumulate' and action.special
                     and string.find(action.special,'^next_engineer_') then
-                    return T('hotbuild.context_editor.s041')..ActionLabel(action)
+                    return T('hotbuild.context_editor.s041')..ActionLabel(action), row.context
                 end
                 if row.context~='cursor' and row.context~=id and row.action and row.mode~='inherit' and row.mode~='disabled' then
                     for _,target in ipairs(ContinuationTargets(action)) do
-                        if target==id then return T('hotbuild.context_editor.s041')..ActionLabel(action) end
+                        if target==id then return T('hotbuild.context_editor.s041')..ActionLabel(action), row.context end
                     end
                 end
             end
@@ -661,12 +703,31 @@ function Create(parent, service, embedded, memory)
             if policy == 'double' then return T('hotbuild.context_editor.s044') end
             if policy == 'accumulate' then return T('hotbuild.context_editor.s045') end
         end
-        local selectedContextTitle=Text(frame,'',552,282,14,C.accentText)
-        local catalogHint=Text(frame,T('hotbuild.context_editor.s046'),552,306,12,C.muted)
+        local currentPanel=Panel(frame,536,244,520,112,C.surface)
+        Theme.Outline(currentPanel,L,520,112)
+        local selectedContextTitle=Text(currentPanel,'',16,10,Theme.Metrics.heading,C.text,Theme.Fonts.heading)
+        local currentActionText=Text(currentPanel,'',16,38,Theme.Metrics.text)
+        local currentModeText=Text(currentPanel,'',260,14,Theme.Metrics.label,C.muted)
+        Text(frame,'hotbuild.context_editor.actions_heading',552,368,Theme.Metrics.heading,C.text,Theme.Fonts.heading)
+        local catalogHint=Text(frame,'',752,372,Theme.Metrics.label,C.muted)
         local editTarget='action'
         local disableChildButton,resetChildButton,clearContextButton
-        local treeRowStep=29
-        local treeRowHeight=27
+        local treeRowStep=28
+        local treeRowHeight=26
+        local function Assignment(id)
+            local row=CurrentRow(id)
+            local parent=ParentContext(id)
+            local mode=parent and (row and (row.mode or 'own') or 'inherit')
+            local resolved=draft and service.contextModel:ResolveRow(draft,id)
+            local effective=resolved and resolved.action
+            local staleId=(mode=='own' and row.action) or effective
+            local stale=Obsolete(id,staleId)
+            local action=staleId and service.contextActions.Get(staleId)
+            local label=staleId and (action and ActionLabel(action) or staleId)
+            if stale then label=T('hotbuild.context_editor.s052')..label end
+            local lock,source=TileLock(id)
+            return row, mode, label, lock, stale, source
+        end
         RefreshRows=function()
             local treeY=4
             for i,item in ipairs(contextButtons) do
@@ -679,42 +740,31 @@ function Create(parent, service, embedded, memory)
                     treeY=treeY+treeRowStep
                     item.button:Show()
                 else item.button:Hide() end
-                local row=CurrentRow(item.context)
-                local isChild=item.child==true
-                local effective
-                if isChild then
-                    local mode=row and (row.mode or 'own') or 'inherit'
-                    effective=draft and service.contextModel:ResolveAction(draft,item.context) or nil
-                    item.mode:SetText(mode=='inherit' and T('hotbuild.context_editor.s047') or (mode=='disabled' and T('hotbuild.context_editor.s048') or T('hotbuild.context_editor.s049')))
-                    item.mode:SetColor(mode=='inherit' and C.disabledText or C.accentText)
-                else effective=row and row.action end
-                local locked=TileLock(item.context)
-                local blocked=locked~=nil
-                item.blocked=blocked
+                local row,mode,label,locked,stale=Assignment(item.context)
+                item.blocked=locked~=nil
                 item.contextSelected=selectedContext==item.context
-                item.hasAction=effective~=nil
+                item.hasAction=label~=nil
                 ApplyContextTileStyle(item)
-                if not item.isBuilder and not item.other then item.mark:SetText(blocked and '!' or (effective and '●' or '○')) end
-                item.name:SetText(Short(ContextLabel(item.context),28))
-                local action=effective and service.contextActions.Get(effective)
-                item.action:SetColor(isChild and (not row or row.mode=='inherit') and C.disabledText or C.muted)
-                local staleId=row and row.action or effective
-                local display=action and ActionLabel(action) or '—'
-                if staleId and Obsolete(item.context,staleId) then display=T('hotbuild.context_editor.s052')..((service.contextActions.Get(staleId) or {}).label or staleId) end
-                if locked then display=locked; item.action:SetColor(C.warning) end
-                Fit(item.action,display,isChild and (item.width-252) or (item.isBuilder and 220 or 260))
-                if blocked then item.mark:SetColor(C.muted) end
-                item.outline(selectedContext==item.context and C.selectedBorder or (blocked and C.warningBorder or C.border))
+                item.mark:SetText(item.contextSelected and '›' or ((locked or stale) and '!' or (label and '•' or '')))
+                item.mark:SetColor((locked or stale) and C.warning or C.accentText)
+                local modeKey
+                if mode=='inherit' and (row or label) then modeKey='hotbuild.context_editor.s047'
+                elseif mode=='disabled' then modeKey='hotbuild.context_editor.s048'
+                elseif mode=='own' then modeKey='hotbuild.context_editor.s049' end
+                item.mode:SetText(modeKey and not locked and T(modeKey) or '')
+                item.mode:SetColor(mode=='own' and C.accentText or C.muted)
+                item.action:SetColor((locked or stale) and C.warning or (mode=='inherit' and C.muted or C.text))
+                Fit(item.action,locked or label or '',168)
             end
             local stats=draft and service.contextModel:EffectiveStats(draft) or {effective=0,overrides=0}
             local effectiveTotal=stats.effective
             for _,item in ipairs(contextButtons) do
-                if not item.child and not item.isBuilder then
+                if not item.child and not item.isGroup then
                     local row=CurrentRow(item.context)
                     if row and row.action then effectiveTotal=effectiveTotal+1 end
                 end
             end
-            usageText:SetText(Short(T('hotbuild.context_editor.s053')..effectiveTotal..T('hotbuild.context_editor.s054')..stats.overrides,44))
+            Fit(usageText,T('hotbuild.context_editor.s053')..effectiveTotal..T('hotbuild.context_editor.s054')..stats.overrides,236)
             local selectedChild=ParentContext(selectedContext)~=nil
             local selectedRow=selectedContext and CurrentRow(selectedContext)
             if draft and selectedChild then
@@ -722,6 +772,7 @@ function Create(parent, service, embedded, memory)
                 disableChildButton:Show()
                 resetChildButton:Show()
                 resetChildButton:SetSelected(mode=='inherit')
+                resetChildButton:SetEnabled(not TileLock(selectedContext))
                 disableChildButton:SetSelected(mode=='disabled')
                 if selectedRow then clearContextButton:Show() else clearContextButton:Hide() end
             else
@@ -736,168 +787,150 @@ function Create(parent, service, embedded, memory)
             if ConflictsWithEmpty(id,EmptySelectionPolicy()) and not RowIsActive(CurrentRow(id)) then
                 Status(T('hotbuild.context_editor.s057'),true); return
             end
-            selectedContext=id; editTarget='action'; catalogTop=1; Status(''); RefreshRows(); RefreshCatalog()
+            if id~=selectedContext then ClearSearch() end
+            selectedContext=id; memory.contextId=id; editTarget='action'; catalogTop=1
+            Status(''); RefreshRows(); RefreshCatalog()
         end
         local function SetChildMode(contextId,mode)
-            if mode~='disabled' and TileLock(contextId) then Status(TileLock(contextId)..T('hotbuild.context_editor.s058'),true); return end
+            if not draft then return end
+            local lock=TileLock(contextId)
+            if mode~='disabled' and lock then Status(lock..T('hotbuild.context_editor.s058'),true); return end
             local row=CurrentRow(contextId)
             if (row and (row.mode or 'own') or 'inherit')==mode then return end
             if not row then row={context=contextId}; table.insert(draft.rows,row) end
             row.mode=mode
             Change(); RefreshRows(); RefreshCatalog()
         end
-        disableChildButton=Button(frame,T('hotbuild.context_editor.s059'),552,832,108,function()
+        disableChildButton=Button(currentPanel,T('hotbuild.context_editor.s059'),144,64,116,function()
             if ParentContext(selectedContext) then
                 SetChildMode(selectedContext,'disabled')
             end
         end)
-        resetChildButton=Button(frame,T('hotbuild.context_editor.s060'),664,832,108,function()
+        resetChildButton=Button(currentPanel,T('hotbuild.context_editor.s060'),268,64,128,function()
             if ParentContext(selectedContext) then
                 SetChildMode(selectedContext,'inherit')
             end
         end)
-        clearContextButton=Button(frame,T('hotbuild.context_editor.s061'),776,832,112,function()
+        clearContextButton=Button(currentPanel,T('hotbuild.context_editor.s061'),404,64,100,function()
             local index
             if selectedContext then local row; row,index=CurrentRow(selectedContext) end
             if draft and index then
                 table.remove(draft.rows,index); Change(); RefreshRows(); RefreshCatalog()
-                Status(T('hotbuild.context_editor.s062'))
+                Status(T(ParentContext(selectedContext) and 'hotbuild.context_editor.s062'
+                    or 'hotbuild.context_editor.cleared'))
             end
         end)
+        local sourceContext
+        local sourceButton=Button(currentPanel,'',16,64,120,function()
+            if sourceContext then SelectContext(sourceContext) end
+        end)
+        Tooltip.AddAutoUpdatedControlTooltip(sourceButton,function()
+            return sourceContext and ContextLabel(sourceContext) or ''
+        end,function() return '' end)
         disableChildButton:Hide(); resetChildButton:Hide(); clearContextButton:Hide()
-        local function CreateContextTile(contextId, x, w)
+        local function CreateContextTile(contextId, depth, isGroup)
             local index=table.getn(contextButtons)+1
             local y=4+(index-1)*treeRowStep
-            -- Always give a position: a size-only Maui control has a circular
-            -- Left/Top chain until one anchor exists.
+            local x=8+depth*16
+            local w=480-x
             local button=Panel(contextPanel,x,y,w,treeRowHeight,C.surface)
-            local border=Theme.Outline(button,L,w,treeRowHeight)
-            local mark=Text(button,'○',8,5,14,C.accentText)
-            local title=Text(button,Short(ContextLabel(contextId),22),28,0,14)
-            local mode=Text(button,'',150,0,11,C.muted)
-            local action=Text(button,'',244,0,12,C.muted)
-            local item={context=contextId,child=true,width=w,button=button,mark=mark,name=title,action=action,mode=mode,outline=border,treeX=x,treeY=y,displayY=y}
+            local title=Text(button,'',24,4,14,C.text,isGroup and Theme.Fonts.heading or Theme.Fonts.body)
+            Fit(title,ContextLabel(contextId),208-x-24)
+            local item={context=contextId,child=depth>0,isGroup=isGroup,button=button,
+                mark=Text(button,'',6,2,16,C.accentText),
+                mode=Text(button,'',208-x,5,12,C.muted),
+                action=Text(button,'',300-x,4,14,C.muted),
+                outline=Theme.Outline(button,L,w,treeRowHeight),treeX=x,displayY=y}
             button.HandleEvent=function(self,e)
                 if e.Type=='MouseEnter' then SetContextTileHover(item,true)
                 elseif e.Type=='MouseExit' then SetContextTileHover(item,false)
-                elseif e.Type=='ButtonPress' then SelectContext(contextId); return true end
+                elseif e.Type=='ButtonPress' and not (e.Modifiers and e.Modifiers.Right) then
+                    SelectContext(contextId); return true
+                end
                 return false
             end
             Tooltip.AddAutoUpdatedControlTooltip(button,function() return ContextLabel(contextId) end,function()
-                local lock=TileLock(contextId)
+                local row,mode,label,lock=Assignment(contextId)
                 if lock then return lock..T('hotbuild.context_editor.s063') end
-                local row=CurrentRow(contextId)
-                local actionId=draft and service.contextModel:ResolveAction(draft,contextId)
-                local action=actionId and service.contextActions.Get(actionId)
-                local detail=row and row.mode=='disabled' and T('hotbuild.context_editor.s064')
-                    or (row and (row.mode=='own' or row.mode==nil) and T('hotbuild.context_editor.s065'))
-                    or (T('hotbuild.context_editor.s066')..ContextLabel(ParentContext(contextId))..'»')
-                return action and (detail..': '..ActionLabel(action)..(item.context=='empty' and PolicyDescription(action.selectionPolicy) and (' · '..PolicyDescription(action.selectionPolicy)) or '')) or detail
+                if mode=='disabled' then return T('hotbuild.context_editor.s064') end
+                local detail=mode=='inherit' and T('hotbuild.context_editor.inherits_from',ContextLabel(ParentContext(contextId)))
+                    or (mode=='own' and T('hotbuild.context_editor.s065'))
+                    or T(isGroup and 'hotbuild.context_editor.s067' or 'hotbuild.context_editor.current_action')
+                local action=contextId=='empty' and row and row.action and service.contextActions.Get(row.action)
+                local policy=action and PolicyDescription(action.selectionPolicy)
+                return detail..': '..(label or T('hotbuild.context_editor.unassigned'))..(policy and (' · '..policy) or '')
             end)
             contextButtons[index]=item
         end
-        local function CreatePriorityTile(contextId, x, w)
-            local y=4+table.getn(contextButtons)*treeRowStep
-            local button=Panel(contextPanel,x,y,w,treeRowHeight,C.surface)
-            local border=Theme.Outline(button,L,w,treeRowHeight)
-            local mark=Text(button,'○',8,2,13,C.accentText)
-            local title=Text(button,Short(ContextLabel(contextId),22),30,0,14)
-            local action=Text(button,'—',188,0,12,C.muted)
-            local item={context=contextId,button=button,mark=mark,name=title,action=action,outline=border,priority=true,treeX=x,treeY=y,displayY=y}
-            contextButtons[table.getn(contextButtons)+1]=item
-            button.HandleEvent=function(self,e)
-                if e.Type=='MouseEnter' then SetContextTileHover(item,true)
-                elseif e.Type=='MouseExit' then SetContextTileHover(item,false)
-                elseif e.Type=='ButtonPress' then SelectContext(contextId); return true end
-                return false
-            end
-            Tooltip.AddAutoUpdatedControlTooltip(button,function() return ContextLabel(contextId) end,function()
-                local lock=TileLock(contextId)
-                if lock then return lock..T('hotbuild.context_editor.s068') end
-                local row=CurrentRow(contextId)
-                local action=row and row.action and service.contextActions.Get(row.action)
-                local detail=T('hotbuild.context_editor.s071')
-                return action and (detail..': '..ActionLabel(action)) or detail
-            end)
-        end
-        local function CreateOtherTile(contextId,x,w)
-            local y=4+table.getn(contextButtons)*treeRowStep
-            local button=Panel(contextPanel,x,y,w,treeRowHeight,C.surface)
-            local border=Theme.Outline(button,L,w,treeRowHeight)
-            local title=Text(button,Short(ContextLabel(contextId),20),8,0,14)
-            local action=Text(button,'—',188,0,12,C.muted)
-            local item={context=contextId,button=button,mark=title,name=title,action=action,outline=border,other=true,treeX=x,treeY=y,displayY=y}
-            contextButtons[table.getn(contextButtons)+1]=item
-            button.HandleEvent=function(self,e)
-                if e.Type=='MouseEnter' then SetContextTileHover(item,true)
-                elseif e.Type=='MouseExit' then SetContextTileHover(item,false)
-                elseif e.Type=='ButtonPress' then SelectContext(contextId); return true end
-                return false
-            end
-            Tooltip.AddAutoUpdatedControlTooltip(button,function() return ContextLabel(contextId) end,function()
-                local lock=TileLock(contextId)
-                if lock then return lock..T('hotbuild.context_editor.s072') end
-                local row=CurrentRow(contextId)
-                local action=row and row.action and service.contextActions.Get(row.action)
-                return action and ActionLabel(action) or T('hotbuild.context_editor.s073')
-            end)
-        end
-        -- Selection hierarchy is presented as a single vertical tree.
-        CreatePriorityTile('cursor',8,456)
-        CreatePriorityTile('empty',8,456)
-        local function CreateGroup(id,children,x,width)
-            local y=4+table.getn(contextButtons)*treeRowStep
-            local header=Panel(contextPanel,x,y,width,treeRowHeight,C.raised)
-            local label=Text(header,ContextLabel(id),8,0,15)
-            local action=Text(header,'',math.floor(width*0.5),0,11,C.muted)
-            local border=Theme.Outline(header,L,width,treeRowHeight)
-            local item={context=id,button=header,mark=label,name=label,action=action,outline=border,isBuilder=true,treeX=x,treeY=y,displayY=y}
-            contextButtons[table.getn(contextButtons)+1]=item
+        CreateContextTile('cursor',0)
+        CreateContextTile('empty',0)
+        local function CreateGroup(id,children)
+            CreateContextTile(id,0,true)
             for _,childId in ipairs(children) do
-                CreateContextTile(childId,x+22,width-22)
+                CreateContextTile(childId,1,childId=='air')
                 if childId=='air' then
                     for _,aircraft in ipairs({'fighter','bomber','gunship','transport','scout'}) do
-                        CreateContextTile(aircraft,x+44,width-44)
+                        CreateContextTile(aircraft,2)
                     end
                 end
             end
-            header.HandleEvent=function(self,e)
-                if e.Type=='MouseEnter' then SetContextTileHover(item,true)
-                elseif e.Type=='MouseExit' then SetContextTileHover(item,false)
-                elseif e.Type=='ButtonPress' then
-                    if draft and draft.absolute then return true end
-                    SelectContext(id); return true
-                end
-                return false
-            end
-            Tooltip.AddAutoUpdatedControlTooltip(header,function() return ContextLabel(id) end,function()
-                local row=CurrentRow(id)
-                local action=row and row.action and service.contextActions.Get(row.action)
-                return action and (T('hotbuild.context_editor.s074')..ActionLabel(action)) or T('hotbuild.context_editor.s075')
-            end)
         end
-        CreateGroup('units',{'land','air','navy'},8,456)
-        CreateGroup('builder',{'acu','sacu','engineer'},8,456)
-        CreateOtherTile('factory',8,456)
-        CreateGroup('missiles',{'silo_tactical','silo_nuclear'},8,456)
-        CreateOtherTile('mex',8,456)
-        CreateOtherTile('other',8,456)
-        local catalogPanel=Panel(frame,536,364,520,498,C.canvas)
+        CreateGroup('units',{'land','air','navy'})
+        CreateGroup('builder',{'acu','sacu','engineer'})
+        CreateContextTile('factory',0)
+        CreateGroup('missiles',{'silo_tactical','silo_nuclear'})
+        CreateContextTile('mex',0)
+        CreateContextTile('other',0)
+        local catalogMetrics={height=440,rowHeight=Theme.Metrics.buttonHeight,groupHeight=24,gap=4,inset=8}
+        local catalogPanel=Panel(frame,536,428,520,catalogMetrics.height,C.canvas)
         local catalogScrollbar
         local actionSlots={}
         local groupHeaders={}
         local visibleActions=1
         local catalogMaxTop=1
-        local searchField=SearchField(frame,552,326,488,128)
-        local searchText=''
-        searchField.OnTextChanged=function(self,value)
-            searchText=Fold(value); catalogTop=1; RefreshCatalog()
+        local searchField, searchPlate=Controls.Field(frame,L,ratio,552,392,448,128,
+            T('hotbuild.context_editor.search_placeholder'))
+        local searchValue, searchWords='',{}
+        local clearSearchButton=Button(frame,'×',1008,392,36,function()
+            ClearSearch()
+            catalogTop=1
+            RefreshCatalog()
+        end)
+        Tooltip.AddAutoUpdatedControlTooltip(clearSearchButton,function()
+            return T('hotbuild.context_editor.search_clear')
+        end,function() return '' end)
+        local function SetQuery(value)
+            searchValue=value
+            searchWords={}
+            for word in string.gmatch(Fold(value),'%S+') do table.insert(searchWords,word) end
+            searchField:ShowSearchHint(value=='')
+            clearSearchButton:SetEnabled(value~='')
         end
-        searchField.OnEscPressed=function(self)
-            self:AbandonKeyboardFocus()
-            return true
+        ClearSearch=function()
+            if searchValue=='' then return end
+            SetQuery('')
+            searchField:SetText('')
+        end
+        SetQuery('')
+        local previousSearchChanged=searchField.OnTextChanged
+        searchField.OnTextChanged=function(self,value,previous)
+            if previousSearchChanged then previousSearchChanged(self,value,previous) end
+            if searchValue==value then return end
+            SetQuery(value); catalogTop=1; RefreshCatalog()
         end
         local AddAction
+        local groupNames={'ACU',T('hotbuild.context_editor.s079'),T('hotbuild.context_editor.s080'),T('hotbuild.context_editor.s081'),T('hotbuild.context_editor.s082'),T('hotbuild.context_editor.s083'),T('hotbuild.context_editor.s084')}
+        local function Matches(action, group)
+            if table.getn(searchWords)==0 then return true end
+            local parts={action.id,ActionLabel(action),groupNames[group]}
+            if action.labelKey then table.insert(parts,SearchText(action.labelKey)) end
+            for _,key in ipairs(action.searchKeys or {}) do table.insert(parts,SearchText(key)) end
+            local searchable=Fold(table.concat(parts,' '))
+            for _,word in ipairs(searchWords) do
+                if not string.find(searchable,word,1,true) then return false end
+            end
+            return true
+        end
         RowsFor=function(context)
             if context=='__obsolete' then
                 local result={}
@@ -915,26 +948,27 @@ function Create(parent, service, embedded, memory)
                 return result
             end
             local groups={{items={}},{items={}},{items={}},{items={}},{items={}},{items={}},{items={}}}
+            local total=0
             for _,action in ipairs(actions) do
                 local cursorOnly=action.id=='upgrade_structure_under_cursor' or action.id=='upgrade_structure_pause'
                 if (not action.hidden or action.compositeOnly) and service.contextActions.SupportsComposite(action.id,context)
                     and (context=='cursor' or not cursorOnly) and not Obsolete(context,action.id) then
                     local group=CatalogGroup(action,context)
-                    table.insert(groups[group].items,action)
+                    total=total+1
+                    if Matches(action,group) then table.insert(groups[group].items,action) end
                 end
             end
             local compatible={}
             for _,group in ipairs(groups) do for _,action in ipairs(group.items) do
-                local searchable={tostring(action.id or ''),tostring(ActionLabel(action))}
-                if action.labelKey then table.insert(searchable,SearchText(action.labelKey)) end
-                for _,key in ipairs(action.searchKeys or {}) do table.insert(searchable,SearchText(key)) end
-                if searchText=='' or string.find(Fold(table.concat(searchable,' ')),searchText,1,true) then table.insert(compatible,action) end
+                table.insert(compatible,action)
             end end
-            return compatible
+            return compatible,total
         end
-        local groupNames={'ACU',T('hotbuild.context_editor.s079'),T('hotbuild.context_editor.s080'),T('hotbuild.context_editor.s081'),T('hotbuild.context_editor.s082'),T('hotbuild.context_editor.s083'),T('hotbuild.context_editor.s084')}
         local function GroupFor(action) return CatalogGroup(action,selectedContext) end
-        local emptyCatalogText=Text(catalogPanel,'',24,190,14,C.muted)
+        local emptyCatalogText=Text(catalogPanel,'',16,40,16,C.text)
+        local emptyCatalogHelp=Text(catalogPanel,'',16,68,14,C.muted)
+        local available={}
+        local RenderCatalog
         local function DestroyActionRows()
             if table.getn(actionSlots)>0 then Tooltip.DestroyMouseoverDisplay() end
             for i=table.getn(actionSlots),1,-1 do
@@ -944,21 +978,25 @@ function Create(parent, service, embedded, memory)
             for i=table.getn(groupHeaders),1,-1 do groupHeaders[i].control:Destroy(); groupHeaders[i]=nil end
         end
         local function CreateActionRow(y,action)
-            local button=Panel(catalogPanel,8,y,484,34,C.raised)
+            local button=Panel(catalogPanel,16,y,476,catalogMetrics.rowHeight,C.raised)
             button.Depth:Set(function() return catalogPanel.Depth()+2 end)
-            local border=Theme.Outline(button,L,484,34)
+            local border=Theme.Outline(button,L,476,catalogMetrics.rowHeight)
             local effective=draft and service.contextModel:ResolveRow(draft,selectedContext)
             local active=effective and effective.action==action.id
             local blocked=ActionLock(action)
             button:SetSolidColor(blocked and C.disabled or (active and C.selected or C.raised))
-            local mark=Text(button,blocked and '!' or (active and '●' or '·'),12,8,16,blocked and C.warning or (active and C.accentText or C.muted))
-            local label=Text(button,Short(ActionLabel(action),48),32,8,14,blocked and C.muted or C.text)
+            local mark=Text(button,blocked and '!' or (active and '✓' or ''),12,8,16,blocked and C.warning or C.accentText)
+            local label=Text(button,'',32,8,15,blocked and C.muted or C.text)
+            Fit(label,ActionLabel(action),432)
             mark.Depth:Set(function() return button.Depth()+1 end)
             label.Depth:Set(function() return button.Depth()+1 end)
             border(active and C.selectedBorder or C.border)
             button.HandleEvent=function(self,e)
                 if self.destroyed then return false end
-                if e.Type=='WheelRotation' then catalogTop=math.max(1,catalogTop+(e.WheelRotation>0 and -1 or 1)); RefreshCatalog(); return true end
+                if e.Type=='WheelRotation' then
+                    catalogTop=catalogTop+(e.WheelRotation>0 and -1 or 1)
+                    RenderCatalog(); return true
+                end
                 if e.Type=='MouseEnter' and not ActionLock(action) then self:SetSolidColor(C.hover); border(C.selectedBorder)
                 elseif e.Type=='MouseExit' then
                     local current=draft and service.contextModel:ResolveRow(draft,selectedContext)
@@ -966,7 +1004,7 @@ function Create(parent, service, embedded, memory)
                     local blockedNow=ActionLock(action)
                     self:SetSolidColor(blockedNow and C.disabled or (selected and C.selected or C.raised))
                     border(blockedNow and C.warningBorder or (selected and C.selectedBorder or C.border))
-                elseif e.Type=='ButtonPress' then
+                elseif e.Type=='ButtonPress' and not (e.Modifiers and e.Modifiers.Right) then
                     local blockedNow=ActionLock(action)
                     if blockedNow then Status(blockedNow,true); return true end
                     if action.obsoleteContext then
@@ -983,72 +1021,107 @@ function Create(parent, service, embedded, memory)
             end)
             return {button=button,label=label,mark=mark,outline=border,action=action}
         end
+        local function RefreshDetail(id, mode, label, lock, stale, source)
+            Fit(selectedContextTitle,id and ContextLabel(id) or T('hotbuild.context_editor.current_action'),232)
+            local modeLabel=''
+            if lock then modeLabel=T('hotbuild.context_editor.chain')
+            elseif stale then modeLabel=T('hotbuild.context_editor.obsolete')
+            elseif mode=='inherit' then
+                modeLabel=T('hotbuild.context_editor.inherits_from',ContextLabel(ParentContext(id)))
+            elseif mode=='disabled' then modeLabel=T('hotbuild.context_editor.s064')
+            elseif mode=='own' then modeLabel=T('hotbuild.context_editor.s065') end
+            currentModeText:SetColor((lock or stale) and C.warning or C.muted)
+            Fit(currentModeText,modeLabel,240)
+            local detail=lock or label or T(id and 'hotbuild.context_editor.unassigned' or 'hotbuild.context_editor.s095')
+            if mode=='disabled' and not lock then detail=T('hotbuild.context_editor.disabled_detail') end
+            Fit(currentActionText,detail,488)
+            currentActionText:SetColor((lock or stale) and C.warning or (label and C.text or C.muted))
+            sourceContext=source or (draft and id and ParentContext(id)) or nil
+            if sourceContext then
+                sourceButton:SetLabel(T(source and 'hotbuild.context_editor.open_chain' or 'hotbuild.context_editor.open_group'))
+                sourceButton:Show()
+            else sourceButton:Hide() end
+            return detail,modeLabel
+        end
+        local detailTitle, detailMode
+        Tooltip.AddAutoUpdatedControlTooltip(currentPanel,function() return detailTitle or '' end,
+            function() return detailMode or '' end)
         RefreshCatalog=function()
-            local locked=selectedContext and TileLock(selectedContext)
-            local available=selectedContext and not locked and RowsFor(selectedContext) or {}
-            if selectedContext then
-                local current=CurrentRow(selectedContext)
-                local staleField=editTarget=='fallback' and current and Obsolete(selectedContext,current.fallback)
-                catalogHint:SetText((locked and (locked..T('hotbuild.context_editor.s086')))
-                    or (staleField and (T('hotbuild.context_editor.s087')..tostring(editTarget)..T('hotbuild.context_editor.s088')))
-                    or (current and Obsolete(selectedContext,current.action) and (T('hotbuild.context_editor.s089')..current.action..T('hotbuild.context_editor.s090')))
-                    or (T('hotbuild.context_editor.s091')..table.getn(available)..T('hotbuild.context_editor.s092')))
-                selectedContextTitle:SetText((selectedContext=='__obsolete' and T('hotbuild.context_editor.s093') or ContextLabel(selectedContext))..(selectedContext=='builder' and T('hotbuild.context_editor.s094') or ''))
-            else
-                catalogHint:SetText(T('hotbuild.context_editor.s095'))
-                selectedContextTitle:SetText('')
+            local id=selectedContext
+            local row,mode,label,lock,stale,source
+            if id then row,mode,label,lock,stale,source=Assignment(id) end
+            detailTitle,detailMode=RefreshDetail(id,mode,label,lock,stale,source)
+            local total=0
+            available={}
+            if id and not lock then available,total=RowsFor(id) end
+            if editTarget=='fallback' and not (row and RowIsActive(row) and service.contextActions.IsSelection(row.action)) then
+                available,total={},0
             end
-            if selectedContext and editTarget=='fallback' then
-                local row=CurrentRow(selectedContext)
-                local main=row and row.action and service.contextActions.Get(row.action)
-                catalogHint:SetText(main and service.contextActions.IsSelection(row.action)
-                    and row.mode~='inherit' and row.mode~='disabled'
-                    and T('hotbuild.context_editor.s098')
-                    or T('hotbuild.context_editor.s099'))
-                if not main or not service.contextActions.IsSelection(row.action) or row.mode=='inherit' or row.mode=='disabled' then available={} end
-            end
-            if selectedContext and table.getn(available)==0 then
-                emptyCatalogText:SetText(locked or T('hotbuild.context_editor.s100'))
-                emptyCatalogText:Show()
-            else
-                emptyCatalogText:Hide()
-            end
-            -- Reserve a full heading for every group on the last page.
+            total=total or table.getn(available)
             local count=table.getn(available)
+            local canSearch=id and not lock and total>0
+            if canSearch then
+                searchPlate:Show(); searchField:Show()
+                clearSearchButton:Show()
+            else
+                searchField:AbandonKeyboardFocus()
+                searchPlate:Hide(); searchField:Hide(); clearSearchButton:Hide()
+            end
+            local heading,help
+            if lock then
+                heading=T('hotbuild.context_editor.chain')
+                help=T('hotbuild.context_editor.chain_help')
+            elseif not id then
+                heading=T('hotbuild.context_editor.start')
+                help=T('hotbuild.context_editor.start_hint')
+            elseif count==0 then
+                heading=T(total>0 and 'hotbuild.context_editor.search_empty' or 'hotbuild.context_editor.s100')
+                if total>0 then help=T('hotbuild.context_editor.search_empty_help') end
+            end
+            Fit(emptyCatalogText,heading,488)
+            Fit(emptyCatalogHelp,help,488)
+            catalogHint:SetText(canSearch and (table.getn(searchWords)>0 and T('hotbuild.context_editor.search_results',count,total)
+                or (T('hotbuild.context_editor.s091')..total)) or '')
+            -- Reserve a full heading for every group on the last page.
             local used,lastGroup=0,nil
             catalogMaxTop=math.max(1,count)
+            local metrics=catalogMetrics
             for i=count,1,-1 do
                 local group=GroupFor(available[i])
-                local height=34+(group~=lastGroup and 24 or 0)
-                if used+height>432 then break end
+                local height=metrics.rowHeight+(i<count and metrics.gap or 0)
+                    +(group~=lastGroup and metrics.groupHeight or 0)
+                if used+height>metrics.height-2*metrics.inset then break end
                 used=used+height; lastGroup=group; catalogMaxTop=i
             end
-            catalogTop=math.max(1,math.min(catalogTop,catalogMaxTop))
+            catalogTop=math.min(catalogTop,catalogMaxTop)
             if catalogMaxTop>1 then
-                if not catalogScrollbar then catalogScrollbar=UI.CreateVertScrollbarFor(catalogPanel) end
+                if not catalogScrollbar then catalogScrollbar=Controls.Scrollbar(catalogPanel,L,-24) end
                 if catalogScrollbar and catalogScrollbar.Show then catalogScrollbar:Show() end
             elseif catalogScrollbar and catalogScrollbar.Hide then catalogScrollbar:Hide() end
+            RenderCatalog()
+        end
+        RenderCatalog=function()
+            catalogTop=math.max(1,math.min(catalogTop,catalogMaxTop))
             DestroyActionRows()
-            local y,lastGroup=8,nil
+            local metrics=catalogMetrics
+            local y,lastGroup=metrics.inset,nil
             visibleActions=0
-            for index=catalogTop,count do
+            for index=catalogTop,table.getn(available) do
                 local action=available[index]
                 local group=GroupFor(action)
-                local headingHeight=group~=lastGroup and 24 or 0
-                if y+headingHeight+34>440 then break end
+                local headingHeight=group~=lastGroup and metrics.groupHeight or 0
+                if y+headingHeight+metrics.rowHeight>metrics.height-metrics.inset then break end
                 if group~=lastGroup then
-                    local heading=Panel(catalogPanel,8,y,484,24,C.canvas)
-                    Text(heading,groupNames[group],4,4,13,C.muted)
+                    local heading=Panel(catalogPanel,16,y,476,headingHeight,C.canvas)
+                    Text(heading,groupNames[group],0,4,13,C.muted,Theme.Fonts.heading)
                     groupHeaders[table.getn(groupHeaders)+1]={control=heading}
-                    y=y+24
+                    y=y+headingHeight
                 end
                 visibleActions=visibleActions+1
                 actionSlots[visibleActions]=CreateActionRow(y,action)
                 lastGroup=group
-                y=y+34
+                y=y+metrics.rowHeight+metrics.gap
             end
-            if not selectedContext then Status(T('hotbuild.context_editor.s101'))
-            elseif table.getn(available)==0 and not locked then Status(T('hotbuild.context_editor.s102'),true) end
         end
         AddAction=function(action)
             if not draft then Status(T('hotbuild.context_editor.s103'),true); return end
@@ -1084,7 +1157,7 @@ function Create(parent, service, embedded, memory)
                     return
                 end
             end
-            local row,index=CurrentRow(selectedContext)
+            local row=CurrentRow(selectedContext)
             if row then
                 row.action=action.id
             else
@@ -1094,7 +1167,7 @@ function Create(parent, service, embedded, memory)
             end
             if ParentContext(selectedContext) then row.mode='own' end
             Change(); RefreshRows(); RefreshCatalog()
-                Status(T('hotbuild.context_editor.s125')..ActionLabel(action))
+            Status(T('hotbuild.context_editor.s125')..ActionLabel(action))
             if selectedContext=='missiles' and action.id=='smart_missile' then
                 CloseConflictDialog()
                 conflictOverlay=Panel(frame,0,0,1080,920,C.transparent); conflictOverlay.Depth:Set(function() return frame.Depth()+80 end)
@@ -1164,20 +1237,20 @@ function Create(parent, service, embedded, memory)
             end
         end
         catalogPanel.HandleEvent=function(self,e)
-            if e.Type=='WheelRotation' then catalogTop=math.max(1,catalogTop+(e.WheelRotation>0 and -1 or 1)); RefreshCatalog(); return true end
+            if e.Type=='WheelRotation' then self:ScrollLines('Vert',e.WheelRotation>0 and -1 or 1); return true end
             return false
         end
         function catalogPanel:GetScrollValues()
-            local n=selectedContext and not TileLock(selectedContext) and table.getn(RowsFor(selectedContext)) or 0
+            local n=table.getn(available)
             return 1,math.max(1,n),catalogTop,math.max(catalogTop,math.min(n,catalogTop+visibleActions-1))
         end
         function catalogPanel:IsScrollable(axis)
             return catalogMaxTop>1
         end
-        function catalogPanel:ScrollSetTop(axis,value) catalogTop=math.floor(value); RefreshCatalog() end
+        function catalogPanel:ScrollSetTop(axis,value) catalogTop=math.floor(value); RenderCatalog() end
         function catalogPanel:ScrollLines(axis,delta) self:ScrollSetTop(axis,catalogTop+delta) end
         function catalogPanel:ScrollPages(axis,delta) self:ScrollLines(axis,delta*math.max(1,visibleActions)) end
-        local closeButton=Button(frame,T('hotbuild.context_editor.s138'),914,868,142,function()
+        local closeButton=Button(frame,T('hotbuild.context_editor.s138'),744,16,128,function()
             local function Close(accepted) if accepted and not embedded then frame:Destroy() end end
             if MayLeave('close',Close) then Close(true) end
         end)
@@ -1187,13 +1260,10 @@ function Create(parent, service, embedded, memory)
             if MayLeave('close',Close) then Close(true) end
         end
         frame.CanLeave=MayLeave
-        RefreshRows(); RefreshSaved(); RefreshCatalog()
         local first=memory.bindingId and service.contextModel:Get(memory.bindingId)
-        if not first then
-            local i=1; while service.contextModel:Get('context_'..i) do i=i+1 end
-            first={id='context_'..i,name=T('hotbuild.context_editor.s140'),rows={}}
-        end
-        Load(first); RefreshRows(); RefreshSaved(); RefreshCatalog()
+        local rememberedContext=first and memory.contextId
+        Load(first or service.contextModel:List()[1] or NewBinding(),rememberedContext)
+        RefreshRows(); RefreshSaved(); RefreshCatalog()
         local problems=service.contextModel:GetQuarantine()
         if table.getn(problems)>0 then
             Status(T('hotbuild.problems.summary',table.getn(problems),problems[1].reason),true)

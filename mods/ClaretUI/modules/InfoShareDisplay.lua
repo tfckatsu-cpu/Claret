@@ -354,18 +354,21 @@ function Create(scope, options)
         local smdIcon = options.infoShareSmdIcon:Get()
         local function Add(row)
             local x, y, z = PositionValues(row.position)
-            if x then
+            if x or row.preview then
                 local item = worldLabels[row.key]
                 local compact = row.kind == 'experimental' or row.kind == 'smd' or row.kind == 'silo'
                 if not item then
                     item = NewWorldLabel(view, compact)
                     worldLabels[row.key] = item
                 end
-                local useIcon = row.kind == 'acu' or row.kind == 'experimental' and experimentalIcon or row.kind == 'smd' and smdIcon
+                local useIcon = row.kind == 'acu' or row.kind == 'hq'
+                    or row.kind == 'experimental' and experimentalIcon or row.kind == 'smd' and smdIcon
                 SetWorldIcon(item, useIcon and IconPath(row) or false, row.kind)
                 active[row.key] = true
-                item.position = Vector(x, y, z)
+                item.preview = row.preview
+                item.position = x and Vector(x, y, z)
                 local caption = MapCaption(row, compact)
+                if row.preview then caption = row.player .. ': ' .. caption end
                 if caption ~= item.caption then
                     item.text:SetText(caption)
                     for _, edge in ipairs(item.outline) do edge:SetText(caption) end
@@ -483,7 +486,13 @@ function Create(scope, options)
         local left, top, right, bottom = view.Left(), view.Top(), view.Right(), view.Bottom()
         for key, item in pairs(worldLabels) do
             local label = item.group
-            local point = view:Project(item.position)
+            local point
+            if item.preview then
+                point = { x = (right - left) * 0.88,
+                    y = (bottom - top) * 0.46 + (item.preview - 1) * M.rowHeight * labelScale }
+            else
+                point = view:Project(item.position)
+            end
             local x, y
             local onScreen = point and point.x >= 0 and point.x < right - left
                 and point.y >= 0 and point.y < bottom - top

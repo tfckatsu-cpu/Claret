@@ -1,12 +1,12 @@
 name = 'Claret Hotbuild'
-uid = 'claret-hotbuild-111'
-version = 111
+uid = 'claret-hotbuild-113'
+version = 113
 description = [[
 [EN] Requires Claret Core and ReUI.
-Set up hotkeys for construction presets, build templates, and in-game actions. Bindings can run different actions depending on the selected units.
+Assign hotkeys to build presets, templates, factory queues, and unit orders. Use one key for different actions depending on the selection. With Claret QoL, lock units to keep them out of mixed selections.
 
 [RU] Требуются Claret Core и ReUI.
-Настраивайте горячие клавиши для наборов построек, шаблонов и игровых действий. Действие клавиши может зависеть от выбранных юнитов.
+Назначайте клавиши на наборы построек, шаблоны, очереди заводов и приказы. Одна клавиша может выполнять разные действия в зависимости от выделения. С Claret QoL можно блокировать юнитов, чтобы они не попадали в смешанное выделение.
 ]]
 author = 'Katsu- [FAFMeme]'
 icon = '/mods/ClaretHotbuild/icon.png'
@@ -15,4 +15,4 @@ selectable = true
 enabled = true
 exclusive = false
 ui_only = true
-ReUI = 'ClaretHotbuild=0.10.88'
+ReUI = 'ClaretHotbuild=0.10.90'

@@ -9,6 +9,11 @@ local viewApi = {
     UnregisterWorldView = function(view) registered[view._cameraName] = nil end,
 }
 local enhancements = {}
+local enhancementApi = {
+    GetEnhancements = function(id) return enhancements[tostring(id)] end,
+    SetEnhancementTable = function(snapshot) enhancements = snapshot end,
+}
+local army, units = 1, {}
 local command, rollover, selection, keys, draws = {}, nil, {}, {}, {}
 local cursor = { 100, 0, 200 }
 local styles = setmetatable({}, {
@@ -16,8 +21,9 @@ local styles = setmetatable({}, {
 })
 function import(path)
     if path == '/lua/ui/game/rangeoverlayparams.lua' then return { RangeOverlayParams = styles } end
+    if path == '/mods/ClaretCore/modules/Theme.lua' then return { Colors = { health = 'ff28b84a' } } end
     if path == '/lua/enhancementcommon.lua' then
-        return { GetEnhancements = function(id) return enhancements[id] end }
+        return enhancementApi
     end
     if path == '/lua/ui/game/commandmode.lua' then return { GetCommandMode = function() return command end } end
     if path == '/lua/ui/game/worldview.lua' then return viewApi end
@@ -31,10 +37,16 @@ function Vector(x, y, z) return { x, y, z } end
 function GetSelectedUnits() return selection end
 function GetMouseWorldPos() return cursor end
 function GetRolloverInfo() return rollover end
+function GetFocusArmy() return army end
+function GetUnitById(id) return units[id] end
+function IsAlly(first, second) return first == second end
 function IsKeyDown(key) return keys[key] end
 function IsDestroyed() return false end
 function UI_DrawCircle(position, radius, color) table.insert(draws, { position = position, radius = radius, color = color }) end
-ReUI = { Core = { Hook = function(path, key, callback) viewApi[key] = callback(viewApi[key]) end } }
+ReUI = { Core = { Hook = function(path, key, callback)
+    local module = import(path)
+    module[key] = callback(module[key])
+end } }
 
 local env = setmetatable({}, { __index = _G })
 assert(loadfile(source .. 'AllRingsData.lua', 't', env))()
@@ -65,9 +77,9 @@ end
 local options = {}
 for _, key in ipairs({
     'ringsDirectFire', 'ringsIndirectFire', 'ringsAntiAir', 'ringsAntiNavy', 'ringsCountermeasure',
-    'ringsRadar', 'ringsSonar', 'ringsOmni', 'ringsCounterIntel', 'ringsActualBuild', 'ringsMinimap',
+    'ringsRadar', 'ringsSonar', 'ringsOmni', 'ringsCounterIntel', 'ringsRegenAura', 'ringsActualBuild', 'ringsMinimap',
     'ringSelectionKey', 'ringBuildKey',
-    'ringsTransportTest',
+    'ringsTransportTest', 'ringsRegenAuraAlways',
 }) do
     local option = { value = true, OnChanged = {} }
     function option:Get() return self.value end
@@ -80,6 +92,7 @@ end
 options.ringsActualBuild.value = false
 options.ringsMinimap.value = false
 options.ringsTransportTest.value = false
+options.ringsRegenAuraAlways.value = false
 options.ringSelectionKey.value = 'CONTROL'
 options.ringBuildKey.value = 'SHIFT'
 local bp = {
@@ -133,13 +146,52 @@ options.ringSelectionKey:Set('SHIFT')
 keys = { SHIFT = true }
 selection = { builder, builder }
 rollover = nil
-enhancements[17] = { GunSlot = 'Gun' }
+enhancements['17'] = { GunSlot = 'Gun' }
 world:OnUpdateCursor()
 assert(#Render(world) == 3 and AtRadius(draws, 30) == cursor and AtRadius(draws, 15) == cursor)
 assert(AtRadius(draws, 12) == cursor, 'simple build preview follows the cursor')
-enhancements[17] = {}
+enhancements['17'] = {}
 world:OnUpdateCursor()
 assert(AtRadius(Render(world), 22) == cursor and not AtRadius(draws, 30), 'upgrade sync updates cached ranges')
+
+local seraphim = {
+    BlueprintId = 'xsl0001',
+    Enhancements = { RegenAura = { Radius = 30 }, AdvancedRegenAura = { Radius = 35 } },
+}
+local commander = { categories = {}, position = { 15, 0, 25 } }
+function commander:GetBlueprint() return seraphim end
+function commander:GetEntityId() return 18 end
+function commander:GetArmy() return 1 end
+function commander:IsDead() return self.dead end
+function commander:GetInterpolatedPosition() return self.position end
+units[18] = commander
+__blueprints.xsl0001 = seraphim
+selection = { commander }
+world:OnUpdateCursor()
+assert(#Render(world) == 0, 'a Seraphim ACU without an installed field has no aura ring')
+enhancementApi.SetEnhancementTable({ ['18'] = { Back = 'RegenAura' } })
+world:OnUpdateCursor()
+assert(AtRadius(Render(world), 30) == cursor and draws[1].color == 'ff28b84a',
+    'the selected Seraphim ACU previews the basic aura in green')
+enhancementApi.SetEnhancementTable({ ['18'] = { Back = 'AdvancedRegenAura' } })
+selection = {}
+rollover = { blueprintId = 'xsl0001', userUnit = commander }
+world:OnUpdateCursor()
+assert(AtRadius(Render(world), 35) == cursor and not AtRadius(draws, 30),
+    'hover previews the advanced field in place of the basic field')
+assert(AtRadius(Render(minimap), 35) == cursor, 'the optional minimap preview includes the aura')
+options.ringsRegenAura:Set(false)
+assert(#Render(world) == 0, 'the aura filter hides the ring immediately')
+options.ringsRegenAura:Set(true)
+rollover = { blueprintId = 'xsl0001' }
+world:OnUpdateCursor()
+assert(#Render(world) == 0, 'blueprint-only hover does not show an unconfirmed field')
+rollover.userUnit = commander
+enhancementApi.SetEnhancementTable({})
+world:OnUpdateCursor()
+assert(#Render(world) == 0, 'removing the field clears its cached ring')
+selection = { builder, builder }
+rollover = nil
 
 command = { 'build', { name = 'target' } }
 options.ringsActualBuild:Set(true)
@@ -173,6 +225,33 @@ world:OnUpdateCursor()
 assert(not AtRadius(Render(world), 11), 'non-transport hover does not draw a circle')
 world.CursorOverWorld = false
 assert(#Render(world) == 0 and #Render(minimap) == 0, 'leaving the world clears the preview')
+enhancementApi.SetEnhancementTable({ ['18'] = { Back = 'RegenAura' } })
+assert(#Render(world) == 0, 'permanent rings are disabled by default')
+options.ringsRegenAura:Set(false)
+options.ringsRegenAuraAlways:Set(true)
+assert(AtRadius(Render(world), 30) == commander.position,
+    'the permanent field uses the latest sync and follows the commander without cursor or preview')
+options.ringsMinimap:Set(false)
+assert(#Render(minimap) == 0, 'the permanent ring respects the minimap switch')
+options.ringsMinimap:Set(true)
+assert(AtRadius(Render(minimap), 30) == commander.position, 'the minimap can show the permanent ring')
+enhancementApi.SetEnhancementTable({ ['18'] = { Back = 'AdvancedRegenAura' } })
+commander.position = { 60, 0, 70 }
+assert(AtRadius(Render(world), 35) == commander.position and not AtRadius(draws, 30),
+    'the permanent ring follows movement and switches radius on sync')
+army = 2
+assert(#Render(world) == 0, 'a stale sync cannot expose an opponent after switching focus')
+army = -1
+assert(AtRadius(Render(world), 35) == commander.position, 'observers can see synced fields')
+commander.dead = true
+assert(#Render(world) == 0, 'the circle disappears on death before the next sync')
+commander.dead = false
+enhancementApi.SetEnhancementTable({})
+assert(#Render(world) == 0, 'removing the field clears the permanent ring')
+enhancementApi.SetEnhancementTable({ ['18'] = { Back = 'RegenAura' } })
+options.ringsRegenAuraAlways:Set(false)
+assert(#Render(world) == 0, 'the permanent toggle clears the ring immediately')
+options.ringsRegenAuraAlways:Set(true)
 rings.SetVisible(rings, false)
 assert(#Render(world) == 0, 'disabling clears the overlay immediately')
 for index = #callbacks, 1, -1 do callbacks[index]() end

@@ -3,6 +3,7 @@ local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
 local Helpers = import('/lua/maui/layouthelpers.lua')
 local World = import('/lua/ui/game/worldview.lua')
 local Theme = import('/mods/ClaretCore/modules/Theme.lua')
+local Fade = import('/mods/ClaretCore/modules/MarkerFade.lua')
 
 local function Padlock(parent)
     local icon = Bitmap(parent)
@@ -12,7 +13,7 @@ local function Padlock(parent)
     return icon
 end
 
-function Create(owner, gameMain, controller, fail)
+function Create(owner, gameMain, controller, fail, revoke, markerLayout)
     local root = Group(owner)
     root:DisableHitTest()
     root.Left:Set(owner.Left)
@@ -25,8 +26,9 @@ function Create(owner, gameMain, controller, fail)
     local hookedView, wrapper, previous
     local markers = {}
     local frameView, frameLeft, frameTop, frameWidth, frameHeight
-    local markerWidth, markerHeight, markerOffset
+    local markerWidth, markerHeight, offsetX, offsetY
     local visible = false
+    local frameDelta
 
     local function Unhook()
         local view, installed, old = hookedView, wrapper, previous
@@ -65,22 +67,15 @@ function Create(owner, gameMain, controller, fail)
         end
     end
 
-    local function Visit(id, unit)
-        local marker = markers[id]
-        if marker then marker.seen = true end
-        if not visible then return end
+    local function Point(unit)
         local position = unit:GetInterpolatedPosition()
         local point = position and frameView:Project(position)
-        local onScreen = point and point.x >= 0 and point.x < frameWidth
+        if point and point.x >= 0 and point.x < frameWidth
             and point.y >= 0 and point.y < frameHeight
-        if not onScreen then
-            if marker then marker.icon:Hide() end
-            return
-        end
-        if not marker then
-            marker = { icon = Padlock(root), seen = true }
-            markers[id] = marker
-        end
+        then return point end
+    end
+
+    local function Paint(marker, point, target)
         local icon = marker.icon
         if marker.size ~= markerWidth then
             icon.Width:Set(markerWidth)
@@ -88,13 +83,31 @@ function Create(owner, gameMain, controller, fail)
             marker.size = markerWidth
         end
         icon.Left:Set(math.max(frameLeft, math.min(frameLeft + frameWidth - markerWidth,
-            math.floor(frameLeft + point.x - markerWidth / 2))))
+            math.floor(frameLeft + point.x + offsetX))))
         icon.Top:Set(math.max(frameTop, math.min(frameTop + frameHeight - markerHeight,
-            math.floor(frameTop + point.y + markerOffset))))
+            math.floor(frameTop + point.y + offsetY))))
+        local alpha = Fade.Apply(marker, icon, target, frameDelta)
         icon:Show()
+        return alpha
     end
 
-    local function Update()
+    local function Visit(id, unit)
+        local marker = markers[id]
+        if marker then marker.seen = true end
+        local point = Point(unit)
+        if not point then
+            if marker then marker.icon:Hide(); marker.alpha = nil end
+            return
+        end
+        if not marker then
+            marker = { icon = Padlock(root), seen = true }
+            markers[id] = marker
+        end
+        marker.unit = unit
+        Paint(marker, point, 1)
+    end
+
+    local function Update(delta)
         if not alive or IsDestroyed(root) then return end
         local view = World.viewLeft
         if view and IsDestroyed(view) then view = nil end
@@ -104,42 +117,55 @@ function Create(owner, gameMain, controller, fail)
             end
             visible = false
             frameView = nil
+            if not controller:HasLocks() then
+                ClearMarkers()
+                root:SetNeedsFrameUpdate(false)
+            end
             return
         end
+        if frameView and frameView ~= view then ClearMarkers() end
         Hook(view)
         visible = true
         frameView = view
+        frameDelta = delta
         frameLeft, frameTop = view.Left(), view.Top()
         frameWidth, frameHeight = view.Right() - frameLeft, view.Bottom() - frameTop
         local pixel = Helpers.GetPixelScaleFactor()
         markerWidth = math.max(1, math.floor(Theme.Metrics.secondaryText * pixel))
         markerHeight = markerWidth
-        markerOffset = math.floor(4 * pixel)
+        offsetX, offsetY = -markerWidth / 2, math.floor(4 * pixel)
+        if markerLayout then
+            local x, y = markerLayout.Get('hotbuild:lock')
+            if x then offsetX, offsetY = x * pixel - markerWidth / 2, y * pixel - markerHeight / 2 end
+        end
         for _, marker in pairs(markers) do
             marker.seen = false
         end
         controller:Visit(Visit)
         for id, marker in pairs(markers) do
             if not marker.seen then
-                if not IsDestroyed(marker.icon) then marker.icon:Destroy() end
-                markers[id] = nil
+                local point = marker.unit and not marker.unit:IsDead() and Point(marker.unit)
+                if not point or Paint(marker, point, 0) == 0 then
+                    if not IsDestroyed(marker.icon) then marker.icon:Destroy() end
+                    markers[id] = nil
+                end
             end
         end
-        if not controller:HasLocks() then
+        if not controller:HasLocks() and not next(markers) then
             visible = false
-            ClearMarkers()
             root:SetNeedsFrameUpdate(false)
         end
     end
 
-    local function GuardedUpdate()
-        local ok, err = pcall(Update)
+    local function GuardedUpdate(_, delta)
+        local ok, err = pcall(Update, delta)
         if not ok then fail(err); return false end
         return true
     end
     root.OnFrame = GuardedUpdate
     local oldDestroy = root.OnDestroy
     root.OnDestroy = function(self)
+        if revoke then revoke() end
         alive = false
         local detached, detachError = pcall(Unhook)
         local cleared, clearError = pcall(ClearMarkers)
@@ -150,11 +176,14 @@ function Create(owner, gameMain, controller, fail)
     root:SetNeedsFrameUpdate(false)
 
     local result = {}
+    function result:IsReady()
+        return alive and not IsDestroyed(root) and not IsDestroyed(owner)
+    end
     local function Wake()
         if not alive or IsDestroyed(root) then return end
-        if controller:HasLocks() then
+        if controller:HasLocks() or next(markers) then
             Update()
-            if controller:HasLocks() then root:SetNeedsFrameUpdate(true) end
+            if controller:HasLocks() or next(markers) then root:SetNeedsFrameUpdate(true) end
         else
             visible = false
             ClearMarkers()

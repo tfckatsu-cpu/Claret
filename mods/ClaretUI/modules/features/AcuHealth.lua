@@ -16,6 +16,7 @@ local BASE_WIDTH = 200
 local BASE_HEIGHT = 30
 -- Shield strip height in logical units (the brief fixes it at 5 px).
 local SHIELD_HEIGHT = 5
+local COMPACT = { hpHeight = 6, shieldHeight = 3, gap = 3 }
 
 local DEATH_MESSAGE_TIME = 2
 local BREAKUP_TIME = 0.72
@@ -46,13 +47,18 @@ local ALARM_PERIOD = 0.8
 local CRITICAL_PERIOD = 1.1
 local SECOND_PULSE_TIME = 0.23
 
-local DEFAULT_LOGICAL_X = 500
-local DEFAULT_LOGICAL_Y = 170
+local DEFAULT_POSITION = { x = 500, y = 170 }
 
 -- The panel scale is independent of the shared UI scale.
 local DEFAULT_SCALE = 100
 local MIN_SCALE = 50
 local MAX_SCALE = 200
+
+local function NormalizeScale(value)
+    if type(value) == 'number' and value >= MIN_SCALE and value <= MAX_SCALE then
+        return math.floor(value / 5 + 0.5) * 5
+    end
+end
 
 -- Engine globals are not always visible through rawget(_G, name); read them by
 -- their real names inside pcall, as the rest of Claret does.
@@ -150,6 +156,42 @@ end
 
 local module = {}
 
+local function WriteBox(prefs, record)
+    if prefs == nil then return false end
+    local ok, err = pcall(function() prefs.SetToCurrentProfile(PREF_KEY, record) end)
+    if not ok then
+        LOG(LOG_PREFIX .. 'saved layout could not be written: ' .. tostring(err))
+        return false
+    end
+    local flush = Probe(function() return SavePreferences end)
+    if type(flush) == 'function' then
+        local flushed, flushError = pcall(flush)
+        if not flushed then
+            LOG(LOG_PREFIX .. 'preferences could not be flushed: ' .. tostring(flushError))
+        end
+    end
+    return true
+end
+
+function ResetPosition()
+    -- Settings remain available even when the feature host is stopped.
+    local prefs = Probe(function() return import('/lua/user/prefs.lua') end)
+    local ok, saved = pcall(function() return prefs.GetFromCurrentProfile(PREF_KEY) end)
+    if not ok then
+        LOG(LOG_PREFIX .. 'saved layout could not be read for reset: ' .. tostring(saved))
+        return
+    end
+    if saved ~= nil and (type(saved) ~= 'table' or saved.x ~= DEFAULT_POSITION.x or saved.y ~= DEFAULT_POSITION.y) then
+        local record = {}
+        if type(saved) == 'table' then
+            for key, value in pairs(saved) do record[key] = value end
+        end
+        record.x, record.y = DEFAULT_POSITION.x, DEFAULT_POSITION.y
+        if not WriteBox(prefs, record) then return end
+    end
+    if module.resetPosition then module.resetPosition() end
+end
+
 ---@param scope table Claret feature scope created by Lifecycle.Create
 ---@param isReplay boolean
 function module:Start(scope, isReplay, options)
@@ -214,7 +256,7 @@ function module:Start(scope, isReplay, options)
 
     -- UI scale in screen pixels per logical unit. The shared layouter already
     -- uses it, so this only corrects text sizes and saved coordinates.
-    local pixel = Probe(function() return Layout:ScaleNumber(1) end)
+    local pixel = Probe(function() return Layout.Scale end)
     if type(pixel) ~= 'number' or pixel <= 0 then
         pixel = 1
         LOG(LOG_PREFIX .. 'UI scale is unavailable; assuming 1.0')
@@ -234,9 +276,8 @@ function module:Start(scope, isReplay, options)
         beats = 0,
         alarm = 0,
         lastHp = nil,
-        x = DEFAULT_LOGICAL_X,
-        y = DEFAULT_LOGICAL_Y,
-        innerWidth = BASE_WIDTH,
+        x = DEFAULT_POSITION.x,
+        y = DEFAULT_POSITION.y,
         visible = true,
         beatObserved = false,
         loggedKind = nil,
@@ -269,26 +310,11 @@ function module:Start(scope, isReplay, options)
     -- Saved values are logical: screen pixels divided by the UI scale, so the
     -- box keeps its place when the interface scale changes.
     local function SaveBox()
-        if Prefs == nil or box.panel == nil then return end
-        local writeValue = Probe(function() return Prefs.SetToCurrentProfile end)
-        if type(writeValue) ~= 'function' then return end
-        local record = {
-            x = Unscale(box.panel.Left() - mapGroup.Left()),
-            y = Unscale(box.panel.Top() - mapGroup.Top()),
+        WriteBox(Prefs, {
+            x = box.x,
+            y = box.y,
             size = box.legacySize,
-        }
-        local ok, err = pcall(writeValue, PREF_KEY, record)
-        if not ok then
-            LOG(LOG_PREFIX .. 'saved layout could not be written: ' .. tostring(err))
-            return
-        end
-        local flush = Probe(function() return SavePreferences end)
-        if type(flush) == 'function' then
-            local flushed, flushError = pcall(flush)
-            if not flushed then
-                LOG(LOG_PREFIX .. 'preferences could not be flushed: ' .. tostring(flushError))
-            end
-        end
+        })
     end
 
     ReadSaved()
@@ -296,18 +322,16 @@ function module:Start(scope, isReplay, options)
     local scaleOption = type(options) == 'table' and options.acuScale or nil
     local lockOption = type(options) == 'table' and options.acuLocked or nil
     local vetOption = options.acuVeterancy
+    local compactOption = options.acuCompact
+    box.compact = compactOption:Get() == true
     local locked = lockOption ~= nil and lockOption:Get() == true
     if scaleOption ~= nil then
         local savedScale = Probe(function() return scaleOption:Get() end)
-        if type(savedScale) == 'number' and savedScale >= MIN_SCALE and savedScale <= MAX_SCALE then
-            box.scale = math.floor(savedScale / 5 + 0.5) * 5
-        end
+        box.scale = NormalizeScale(savedScale) or DEFAULT_SCALE
     end
 
     local panel = scope:Own(Bitmap(mapGroup))
-    box.panel = panel
     box.paintUpgrades = import('/mods/ClaretUI/modules/AcuUpgradeIcons.lua').Create(panel, BASE_WIDTH)
-    module.panel = panel
     panel:SetSolidColor(C.scrim)
     if locked then panel:DisableHitTest() else panel:EnableHitTest() end
     -- Live depth: the map group can be raised together with the game UI.
@@ -327,11 +351,19 @@ function module:Start(scope, isReplay, options)
     track.Depth:Set(function() return alarmBorder.Depth() + 1 end)
 
     local fill = Bitmap(track)
+    fill.Width:Set(0)
     fill:SetSolidColor(C.health)
     fill:DisableHitTest()
     fill.Depth:Set(function() return track.Depth() + 1 end)
 
-    local shield = Bitmap(track)
+    local shieldTrack = Bitmap(panel)
+    shieldTrack:SetSolidColor(C.raised)
+    shieldTrack:DisableHitTest()
+    shieldTrack.Depth:Set(function() return track.Depth() end)
+    shieldTrack:Hide()
+
+    local shield = Bitmap(panel)
+    shield.Width:Set(0)
     shield:SetSolidColor(SHIELD_COLOR)
     shield:DisableHitTest()
     shield.Depth:Set(function() return fill.Depth() + 1 end)
@@ -357,12 +389,16 @@ function module:Start(scope, isReplay, options)
         if not okShadow then LOG(LOG_PREFIX .. 'text shadow failed: ' .. tostring(shadowError)) end
     end
     local veterancy = import('/mods/ClaretUI/modules/AcuVeterancy.lua')
-    local paintVeterancy = veterancy.Create(panel, track, Layout, Theme, label)
+    box.paintVeterancy = veterancy.Create(panel, track, Layout, Theme, label)
+    box.paintSegments = veterancy.CreateCompact(panel, track, Layout, Theme, label, COMPACT.gap)
 
     local function ApplySize()
         local factor = box.scale / 100
         local inset = metrics.panelRadius / 2 * factor
         local vetHeight = (box.vetHeight or 0) * factor
+        local shieldSpace = box.compactShield and (COMPACT.shieldHeight + COMPACT.gap) * factor or 0
+        local trackHeight = box.compact and COMPACT.hpHeight * factor or BASE_HEIGHT * factor - inset * 2
+        local width, height = BASE_WIDTH * factor, trackHeight + inset * 2 + vetHeight + shieldSpace
         -- Text takes a logical point size, corrected by the box scale over the
         -- UI scale so it grows with the panel and not with the screen alone.
         local scale = pixel * factor
@@ -371,14 +407,23 @@ function module:Start(scope, isReplay, options)
             local okFont, fontError = pcall(label.SetFont, label, fonts.body, metrics.caption * ratio)
             if not okFont then LOG(LOG_PREFIX .. 'text size failed: ' .. tostring(fontError)) end
         end
-        box.innerWidth = BASE_WIDTH * factor - inset * 2
         -- Logical sizes go through the layout helper; nothing sets raw pixels.
-        Layout(panel):Width(BASE_WIDTH * factor):Height(BASE_HEIGHT * factor + vetHeight)
-        Layout(track):OffsetIn(panel, inset, inset + vetHeight, inset, inset)
-        Layout(fill):AtLeftTopIn(track, 0, 0):FillVertically(track)
-        Layout(shield):AtLeftBottomIn(track, 0, 0):Height(SHIELD_HEIGHT * factor)
-        local width, height = BASE_WIDTH * factor, BASE_HEIGHT * factor + vetHeight
+        Layout(panel):Width(width):Height(height)
+        Layout(track):AtLeftTopIn(panel, inset, inset + vetHeight):Width(width - inset * 2):Height(trackHeight)
+        Layout(fill):AtLeftTopIn(track, 0, 0):Height(trackHeight)
+        if box.compactShield then
+            local shieldHeight = COMPACT.shieldHeight * factor
+            Layout(shieldTrack):AtLeftTopIn(panel, inset, inset + vetHeight + trackHeight + COMPACT.gap * factor)
+                :Width(width - inset * 2):Height(shieldHeight)
+            Layout(shield):AtLeftTopIn(shieldTrack, 0, 0):Height(shieldHeight)
+        else
+            -- Hidden Maui bitmaps still need a valid rectangle. Without Left
+            -- and Top, the default edges recurse through Right and Bottom.
+            Layout(shieldTrack):AtLeftTopIn(track, 0, 0):Width(0):Height(0)
+            Layout(shield):AtLeftTopIn(track, 0, trackHeight - SHIELD_HEIGHT * factor):Height(SHIELD_HEIGHT * factor)
+        end
         local length, thickness = 12 * factor, 3 * factor
+        local sideLength = box.compact and 5 * factor or length
         for index = 1, 4 do
             local right = math.mod(index, 2) == 0
             local bottom = index > 2
@@ -386,8 +431,8 @@ function module:Start(scope, isReplay, options)
             local y = bottom and height - thickness or 0
             Layout(alarmCorners[index]):AtLeftTopIn(panel, x, y):Width(length):Height(thickness)
             x = right and width - thickness or 0
-            y = bottom and height - length or 0
-            Layout(alarmCorners[index + 4]):AtLeftTopIn(panel, x, y):Width(thickness):Height(length)
+            y = bottom and height - sideLength or 0
+            Layout(alarmCorners[index + 4]):AtLeftTopIn(panel, x, y):Width(thickness):Height(sideLength)
         end
         Layout(label):AtCenterIn(panel, vetHeight / 2)
     end
@@ -510,13 +555,33 @@ function module:Start(scope, isReplay, options)
     local function Render()
         if not box.visible then return end
         local current = box.current
-        local vetHeight = current.vetLevel ~= nil and veterancy.StripHeight or 0
-        if vetHeight ~= (box.vetHeight or 0) then
-            box.vetHeight = vetHeight
+        local hasShield = current.shieldMax ~= nil or (current.shield ~= nil and current.shield > 0)
+        local compactShield = box.compact and hasShield
+        local vetHeight = current.vetLevel ~= nil
+            and (box.compact and veterancy.CompactHeight + COMPACT.gap or veterancy.StripHeight) or 0
+        if vetHeight ~= box.vetHeight or compactShield ~= box.compactShield or box.compact ~= box.sizedCompact then
+            box.vetHeight, box.compactShield, box.sizedCompact = vetHeight, compactShield, box.compact
             ApplySize()
         end
-        paintVeterancy(current.vetLevel, current.vetProgress, box.scale / 100, current.vetTexture)
+        local factor = box.scale / 100
+        if box.compact then
+            box.paintVeterancy(nil)
+            box.paintSegments(current.vetLevel, current.vetProgress, factor)
+        else
+            box.paintSegments(nil)
+            box.paintVeterancy(current.vetLevel, current.vetProgress, factor, current.vetTexture)
+        end
+        if compactShield then shieldTrack:Show() else shieldTrack:Hide() end
         if current.kind == 'dead' then
+            if box.compact then
+                label:Hide()
+                SetAlarmPulse(0)
+                track:Hide()
+                fill:Hide()
+                shield:Hide()
+                FinishDeath()
+                return
+            end
             if box.deathElapsed == nil then
                 box.deathElapsed = 0
                 panel:Show()
@@ -537,37 +602,43 @@ function module:Start(scope, isReplay, options)
         end
         ResetDeath()
         panel:Show()
+        track:Show()
         SetAlarmPulse(current.kind == 'alive' and box.alarm or 0)
         if current.kind == 'alive' then
             local fraction = current.fraction
             local fillColor = C.danger
             if fraction > HIGH_FRACTION then fillColor = C.health
             elseif fraction > LOW_FRACTION then fillColor = C.warning end
-            label:SetColor(C.text)
-            local text = string.format('%d HP %+d%s', math.floor(current.hp), math.floor(current.regen), T('claretui.acu.per_second'))
-            local hasShield = current.shieldMax or (current.shield and current.shield > 0)
-            if hasShield then
-                local shieldText = current.shield ~= nil and string.format('%d%%', math.floor(current.shield * 100 + 0.5)) or '?'
-                text = text .. ' | ' .. shieldText .. ' ' .. T('claretui.acu.shield')
+            if box.compact then
+                label:Hide()
+            else
+                label:SetColor(C.text)
+                local text = string.format('%d HP %+d%s', math.floor(current.hp), math.floor(current.regen), T('claretui.acu.per_second'))
+                if hasShield then
+                    local shieldText = current.shield ~= nil and string.format('%d%%', math.floor(current.shield * 100 + 0.5)) or '?'
+                    text = text .. ' | ' .. shieldText .. ' ' .. T('claretui.acu.shield')
+                end
+                label:SetText(text)
+                label:SetFont(fonts.body, metrics.caption * factor * (hasShield and 0.72 or 1))
+                label:Show()
             end
-            label:SetText(text)
-            local textSize = metrics.caption * box.scale / 100
-            if hasShield then textSize = textSize * 0.72 end
-            label:SetFont(fonts.body, textSize)
-            fill:Show()
+            if fraction > 0 or not box.compact then fill:Show() else fill:Hide() end
             fill:SetSolidColor(fillColor)
-            Layout(fill):Width(math.max(1, box.innerWidth * fraction))
-            label:Show()
+            fill.Width:Set(math.max(1, math.floor(track.Width() * fraction)))
             if current.shield and current.shield > 0 then
                 shield:Show()
-                Layout(shield):Width(math.max(1, box.innerWidth * current.shield))
+                shield.Width:Set(math.max(1, math.floor(track.Width() * current.shield)))
             else
                 shield:Hide()
             end
         else
-            label:Show()
-            label:SetColor(C.muted)
-            label:SetText(T('claretui.acu.searching'))
+            if box.compact then
+                label:Hide()
+            else
+                label:SetColor(C.muted)
+                label:SetText(T('claretui.acu.searching'))
+                label:Show()
+            end
             fill:Hide()
             shield:Hide()
         end
@@ -690,8 +761,9 @@ function module:Start(scope, isReplay, options)
     end
 
     local function ApplyScale(sender, value)
-        if type(value) ~= 'number' or value < MIN_SCALE or value > MAX_SCALE then return end
-        box.scale = math.floor(value / 5 + 0.5) * 5
+        local scale = NormalizeScale(value)
+        if not scale then return end
+        box.scale = scale
         ApplySize()
         local left, top = ClampToScreen(panel.Left(), panel.Top())
         panel.Left:Set(left)
@@ -835,6 +907,10 @@ function module:Start(scope, isReplay, options)
     scope:Bind(vetOption.OnChanged, function()
         if box.visible then Refresh() end
     end)
+    scope:Bind(compactOption.OnChanged, function()
+        box.compact = compactOption:Get() == true
+        Render()
+    end)
     ApplySize()
     ApplyPosition()
     panel:Show()
@@ -849,12 +925,27 @@ function module:Start(scope, isReplay, options)
         else
             CancelDrag()
             SetAlarmPulse(0)
-            paintVeterancy(nil)
+            box.paintVeterancy(nil)
+            box.paintSegments(nil)
+            shieldTrack:Hide()
             if box.deathElapsed ~= nil then FinishDeath() end
             label:Hide()
+            track:Hide()
+            fill:Hide()
+            shield:Hide()
             panel:Hide()
         end
     end
+
+    module.resetPosition = function()
+        CancelDrag()
+        box.x, box.y = DEFAULT_POSITION.x, DEFAULT_POSITION.y
+        ApplyPosition()
+    end
+    scope:Defer(function()
+        module.resetPosition = nil
+        module.setVisibility = nil
+    end)
 
     local GameMain = Probe(function() return import('/lua/ui/game/gamemain.lua') end)
     local addBeat = type(GameMain) == 'table' and Probe(function() return GameMain.AddBeatFunction end) or nil

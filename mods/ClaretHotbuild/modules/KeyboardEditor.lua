@@ -205,7 +205,7 @@ function Create(parent, service, embedded, perf)
         Tooltip.DestroyMouseoverDisplay(); oldDestroy(self)
     end
     local ok,err=pcall(function()
-        local Edit=import('/lua/maui/edit.lua').Edit
+        local Controls=import('/mods/ClaretHotbuild/modules/EditorControls.lua')
         L(frame):Width(1080):Height(920):AtCenterIn(parent)
         if embedded then
             L(frame):AtLeftTopIn(parent,0,0)
@@ -266,28 +266,6 @@ function Create(parent, service, embedded, perf)
             function b:SetLabel(value) title:SetText(value) end
             function b:ResetHover() hovered=false; Restore() end
             return b
-        end
-        local function Field(owner,x,y,w,max)
-            local input=Edit(owner)
-            L(input):AtLeftTopIn(owner,x,y):Width(w):Height(Theme.Metrics.fieldHeight)
-            UI.SetupEditStd(input,C.text,nil,C.text,C.surface,Theme.Fonts.body,Theme.Metrics.text*ratio,max)
-            input.OnEnterPressed=function() return true end
-            return input
-        end
-        local function SearchField(owner,x,y,w,max)
-            local plate=Panel(owner,x,y,w,Theme.Metrics.fieldHeight,C.surface)
-            plate:DisableHitTest()
-            local input=Edit(owner)
-            input.Depth:Set(function() return owner.Depth()+2 end)
-            L(input):AtLeftTopIn(owner,x+28,y):Width(w-28):Height(Theme.Metrics.fieldHeight)
-            UI.SetupEditStd(input,C.text,nil,C.text,C.selected,Theme.Fonts.body,Theme.Metrics.text*ratio,max)
-            input.OnEnterPressed=function() return true end
-            local mark=Bitmap(owner)
-            mark:SetTexture('/mods/ClaretHotbuild/textures/search-icon.dds')
-            mark.Depth:Set(function() return owner.Depth()+3 end)
-            mark:DisableHitTest()
-            L(mark):AtLeftTopIn(owner,x+8,y+10):Width(16):Height(16)
-            return input
         end
         local status=Text(frame,'',24,540,13,C.muted)
         local colorError=false
@@ -478,11 +456,21 @@ function Create(parent, service, embedded, perf)
                             actions=assignment.label
                             actionsRef=assignment.ref
                         else table.insert(other,tostring(assignment.label or ref.id)) end
-                        if assignment.doubleLabel then actions=actions..ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s004')..assignment.doubleLabel end
+                        if assignment.doubleLabel then
+                            if actionsRef and actionsRef.kind=='action' and (actionsRef.id=='stop' or actionsRef.id=='soft_stop') then
+                                actions=actions..' · '..ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s008')
+                            else
+                                actions=actions..ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s004')..assignment.doubleLabel
+                            end
+                        end
                     end
                 end
                 buildingText:SetText(Short(ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s005')..building,50))
                 actionsText:SetText(Short(ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s006')..actions..(table.getn(other)>0 and (ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s007')..table.concat(other,', ')) or ''),50))
+                if actionsRef then
+                    local available,reason=service:GetChoiceAvailability(actionsRef)
+                    if not available then DialogStatus(reason,true) end
+                end
                 if doubleButton then
                     local options=actionsRef and actionsRef.kind=='action' and service:GetDoubleChoices(actionsRef.id) or {}
                     if table.getn(options)>0 then doubleButton:Show() else doubleButton:Hide() end
@@ -501,7 +489,9 @@ function Create(parent, service, embedded, perf)
                 local back=Panel(popup,0,0,600,height,C.surface); back:DisableHitTest()
                 Theme.Outline(popup,L,600,height,C.border)
                 Text(popup,ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s008'),24,20,20)
-                Text(popup,ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s009'),24,54,14,C.muted)
+                local hint=(ref.id=='stop' or ref.id=='soft_stop') and 'hotbuild.keyboard_editor.stop_pair_hint'
+                    or 'hotbuild.keyboard_editor.s009'
+                Text(popup,ReUI.ClaretCore.Localization.Text(hint),24,54,14,C.muted)
                 local current=service:GetDoubleForKey(key,chosenModifier)
                 local function Cancel() Escape.PopEscapeHandler(); env.uiState.confirmation=nil; shield:Destroy() end
                 for i,option in ipairs(options) do
@@ -547,13 +537,14 @@ function Create(parent, service, embedded, perf)
                 {ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s024'),choices.composites or {}},
                 {ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s025'),choices.presets or {}}}
             local selectedGroup=1; local top=1; local visible=13; local currentChoices={}; local rangeLabel; local DrawChoices
-            local search=SearchField(box,24,142,712,96)
+            local search=Controls.Field(box,L,ratio,24,142,712,96,T('hotbuild.common.search'))
             local searchText=''
             local list=Group(box); L(list):AtLeftTopIn(box,24,180):Width(712):Height(500)
             list.Depth:Set(function() return box.Depth()+2 end)
             local scrollBg=Panel(list,0,0,712,500,C.surface); scrollBg.Depth:Set(function() return list.Depth()+1 end)
             scrollBg:DisableHitTest()
             function list:GetScrollValues(axis) return 1,math.max(visible,table.getn(currentChoices)),top,top+visible-1 end
+            function list:IsScrollable() return table.getn(currentChoices)>visible end
             function list:ScrollSetTop(axis,value) top=math.floor(value); DrawChoices() end
             function list:ScrollLines(axis,value) self:ScrollSetTop(axis,top+value) end
             function list:ScrollPages(axis,value) self:ScrollLines(axis,value*visible) end
@@ -561,8 +552,7 @@ function Create(parent, service, embedded, perf)
                 if e.Type=='WheelRotation' then self:ScrollLines(nil,e.WheelRotation>0 and -1 or 1) end
                 return true
             end
-            local scrollbar=UI.CreateVertScrollbarFor(list)
-            if scrollbar and scrollbar.Depth then scrollbar.Depth:Set(function() return list.Depth()+3 end) end
+            list.scrollbar=Controls.Scrollbar(list,L,-20)
             local rows,shiftButtons={},{}
             for i=1,visible do
                 local y=(i-1)*37
@@ -668,6 +658,7 @@ function Create(parent, service, embedded, perf)
                 currentChoices=FilterChoices(groups[selectedGroup][2] or {})
                 local count=table.getn(currentChoices)
                 top=math.max(1,math.min(top,math.max(1,count-12)))
+                if list:IsScrollable() then list.scrollbar:Show() else list.scrollbar:Hide() end
                 for i=1,13 do
                     local choice=currentChoices[top+i-1]; local row=rows[i]
                     if choice and choice.heading then
@@ -678,6 +669,7 @@ function Create(parent, service, embedded, perf)
                         if shiftButtons[i] then shiftButtons[i]:Destroy(); shiftButtons[i]=nil end
                         local selectedChoice=choice
                         local ref=choice.ref or choice
+                        local available,reason=service:GetChoiceAvailability(ref)
                         local assigned=false
                         for _,assignment in ipairs(assignments) do
                             local own=assignment.ref
@@ -688,6 +680,7 @@ function Create(parent, service, embedded, perf)
                             end
                         end
                         row:Show(); local label=choice.label or (choice.ref and choice.ref.id) or ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s028')
+                        if not available then label=label..' — '..reason end
                         if choice.legacy then label=ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s029')..label end
                         -- Labels are immutable controls; replace the row with a fresh one when its item changes.
                         row:Destroy()
@@ -716,23 +709,28 @@ function Create(parent, service, embedded, perf)
                             end
                             SaveChoice(ref,nil,false)
                         end,false)
-                        local shiftButton=Button(list,ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s047'),604,(i-1)*37+6,72,34,function()
-                            if chosenModifier.shift then
-                                DialogStatus(ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s048'),false)
-                                return
-                            end
-                            SaveChoice(selectedChoice.ref or selectedChoice,nil,true)
-                        end,false,C.accent)
-                        shiftButtons[i]=shiftButton
-                        shiftButton.Depth:Set(function() return list.Depth()+2 end)
-                    if assigned then rows[i]:SetTextColor(C.muted) end
-                    rows[i].Depth:Set(function() return list.Depth()+2 end)
-                    local rowHandler=rows[i].HandleEvent
-                    rows[i].HandleEvent=function(self,e)
-                        if e.Type=='WheelRotation' then return list.HandleEvent(list,e) end
-                        return rowHandler(self,e)
-                    end
+                        if available then
+                            local shiftButton=Button(list,ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s047'),604,(i-1)*37+6,72,34,function()
+                                if chosenModifier.shift then
+                                    DialogStatus(ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s048'),false)
+                                    return
+                                end
+                                SaveChoice(selectedChoice.ref or selectedChoice,nil,true)
+                            end,false,C.accent)
+                            shiftButtons[i]=shiftButton
+                            shiftButton.Depth:Set(function() return list.Depth()+2 end)
+                        end
+                        if not available then rows[i]:SetTextColor(C.disabledText)
+                        elseif assigned then rows[i]:SetTextColor(C.muted) end
+                        rows[i].Depth:Set(function() return list.Depth()+2 end)
+                        local rowHandler=rows[i].HandleEvent
+                        rows[i].HandleEvent=function(self,e)
+                            if e.Type=='WheelRotation' then return list.HandleEvent(list,e) end
+                            if not available then return true end
+                            return rowHandler(self,e)
+                        end
                         Tooltip.AddAutoUpdatedControlTooltip(rows[i],function() return label end,function()
+                            if not available then return reason end
                             local context=FormatContext(selectedChoice.context)
                             return context~='' and T('hotbuild.keyboard.contexts',context) or (selectedChoice.description or '')
                         end)
@@ -744,8 +742,11 @@ function Create(parent, service, embedded, perf)
                 local range=count==0 and ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s040') or (top..'–'..math.min(count,top+12)..ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s041')..count)
                 rangeLabel:SetText(range)
             end
-            search.OnTextChanged=function(self,value)
+            local previousSearchChanged=search.OnTextChanged
+            search.OnTextChanged=function(self,value,previous)
+                if previousSearchChanged then previousSearchChanged(self,value,previous) end
                 searchText=Fold(value or (self.GetText and self:GetText()) or '')
+                self:ShowSearchHint(searchText=='')
                 top=1; DrawChoices()
             end
             rangeLabel=Text(box,'',24,694,12,C.muted)

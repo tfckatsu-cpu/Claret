@@ -570,9 +570,10 @@ assert(not focused and not keyed:IsKeyCaptureActive() and not textControl('На�
 click('Изменить'); key(27); assert(not focused and #escapes==1,'first Escape cancels key capture')
 escapes[#escapes](); advanceTransitions(); assert(not focused and #escapes==0,'next Escape closes menu through the UI Escape stack')
 keyed:Open(); assert(not focused and #escapes==1); click('Core')
-click('Убрать сочетание'); assert(binding.key=='' and textControl('Не назначено'))
+assert(button('Убрать').tooltip=='Убрать сочетание','the compact clear button keeps the full label in its tooltip')
+click('Убрать'); assert(binding.key=='' and textControl('Не назначено'))
 local writes=binding.writes
-click('Убрать сочетание'); assert(binding.writes==writes,'disabled clear must not write again')
+click('Убрать'); assert(binding.writes==writes,'disabled clear must not write again')
 escapes[#escapes](); advanceTransitions(); assert(#escapes==0 and not focused)
 keyed:Open(); click('Core')
 click('Изменить'); key(27); click('×'); advanceTransitions(); assert(not focused and #escapes==0)

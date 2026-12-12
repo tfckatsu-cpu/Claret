@@ -1,8 +1,8 @@
-# Claret Core — test build 0.10.43
+# Claret Core 0.10.44
 
 **Settings size** offers 100%, 125%, and 150% in the Core section. The default 125% keeps the original size. The saved size applies when the settings menu next opens and is capped to fit the screen.
 
-Shared foundation for Claret, UID `claret-core-004`. Requires ReUI. Core works on its own and does not depend on Claret Hotbuild.
+Shared foundation for Claret, UID `claret-core-005`. Requires ReUI. Core works on its own and does not depend on Claret Hotbuild.
 
 Claret UI exposes the minimap options under F10 → Claret → UI → Minimap. Manual minimap visibility remains under FAF control; automatic hiding does not save over that preference. The user confirmed the features and manual closing in game on 2026-11-20; compatibility with other minimap mods was not specified.
 
@@ -17,6 +17,15 @@ The Claret interface follows the game language by default. To override it, choos
 `modules/Construction*.lua`, `modules/Orders*.lua`, `modules/Multifunction*.lua`, `modules/SelectionIgnore*.lua` and `modules/CargoSelection.lua` are an experimental, deliberately deferred implementation of a planned replacement for the ReUI construction, orders and multi-function HUD. They are not abandoned or broken code: the modules are preserved and covered by the local checks, and their tests stay in place.
 
 No shipped session imports or registers them, so they never load in game (`import` is lazy). Wiring them — including an explicit ownership decision against `ReUI.Construction` — is outside the current scope and is a separate future step. Do not delete them as dead code.
+
+## Selection integration
+
+In live matches, Core can install an outer selection hook after checking the
+active mod roster. A compatible Hotbuild can claim it before ReUI applies the
+hooks and take ownership once the UI is ready. If the handshake fails, the
+existing hook path stays in use. Hotbuild owns the selection lock and integrates
+QoL's filters when available. The handshake does not prove which input triggered
+a selection event.
 
 ## Connecting other mods
 

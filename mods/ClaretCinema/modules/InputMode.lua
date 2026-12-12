@@ -23,8 +23,8 @@ function Create(native, normalize, candidates, toggle, cinema, keep)
         for _, entry in ipairs(journal) do entry.apply(entry.batch) end
     end
 
-    local function ApplyCinema()
-        local layout = CopyBatch(cinema)
+    local function ApplyCinema(candidate)
+        local layout = CopyBatch(candidate or cinema)
         local passthrough = {}
         for key in pairs(layout) do
             if retained[normalize(key)] then layout[key] = nil end
@@ -138,11 +138,26 @@ function Create(native, normalize, candidates, toggle, cinema, keep)
 
     function mode.IsActive() return active end
     function mode.Key() return toggleKey end
+    function mode.SameKey(a, b) return a ~= nil and b ~= nil and normalize(a) == normalize(b) end
     function mode.NormalHasKey(key) return occupied and occupied[normalize(key)] == true end
     function mode.KeepsKey(key) return retained[normalize(key)] ~= nil end
 
-    function mode.Configure(layout, requested)
-        if active then return false end
+    function mode.Configure(layout, requested, persist)
+        if active then
+            if requested ~= preferred then return false, 'Exit Cinema before changing its switch' end
+            local replacement = CopyBatch(layout)
+            local ok, message = pcall(ApplyCinema, replacement)
+            -- Keep the committed overlay as the recovery target until the
+            -- native write and the preference write have both succeeded.
+            if ok and persist then ok, message = persist() end
+            if not ok then
+                local recovered, detail = pcall(ApplyCinema)
+                if not recovered then return false, tostring(message) .. '; recovery failed: ' .. tostring(detail), true end
+                return false, message
+            end
+            cinema = replacement
+            return true
+        end
         if journal then
             local old = toggleKey
             local target = ChooseToggle(layout, requested)

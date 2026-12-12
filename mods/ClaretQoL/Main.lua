@@ -1,5 +1,5 @@
-Version = '0.1.7'
-local BuildStamp = '20261201-6'
+Version = '0.1.8'
+local BuildStamp = '20261212-1'
 LOG('[Claret][build] qol=' .. Version .. ' stamp=' .. BuildStamp)
 
 ReUI.Require {
@@ -18,6 +18,11 @@ function Main(isReplay)
     end
     local api = core.APIv1
     local options = ReUI.Options.Mods['ClaretQoL']
+    local markerLayout = rawget(core, 'MarkerLayoutV1')
+    if markerLayout then
+        markerLayout.Register('qol.assist_target')
+        markerLayout.Register('qol.assist_helper')
+    end
     local activeMods = rawget(_G, '__active_mods')
     local ctrlReason = isReplay and 'replay' or nil
     if not ctrlReason and type(activeMods) ~= 'table' then ctrlReason = 'roster' end
@@ -29,8 +34,9 @@ function Main(isReplay)
             if type(mod) ~= 'table' or type(mod.uid) ~= 'string' or mod.uid == '' then
                 ctrlReason = 'roster'
             else
-                if mod.uid == 'claret-qol-009' or mod.uid == 'claret-qol-008' or mod.uid == 'claret-qol-007'
-                    or mod.uid == 'claret-qol-006' or mod.uid == 'claret-qol-002' then selfCount = selfCount + 1 end
+                if mod.uid == 'claret-qol-010' or mod.uid == 'claret-qol-009' or mod.uid == 'claret-qol-008'
+                    or mod.uid == 'claret-qol-007' or mod.uid == 'claret-qol-006'
+                    or mod.uid == 'claret-qol-002' then selfCount = selfCount + 1 end
                 if mod.uid == 'ctrl-v02' or mod.name == 'Ctrl' then ctrlReason = 'ctrl_conflict' end
                 if mod.name == 'Claret Hotbuild' or (type(mod.uid) == 'string'
                     and string.sub(mod.uid, 1, 16) == 'claret-hotbuild-') then
@@ -93,13 +99,21 @@ function Main(isReplay)
         return api.RegisterFeature('claretqol.' .. id, start, option)
     end
     if not isReplay then
+        local starsOk, starsError = RegisterComponent('assist_stars', function(scope)
+            import('/mods/ClaretQoL/modules/AssistStars.lua').Start(scope, options, api.Localization,
+                function() return core.IsMenuOpen() or core.IsKeyCaptureActive() end, markerLayout)
+        end, options.selectionAssistStars)
+        if not starsOk then error('[ClaretQoL] Assist stars registration failed: ' .. tostring(starsError)) end
         local active = false
-        import('/mods/ClaretQoL/modules/MixedEngineerAssist.lua').Install(ReUI, function()
+        local invalidate = import('/mods/ClaretQoL/modules/MixedEngineerAssist.lua').Install(ReUI, function()
             return active
         end)
         local registered, reason = RegisterComponent('mixed_engineer_assist', function(scope)
             active = true
-            scope:Defer(function() active = false end)
+            scope:Defer(function()
+                active = false
+                invalidate()
+            end)
         end, options.mixedEngineerAssist)
         if not registered then error('[ClaretQoL] Mixed engineer assist registration failed: ' .. tostring(reason)) end
     end
@@ -133,7 +147,7 @@ function Main(isReplay)
     end
     if not ctrlReason then
         local active = false
-        local invalidate = import('/mods/ClaretQoL/modules/CtrlInput.lua').Install(ReUI, function()
+        local invalidate, activate = import('/mods/ClaretQoL/modules/CtrlInput.lua').Install(ReUI, function()
             return active and not core.IsKeyCaptureActive()
         end, hotbuildCount == 1)
         local registered, errorMessage = RegisterComponent('ctrl_lock', function(scope)
@@ -142,6 +156,7 @@ function Main(isReplay)
                 active = false
                 invalidate()
             end)
+            if activate then activate() end
         end, options.ctrlLock)
         if not registered then error('[ClaretQoL] Ctrl lock registration failed: ' .. tostring(errorMessage)) end
     end
@@ -159,5 +174,29 @@ function Main(isReplay)
         end, options.startupFactory)
         if not registered then error('[ClaretQoL] Startup registration failed: ' .. tostring(errorMessage)) end
     end
-    return { RegisterComponent = RegisterComponent }
+    local lockFilter, builder
+    if isReplay == false then
+        local loaded, filter = pcall(function()
+            return import('/mods/ClaretQoL/modules/SelectionLockFilter.lua').FilterMixed
+        end)
+        if loaded and type(filter) == 'function' then lockFilter = filter
+        elseif not loaded then WARN('[ClaretQoL] Selection lock filter unavailable: ' .. tostring(filter)) end
+        local ok, provider = pcall(function()
+            local policy = import('/mods/ClaretQoL/modules/SmartSelectionPolicy.lua')
+            local takeAssistClick
+            if policy.InstallAssistClick then
+                local installed, readClick = pcall(policy.InstallAssistClick, ReUI, function()
+                    return options.selectionSkipAssist:Get() and not core.IsMenuOpen() and not core.IsKeyCaptureActive()
+                end)
+                if installed then takeAssistClick = readClick
+                else WARN('[ClaretQoL] Assist double-click unavailable: ' .. tostring(readClick)) end
+            end
+            return policy.CreateBuilder(
+                function() return ReUI.Options.Mods.ClaretQoL end,
+                function(code) return IsKeyDown(code) end, takeAssistClick)
+        end)
+        if ok then builder = provider
+        else WARN('[ClaretQoL] Builder selection unavailable: ' .. tostring(provider)) end
+    end
+    return { RegisterComponent = RegisterComponent, SelectionLockFilterV1 = lockFilter, BuilderSelectionV1 = builder }
 end

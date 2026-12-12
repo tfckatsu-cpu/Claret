@@ -1,6 +1,7 @@
 -- Ring descriptors are cached independently of cursor position and display filters.
 local params = import('/lua/ui/game/rangeoverlayparams.lua').RangeOverlayParams
 local getEnhancements = import('/lua/enhancementcommon.lua').GetEnhancements
+local colors = import('/mods/ClaretCore/modules/Theme.lua').Colors
 local rangeTypes = {
     UWRC_DirectFire = 'AllMilitary',
     UWRC_IndirectFire = 'IndirectFire',
@@ -28,6 +29,7 @@ for _, kind in ipairs({
     local style = params[kind]
     styles[kind] = { color = 'ff' .. string.sub(style.NormalColor, 3), thickness = style.Outer[1] / style.Type }
 end
+styles.RegenAura = { color = colors.health, thickness = styles.Miscellaneous.thickness }
 
 local function Add(rings, kind, radius)
     if type(radius) ~= 'number' or radius <= 0 then return end
@@ -35,11 +37,30 @@ local function Add(rings, kind, radius)
     table.insert(rings, { kind = kind, radius = radius, color = style.color, thickness = style.thickness })
 end
 
+function RegenAuraEnhancement(slots)
+    local basic
+    for _, name in pairs(slots) do
+        if name == 'AdvancedRegenAura' then return name end
+        if name == 'RegenAura' then basic = name end
+    end
+    return basic
+end
+
+function RegenAuraRadius(blueprint, name)
+    if not name or not blueprint then return end
+    local preset = blueprint.EnhancementPresetAssigned or empty
+    if (preset.BaseBlueprintId or blueprint.BlueprintId) ~= 'xsl0001' then return end
+    local enhancement = (blueprint.Enhancements or empty)[name]
+    local radius = enhancement and enhancement.Radius
+    if type(radius) == 'number' and radius > 0 then return radius end
+end
+
 local function Describe(blueprint, installed)
     local rings = {}
     local enhancements = blueprint.Enhancements or empty
     local preset = blueprint.EnhancementPresetAssigned or empty
-    local weaponLabels = rangeWeapons[preset.BaseBlueprintId or blueprint.BlueprintId]
+    local baseId = preset.BaseBlueprintId or blueprint.BlueprintId
+    local weaponLabels = rangeWeapons[baseId]
     local unlocked = {}
     local weaponRange, radar, omni
     for _, name in pairs(installed or preset.Enhancements or empty) do
@@ -67,6 +88,9 @@ local function Describe(blueprint, installed)
     Add(rings, 'Omni', omni or intel.OmniRadius)
     Add(rings, 'CounterIntel', math.max(
         intel.CloakFieldRadius or 0, intel.RadarStealthFieldRadius or 0, intel.SonarStealthFieldRadius or 0))
+    if installed and baseId == 'xsl0001' then
+        Add(rings, 'RegenAura', RegenAuraRadius(blueprint, RegenAuraEnhancement(installed)))
+    end
     return rings
 end
 

@@ -1,7 +1,9 @@
 -- A Core UID changes for each Vault release; every literal Claret dependency
 -- in the working manifests must target the current manifest, with no stale UID.
 local manifests, byName, byUid = {}, {}, {}
-for _, name in ipairs({'ClaretCore', 'ClaretHotbuild', 'ClaretUI', 'ClaretCinema', 'ClaretQoL'}) do
+local names = {'ClaretCore', 'ClaretHotbuild', 'ClaretUI', 'ClaretCinema', 'ClaretQoL'}
+if loadfile('../mods/ClaretHardcore/mod_info.lua') then table.insert(names, 'ClaretHardcore') end
+for _, name in ipairs(names) do
     local env = {}
     assert(loadfile('../mods/' .. name .. '/mod_info.lua', 't', env))()
     assert(type(env.uid) == 'string' and env.uid ~= '', name .. ' needs a UID')
@@ -15,9 +17,14 @@ for name, manifest in pairs(manifests) do
         end
     end
 end
-local cinemaHasCore = false
-for _, uid in ipairs(manifests.ClaretCinema.requires or {}) do
-    if uid == byName.ClaretCore then cinemaHasCore = true end
+for _, name in ipairs({'ClaretCinema', 'ClaretHardcore'}) do
+    local manifest = manifests[name]
+    if manifest then
+        local hasCore = false
+        for _, uid in ipairs(manifest.requires or {}) do
+            if uid == byName.ClaretCore then hasCore = true end
+        end
+        assert(hasCore, name .. ' must require the current Core UID')
+    end
 end
-assert(cinemaHasCore, 'Cinema must require the current Core UID')
-print('PASS: Claret manifest UIDs and Cinema Core dependency')
+print('PASS: Claret manifest UIDs and Core dependencies')

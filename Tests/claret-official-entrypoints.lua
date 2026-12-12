@@ -24,6 +24,7 @@ local function run(module, modern)
             if path=='/mods/ClaretUI/modules/LocalizationStrings.lua' then return {Strings={}} end
             if path=='/mods/ClaretCinema/modules/Localization.lua' then return {Strings={}} end
             if path=='/mods/ClaretUI/modules/features/AllRings.lua' then return {Install=function() end} end
+            if path=='/mods/ClaretUI/modules/features/UpgradeIndicators.lua' then return {Install=function() end} end
             if path=='/mods/ClaretUI/modules/features/Mexes.lua' then return {InstallKeys=function() end} end
             if path=='/mods/ClaretUI/modules/Runtime.lua' or path=='/mods/ClaretUI/modules/UiSection.lua' then return {} end
             error('unexpected import '..path)

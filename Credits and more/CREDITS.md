@@ -9,12 +9,13 @@ Names and links below are copied from manifests for source attribution. No code 
 | ACUEnhancements | 4z0t |  | v4; Context/sources/MainMods/ACUEnhancements/mod_info.lua |
 | AKA | 4z0t | https://github.com/4z0t/FAF-UI-Mods | v5; Context/sources/MainMods/AKA/mod_info.lua |
 | AOE | 4z0t |  | v5; Context/sources/MainMods/AOE/mod_info.lua |
-| ASE | 4z0t, Nomander |  | Installed v3, checked 2026-11-21; temporary selection-filter suspension via ASE's `GetIgnored` / `SetIgnored` interface |
+| ASE | 4z0t, Nomander |  | Installed v3, checked 2026-12-02; selection options and `modules/Selection.lua` guard-target API behavior reference; no code copied |
 | Redux ACU Icons (installed as ASI Medium) | macdeffy | [reuse permission](https://forum.faforever.com/topic/2926/redux-strategic-icons) | v1; installed mods/ASI Medium/mod_info.lua, checked 2026-11-20; three mex DDS textures used with permission from macdeffy |
 | Gold mex upgrade arrow | Source supplied by the project owner | `Золотая стрелка улучшения.png` | PNG supplied 2026-11-20, resized for the panel and map markers in Claret UI 0.2.51 |
 | Silo and submarine missile icons | Source supplied by the project owner | `Ядерная_ракета_без_линий.png` and `Красная ракета и радиационный символ в волнах.png` | PNGs supplied 2026-11-20 and resized for notification textures in Claret UI 0.2.85 |
 | Beer | 4z0t |  | v1; Context/sources/MainMods/Beer/mod_info.lua |
 | Bi4UI.StrategicRings | Bi4ara | not specified | v20; Context/sources/MainMods/Bi4UI.StrategicRings/mod_info.lua |
+| Build Range Preview | Sheikah | not specified | Installed v1; checked 2026-12-08 for the All Rings terrain experiment, which was rolled back; no code or assets reused |
 | BindStorage | Fuper |  | v1; Context/sources/MainMods/BindStorage/mod_info.lua |
 | BuilderAltSelect | HotCheese |  | v3; Context/sources/MainMods/BuilderAltSelect/mod_info.lua |
 | cinematics | Jip | not specified; user reports permission to copy | v7; `Context/sources/cinematics/mod_info.lua`; Claret Cinema uses the tab set and camera controls as a behavioral reference (2026-11-27). |
@@ -35,7 +36,7 @@ Names and links below are copied from manifests for source attribution. No code 
 | InstantAssist | 4z0t | https://github.com/4z0t/FAF-UI-Mods | v3; Context/sources/MainMods/InstantAssist/mod_info.lua |
 | Mouse | HotCheese, LightningBulb, Eternal- |  | v3; Context/sources/MainMods/Mouse/mod_info.lua |
 | Music_PhilCrofts | Music - Phillip Crofts/ Coding - Exotic Retard | not specified | v5; Context/sources/MainMods/Music_PhilCrofts/mod_info.lua |
-| Regen Aura Range | Ske | not specified | v1; Context/sources/MainMods/Regen Aura Range/mod_info.lua |
+| Regen Aura Range | Ske | not specified | Installed v1; checked 2026-12-08 as a behaviour reference for Claret UI All Rings; no code or assets reused |
 | ReUI | 4z0t | https://github.com/4z0t/FAF-UI-Mods | v7; Context/sources/MainMods/ReUI/mod_info.lua |
 | ReUI.ActionsPanel | 4z0t | https://github.com/4z0t/FAF-UI-Mods | v4; Context/sources/MainMods/ReUI.ActionsPanel/mod_info.lua |
 | ReUI.Construction | 4z0t, HotCheese | https://github.com/4z0t/FAF-UI-Mods | v7; Context/sources/MainMods/ReUI.Construction/mod_info.lua |
@@ -56,10 +57,13 @@ Names and links below are copied from manifests for source attribution. No code 
 - Nunito Regular / SemiBold: The Nunito Project Authors, SIL Open Font License 1.1; TTFs were provided by the user; notices from their archive are kept in ClaretCore/fonts/Nunito. Project source: https://github.com/googlefonts/nunito. Checked 2026-11-12.
 
 - Claret logos: PNG files were provided by the user on 2026-11-14 (`claret`, `claret Lyrics`); no author or license information was supplied.
+- Claret Hardcore logo: `Claret Hardcore_ янтарный модуль.png`, supplied by the project owner and checked on 2026-12-11. The source PNG stays at the project root; Hardcore 0.1.12 uses a 512 × 512 derivative as its mod icon.
+- Claret Hardcore 0.1.15: the project owner supplied the Foxy artwork and `Xscream2.ogg` from *Five Nights at Freddy's 2* (Scott Cawthon, [game page](https://store.steampowered.com/app/332800/)). The mod uses converted frames, a fallback texture and an XACT sound bank. These assets are not covered by the project's MIT license. Redistribution rights have not been independently verified (2026-12-12).
 - DPG clan banner: supplied by the user on 2026-11-21 for the welcome window. The shipped PNG has a transparent background.
 
 - 2026-11-13, research restoration of the installed ReUI/ReUI.*: authors per manifests are 4z0t; Construction/Score — 4z0t, HotCheese; MissilePanel — Nuggets. Author link: https://github.com/4z0t/FAF-UI-Mods. Versions and SHA-256 are in Context/.local/reui-decompiled/manifest.json. The local MIT notice from 2022 by 4z0t is kept in Context/.local/reui-decompiled/LICENSE.reference.txt; whether every installed build and asset falls under that license was not separately established. No code was copied into Claret.
 - unluac (dev tool only): tehtmi, copyright 2011–2020; parts by Thomas Klaeger, 2014; MIT. Fork https://github.com/Jeong-Min-Cho/unluac, commit 744c8149d93f7739f17b7f0f506822fb93ba7193, CLI 1.2.3.569; checked 2026-11-13. Sources and notice are in .tools/unluac/license.txt; adaptation notes in Context/.local/reui-decompiled/README.md.
+- scfa-re (engine behavior reference): Draiget, https://github.com/Draiget/scfa-re, commit `9fc0e8e9e0d839d0f9a5840e810f7559ba330564`, checked 2026-12-02. Selection event dispatch and guarded-entity API were studied; no code copied and equivalence to the installed FAF engine is not assumed.
 
 ## Claret UI reuse policy (2026-11-19)
 

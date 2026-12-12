@@ -96,7 +96,11 @@ mapper={
   out.Ctrl=string.find(key,'Ctrl%-',1)~=nil; out.Alt=string.find(key,'Alt%-',1)~=nil; out.Shift=string.find(key,'Shift%-',1)~=nil
   return out
  end,
- SaveUserKeyMap=function() applyCalls[#applyCalls+1]='save' end,
+ SaveUserKeyMap=function()
+  applyCalls[#applyCalls+1]='save'
+  -- FAF 3841 saves the merged view, including debug bindings, as the user map.
+  preferences.UserKeyMap=mapper.GetCurrentKeyMap()
+ end,
  GetKeyMappings=function()
   local result={}; local map=mapper.GetCurrentKeyMap()
   for key,id in pairs(map) do if key~=missingDefinitionKey then result[key]=(preferences.UserKeyActions or {})[id] or {action='native:'..id} end end
@@ -199,7 +203,10 @@ runtimeEnvironment=setmetatable({
         end
         if path=='/lua/ui/game/commandmode.lua' then return commandModule end
         if path=='/lua/ui/game/orders.lua' then
-            return {Stop=function(units) table.insert(commandCalls,{'stop',units}) end}
+            return {
+                Stop=function(units) table.insert(commandCalls,{'stop',units}) end,
+                SoftStop=function(units) table.insert(commandCalls,{'soft_stop',units}) end,
+            }
         end
         if path=='/lua/ui/game/gamemain.lua' then return {SetIgnoreSelection=function() end} end
         if path=='/mods/ClaretHotbuild/modules/CycleMenu.lua' then
@@ -304,7 +311,13 @@ assert(migratedKeyboard and migratedKeyboard.version==2
     and preferences.UserDebugKeyMap['Alt-F2']=='ClaretHotkeyPair_'..encoded('Alt-F2'),
     'legacy preset keys migrate to independent per-chord preset/composite slots')
 local migratedKeyboardRef=migratedKeyboard
+applyCalls={}
 local migrationCheck=Runtime.Create(false)
+do
+    local clears=0
+    for _,op in ipairs(applyCalls) do if op=='clear' then clears=clears+1 end end
+    assert(clears==1, 'runtime initialization applies exactly one complete key map')
+end
 assert(preferences.ClaretHotbuildKeyboard==migratedKeyboardRef
     and migratedKeyboard.assignments.F1.composite=='ctxAcu'
     and migratedKeyboard.assignments['Alt-F2'].composite=='ctxEngineer',
@@ -545,11 +558,40 @@ preferences.UserKeyMap.B='ClaretHotbuildAbsolute_6374784162736F6C757465'
 service:RefreshKeys()
 do
     local hover={kind='action',id='claret_selection_lock_hover'}
+    local originalAvailability=service.SelectionLockAvailability
+    service.SelectionLockAvailability=function() return true end
     local ok,_,conflict=service.keyboardBindings:Validate(hover,'B',{})
     assert(not ok and conflict and conflict.kind=='conflict', 'hover lock detects legacy composite conflict')
     assert(not service.keyboardBindings:Set(hover,'B',{}) and
         preferences.UserKeyMap.B=='ClaretHotbuildAbsolute_6374784162736F6C757465',
         'unconfirmed hover assignment preserves legacy composite mapping')
+    local lock={kind='action',id='claret_selection_lock'}
+    assert(service.keyboardBindings:Set(lock,'F5',{}))
+    assert(service.keyboardBindings:Set({kind='preset',id='legacy'},'F5',{}))
+    assert(service.keyboardBindings:Set(hover,'F6',{}))
+    service.SelectionLockAvailability=function() return false,'hotbuild.selection_lock.requires_qol' end
+    local before=saveCount
+    for _,ref in ipairs({lock,hover}) do
+        local valid,reason,details=service.keyboardBindings:Validate(ref,'B',{})
+        assert(not valid and reason and not details,'unavailable lock has no conflict details')
+        assert(not service.keyboardBindings:Set(ref,'B',{},'ClaretHotbuildAbsolute_6374784162736F6C757465'),
+            'stale confirmation cannot assign unavailable lock')
+    end
+    assert(saveCount==before and preferences.UserKeyMap.F5 and preferences.UserKeyMap.F6,
+        'unavailable assignments retain reserved chords without writes')
+    local paired,standalone
+    for _,row in ipairs(service.keyboardBindings:GetAssignments()) do
+        if row.key=='F5' then paired=row.linkedLabel end
+        if row.key=='F6' then standalone=row.label end
+    end
+    assert(paired and paired:find('Claret QoL',1,true) and standalone and standalone:find('Claret QoL',1,true),
+        'paired and standalone saved locks show the inactive reason')
+    assert(service.keyboardBindings:Clear(lock,'F5',{}) and service.keyboardBindings:GetPair('F5').preset=='legacy')
+    assert(service.keyboardBindings:Clear(hover,'F6',{}) and not preferences.UserKeyMap.F6)
+    assert(service.keyboardBindings:Clear({kind='preset',id='legacy'},'F5',{}))
+    assert(service.keyboardBindings:Validate({kind='action',id='select_acu'},'F6',{}),
+        'unrelated choices remain available')
+    service.SelectionLockAvailability=originalAvailability
 end
 local targetUnit=makeUnit('COMMAND')
 simulateSelection=targetUnit
@@ -1255,6 +1297,8 @@ local pairPreset={kind='preset',id='pair_preset'}
 local pairComposite={kind='composite',id='pair_empty'}
 do
 local hoverLock={kind='action',id='claret_selection_lock_hover'}
+local originalAvailability=service.SelectionLockAvailability
+service.SelectionLockAvailability=function() return true end
 assert(#service.keyboardBindings:KeysFor(hoverLock)==0, 'hover lock has no default assignment')
 assert(service.keyboardBindings:Set(hoverLock,'F10',{ctrl=true,alt=true}), 'hover lock can be assigned separately')
 assert(not service.keyboardBindings:Set(pairPreset,'F10',{ctrl=true,alt=true}),
@@ -1264,6 +1308,7 @@ assert(not service.keyboardBindings:Set(hoverLock,'F11',{ctrl=true,alt=true}),
     'hover lock cannot be paired with an existing preset')
 assert(service.keyboardBindings:Clear(hoverLock,'F10',{ctrl=true,alt=true}))
 assert(service.keyboardBindings:Clear(pairPreset,'F11',{ctrl=true,alt=true}))
+service.SelectionLockAvailability=originalAvailability
 end
 assert(service.keyboardBindings:Set(pairPreset,'Z',{}),'preset slot can be assigned to an unoccupied chord')
 assert(service.keyboardBindings:Set(pairComposite,'Z',{}),'compatible composite fills the other slot without confirmation')
@@ -1328,6 +1373,24 @@ do
     assert(service:ExecuteKeyboardPair(loadChord)
         and selectCalls[#selectCalls]:find('LoadIntoTransports(false)',1,true),
         'the same double action dispatches when paired with an inapplicable preset')
+    local selects,commands,builds=table.getn(selectCalls),table.getn(commandCalls),table.getn(buildCalls)
+    keyCaptureActive=true
+    assert(Runtime.ExecuteKeyboardPair(loadChord)==false,'key capture blocks the paired transport action')
+    assert(not service:ExecuteKeyboardPair(loadChord) and not Runtime.ExecuteFactoryShift(loadChord,'NativeShiftAction'),
+        'capture also blocks direct pair execution and the native Shift fallback')
+    keyCaptureActive=false
+    service.active=false
+    assert(Runtime.ExecuteKeyboardPair(loadChord)==false,'an inactive service blocks the paired transport action')
+    service.active=true
+    service.isReplay=true
+    assert(not Runtime.ExecuteKeyboardPair(loadChord) and not service:ExecuteKeyboardPair(loadChord),
+        'replay blocks both public and direct dispatch')
+    service.isReplay=false
+    assert(table.getn(selectCalls)==selects and table.getn(commandCalls)==commands and table.getn(buildCalls)==builds,
+        'no blocked press dispatches a selection, command or build')
+    assert(Runtime.ExecuteKeyboardPair(loadChord) and table.getn(selectCalls)==selects+1
+        and selectCalls[selects+1]:find('LoadIntoTransports(false)',1,true),
+        'the public pair entry point resumes transport loading after both guards are lifted')
     local offered={}
     for _,choice in ipairs(service.keyboardBindings:GetChoices().actions) do offered[choice.ref.id]=true end
     assert(offered.ping_marker and offered.ping_alert and offered.ping_move and offered.ping_attack,
@@ -1335,6 +1398,40 @@ do
     assert(offered.toggle_all, 'the keyboard offers the consolidated toggle')
     for _,duplicate in ipairs({'shield','stealth','toggle_production','toggle_intel','toggle_jamming','toggle_cloak'}) do
         assert(not offered[duplicate], 'individual toggle is hidden from new assignments: '..duplicate)
+    end
+end
+
+do
+    local mods={ctrl=true,alt=true}
+    local factory=makeUnit('FACTORY','STRUCTURE')
+    local carrier=makeUnit('EXTERNALFACTORY','MOBILE','NAVAL')
+    carrier.entityId=124
+    local ordinary=makeUnit('MOBILE','LAND')
+    ordinary.entityId=125
+    for _,pair in ipairs({{'K','stop','soft_stop'},{'L','soft_stop','stop'}}) do
+        local key,first,second=pair[1],pair[2],pair[3]
+        local choices=service:GetDoubleChoices(first)
+        assert(#choices==1 and choices[1].id==second,'stop actions offer each other in both directions')
+        assert(service:SetKeyboardAssignment({kind='action',id=first},key,mods),'the first stop action is assignable')
+        assert(service:SetDoubleForKey(key,mods,first,second),'the opposite stop action is assignable as a double press')
+        local chord='Ctrl-Alt-'..key
+        local script=engineKeyMap[chord].action:gsub('^UI_Lua ', '')
+        local press=assert(load(script,'stop binding','t',runtimeEnvironment), 'the stop binding has a valid engine action')
+        local function expectStop(expected)
+            local before=#commandCalls
+            press()
+            local call=commandCalls[before+1]
+            assert(#commandCalls==before+1 and call[1]==expected and #call[2]==#selected
+                and call[2][1]==selected[1],first..' should issue '..expected..' to the current selection')
+            testNow=testNow+0.1
+        end
+        selected={ordinary}; expectStop('stop'); expectStop('stop')
+        selected={factory,ordinary}; expectStop('stop')
+        selected={factory}; expectStop('soft_stop'); expectStop('stop'); expectStop('soft_stop')
+        selected={carrier}; expectStop('soft_stop'); expectStop('stop'); expectStop('soft_stop')
+        testNow=testNow+2; expectStop('soft_stop'); expectStop('stop')
+        local reloaded=runtimeEnvironment.import('/mods/ClaretHotbuild/modules/KeyboardBindings.lua').Create(service)
+        assert(reloaded:GetDoubleForKey(key,mods).second==second,'both stop pair orders survive a profile reload')
     end
 end
 
@@ -1480,7 +1577,7 @@ assert(service.keyboardBindings:Set(candidate,'O',{})
     and engineKeyMap.O and engineKeyMap.O.action:find('ExecuteKeyboardAction',1,true),
     'an individual action can still be assigned to an otherwise empty chord')
 local valid,reason,conflict=service.keyboardBindings:Validate(candidate,'W',{})
-assert(not valid and conflict and conflict.kind=='conflict' and conflict.id=='stale:W'
+assert(not valid and conflict and conflict.kind=='conflict' and conflict.id
     and reason:find('ForeignAction',1,true), 'stale pair requests an explicit replacement and identifies the FAF occupant')
 assert(not service.keyboardBindings:Set(candidate,'W',{})
     and preferences.ClaretHotbuildKeyboard.assignments.W.preset=='pair_preset'
@@ -1489,6 +1586,11 @@ preferences.UserDebugKeyMap.W='AnotherAction'
 local ambiguous,_,ambiguousConflict=service.keyboardBindings:Validate(candidate,'W',{})
 assert(not ambiguous and not ambiguousConflict, 'recovery refuses multiple conflicting native mappings')
 preferences.UserDebugKeyMap.W=nil
+preferences.UserKeyMap.W='NewNativeAction'
+assert(not service.keyboardBindings:Set(candidate,'W',{},conflict.id)
+    and preferences.UserKeyMap.W=='NewNativeAction' and preferences.ClaretHotbuildKeyboard.assignments.W,
+    'a stale pair confirmation cannot replace a different occupant')
+preferences.UserKeyMap.W='ForeignAction'
 assert(service.keyboardBindings:Set(candidate,'W',{},conflict.id)
     and preferences.ClaretHotbuildKeyboard.assignments.W==nil
     and preferences.UserKeyMap.W=='ClaretHotkeyContext_'..encoded('select_scout'),
@@ -1596,4 +1698,33 @@ do
 
 
 end
+-- FAF has rebound a saved pair to a foreign action. Deleting either slot must respect that rebind.
+do
+    preferences={
+        ClaretHotbuild=preferences.ClaretHotbuild,
+        ClaretHotbuildContexts=preferences.ClaretHotbuildContexts,
+        ClaretHotbuildKeyboard={version=2,assignments={W={preset=pairPreset.id,composite=pairComposite.id}}},
+        UserKeyMap={W='ForeignAction'},UserDebugKeyMap={},UserKeyActions={},
+    }
+    local service=Runtime.Create(false)
+    local function checkForeignBinding(stage)
+        assert(preferences.UserKeyMap.W=='ForeignAction' and not preferences.UserDebugKeyMap.W
+            and engineKeyMap.W and engineKeyMap.W.action=='native:ForeignAction'
+            and not preferences.UserKeyActions['ClaretHotkeyPair_'..encoded('W')],
+            'the foreign binding remains active without recreating a Claret binding after '..stage)
+    end
+    checkForeignBinding('loading the stale pair')
+    assert(service:CommitContext(nil,pairComposite.id,true))
+    local remaining=preferences.ClaretHotbuildKeyboard.assignments.W
+    assert(not service.contextModel:Get(pairComposite.id) and remaining
+        and remaining.preset==pairPreset.id and remaining.composite==nil,
+        'confirmed deletion removes only the stale composite slot')
+    checkForeignBinding('confirmed context deletion')
+    assert(service:Commit(nil,pairPreset.id))
+    assert(not service.model:Get(pairPreset.id) and not preferences.ClaretHotbuildKeyboard.assignments.W,
+        'deleting the last preset removes the empty saved pair')
+    checkForeignBinding('deletion of the last preset slot')
+    service:Destroy()
+end
+
 print('PASS: context runtime migration, per-key pair dispatch, independent slot edits and rollback')

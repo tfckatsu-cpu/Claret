@@ -1,10 +1,10 @@
-Version = '0.10.88'
+Version = '0.10.90'
 -- Bump for every Hotbuild code change so the loaded build is identifiable.
-local BuildStamp = '20261202-30'
+local BuildStamp = '20261212-1'
 LOG('[Claret][build] hotbuild='..Version..' stamp='..BuildStamp)
 
 ReUI.Require {
-    'ClaretCore >= 0.10.43',
+    'ClaretCore >= 0.10.44',
     'ReUI.Core >= 1.7.0',
     'ReUI.UI >= 1.0.0',
     'ReUI.Options >= 1.2.0',
@@ -13,7 +13,7 @@ ReUI.Require {
 }
 
 function Main(isReplay)
-    local selectionLockEnabled = not isReplay
+    local selectionLockEnabled = isReplay == false
     local Localization = ReUI.ClaretCore.Localization
     local localizationTables = import('/mods/ClaretHotbuild/modules/LocalizationStrings.lua').Strings
     local localizationOk, localizationError = Localization.Register('hotbuild', localizationTables)
@@ -27,10 +27,23 @@ function Main(isReplay)
         OnChanged = { Add = function() end, Remove = function() end },
     }
     local service
-    local selectionLock, lockView
+    local selectionLock, lockView, committedLock
+    local selectionGate
+    local function RevokeGate()
+        local gate = selectionGate
+        selectionGate = nil
+        if gate then pcall(gate.Revoke) end
+    end
+    local function BindGate(key, module, original, wrapper)
+        local gate = selectionGate
+        if not gate then return end
+        local ok, bound = pcall(rawget(gate, key), module, original, wrapper)
+        if not ok or not bound then RevokeGate() end
+    end
     local function StopLock(runtime)
+        RevokeGate()
         local lock, view = selectionLock, lockView
-        selectionLock, lockView = nil, nil
+        selectionLock, lockView, committedLock = nil, nil, nil
         if runtime then
             runtime.selectionLock, runtime.selectionLockView, runtime.selectionLockFail = nil, nil, nil
         end
@@ -108,17 +121,23 @@ function Main(isReplay)
     HookFactoryTemplateChange('RemoveTemplate')
 
     if selectionLockEnabled then
-        ReUI.Core.Hook('/lua/ui/game/gamemain.lua', 'DeselectSelens', function(original)
-            return function(selection)
+        ReUI.Core.Hook('/lua/ui/game/gamemain.lua', 'DeselectSelens', function(original, module)
+            local function wrapper(selection)
+                local gate = selectionGate
+                if gate and gate.IsActive() then return gate.Filter(selection) end
                 if selectionLock then return selectionLock:ObserveFilter(original, selection) end
                 return original(selection)
             end
+            BindGate('BindFilter', module, original, wrapper)
+            return wrapper
         end)
     end
     ReUI.Core.Hook('/lua/ui/game/gamemain.lua', 'OnSelectionChanged', function(original,module)
         local isIgnored=rawget(module,'IsIgnoredSelection')
-        return function(oldSelection, newSelection, added, removed)
+        local function wrapper(oldSelection, newSelection, added, removed)
             local ignored=isIgnored and isIgnored()
+            local gate = selectionGate
+            if gate and gate.IsActive() then return gate.Selection(ignored, oldSelection, newSelection, added, removed) end
             if selectionLock then
                 return selectionLock:ObserveSelection(original, ignored, oldSelection, newSelection, added, removed)
             end
@@ -126,6 +145,8 @@ function Main(isReplay)
             if service and not ignored then service:QuickSelectionChanged(newSelection or {}) end
             return result
         end
+        BindGate('BindSelection', module, original, wrapper)
+        return wrapper
     end)
     ReUI.Core.Hook('/mods/ClaretCore/modules/MenuKey.lua', 'Open', function(original)
         return function()
@@ -135,11 +156,20 @@ function Main(isReplay)
     end)
 
     local core = ReUI.ClaretCore
+    local markerLayout = rawget(core, 'MarkerLayoutV1')
+    if markerLayout then markerLayout.Register('hotbuild:lock') end
     local capability = rawget(core, 'HasCapability')
     local modern = type(capability)=='function' and capability('module_registry_v1')
     local official = modern and import('/mods/ClaretCore/modules/OfficialModules.lua') or nil
     local function StartFeature(scope)
-        Ensure():Start(scope)
+        local runtime = Ensure()
+        runtime:Start(scope)
+        if selectionGate then
+            scope:Defer(function()
+                -- Core revokes first; only the lock that committed is owned by this scope.
+                if committedLock and rawequal(committedLock, selectionLock) then StopLock(runtime) end
+            end)
+        end
     end
     local ok, message
     if modern then ok,message=official.RegisterHotbuildFeature(StartFeature,alwaysOn)
@@ -225,19 +255,39 @@ function Main(isReplay)
                 WARN('[ClaretHotbuild] Selection lock disabled for this match: ' .. tostring(err))
                 StopLock(runtime)
             end
+            local function Notify(selection) runtime:QuickSelectionChanged(selection) end
             local ok, err = pcall(function()
                 local Lock = import('/mods/ClaretHotbuild/modules/SelectionLock.lua')
                 if Lock.DelisActive(rawget(_G, '__active_mods')) then
                     runtime.selectionLockReason = 'hotbuild.selection_lock.delis'
                     return
                 end
+                -- ReUI has run every module's Main before PostCreateUI. No
+                -- hard dependency or import of an inactive QoL installation.
+                local loaded, filter, builder = pcall(function()
+                    local qol = ReUI.ClaretQoL
+                    return rawget(qol, 'SelectionLockFilterV1'), rawget(qol, 'BuilderSelectionV1')
+                end)
+                if not loaded or type(filter) ~= 'function' then
+                    runtime.selectionLockReason = 'hotbuild.selection_lock.requires_qol'
+                    return
+                end
+                if not runtime.active then return end
                 local gameMain = import('/lua/ui/game/gamemain.lua')
                 local ignored = rawget(gameMain, 'IsIgnoredSelection')
                 if type(ignored) ~= 'function' or GetFocusArmy() < 1 then return end
                 local world = import('/lua/ui/game/worldview.lua')
                 local commands = import('/lua/ui/game/commandmode.lua')
                 selectionLock = Lock.Create({
-                    Notify = function(selection) runtime:QuickSelectionChanged(selection) end,
+                    FilterMixed = filter,
+                    Builder = builder,
+                    IsShiftHeld = function() return IsKeyDown(16) end,
+                    CanBuildSelection = function()
+                        return not gameMain.gameUIHidden and not GetInputCapture()
+                            and not (core.IsKeyCaptureActive and core.IsKeyCaptureActive())
+                            and not commands.GetCommandMode()[1]
+                    end,
+                    Notify = Notify,
                     IsIgnored = ignored,
                     Schedule = function(callback) ForkThread(callback) end,
                     Fail = Fail,
@@ -259,13 +309,45 @@ function Main(isReplay)
                     end,
                 })
                 local view = import('/mods/ClaretHotbuild/modules/SelectionLockView.lua')
-                lockView = view.Create(owner, gameMain, selectionLock, Fail)
+                lockView = view.Create(owner, gameMain, selectionLock, Fail, selectionGate and RevokeGate, markerLayout)
                 runtime.selectionLock, runtime.selectionLockView, runtime.selectionLockFail = selectionLock, lockView, Fail
             end)
             if not ok then Fail(err) end
+            if selectionGate then
+                local gate = selectionGate
+                local committed, active = pcall(function()
+                    if not selectionLock or not lockView or not runtime.active or service ~= runtime
+                        or not rawequal(runtime.selectionLock, selectionLock)
+                        or not rawequal(runtime.selectionLockView, lockView)
+                        or runtime.selectionLockFail ~= Fail
+                        or type(rawget(runtime, 'QuickSelectionChanged')) ~= 'function'
+                        or not lockView:IsReady() then return false end
+                    return gate.Commit(rawget(_G, '__active_mods'), selectionLock, Notify)
+                end)
+                if committed and active then
+                    committedLock = selectionLock
+                    LOG('[ClaretHotbuild] Selection handoff active')
+                else RevokeGate() end
+            end
         end
         LOG('[ClaretHotbuild ' .. Version .. '] ready')
     end)
+
+    local claim = rawget(core, 'ClaimSelectionGateV1')
+    if isReplay == false and type(claim) == 'function' then
+        local ok, gate = pcall(function()
+            local roster = rawget(_G, '__active_mods')
+            if type(roster) ~= 'table' then return end
+            local manifest = {}
+            doscript('/mods/ClaretHotbuild/mod_info.lua', manifest)
+            for _, mod in next, roster do
+                if type(mod) == 'table' and rawget(mod, 'uid') == manifest.uid then
+                    return claim(roster, mod)
+                end
+            end
+        end)
+        if ok and type(gate) == 'table' then selectionGate = gate end
+    end
 
     return {
         RegisterAction = function(definition)

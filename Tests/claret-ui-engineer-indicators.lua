@@ -80,7 +80,14 @@ local camera = {
 local gameTime = 0
 local env = setmetatable({
     GetGameTimeSeconds = function() return gameTime end,
-    import = function(path) return assert(modules[path], 'unexpected import ' .. path) end,
+    import = function(path)
+        if path:find('/MarkerFade.lua', 1, true) or path:find('/SelectionDiscovery.lua', 1, true) then
+            local module = setmetatable({}, {__index=_G})
+            assert(loadfile('..' .. path, 't', module), 'load ' .. path)()
+            return module
+        end
+        return assert(modules[path], 'unexpected import ' .. path)
+    end,
     GetFrame = function() return root end,
     GetCamera = function() return camera end,
     GetFocusArmy = function() return army end,
@@ -110,6 +117,7 @@ end
 local hideFar, markerScale, optimize = option(true), option(100), option(false)
 local idleOnly = option(false)
 local scope = {
+    Guard = function(_, callback) return callback end,
     Own = function(_, c) return c end,
     Bind = function(_, event, callback) optionCallbacks[event] = callback end,
     Defer = function(_, callback) table.insert(cleanups, callback) end,
@@ -146,8 +154,11 @@ assert(#markers == 1 and projections == 2, 'only own tiered engineers are projec
 local marker = markers[1]
 assert(marker.passThrough and not marker.hidden and marker.color == 'red', 'idle marker is visible and passes input through')
 assert(marker.texture:match('tier%-1%.png$') and marker.Left() == 104
-    and marker.Width() == 18 and marker.alpha == 1, 'unit tier, viewport offset and larger default size determine marker appearance')
+    and marker.Width() == 18 and marker.alpha > 0 and marker.alpha < 1,
+    'unit tier and viewport determine placement while the marker fades in')
 assert(marker.Top() == 152, 'indicator is below the projected engineer, away from the pause indicator')
+frame(0.15)
+assert(marker.alpha == 1, 'a visible engineer reaches full opacity')
 
 do
     local game=modules['/lua/ui/game/gamemain.lua']
@@ -212,9 +223,9 @@ do
         return warnings
     end
     scenario({snapshot=true},'', 'snapshot error')
-    scenario({onBefore=true},'on','on before')
-    scenario({onAfter=true},'on','on after')
-    scenario({onReject=true},'on','selection suppression')
+    scenario({onBefore=true},'on,off','on before')
+    scenario({onAfter=true},'on,off','on after')
+    scenario({onReject=true},'on,off','selection suppression')
     scenario({discoverBefore=true},'on,discover,selection,off','discover before')
     scenario({discoverAfter=true},'on,discover,selection,off','discover after')
     scenario({discoverAfter=true,previousNil=true},'on,discover,selection,off','discover after')

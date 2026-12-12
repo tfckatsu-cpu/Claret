@@ -14,6 +14,7 @@ local function control(parent)
     function item:DisableHitTest() self.clickThrough = true end
     function item:EnableHitTest() end
     function item:SetSolidColor(color) self.fill = color end
+    function item:SetTexture() end
     function item:SetColor() end
     function item:SetText(value) self.text = value end
     function item:SetFont() end
@@ -67,11 +68,15 @@ local function floorLayouter(scale)
     end})
 end
 local theme
+local positionResets = 0
 local env = setmetatable({ReUI={
     UI={FloorLayouter=floorLayouter},
     ClaretCore={Localization={Text=function(key) return key end}},
 }, import=function(path)
     if path == '/mods/ClaretCore/modules/Theme.lua' then return theme end
+    if path == '/mods/ClaretUI/modules/features/AcuHealth.lua' then
+        return {ResetPosition=function() positionResets = positionResets + 1 end}
+    end
     if path == '/mods/ClaretUI/modules/SelectionHudFields.lua' then
         local fields = {}
         assert(loadfile('..' .. path, 't', fields))()
@@ -151,6 +156,22 @@ local function assertOutline(label, color, ancestor)
     assert(top and bottom and left and right, label .. ' retains its four one-pixel borders')
 end
 local colors = theme.Colors
+pressLabel('claretui.tab.commander')
+assert(not options.acuLocked:Get())
+pressLabel('claretui.setting.acu_locked')
+assert(options.acuLocked:Get() and options.acuLocked.saves == 1 and options.acuScale:Get() == 100)
+assert(not options.acuCompact:Get())
+pressLabel('claretui.setting.acu_compact')
+assert(options.acuCompact:Get() and options.acuCompact.saves == 1)
+local reset = assert(findLabel('claretui.setting.acu_reset_position')).parent
+reset:HandleEvent({Type='ButtonPress', Modifiers={Right=true}})
+reset:HandleEvent({Type='ButtonRelease', Modifiers={Right=true}})
+assert(positionResets == 0)
+reset:HandleEvent({Type='ButtonPress', Modifiers={Left=true}})
+reset:HandleEvent({Type='ButtonRelease', Modifiers={Left=true}})
+assert(positionResets == 1 and options.acuLocked:Get() and options.acuCompact:Get() and options.acuScale:Get() == 100)
+print('PASS: commander settings save the minimalist mode and dispatch position reset')
+
 assertOutline('claretui.positions.title', colors.border)
 pressLabel('claretui.positions.title')
 assertOutline('claretui.positions.title', colors.selectedBorder)
@@ -174,7 +195,7 @@ for _, item in ipairs(controls) do
     if item.parent == positionScaleRow and item.OnValueSet then item:OnValueSet(150) end
 end
 assert(options.revealPositionsScale:Get() == 150 and options.revealPositionsScale.saves == 1)
-assert(options.revealPositionsFillTransparency:Get() == 100)
+assert(options.revealPositionsFillTransparency:Get() == 20, 'new profiles start with the readable spawn plate')
 local fillRow = assert(findLabel('claretui.positions.fill_transparency')).parent
 for _, item in ipairs(controls) do
     if item.parent == fillRow and item.OnValueChanged then item:OnValueChanged(45); item:OnValueSet(45) end
@@ -215,19 +236,13 @@ assert(options.ringsSonar:ListenerCount() == 0)
 assert(options.ringSelectionKey:ListenerCount() == 1 and options.ringBuildKey:ListenerCount() == 1)
 print('PASS: All Rings expands, fits the shell, and saves independent shortcuts and filters')
 
-pressLabel('claretui.tab.commander')
-assert(not options.acuLocked:Get())
-pressLabel('claretui.setting.acu_locked')
-assert(options.acuLocked:Get() and options.acuLocked.saves == 1 and options.acuScale:Get() == 100)
-
 pressLabel('claretui.mex.title')
 assert(not options.mexPanel:Get() and options.mexOverlay:Get() and not options.mexNumbers:Get())
 pressLabel('claretui.mex.panel')
-pressLabel('claretui.mex.numbers')
 pressLabel('claretui.mex.panel_locked')
 assert(options.mexPanelLocked:Get() and options.mexPanelLocked.saves == 1)
 assert(options.mexPanel:Get() and options.mexPanel.saves == 1)
-assert(options.mexNumbers:Get() and options.mexNumbers.saves == 1 and options.mexOverlay.saves == 0)
+assert(not options.mexNumbers:Get() and options.mexOverlay.saves == 0, 'Mex settings leave the arrow untouched')
 local sliderRow = assert(findLabel('claretui.mex.panel_scale')).parent
 local slider
 for _, item in ipairs(controls) do
@@ -248,6 +263,13 @@ assert(options.mexPanelTransparency:Get() == 75 and options.mexPanelTransparency
 slider:OnValueSet(100)
 assert(options.mexPanelTransparency:Get() == 100 and options.mexPanelTransparency.saves == 1)
 print('PASS: Mass extractor panel sliders preview and save independent values')
+
+pressLabel('claretui.upgrade.title')
+pressLabel('claretui.upgrade.mexes')
+pressLabel('claretui.upgrade.sonar')
+assert(options.mexNumbers:Get() and options.mexNumbers.saves == 1 and options.upgradeSonar:Get()
+    and not options.upgradeRadar:Get() and not options.upgradeShields:Get() and not options.upgradeFactories:Get()
+    and options.mexOverlay.saves == 0, 'the Upgrades page saves independent switches, including the original mex option')
 
 pressLabel('claretui.selection.title')
 assert(not options.selectionHud:Get())

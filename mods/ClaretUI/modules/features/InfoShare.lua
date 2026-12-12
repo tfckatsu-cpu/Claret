@@ -25,6 +25,11 @@ function ReceiveTis(sender, packet)
     if listeners.tis then listeners.tis(sender, packet) end
 end
 
+function SetPreview(enabled)
+    if listeners.preview then return listeners.preview(enabled) end
+    return false
+end
+
 local function HasLocalTis()
     for _, mod in pairs(rawget(_G, '__active_mods') or {}) do
         if mod.uid == 'teaminfo-share-v11' then return true end
@@ -76,6 +81,11 @@ local function BlueprintKind(bp)
     if bp.TechCategory == 'EXPERIMENTAL' then return 'experimental' end
 end
 
+local function IsHq(bp)
+    local hash = bp and bp.CategoriesHash
+    return hash and hash.FACTORY and hash.RESEARCH
+end
+
 local function MissileSilo(bp)
     local hash = bp and bp.CategoriesHash
     return hash and hash.STRUCTURE and hash.SILO and not hash.NAVAL
@@ -90,6 +100,8 @@ local function WorkName(kind, blueprint, enhancement, Text)
             and IsId(enhancement) and not string.find(enhancement, 'Remove', 1, true)
             and bp.Enhancements and bp.Enhancements[enhancement]
         if item then return LOC(item.Name or enhancement) end
+    elseif kind == 'hq' and IsHq(bp) then
+        return Text(bp.CategoriesHash.TECH3 and 'hqT3' or 'hqT2')
     elseif kind == 'silo' and MissileSilo(bp) or BlueprintKind(bp) == kind then
         local general = bp.General or {}
         return LOC(general.UnitName or bp.Description or Text(kind))
@@ -145,6 +157,22 @@ local function SortListRows(a, b)
     return SortRows(a, b)
 end
 
+local function PreviewRows(Text)
+    local rows = {}
+    local function Add(kind, blueprint, progress, eta)
+        local index = table.getn(rows) + 1
+        rows[index] = {
+            key = 'preview:' .. index, preview = index, kind = kind, blueprint = blueprint,
+            player = Text('preview'), name = WorkName(kind, blueprint, nil, Text) or Text(kind == 'hq' and 'hqT2' or kind),
+            status = tostring(progress) .. '%', progress = progress, eta = eta, phase = 'active',
+        }
+    end
+    Add('hq', 'ueb0201', 76)
+    Add('experimental', 'uel0401', 62, 42)
+    Add('smd', 'ueb4302', 34, 96)
+    return rows
+end
+
 -- Match clients to allied human command sources. FindClients() also includes observers.
 local function Recipients(armies, own)
     local sources, result = {}, {}
@@ -154,7 +182,8 @@ local function Recipients(armies, own)
         end
     end
     for index, client in pairs(GetSessionClients() or {}) do
-        if client.connected then
+        if type(index) == 'number' and index >= 1 and index - index == 0 and index == math.floor(index)
+            and type(client) == 'table' and client.connected then
             for _, source in pairs(client.authorizedCommandSources or {}) do
                 if sources[source] then
                     table.insert(result, index)
@@ -166,11 +195,19 @@ local function Recipients(armies, own)
     return result
 end
 
+local function SameRecipients(current, previous)
+    if not previous or table.getn(current) ~= table.getn(previous) then return false end
+    for index, id in ipairs(current) do
+        if previous[index] ~= id then return false end
+    end
+    return true
+end
+
 function Start(self, scope, isReplay, options)
     local own = Game.OriginalFocusArmy
     if isReplay or type(own) ~= 'number' or own < 1 then return end
     local localization = ReUI.ClaretCore.Localization
-    local display
+    local display, preview
     local localWork, remote, stock, pending = {}, {}, {}, {}
     local seenNotify = {}
     local workIndex = 0
@@ -231,7 +268,7 @@ function Start(self, scope, isReplay, options)
         work.expires = GetGameTimeSeconds() + lifetime
         if phase == 'done' then work.progress = 100 end
         renderDirty = true
-        sendAt = 0
+        if work.kind ~= 'hq' then sendAt = 0 end
     end
 
     local function NewWork(id, kind, blueprint, enhancement)
@@ -242,12 +279,12 @@ function Start(self, scope, isReplay, options)
         }
         localWork[work.key] = work
         renderDirty = true
-        sendAt = 0
+        if kind ~= 'hq' then sendAt = 0 end
         return work
     end
 
     local construction, upgrades, builders, production = {}, {}, {}, {}
-    local experimentalSamples = 0
+    local experimentalSamples, hqSamples = 0, 0
     local watched, watchedById, watchCursor, watchTime = {}, {}, 1, nil
 
     local function RemoveWatch(index)
@@ -273,7 +310,7 @@ function Start(self, scope, isReplay, options)
         return true
     end
 
-    local function Discover(unit)
+    local function Discover(unit, builder)
         if not Owned(unit, own) then return end
         local id = unit:GetEntityId()
         if construction[id] then return true end
@@ -285,6 +322,14 @@ function Start(self, scope, isReplay, options)
             production[id] = { unit = unit, blueprint = bp.BlueprintId }
         end
         local kind = BlueprintKind(bp)
+        if builder and IsHq(bp) and options.infoShareHq:Get() then
+            local source = builder:GetBlueprint()
+            local from, to = source and source.General or {}, bp.General or {}
+            if source and source.CategoriesHash and source.CategoriesHash.FACTORY and
+                (from.UpgradesTo == bp.BlueprintId or to.UpgradesFrom == source.BlueprintId) then
+                kind = 'hq'
+            end
+        end
         if kind then
             local progress = unit:GetFractionComplete()
             if IsNumber(progress, 0, 1) and progress < 1 then
@@ -322,7 +367,7 @@ function Start(self, scope, isReplay, options)
                     WatchBuilder(unit)
                 end
                 local target = unit:GetFocus()
-                if target then Discover(target) end
+                if target then Discover(target, unit) end
             end
         end
     end
@@ -334,6 +379,8 @@ function Start(self, scope, isReplay, options)
             if event.army == own and event.category == 'experimentals' and phase == 'active' then
                 experimentalSamples = 10
                 OnUnitData(UnitData)
+            elseif event.army == own and event.category == 'tech' and phase == 'active' and options.infoShareHq:Get() then
+                hqSamples = 10
             elseif event.army == own and phase and event.id and IsId(event.source) then
                 local work = upgrades[event.id]
                 if phase == 'active' then
@@ -373,7 +420,9 @@ function Start(self, scope, isReplay, options)
                     local target = entry.unit:GetFocus()
                     if Owned(target, own) then
                         local bp = target:GetBlueprint()
-                        if MissileSilo(bp) or BlueprintKind(bp) == 'experimental' then Discover(target) end
+                        if MissileSilo(bp) or BlueprintKind(bp) == 'experimental' or IsHq(bp) and options.infoShareHq:Get() then
+                            Discover(target, entry.unit)
+                        end
                     end
                     watchCursor = watchCursor + 1
                 end
@@ -387,19 +436,24 @@ function Start(self, scope, isReplay, options)
                 pending[id] = attempts > 1 and attempts - 1 or nil
             end
         end
-        if experimentalSamples > 0 then
-            experimentalSamples = experimentalSamples - 1
+        if experimentalSamples > 0 or hqSamples > 0 then
             for id, builder in pairs(builders) do
                 if Owned(builder, own) then
-                    Discover(builder:GetFocus())
+                    if experimentalSamples > 0 or builder:GetBlueprint().CategoriesHash.FACTORY then
+                        Discover(builder:GetFocus(), builder)
+                    end
                 else
                     builders[id] = nil
                 end
             end
+            experimentalSamples = math.max(0, experimentalSamples - 1)
+            hqSamples = math.max(0, hqSamples - 1)
         end
         for id, work in pairs(construction) do
             local unit = work.unit
-            if Owned(unit, own) then
+            if work.kind == 'hq' and not options.infoShareHq:Get() then
+                construction[id], localWork[work.key] = nil, nil
+            elseif Owned(unit, own) then
                 local fraction = unit:GetFractionComplete()
                 local progress = Percent(fraction)
                 work.progress = progress
@@ -497,12 +551,13 @@ function Start(self, scope, isReplay, options)
         end
         local clients = Recipients(armies, own)
         table.sort(clients)
-        local recipients = table.concat(clients, ',')
+        local hasRecipients = table.getn(clients) > 0
+        -- Client IDs must stay numeric for the engine; LuaPlus concat takes strings.
         -- TIS drops overlays after ten simulation ticks without an update.
-        local reset = recipients ~= tisRecipients or tisSentAt and tick > tisSentAt + 10
+        local reset = not SameRecipients(clients, tisRecipients) or tisSentAt and tick > tisSentAt + 10
         for id, work in pairs(advertised) do
             if reset or work.phase ~= 'active' then
-                if recipients ~= '' then
+                if hasRecipients then
                     if work.phase == 'done' and not reset then
                         SendTis(clients, { exp = true, id = id, is_done = true, progress = 1, eta = -1 })
                     end
@@ -512,8 +567,8 @@ function Start(self, scope, isReplay, options)
                 advertised[id] = nil
             end
         end
-        tisSentAt, tisRecipients = tick, recipients
-        if recipients == '' then return end
+        tisSentAt, tisRecipients = tick, clients
+        if not hasRecipients then return end
         local gameTime = GetGameTimeSeconds()
         local function Update(work)
             if not work or not work.fraction then return end
@@ -542,7 +597,7 @@ function Start(self, scope, isReplay, options)
 
     local function OnShare(sender, packet)
         if not DisplayEnabled() or not options.infoShareAllies:Get() then return end
-        if packet.version ~= 1 or not IsNumber(packet.sequence, 1, 1e9)
+        if type(packet) ~= 'table' or packet.version ~= 1 or not IsNumber(packet.sequence, 1, 1e9)
             or type(packet.enabled) ~= 'table' or type(packet.rows) ~= 'table'
             or table.getn(packet.rows) > protocol.maxRows then return end
         local army = Ally(sender, ArmyInfo())
@@ -794,11 +849,16 @@ function Start(self, scope, isReplay, options)
     end
 
     local function Render(armies)
-        if not DisplayEnabled() then
+        if not preview and not DisplayEnabled() then
             if display then display:Render({}, false, false) end
             return
         end
         if not display then display = import('/mods/ClaretUI/modules/InfoShareDisplay.lua').Create(scope, options) end
+        if preview then
+            local sample = PreviewRows(Text)
+            display:Render(sample, true, true, nil, sample)
+            return
+        end
         local rows, listRows, silos, legacyExperimentals, usedTis = {}, {}, {}, {}, {}
         local gameTime = GetGameTimeSeconds()
         local showWorld = options.infoShareWorld:Get()
@@ -841,7 +901,8 @@ function Start(self, scope, isReplay, options)
             local army = armies[work.army]
             local silo = work.kind == 'silo'
             if not army or silo and (not showWorld or not options.infoShareSilo:Get())
-                or not silo and not options['infoShare' .. categories[work.kind]]:Get() then return end
+                or work.kind == 'hq' and not options.infoShareHq:Get()
+                or categories[work.kind] and not silo and not options['infoShare' .. categories[work.kind]]:Get() then return end
             local blueprint = work.blueprint or matchedBlueprint
             local name = matchedBlueprint and WorkName(work.kind, matchedBlueprint, nil, Text)
                 or silo and not blueprint and Text('silo') or DisplayName(work)
@@ -946,7 +1007,7 @@ function Start(self, scope, isReplay, options)
         for key, work in pairs(localWork) do
             if work.expires and work.expires <= gameTime then
                 localWork[key] = nil
-                sendAt = 0
+                if work.kind ~= 'hq' then sendAt = 0 end
             end
         end
         for army, snapshot in pairs(remote) do
@@ -973,10 +1034,11 @@ function Start(self, scope, isReplay, options)
         renderDirty = false
     end
 
+    local guardedBeat = scope:Guard(Beat)
     local function StopTracking()
         if not running then return end
         running = false
-        Game.RemoveBeatFunction(Beat)
+        Game.RemoveBeatFunction(guardedBeat)
         Game.ObserveSelection:AddObserver(nil, protocol.channel)
         RemoveOnSyncHashedCallback('UnitData', protocol.channel)
         RemoveOnSyncHashedCallback('EnhanceMessage', protocol.channel)
@@ -991,7 +1053,7 @@ function Start(self, scope, isReplay, options)
         end
         tis, advertised, tisSentAt, tisRecipients = {}, {}, nil, nil
         localWork, pending, construction, upgrades, builders, production = {}, {}, {}, {}, {}, {}
-        experimentalSamples = 0
+        experimentalSamples, hqSamples = 0, 0
         watched, watchedById, watchCursor, watchTime = {}, {}, 1, nil
         remote, stock, seenNotify = {}, {}, {}
     end
@@ -1005,10 +1067,10 @@ function Start(self, scope, isReplay, options)
         end
         if not running then
             running = true
-            Game.AddBeatFunction(Beat, true)
-            Game.ObserveSelection:AddObserver(OnSelection, protocol.channel)
-            AddOnSyncHashedCallback(OnUnitData, 'UnitData', protocol.channel)
-            AddOnSyncHashedCallback(OnEnhancements, 'EnhanceMessage', protocol.channel)
+            Game.AddBeatFunction(guardedBeat, true)
+            Game.ObserveSelection:AddObserver(scope:Guard(OnSelection), protocol.channel)
+            AddOnSyncHashedCallback(scope:Guard(OnUnitData), 'UnitData', protocol.channel)
+            AddOnSyncHashedCallback(scope:Guard(OnEnhancements), 'EnhanceMessage', protocol.channel)
         end
         OnUnitData(UnitData)
         OnSelection({ newSelection = GetSelectedUnits() }, false)
@@ -1026,27 +1088,40 @@ function Start(self, scope, isReplay, options)
         end
     end
 
-    listeners.stock = OnStock
-    if localTis then
-        listeners.tis = OnTisMessage
-    else
-        Game.RegisterChatFunc(OnTisMessage, protocol.legacyChannel)
-    end
-    AddOnSyncHashedCallback(OnStockMessages, 'ChatMessages', protocol.channel)
-    Game.RegisterChatFunc(OnShare, protocol.channel)
-    AddOnSyncHashedCallback(Refresh, 'FocusArmyChanged', protocol.channel)
     scope:Defer(function()
-        listeners.stock = nil
-        listeners.tis = nil
-        RemoveOnSyncHashedCallback('ChatMessages', protocol.channel)
-        Game.RegisterChatFunc(nil, protocol.channel)
-        if not localTis then Game.RegisterChatFunc(nil, protocol.legacyChannel) end
-        RemoveOnSyncHashedCallback('FocusArmyChanged', protocol.channel)
-        StopTracking()
+        listeners.stock, listeners.tis, listeners.preview = nil, nil, nil
     end)
+    listeners.stock = OnStock
+    listeners.preview = function(enabled)
+        preview = enabled
+        Render(ArmyInfo())
+        return preview
+    end
+    if localTis then
+        listeners.tis = scope:Guard(OnTisMessage)
+    else
+        scope:Defer(function() Game.RegisterChatFunc(nil, protocol.legacyChannel) end)
+        Game.RegisterChatFunc(scope:Guard(OnTisMessage), protocol.legacyChannel)
+    end
+    scope:Defer(function() RemoveOnSyncHashedCallback('ChatMessages', protocol.channel) end)
+    AddOnSyncHashedCallback(scope:Guard(OnStockMessages), 'ChatMessages', protocol.channel)
+    scope:Defer(function() Game.RegisterChatFunc(nil, protocol.channel) end)
+    Game.RegisterChatFunc(scope:Guard(OnShare), protocol.channel)
+    scope:Defer(function() RemoveOnSyncHashedCallback('FocusArmyChanged', protocol.channel) end)
+    AddOnSyncHashedCallback(scope:Guard(Refresh), 'FocusArmyChanged', protocol.channel)
+    scope:Defer(StopTracking)
     for _, key in ipairs({ 'List', 'World', 'Own', 'Allies', 'Smd', 'Experimental', 'Acu' }) do
         scope:Bind(options['infoShare' .. key].OnChanged, Refresh)
     end
     scope:Bind(options.infoShareSilo.OnChanged, function() Render(ArmyInfo()) end)
+    scope:Bind(options.infoShareHq.OnChanged, function()
+        if options.infoShareHq:Get() then
+            hqSamples = 10
+            OnSelection({ newSelection = GetSelectedUnits() }, false)
+        else
+            hqSamples = 0
+        end
+        Render(ArmyInfo())
+    end)
     Refresh()
 end

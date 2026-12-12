@@ -10,6 +10,7 @@ local now, beat, order, paused = 0
 local gameTime, discoveryCalls, commandMode = 0, 0, false
 local army = 1
 local layoutLog, pendingPosition, savedPosition
+local diagnostics, diagnosticLogs, censuses = false, 0, 0
 local function property(default)
     return setmetatable({value=default, Set=function(self, value) self.value=value end},
         {__call=function(self)
@@ -41,6 +42,7 @@ local function control(parent)
     function c:SetColor(v) self.color=v end
     function c:SetAlpha(v) self.alpha=v end
     function c:SetTexture(v) self.texture=v end
+    function c:SetUV(u0,v0,u1,v1) self.uv={u0,v0,u1,v1} end
     function c:SetColorMask(v) self.colorMask=v end
     function c:SetSolidColor(v) self.fill=v end
     function c:SetNeedsFrameUpdate(v) self.frames=v end
@@ -115,9 +117,18 @@ local modules = {
     ['/lua/ui/game/worldview.lua'] = {viewLeft=view},
 }
 local env = setmetatable({
+    math={min=math.min, max=math.max, floor=math.floor, ceil=math.ceil}, -- FAF has no math.huge
     ReUI={UI={FloorLayouter=layouter},
+        Options={Mods={ClaretCore={probeEnabled={Get=function() return diagnostics end}}}},
         ClaretCore={Localization={Text=function(key) return key end}}},
-    import=function(path) return assert(modules[path],path) end,
+    import=function(path)
+        if path:find('/MarkerFade.lua', 1, true) or path:find('/SelectionDiscovery.lua', 1, true) then
+            local module = setmetatable({}, {__index=_G})
+            assert(loadfile('..' .. path, 't', module), 'load ' .. path)()
+            return module
+        end
+        return assert(modules[path],path)
+    end,
     SavePreferences=function() savedPosition=pendingPosition end,
     PostDragger=function(_, _, drag) postedDrag=drag end,
     IN_AddKeyMapTable=function(mappings) applied=mappings end,
@@ -128,7 +139,14 @@ local env = setmetatable({
     GetGameTimeSeconds=function() return gameTime end,
     GetInputCapture=function() return false end,
     IsDestroyed=function(c) return not c or c.destroyed end,
-    LOG=function(message) if message:find('mex-layout',1,true) then layoutLog=message end end,
+    LOG=function(message)
+        if message:find('mex-layout',1,true) then layoutLog=message end
+        if message:find('mex-diag',1,true) then diagnosticLogs=diagnosticLogs+1 end
+    end,
+    string=setmetatable({format=function(pattern,...)
+        if pattern:find('known=',1,true) then censuses=censuses+1 end
+        return string.format(pattern,...)
+    end},{__index=string}),
     WARN=function(message) error(message) end,
     UISelectionByCategory=function(category,_,onlyOnScreen,_,last)
         discoveryCalls=discoveryCalls+1
@@ -179,7 +197,18 @@ assert(loadfile('../mods/ClaretUI/modules/features/Mexes.lua','t',env))()
 env.InstallKeys()
 assert(applied['CTRL-M'] == actions.claret_mex_select_T1_idle and not applied.M)
 assert(descriptions.claret_mex_pause_active and descriptions.claret_mex_resume_best_T2_paused)
-local cleanup
+local lifecycle = setmetatable({}, {__index=env})
+assert(loadfile('../mods/ClaretCore/modules/Lifecycle.lua','t',lifecycle))()
+local function StartMexes()
+    local failure
+    local controller = lifecycle.Create(function(scope) env:Start(scope,false,options) end,
+        function(message) failure=message end)
+    assert(controller:SetEnabled(true), failure or 'start mex panel')
+    return function()
+        controller:Destroy()
+        assert(not failure, failure or 'clean up mex panel')
+    end
+end
 local a,b,c = unit(1,1,'t1','t2'),unit(2,1,'t1','t2'),unit(3,2,'t2','t3')
 local target = unit(4,2,'t2','t3')
 target.fraction=0.5
@@ -187,7 +216,7 @@ c.pos={x=200,y=300}
 candidates={a,b,c,target}
 onScreen={a,c}
 local original = selection
-env.Start(env,{Defer=function(_,fn) cleanup=fn end},false,options)
+local cleanup=StartMexes()
 local panel=controls[3]
 local cells, updater, backdrop={}
 for _, item in ipairs(controls) do
@@ -229,7 +258,8 @@ assertPauseCentered(pauseT2, mexT2, 18 / 36, 17 / 40)
 assert(hasIcon(cells[2], 'upgrade-arrow.png', 0.35))
 assert(hasIcon(cells[4], 'icon_structure2_mass_rest.dds', 1))
 assert(hasIcon(cells[7], 'icon_structure3_mass_rest.dds', 0.35))
-assert(not panel.hidden and updater.frames and not updater.hitTest and selection == original and not ignored and not cached)
+assert(not panel.hidden and not updater.frames and not updater.hitTest and selection == original and not ignored and not cached,
+    'the enabled panel does not need frame updates when the tier badges are off')
 assert(backdrop and not backdrop.hitTest and backdrop.Depth() + 2 < cells[1].Depth())
 local countLabel
 for _, child in ipairs(controls) do
@@ -291,16 +321,17 @@ end
 local function arrow()
     for _, item in ipairs(controls) do
         local plate=item.parent
-        if plate and plate.parent == view and not item.hidden and not item.destroyed and not plate.hidden and not plate.destroyed
-            and item.texture == '/mods/ClaretUI/textures/mexes/upgrade-arrow.png' then
-            return plate
+        if (plate == view or plate and plate.parent == view) and not item.hidden and not item.destroyed
+            and not plate.hidden and not plate.destroyed
+            and item.alpha ~= 0 and item.texture == '/mods/ClaretUI/textures/mexes/upgrade-arrow.png' then
+            return plate, item
         end
     end
 end
 local function marker(tier, color)
     local texture='/mods/ClaretUI/textures/engineers/tier-' .. tostring(tier) .. '.png'
     for _, plate in ipairs(controls) do
-        if plate.parent == view and not plate.hidden and not plate.destroyed
+        if plate.parent == view and not plate.hidden and not plate.destroyed and plate.alpha ~= 0
             and plate.texture == texture and (not color or color == plate.colorMask) then
             return plate
         end
@@ -380,9 +411,9 @@ do
     scenario({cacheBefore=true},'cache','cache before')
     scenario({cacheAfter=true},'cache','cache after')
     scenario({cacheReject=true},'cache','command mode cache')
-    scenario({onBefore=true},'cache,on','on before')
-    scenario({onAfter=true},'cache,on','on after')
-    scenario({onReject=true},'cache,on','selection suppression')
+    scenario({onBefore=true},'cache,on,off,mode','on before')
+    scenario({onAfter=true},'cache,on,off,mode','on after')
+    scenario({onReject=true},'cache,on,off,mode','selection suppression')
     scenario({discoverBefore=true},'cache,on,discover,selection,off,mode','discover before')
     scenario({discoverAfter=true},'cache,on,discover,selection,off,mode','discover after')
     scenario({discoverAfter=true,previousNil=true},'cache,on,discover,selection,off,mode','discover after')
@@ -424,24 +455,11 @@ assert(selection == selected)
 a.focus,a.progress,a.fraction=target,0,0.7
 candidates={b,c}
 advance(1)
-local icon = assert(arrow())
-for _, child in ipairs(controls) do
-    if child.parent == icon and child.texture == '/mods/ClaretUI/textures/mexes/upgrade-arrow.png' then
-        assert(child.Left() == icon.Left() + 13 and child.Top() == icon.Top() - 3)
-    end
-end
-assert(icon.fill == 'clear')
-for _, item in ipairs(controls) do
-    assert(item.parent ~= icon or item.text == nil)
-end
-local x = icon.Left()
-a.pos.x = a.pos.x + 7
-updater:OnFrame(0.01)
-assert(icon.Left() == x + 7)
+assert(not arrow() and not updater.frames, 'the saved arrow switch no longer starts map rendering in Mex')
 a.fraction=1
 a.progress=0.4
 advance(0.3)
-assert(arrow())
+assert(not arrow(), 'an active panel upgrade does not create a map arrow')
 local targetB=unit(5,2,'t2','t3')
 targetB.fraction=0.2
 b.focus,b.progress=targetB,0.2
@@ -463,7 +481,7 @@ b.focus,b.progress,b.paused=nil,0,false
 click(3,{Right=true})
 assert(#paused == 1 and paused[1] == a and a.paused)
 advance(0.3)
-assert(arrow())
+assert(not arrow(), 'a paused panel upgrade does not create a map arrow')
 click(2,{Right=true,Ctrl=true})
 assert(not a.paused)
 b.pos=nil
@@ -481,51 +499,53 @@ options.mexOverlayScale.value = 100
 updater:OnFrame(0.01)
 local fill, activePlate
 activePlate=marker(1,'red')
-assert(activePlate == arrow())
+assert(not arrow(), 'the tier badge does not contain an upgrade arrow')
+local x = activePlate.Left()
+a.pos.x = a.pos.x + 7
+updater:OnFrame(0.01)
+assert(activePlate.Left() == x + 7, 'the badge follows the unit projection')
 a.paused=true
 advance(0.3)
 assert(marker(1,'red') == activePlate, 'a paused upgrade keeps its red tier digit')
 a.paused=false
 advance(0.3)
-options.mexNumbers.value=false
-updater:OnFrame(0.01)
-assert(not arrow() and marker(1,'red') == activePlate and marker(2,'white'))
-options.mexOverlay.value=false
-updater:OnFrame(0.01)
-assert(not arrow() and not marker(1))
-options.mexNumbers.value=true
-updater:OnFrame(0.01)
-assert(arrow() and not marker(1))
-options.mexOverlay.value=true
-updater:OnFrame(0.01)
 env.SetVisible(env,false)
-assert(panel.hidden and updater.frames and marker(1,'red') and arrow(),
-    'markers and arrows stay active when the panel is disabled')
+assert(panel.hidden and updater.frames and marker(1,'red') and not arrow(),
+    'tier markers stay active when the panel is disabled')
 options.mexOverlay:Set(false)
-assert(panel.hidden and updater.frames and arrow() and not marker(1),
-    'arrow-only mode works without the panel')
-options.mexNumbers:Set(false)
+updater:OnFrame(0.01)
+assert(marker(1,'red') == activePlate and activePlate.alpha < 1, 'disabling badges fades them out')
+updater:OnFrame(0.15)
 assert(panel.hidden and not updater.frames and not arrow() and not marker(1),
-    'all tracking stops when the panel and both marker options are disabled')
+    'tracking stops when the panel and tier badges are disabled')
 options.mexOverlay:Set(true)
+updater:OnFrame(0.01)
 assert(panel.hidden and updater.frames and marker(1,'red') and not arrow(),
     'enabling badges restarts tracking without showing the panel')
-options.mexNumbers:Set(true)
-assert(arrow(), 'enabling the arrow alongside badges works with the panel hidden')
 env.SetVisible(env,true)
 activePlate=assert(marker(1,'red'))
-assert(activePlate == arrow())
-options.mexOverlay.value=false
-updater:OnFrame(0.01)
-assert(arrow() and activePlate.destroyed and not marker(1))
-options.mexOverlay.value=true
-updater:OnFrame(0.01)
-activePlate=assert(marker(1,'red'))
 for _, control in ipairs(controls) do
-    if control.parent == activePlate and control.fill == 'green' then fill=control end
+    if control.parent == activePlate and control.texture == '/mods/ClaretUI/textures/mexes/tier-progress-1.png' then fill=control end
 end
-assert(activePlate.Height() == 18 and fill.Height() == 2 and fill.Top() == activePlate.Bottom())
-assert(fill.Width() == 7 and not fill.hidden, 'progress fills the bar below the badge')
+assert(activePlate.Height() == 18 and fill.Height() == 7 and not fill.hidden)
+assert(fill.colorMask == 'green' and fill.Depth() > activePlate.Depth())
+assert(fill.alpha == activePlate.alpha, 'the mask fades together with the badge')
+for _, sample in ipairs({{0, 0}, {0.5, 9}, {1, 18}, {0.4, 7}}) do
+    a.progress=sample[1]
+    advance(0.3)
+    assert(fill.hidden == (sample[1] == 0))
+    if not fill.hidden then
+        assert(fill.Height() == sample[2] and fill.Bottom() == activePlate.Bottom())
+        assert(fill.Left() == activePlate.Left() and fill.Width() == activePlate.Width())
+        assert(fill.uv[1] == 0 and fill.uv[2] == 1 - sample[2] / 18 and fill.uv[3] == 1 and fill.uv[4] == 1)
+    end
+end
+options.mexOverlayScale.value=150
+updater:OnFrame(0.01)
+assert(activePlate.Width() == 27 and fill.Width() == 27 and fill.Height() == 10 and fill.Bottom() == activePlate.Bottom())
+assert(fill.uv[2] == 1 - 10 / 27)
+options.mexOverlayScale.value=100
+updater:OnFrame(0.01)
 panel.Left:Set(830)
 panel.Top:Set(80)
 scale:Set(200)
@@ -558,6 +578,8 @@ click(4,{Left=true,Ctrl=true})
 assert(#order == 1 and order[1] == c, 'a capped T2 mex accepts a manual upgrade')
 a.focus,a.progress=nil,0.9
 advance(0.3)
+assert(not arrow(), 'the tier and progress remain independent of the upgrade arrow')
+updater:OnFrame(0.15)
 assert(marker(1,'white') == activePlate and not arrow() and fill.hidden and track.hidden)
 a.focus,a.progress=target,0.9
 advance(0.3)
@@ -574,10 +596,13 @@ c.pos=nil
 advance(1)
 assert(not marker(2))
 
--- Enter dynamic mode while the feature is live. Only the populated tiers
+-- Enter dynamic mode while the feature is live. Only the populated cells
 -- stay visible, and the cells keep their own input and progress.
+assert(diagnosticLogs == 0 and censuses == 0 and not layoutLog, 'Normal mode neither logs nor computes a diagnostic census')
+diagnostics=true
 b.dead=true
 advance(1)
+assert(diagnosticLogs > 0 and censuses > 0, 'Enabling the Core probe logs the next sampled census')
 scale:Set(100)
 local function assertLayout(visible)
     local current, currentBackdrop = {}, nil
@@ -597,11 +622,12 @@ local function assertLayout(visible)
             assert(not cell.hidden and cell.hitTest)
             assert(cell.Left() == panel.Left() + 4 + (count - 1) * 48)
         else
-            assert(not cells[id] or cells[id].destroyed)
+            assert(not cells[id] or cells[id].destroyed, 'Excluded cells have no controls or hit area')
             cells[id] = nil
         end
     end
-    assert(#current == count and layoutLog:find('slots=' .. slots,1,true))
+    assert(#current == count and layoutLog:find('slots=' .. slots,1,true),
+        'Expected panel slots ' .. slots .. ', got ' .. layoutLog)
     if count == 0 then
         assert(panel.hidden and panel.Width() == 0 and updater.frames and not currentBackdrop)
     else
@@ -611,7 +637,7 @@ local function assertLayout(visible)
     end
 end
 mode:Set('dynamic')
-assertLayout({[4]=true,[5]=true,[6]=true})
+assertLayout({[4]=true})
 click(4,{Left=true})
 assert(#selection == 1 and selection[1] == c)
 c.dead=true
@@ -623,23 +649,29 @@ newTarget.fraction=0.25
 newMex.focus,newMex.progress=newTarget,0.25
 candidates={newMex}
 advance(1)
-assertLayout({true,true,true})
-assert(arrow())
+assertLayout({[3]=true})
+assert(not arrow(), 'the adaptive panel does not draw upgrade arrows on the map')
 click(3,{Right=true})
 assert(newMex.paused)
 advance(0.2)
-assertLayout({true,true,true})
+assertLayout({[2]=true})
 click(2,{Right=true})
 assert(not newMex.paused)
 
 local t3=unit(8,3,'t3')
 candidates={newMex,t3}
 advance(1)
-assertLayout({true,true,true,[7]=true})
+assertLayout({[3]=true,[7]=true})
+newMex.focus=nil
+advance(0.2)
+assertLayout({[1]=true,[7]=true})
+newMex.focus=newTarget
+advance(0.2)
+assertLayout({[3]=true,[7]=true})
 newMex.dead=true
 newTarget.fraction=1
 advance(0.2)
-assertLayout({[4]=true,[5]=true,[6]=true,[7]=true})
+assertLayout({[4]=true,[7]=true})
 newTarget.dead=true
 advance(0.2)
 assertLayout({[7]=true})
@@ -658,14 +690,20 @@ mode:Set('static')
 env.SetVisible(env,true)
 assertLayout({true,true,true,true,true,true,true})
 
-
+diagnostics=false
+local previousLogs, previousCensuses, previousLayout = diagnosticLogs, censuses, layoutLog
+mode:Set('dynamic')
+advance(0.2)
+assert(panel.hidden and updater.frames, 'With diagnostics off, the empty adaptive panel hides and markers keep updating')
+assert(diagnosticLogs == previousLogs and censuses == previousCensuses and layoutLog == previousLayout,
+    'Disabling the Core probe stops diagnostics in the same live session')
 env.SetVisible(env,false)
 assert(panel.hidden and updater.frames, 'markers remain enabled even after all mexes disappear')
 cleanup()
 assert(panel.destroyed and updater.destroyed and not beat and not scale.OnChanged.callback and not mode.OnChanged.callback and not locked.OnChanged.callback and not transparency.OnChanged.callback and not options.mexOverlay.OnChanged.callback and not options.mexNumbers.OnChanged.callback)
 local newPanelIndex = #controls + 1
 options.mexPanelPosition = option(savedPosition)
-env.Start(env,{Defer=function(_,fn) cleanup=fn end},false,options)
+cleanup=StartMexes()
 env.SetVisible(env,true)
 local restored = controls[newPanelIndex]
 assert(restored.Left() == 140 and restored.Top() == 80 and position.saves == 1)
@@ -675,20 +713,23 @@ local cold = unit(10,1,'t1','t2')
 candidates = {cold}
 options.mexOverlay.value, options.mexNumbers.value = true, false
 local firstColdControl = #controls + 1
-env.Start(env,{Defer=function(_,fn) cleanup=fn end},false,options)
+cleanup=StartMexes()
 local coldPanel, coldUpdater = controls[firstColdControl], nil
 for _, item in ipairs(controls) do
     if not item.destroyed and item.parent == status and item.OnFrame then coldUpdater=item end
 end
 local beforeDiscovery = discoveryCalls
 env.SetVisible(env,false)
+coldUpdater:OnFrame(0.075)
 assert(coldPanel.hidden and coldUpdater.frames and marker(1,'white'),
-    'default badge is visible at cold start while the panel stays hidden')
+    'the default badge fades in at cold start while the panel stays hidden')
+assert(marker(1,'white').alpha == 0.5, 'the tier itself uses the 150 ms fade')
 assert(discoveryCalls == beforeDiscovery + 1, 'cold startup discovers only once')
 local previousSelection = selection
 env.RunKey('claret_mex_select_T1_idle')
 assert(selection == previousSelection, 'panel hotkeys remain inactive in marker-only mode')
 options.mexOverlay:Set(false)
+coldUpdater:OnFrame(0.15)
 assert(not coldUpdater.frames and coldPanel.hidden)
 local stopped = discoveryCalls
 now = now + 2

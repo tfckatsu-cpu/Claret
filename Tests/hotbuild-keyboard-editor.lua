@@ -61,16 +61,13 @@ local modules={
         PushEscapeHandler=function(fn) escapeHandlers[#escapeHandlers+1]=fn end,
         PopEscapeHandler=function() table.remove(escapeHandlers) end,
     },
-    ['/lua/ui/uiutil.lua']={bodyFont='Arial',CreateText=control,SetupEditStd=function() end,
-        CreateVertScrollbarFor=function(panel)
-            assert(panel.GetScrollValues and panel.ScrollSetTop and panel.ScrollLines and panel.ScrollPages)
-            panel:GetScrollValues(); return control(panel)
-        end},
+    ['/lua/ui/uiutil.lua']={bodyFont='Arial',CreateText=control,SetupEditStd=function() end},
 }
 local theme=setmetatable({},{__index=_G})
 theme.import=function(path) return assert(modules[path],path) end
 assert(loadfile('../mods/ClaretCore/modules/Theme.lua','t',theme))()
 modules['/mods/ClaretCore/modules/Theme.lua']=theme
+dofile('Tests/hotbuild-editor-controls-helper.lua').Load(modules,control)
 local env=setmetatable({LOG=function() end,SavePreferences=function() if failSave then error('save failed') end end,IsKeyDown=function(key) return heldKeys[key] or false end, ReUI={ClaretCore={Localization=testLocalization},UI={FloorLayouter=function() return layout end}},
     import=function(path) return assert(modules[path],path) end},{__index=_G})
 local editorModule=setmetatable({},{__index=env})
@@ -112,12 +109,20 @@ local choices={
 local service={}
 function service:GetAssignments() return assignments end
 function service:GetChoices() return choices end
+function service:GetChoiceAvailability(ref)
+    if self.lockUnavailable and (ref.id=='claret_selection_lock' or ref.id=='claret_selection_lock_hover') then
+        return false,'Requires QoL'
+    end
+    return true
+end
 function service:GetDoubleChoices(id) return id=='action' and {{id='all_same',label='Все такие юниты'}} or {} end
 function service:GetDoubleForKey() return self.double end
 function service:SetDoubleForKey(key,mods,first,second) self.double={first=first,second=second,key=key}; return true end
 function service:ClearDoubleForKey() self.double=nil; return true end
 function service:Validate(ref,key,mods)
     calls.validates[#calls.validates+1]={ref=ref,key=key,mods=mods}
+    local available,reason=self:GetChoiceAvailability(ref)
+    if not available then return false,reason end
     if self.shiftConflict and key=='Q' and (mods.shift or self.baseConflict) then
         return false,'Чужое сочетание занято.',{kind='conflict',id=mods.shift and 'faf-shift-q' or 'faf-q'}
     end
@@ -387,7 +392,7 @@ assert(findText('Land experimental') and findText('Land stealth') and findText('
     'land selectors with non-domain IDs appear under land')
 clickText('▾ Выбор юнитов')
 local search
-for _,c in ipairs(controls) do if c.parent==modal and c.x==52 and c.y==142 and c.OnTextChanged then search=c end end
+for _,c in ipairs(controls) do if c.parent==modal and c.x==52 and c.y==150 and c.OnTextChanged then search=c end end
 assert(search,'picker search field exists')
 search:OnTextChanged('factory')
 assert(findText('Air factory map') and not findText('▸ Выбор юнитов'),'search finds actions inside collapsed categories')
@@ -406,6 +411,22 @@ clickText('▸ Радиусы')
 assert(findText('Range ring') and findText('Vision ring'),'both ring actions are available')
 search:OnTextChanged('Selection lock')
 assert(findText('Selection lock') and findText('Selection lock hover'),'both locks appear in exclusive action search')
+service.lockUnavailable=true
+search:OnTextChanged('Selection lock')
+local inactive=findText('Selection lock — Requires QoL')
+assert(inactive and inactive.textColor==theme.Colors.disabledText
+    and findText('Selection lock hover — Requires QoL'),'unavailable lock choices are visible and muted')
+local beforeInactiveSets=#calls.sets
+inactive.parent:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})
+assert(#calls.sets==beforeInactiveSets and #escapeHandlers==1,'inactive choice cannot be activated')
+inactive.parent:HandleEvent({Type='WheelRotation',WheelRotation=-1})
+service.lockUnavailable=false
+search:OnTextChanged('Selection lock')
+local stale=findText('Selection lock')
+service.lockUnavailable=true
+stale.parent:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})
+assert(#calls.sets==beforeInactiveSets and #escapeHandlers==1,'stale enabled row is revalidated')
+service.lockUnavailable=false
 search:OnTextChanged('marker')
 assert(findText('Object marker'),'exclusive search includes collapsed categories')
 search:OnTextChanged('')

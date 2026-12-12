@@ -1,16 +1,24 @@
 local controls = {}
+local function number(item, key)
+    return setmetatable({Set = function(_, value) item[key] = value end}, {
+        __call = function() return type(item[key]) == 'function' and item[key]() or item[key] end,
+    })
+end
 local function control(parent)
     -- Solid bitmaps have no intrinsic texture dimensions. Edge anchors alone
     -- do not replace their default Width/Height bindings.
-    local item = { parent = parent, visible = true, width = 0, height = 0 }
-    item.Width = setmetatable({
-        Set = function(_, value) item.width = value end,
-    }, { __call = function() return type(item.width) == 'function' and item.width() or item.width end })
+    local item = { parent = parent, visible = true, width = 0, height = 0, left = 0, top = 0 }
+    item.Width, item.Height = number(item, 'width'), number(item, 'height')
+    item.Left, item.Top = number(item, 'left'), number(item, 'top')
     item.Depth = { Set = function() end }
-    function item:SetSolidColor() end
+    function item:SetSolidColor(color) self.color = color end
     function item:SetColor() end
     function item:SetDropShadow() end
     function item:DisableHitTest() self.noHit = true end
+    function item:EnableHitTest() self.noHit = false end
+    function item:SetAlpha(alpha) self.alpha = alpha end
+    function item:SetNeedsFrameUpdate() end
+    function item:GetRootFrame() return self end
     function item:SetFont(_, size) self.size = size end
     function item:SetText(text) self.text = text end
     function item:SetTexture(path) self.texture = path end
@@ -29,6 +37,7 @@ end
 
 local modules = {
     ['/lua/maui/bitmap.lua'] = { Bitmap = control },
+    ['/lua/maui/group.lua'] = { Group = control },
     ['/lua/ui/uiutil.lua'] = { CreateText = control },
 }
 -- FAF's LuaPlus does not expose math.huge.
@@ -77,21 +86,30 @@ bp.VetEnabled = false
 check(0, 0, nil, nil)
 assert(env.Read({}) == nil, 'an unsupported unit must not interrupt the HUD')
 
-local function layout(item)
+local layoutScale = 1
+local function px(value) return math.floor(value * layoutScale) end
+local layout = setmetatable({Scale = 1, ScaleNumber = function(_, n) return px(n) end}, {__call = function(_, item)
     local chain = {
-        Height = function(self, value) item.height = value; return self end,
-        Width = function(self, value) item.width = value; return self end,
+        Height = function(self, value) item.height = px(value); return self end,
+        Width = function(self, value) item.width = px(value); return self end,
+        AtLeftTopIn = function(self, parent, x, y)
+            item.Left:Set(function() return parent.Left() + px(x) end)
+            item.Top:Set(function() return parent.Top() + px(y) end)
+            return self
+        end,
         AtCenterIn = function(self, _, _, x) item.offset = x; return self end,
     }
     return setmetatable(chain, { __index = function() return function(self) return self end end })
-end
+end})
 local right = 140
-local track = { Left = function() return 40 end, Right = function() return right end }
+local track = { Left = function() return 40 end, Top = function() return 100 end, Width = function() return right - 40 end }
 local panel = {}
-local paint = env.Create(panel, track, layout, {
-    Colors = { warning = 'gold', scrim = 'dark', text = 'white' },
+local theme = {
+    Colors = { warning = 'gold', scrim = 'dark', text = 'white', raised = 'raised',
+        muted = 'muted', health = 'green', danger = 'red', transparent = 'clear' },
     Metrics = { caption = 12, label = 13 }, Fonts = { body = 'font' },
-}, {})
+}
+local paint = env.Create(panel, track, layout, theme, {})
 paint(nil, nil, 1)
 assert(#controls == 0, 'off by default means no new HUD controls')
 paint(0, 0, 1)
@@ -143,8 +161,107 @@ paint(3, 0.4, 1)
 assert(badge.visible and badge.text == '3', 'unknown factions keep a numeric fallback')
 for index = 15, 19 do assert(not controls[index].visible) end
 
-local feature = {}
+local firstCompact = #controls + 1
+local paintCompact = env.CreateCompact(panel, track, layout, theme, {}, 3)
+local function assertSegments(level, progress)
+    local bar = controls[firstCompact]
+    for i = 1, 5 do
+        local segment, fill = controls[firstCompact + i * 2 - 1], controls[firstCompact + i * 2]
+        assert(segment.parent == bar and fill.parent == segment and segment.noHit and fill.noHit)
+        assert(segment.Height() == bar.Height() and fill.Height() == bar.Height())
+        local expected = i <= level and 1 or i == level + 1 and progress or 0
+        assert(fill.visible == (expected > 0))
+        if expected > 0 then assert(fill.Width() == math.max(1, math.floor(segment.Width() * expected))) end
+        if i < 5 then assert(controls[firstCompact + i * 2 + 1].Left() > segment.Left() + segment.Width())
+        else assert(segment.Left() + segment.Width() == bar.Left() + bar.Width()) end
+    end
+end
+paintCompact(0, 0, 1)
+assertSegments(0, 0)
+paintCompact(2, 0.5, 1)
+assertSegments(2, 0.5)
+paintCompact(5, 1, 0.5)
+assertSegments(5, 1)
+assert(controls[firstCompact].Height() == 1, 'thin strip remains visible at 50%')
+paintCompact(nil)
+for i = firstCompact, #controls do assert(controls[i].destroyed, 'no segment remains after disabling') end
+
+local map = control(nil)
+map.Left:Set(10)
+map.Top:Set(20)
+layoutScale, layout.Scale = 0.8, 0.8
+theme.Metrics.panelRadius = 8
+local saved = { x = 70, y = 110, size = 125, extra = 'keep' }
+local writes = 0
+local drag
+modules['/lua/user/prefs.lua'] = {
+    GetFromCurrentProfile = function(key) assert(key == 'ClaretUI_AcuBox'); return saved end,
+    SetToCurrentProfile = function(key, value) assert(key == 'ClaretUI_AcuBox'); saved = value; writes = writes + 1 end,
+}
+modules['/mods/ClaretCore/modules/Theme.lua'] = theme
+modules['/mods/ClaretUI/modules/AcuVeterancy.lua'] = env
+modules['/mods/ClaretUI/modules/AcuUpgradeIcons.lua'] = {Create = function() return function() end end}
+modules['/lua/ui/game/borders.lua'] = {GetMapGroup = function() return map end}
+modules['/lua/maui/dragger.lua'] = {Dragger = function() return {} end}
+local feature = setmetatable({
+    ReUI = {UI = { FloorLayoutFor = layout }, ClaretCore = {Localization = {Text = function(key) return key end}}},
+    math = setmetatable({mod = math.fmod}, {__index = math}),
+    GetArmyAvatars = function() return {unit} end,
+    GetFocusArmy = function() return 1 end,
+    PostDragger = function(_, _, value) drag = value end,
+    IsDestroyed = function(item) return item.destroyed end,
+}, {__index = env})
 assert(loadfile('../mods/ClaretUI/modules/features/AcuHealth.lua', 't', feature))()
 local _, AcuHealth = debug.getupvalue(feature.Start, 1)
 assert(debug.getinfo(AcuHealth.Start, 'u').nups <= 32, 'ACU feature startup exceeds the LuaPlus upvalue limit')
-print('PASS: ACU veterancy thresholds, optional HUD, scaling and missing data')
+local function option(value)
+    return {Get = function() return value end, OnChanged = {value = value}}
+end
+local options = {acuCompact = option(false), acuVeterancy = option(false), acuUpgradeIcons = option(false)}
+local changes, cleanups = {}, {}
+local scope = {Own = function(_, item) return item end,
+    Defer = function(_, callback) table.insert(cleanups, callback) end,
+    Bind = function(_, signal, callback) changes[signal] = callback end}
+unit.IsInCategory = function() return true end
+unit.IsDead = function() return false end
+unit.GetHealth = function() return 5000 end
+unit.GetMaxHealth = function() return 10000 end
+unit.GetShieldRatio = function() return 0 end
+bp.Defense = {Shield = {ShieldMaxHealth = 100}}
+local start = #controls + 1
+feature.Start(nil, scope, false, options)
+local hud = controls[start]
+assert(hud.Left() == 66 and hud.Top() == 108 and hud.Height() == 24)
+local label, shieldTrack
+for i = start + 1, #controls do
+    if controls[i].text then label = controls[i] end
+    if controls[i].color == 'raised' and not controls[i].visible then shieldTrack = controls[i] end
+end
+assert(label.visible and shieldTrack and not shieldTrack.visible)
+assert(type(shieldTrack.left) == 'function' and type(shieldTrack.top) == 'function',
+    'hidden shield track must anchor both axes or the Maui defaults recurse')
+assert(shieldTrack.Width() == 0 and shieldTrack.Height() == 0)
+assert(hud:HandleEvent({Type = 'ButtonPress', Modifiers = {Left = true}, MouseX = 0, MouseY = 0}))
+drag:OnMove(8, 16)
+drag:OnRelease()
+assert(saved.x == 80 and saved.y == 130 and saved.size == 125 and writes == 1, 'drag saves logical position')
+saved.extra = 'keep'
+options.acuCompact.Get = function() return true end
+changes[options.acuCompact.OnChanged]()
+assert(hud.Height() == 16 and not label.visible and shieldTrack.visible and shieldTrack.Height() == 2)
+feature.SetVisible(nil, false)
+feature.ResetPosition()
+assert(not hud.visible and hud.Left() == 410 and hud.Top() == 156)
+assert(saved.x == 500 and saved.y == 170 and saved.size == 125 and saved.extra == 'keep' and writes == 2)
+feature.SetVisible(nil, true)
+options.acuCompact.Get = function() return false end
+changes[options.acuCompact.OnChanged]()
+assert(hud.Height() == 24 and label.visible and not shieldTrack.visible)
+for i = #cleanups, 1, -1 do cleanups[i]() end
+hud:Destroy()
+saved.x, saved.y = 90, 75
+feature.ResetPosition()
+assert(saved.x == 500 and saved.y == 170 and writes == 3, 'reset works without a running HUD')
+feature.ResetPosition()
+assert(writes == 3, 'already default position does not write again')
+print('PASS: ACU veterancy, compact HUD scaling, and position reset while hidden or stopped')

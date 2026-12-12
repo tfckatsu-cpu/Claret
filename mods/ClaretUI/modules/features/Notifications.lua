@@ -218,10 +218,11 @@ function Start(self, scope, isReplay, options)
         end
     end
 
+    local tick = scope:Guard(Sample)
     local function StopSampling()
         if not sampling then return end
         sampling = false
-        Game.RemoveBeatFunction(Sample)
+        Game.RemoveBeatFunction(tick)
         Game.ObserveSelection:AddObserver(nil, identifier)
         RemoveOnSyncHashedCallback('UnitData', identifier)
         watched, pending, builders = {}, {}, {}
@@ -245,24 +246,22 @@ function Start(self, scope, isReplay, options)
         nextSample = 0
         OnUnitData(UnitData)
         OnSelection(GetSelectedUnits())
-        AddOnSyncHashedCallback(OnUnitData, 'UnitData', identifier)
-        Game.ObserveSelection:AddObserver(SelectionChanged, identifier)
-        Game.AddBeatFunction(Sample, true)
+        AddOnSyncHashedCallback(scope:Guard(OnUnitData), 'UnitData', identifier)
+        Game.ObserveSelection:AddObserver(scope:Guard(SelectionChanged), identifier)
+        Game.AddBeatFunction(tick, true)
     end
 
     scope:Defer(StopSampling)
     scope:Bind(options.notificationsNuke.OnChanged, UpdateSampling)
     scope:Bind(options.notificationsSmd.OnChanged, UpdateSampling)
-    scope:Defer(function()
-        RemoveOnSyncHashedCallback('EnhanceMessage', identifier)
-        RemoveOnSyncHashedCallback('FocusArmyChanged', identifier)
-    end)
-    AddOnSyncHashedCallback(OnEnhancements, 'EnhanceMessage', identifier)
-    AddOnSyncHashedCallback(function()
+    scope:Defer(function() RemoveOnSyncHashedCallback('EnhanceMessage', identifier) end)
+    AddOnSyncHashedCallback(scope:Guard(OnEnhancements), 'EnhanceMessage', identifier)
+    scope:Defer(function() RemoveOnSyncHashedCallback('FocusArmyChanged', identifier) end)
+    AddOnSyncHashedCallback(scope:Guard(function()
         display:Clear()
         spawned = {}
         StopSampling()
         UpdateSampling()
-    end, 'FocusArmyChanged', identifier)
+    end), 'FocusArmyChanged', identifier)
     UpdateSampling()
 end
