@@ -43,6 +43,8 @@ end
 - Replacing `OnFrame`, `OnHide`, `OnTextChanged`, `OnClick` follows the same rule: save and call the previous handler, or restore it. Otherwise menu focus, hover and animations break.
 - Remove subscriptions (`event:Remove`, `Localization.Unsubscribe`) and stop `SetNeedsFrameUpdate(true)` when the control closes or hides.
 - Call `DestroyMouseoverDisplay` / tooltip cleanup on close: a tooltip holding a destroyed control crashes on hover.
+- For replaceable settings pages, keep one live detail subtree. Destroy the outgoing page on switch or collapse and rebuild the incoming page from current settings. Keep any unsaved draft outside the controls. Apply the same pattern to transient warnings that can remain visible after being hidden.
+- A `Hide()` call or a hidden flag in a test does not prove that the rendered descendants disappeared. In FAF 3841, a Claret QoL user reported leftover controls after page switches (2026-12-03). The replacement implementation is covered by local lifecycle tests, not by an in-game rendering check. To verify a fix, switch pages, collapse and reopen, and check that old controls neither draw nor take clicks.
 - Overlays that only dim or catch clicks use `DisableHitTest()` unless they must intercept; otherwise the map loses clicks.
 - Hit areas must stay inside the visible window. When a panel shrinks (collapsed section, inline editor), resize the scroll viewport with it: a container taller than the panel keeps its rect, bubbles the press to the panel and swallows clicks in the empty band below the window.
 - Do not assume clipping. Child Maui controls can draw outside a smaller parent; verify or clip manually.

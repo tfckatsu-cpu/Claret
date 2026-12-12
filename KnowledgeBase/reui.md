@@ -2,7 +2,7 @@
 
 > **Answers:** what ReUI provides, which versions are installed, how loader/hooks/options/layout behave, licensing. **Read when:** an API is assumed but unverified, a hook does not chain, an option does not save, layout calls behave oddly. **Next:** `engine.md` for the engine side; `architecture.md` for registration.
 
-ReUI is the external UI library Claret builds on. Installed versions (checked 2026-11-20): **Main 1.3.2, Core 1.7.0, Options 1.2.0**. Readable reference sources in `Context/sources/` are **Main 1.4.0 / Options 2.0.0** — a newer version, not proof of the installed behaviour. Installed ReUI UI files are partly bytecode; decompiled reference lives in `Context/.local/reui-decompiled/`.
+ReUI is the external UI library Claret builds on. This review compares the 2026-11-20 installation (**Main 1.3.2, Core 1.7.0, Options 1.2.0**, partly bytecode) with readable **Main 1.4.0 / Options 2.0.0** sources. A later installation checked 2026-12-12 had Main 1.4.1 (manifest v9). A newer manifest does not revalidate the older API findings. Check the exact component you use.
 
 ## Foundation decision
 

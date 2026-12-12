@@ -13,9 +13,17 @@ FAF runs UI Lua on **LuaPlus 5.01**, not stock Lua 5.1. A file that compiles wit
 | `goto` / labels | Not supported by the project | helper function or flag |
 | `//` integer division | Not Lua 5.0 | `math.floor(a / b)` |
 | Varargs in expression position: `f(x, ...)`, `return ...`, `{...}` | Aborts the module load in LuaPlus; the module table stays empty | fixed parameters, or build a table explicitly |
-| `!=`, `&&`, `||` | Not Lua | `~=`, `and`, `or` |
+| `!=`, `&&`, `||` | Not portable to the Lua 5.1 parser used by Claret; game sources can use dialect extensions | `~=`, `and`, `or` |
 
 Bitwise operators and `^` as XOR exist in LuaPlus per the official syntax page but are avoided: tooling and the runner do not model them. `math.pow` for powers.
+
+## Recorded table lengths
+
+After `table.insert` records a list's length, assigning `nil` to its last slot can leave `table.getn` reporting the old length. A loop can then read a missing entry even if the remaining list is dense. This can stay hidden until the first removal and may not reproduce in a modern Lua test runner.
+
+Pair `table.insert` with `table.remove`. If you remove entries by swapping in the last item, maintain your own count for both insertions and removals. Test the list shrinking to zero and growing again.
+
+Source: [Lua 5.0.3 table library](https://www.lua.org/source/5.0/ltablib.c.html), checked 2026-12-11. In FAF 3841, a Claret UI update loop hit `table index is nil` after removing a tracked building. The failure appeared in both offline and multiplayer logs.
 
 ## Module system
 
@@ -69,7 +77,7 @@ Maui classes (`Bitmap`, `Group`, classes built with `ClassUI`) are **callable ta
 ## Why a normal Lua compiler proves nothing
 
 - The runner parses production files with Lua 5.1 grammar and executes tests in Fengari (Lua 5.3 with a `math.mod` shim). Passing both does not prove LuaPlus acceptance of syntax it does not model (varargs position, callable tables, strict module tables).
-- The only authoritative reference is the installed snapshot `C:/ProgramData/FAForever/gamedata/lua.nx2` (FAF 3840). `lua.nx4` next to it is **Beta 3839** — not the target.
+- Identify the target archive by `lua/version.lua`, not by filename. Check the matching UI source and reproduce engine-specific failures in that build.
 - A real FAF session remains the only proof for rendering, input routing and order execution.
 
 ## Static checks that enforce this file

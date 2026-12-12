@@ -60,17 +60,17 @@ Fonts: `Theme.Fonts.body` = `Nunito`, `Theme.Fonts.heading` = `Nunito SemiBold`.
 
 ## Metrics
 
-Logical units before the shared `FloorLayouter` scale.
+Logical units before the shared `FloorLayouter` scale. Compact dimensions checked in Core 0.10.44 `modules/Theme.lua:57–64` on 2026-12-12. Always read tokens from the build in use.
 
 | Key | Value | Meaning |
 |---|---|---|
 | `launcherWidth` | 248 | launcher panel width |
 | `launcherHeight` | 400 | launcher max height |
 | `panelWidth` / `panelHeight` | 1128 / 1110 | standard settings panel (the only 2 px exception on the grid) |
-| `corePanelWidth` / `corePanelHeight` | 552 / 408 | compact Core section |
-| `coreCardWidth` | 520 | compact card width |
-| `coreRowHeight` / `coreRowStep` | 56 / 64 | compact row and step |
-| `coreControlHeight` | 56 | compact control host |
+| `corePanelWidth` / `corePanelHeight` | 432 / 368 | compact Core section, Core 0.10.44 (`Theme.lua`, 2026-12-12); 0.10.43 used 552 / 408 |
+| `coreCardWidth` | 400 | compact card width |
+| `coreRowHeight` / `coreRowStep` | 40 / 48 | compact row and step |
+| `coreControlHeight` / `coreControlButtonHeight` | 44 / 32 | shortcut row and buttons |
 | `panelGap` | 16 | gap between launcher and panel |
 | `padding` | 24 | panel padding |
 | `rowHeight` | 40 | navigation / setting row |
@@ -120,7 +120,7 @@ Hotbuild editor windows still draw flat panels; they are the next candidate for 
 ## Layout grammar
 
 - Simple settings: label left, control right, explanation below. Avoid nested cards; group complex settings under a heading instead.
-- Cards: 520×56 with 16 px padding; language segments 48×28.
+- Size cards using `coreCardWidth` and `coreRowHeight`, with 16 logical units of horizontal padding; language segments 48×28.
 - Master-detail columns: 224 navigation + 16 gap + 384 detail; each column ends below its content; clicking the selected group again collapses the detail column.
 - Do not: heavy border around every setting, red disabled buttons, tiny text, content-sized windows, colour as the only saved-state indicator.
 

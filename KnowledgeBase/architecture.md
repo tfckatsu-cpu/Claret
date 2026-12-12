@@ -4,15 +4,18 @@
 
 ## Mod split
 
-This table and the recipes below describe a Claret snapshot, not an inventory of current releases. Check the target build before taking a UID or version constraint from an example.
+Claret case study, 2026-12-12. Verify exact UIDs in the target `mod_info.lua` and minimum versions in `Main.lua`. Never copy a release UID from an example.
 
-| Mod | UID | Role | Depends on |
-|---|---|---|---|
-| Claret Core | `claret-core-001` | feature registry, lifecycle/scope, menu shell and keybind, theme tokens, localization service, diagnostics, selection feed, strategic rings, transport-cargo helper, minimap options | ReUI (Core, Events, UI, Options) |
-| Claret UI | `claret-ui-001` | game-interface features: notifications, ACU health, selection HUD, unit rings preview, mex panel, reveal positions, InfoShare, engineer indicators | ClaretCore, ReUI |
-| Claret Hotbuild | `claret-hotbuild-001` | hotbuild presets, contexts, keyboard pairs, dispatch, editors | ClaretCore >= 0.10.15, ReUI |
+| Mod | Role |
+|---|---|
+| Core | Shared lifecycle, menu, theme, localization, diagnostics and selection feed |
+| UI | Game overlays, selection HUD, notifications, InfoShare and indicators |
+| Hotbuild | Construction presets, multifunction actions and keyboard pairs |
+| QoL | Assist, selection policies and Ctrl-Move |
+| Cinema | Camera routes and independent shortcuts |
+| Hardcore | Challenge settings and construction limits (working build) |
 
-Dependency direction is one-way: **Core never imports Hotbuild or Claret UI**; Hotbuild and Claret UI never import each other. The test runner fails the build if Core imports Hotbuild. Claret UI fills the `ui` placeholder section Core reserves in the launcher.
+Core depends on ReUI, never on a feature mod. Feature mods depend on Core and their ReUI components. Optional integrations must tolerate an absent provider. Only registered modules appear in the launcher.
 
 Claret checks that `Version` in `Main.lua`, the `ReUI` value in `mod_info.lua`, and the README heading agree. Where used, `BuildStamp` identifies a particular local build in logs.
 
@@ -27,13 +30,13 @@ Claret checks that `Version` in `Main.lua`, the `ReUI` value in `mod_info.lua`, 
 ## Feature registration
 
 ```lua
-local featureOk, featureError = ReUI.ClaretCore.RegisterFeature('claretui', function(scope)
+local featureOk, featureError = ReUI.ClaretCore.RegisterFeature('example.overlay', function(scope)
     service:Start(scope)
 end, options.enabled)
 if not featureOk then error(featureError) end
 ```
 
-- `id` is unique for the session; duplicates are rejected.
+- `id` is unique for the session. Use your own namespace, not `claret.*` or a built-in feature ID.
 - `start(scope)` runs after UI creation when the feature is enabled.
 - `option` is a reactive ReUI Boolean `OptionValue`; Core subscribes for the session and unsubscribes at the end.
 - Registration before UI creation is deferred; after UI creation it applies immediately.
@@ -55,23 +58,28 @@ if not featureOk then error(featureError) end
 Rules:
 - Never keep a reference to a scope after cleanup; assert `not self.closed` in `Defer`.
 - `Every` exists for throttled work, not polling. Prefer events (`OnChanged`, selection feed, key press, open).
-- A failing guarded callback disables the whole feature and reports `feature failed: ...`. That is intended: half-dead features are worse than a clean stop.
+- A failing guarded callback closes its owning scope. Give independent components separate lifecycles when a single failure should not disable sibling overlays. Claret UI 0.2.139 uses this pattern (`Tests/claret-ui-isolation.lua`, 2026-12-12).
 
 ## Settings section contract
 
+In Core 0.10.44, extensions can register through API v1. Check the capability before reading the API table. Earlier `RegisterSettingsSection` registrations still work as extensions. The caller supplies `options`, `UiSection` and the page implementation.
+
 ```lua
-local ok, err = ReUI.ClaretCore.RegisterSettingsSection {
-    id = 'ui',
-    title = 'UI',
-    titleKey = 'claretui.section.title',
-    descriptionKey = 'claretui.section.description',
+local core = ReUI.ClaretCore
+local has = rawget(core, 'HasCapability')
+if type(has) ~= 'function' or not has('module_registry_v1') then return end
+local ok, err = core.APIv1.RegisterModule {
+    id = 'example.overlay',
+    title = 'Example overlay',
+    titleKey = 'example_overlay.title',
     toggles = {{label = '...', description = '...', option = options.someBool}},
     actions = {{label = 'Open', open = function(parent) return window end}},
-    inline = function(parent, layout) return UiSection.Create(parent, layout, options, coreOptions) end,
+    inline = function(parent, layout) return UiSection.Create(parent, layout, options) end,
 }
+if not ok then WARN(tostring(err)) end
 ```
 
-- `id` unique; registration does not create UI; duplicates and late registration (after session end) are rejected. A new section appears the next time the menu opens.
+- Registration creates no UI. Duplicate IDs, `core` and `claret.*` are rejected. Late registration during the session updates the launcher without remounting the current editor.
 - `inline(parent, layout)` returns a control with optional `CanLeave(intent, continuation)`:
   - return `true` → allow immediately;
   - return `nil` → decision deferred, call `continuation(true|false)` later;
@@ -94,7 +102,7 @@ Localization.Text('claretui.section.title')
 ```
 
 - The service lives in Core; every mod registers its own table under its own prefix.
-- Keys must exist in **both** `en` and `ru` with identical key sets; the runner checks this statically.
+- Keys must exist in **both** `en` and `ru` with identical key sets; the runner checks selected namespaces only.
 - The interface language follows the game by default; override in F10 → Claret → Core → Interface language. A change applies to open Claret windows without restart (one-frame defer).
 - Game names come from blueprints/`LOC`, never from Claret tables. Never `rawget(_G, 'ReUI')`.
 - Logs stay English.
@@ -116,7 +124,7 @@ Localization.Text('claretui.section.title')
 ## Data ownership
 
 - Core: `ClaretCore` option keys (ReUI Options), Core menu keybind action `ClaretCore_OpenMenu`.
-- Hotbuild: `ClaretHotbuild`, `ClaretHotbuildContexts` (v1–3), `ClaretHotbuildKeyboard` (v1–2). The keyboard pairs are the single source of truth; FAF key maps are its mirror.
+- Hotbuild owns its [saved pairs and presets](hotbuild.md#data-model). The actual key assignment can change independently in FAF.
 - Claret UI: `ClaretUI` option keys only (state, no key bindings of its own except action ids it registers).
 - Nobody writes another mod's keys. Nobody rewrites `UserKeyMap` wholesale.
 
@@ -165,10 +173,10 @@ if not ok or type(value) ~= 'table' then value = {} end
 
 ## Adding a feature: checklist
 
-1. Owner document updated first (`Context/` owner, then this file if the rule is new).
+1. Check the target project's rules and identify the owning module.
 2. Option added to `Options.lua` with a safe default; no UI before the interface exists.
 3. Feature registered with a stable id; all controls, events and timers on `scope`.
 4. Strings registered in `en` and `ru`; numbers from `Theme.Metrics`.
 5. Test added or extended (`testing.md`), full run green.
 6. Version identity bumped (`release.md`).
-7. In-game check by the user; then sync, commit, push.
+7. Record the in-game check and follow the project's release and approval rules.

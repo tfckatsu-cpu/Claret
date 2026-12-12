@@ -1,11 +1,10 @@
 ---
-description: Restore the minimum project context and continue the previous task
+description: Resume the explicit Claret handoff after checking it against the current build
 ---
 
-Resume Claret work with the smallest possible context. Optional focus: $ARGUMENTS
+Optional focus: $ARGUMENTS. A new user request takes precedence over any older brief.
 
-1. Read `Stage/stage-1-status.md` if it exists. If it does not, read only `Context/quick-reference.md` and `Context/README.md`.
-2. If the status contains `## Передача сессии (handoff)`, use it as the active task brief and continue from its last item, "Следующее действие".
-3. Read only the owner documents named in the brief or in the routing table of `Context/README.md`. Do not open `Stage/stage-1-research.md` whole, do not browse `KnowledgeBase/`, and do not re-read files already summarized in the status.
-4. State briefly: current objective, changed files, what is verified vs not verified, and the next concrete action. Then continue the work.
-5. If there is no pending task, ask what to do next instead of inventing one.
+1. Read `Stage/stage-1-status.md` if available. Only `## Передача сессии (handoff)` can designate an unfinished task. Do not infer one from the last bullet, prior tests, Git notes or other open questions.
+2. Check the section against the [handoff format](handoff.md). Require one complete brief ending in a concrete `Следующее действие`. If missing, malformed, finished or ambiguous, follow the explicit user focus or ask one targeted question before proceeding. Never guess a next step.
+3. Use [the maintainer map](../../Context/README.md) to select the relevant section and verify the intended tree, current build and affected paths. If a fix has landed already, verify it instead of reapplying it. Stale results are not evidence for a new build.
+4. Briefly state the objective, changed paths, evidence, remaining checks and next action. Continue only the agreed task within current permissions. If blocked, identify the missing prerequisite. Do not read the research archive whole.

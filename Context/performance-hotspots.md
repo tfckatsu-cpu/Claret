@@ -21,19 +21,26 @@ Date: 2026-11-10. This is a code-structure review priority, not a ranking of mea
 6. Record process memory at the start and end of the interval, noting working set/private bytes and units separately. This is not Lua-only memory and does not prove a leak without longer observation.
 7. Save each run's game.log; count warnings/errors and group repeated stacks. Do not count repeated lines from one stack as independent errors. Compare the median and spread of three runs; treat small effects within the spread as inconclusive.
 
-No measurements have been made yet. Performance reports for other mods cannot establish Claret or ReUI performance.
+In-game frame times have not been measured yet. Performance reports for other mods cannot establish Claret or ReUI performance.
 
-## Claret candidates (not measured)
+## Local operation counts
+
+Fengari fixtures, 2026-12-12. These counts describe the work done by Claret, not frame times or FPS.
+
+- Hotbuild 0.10.90, `20261211-4` → `20261212-1`: one `KeyboardBindings:Refresh` with 200 foreign bindings, one preset and no pairs went from 310 saved-map reads to 2 and from 31,000 map entry visits to 400. The probe counts profile reads and iterations over the two source maps in `Tests/hotbuild-profile-corruption.lua`, excluding work inside the fake FAF mapper.
+- QoL 0.1.8, `20261211-1` → `20261212-1`: one view, 600 helpers on one target, both star types, **Optimization** enabled. A steady pan went from 601 projections per frame to 129. The first draw created 14 controls including the layer instead of 602. Returning after a pan offscreen created no new controls instead of 577. A cached stationary frame still needed zero projections. Normal mode eventually draws all 601 stars. `Tests/claret-qol-assist-stars.lua` also checks selection of the full group.
+
+## Claret candidates for in-game measurements
 
 Engineer Indicators in Claret UI 0.2.108 (FAF3840, 2026-11-21): the user observed reduced FPS around 600 engineers with early builds, including the build that limited markers to 128 while still projecting every engineer every frame. With Optimize display enabled, shown markers update every frame and other engineers are scanned in batches. The local 600-engineer model verifies at most 188 position queries in stable frames and 212 when markers are reassigned. Fully faded markers at far zoom require no unit-position queries. Idle engineers only skips positions for busy engineers after their markers fade. The user confirmed 0.2.108 overall. Quantitative FPS improvement and individual scenarios were not reported.
 
 | Candidate | Observation | Hypothesis |
 |---|---|---|
-| KeyboardBindings:Refresh | Clears and rebuilds the whole engine key map on every change; OwnIds scans models and maps | Cost grows with bindings and foreign keys; measure with probeEnabled |
+| KeyboardBindings:Refresh | Indexes both saved maps once per refresh, then rebuilds the engine key map | Measure native map application and label refresh with probeEnabled |
 | GetAssignments snapshot | Builds rows for all maps on each call; labels cached per snapshot only | Called by the keyboard editor on refresh and hover updates |
 | BuildKeyLabels hook | Runs inside hotkeylabels.getKeyTables; resolves every preset via model:Get (cached per call) | Called on construction panel refresh, not per frame |
 | TemplateCatalog:RefreshTemplates | Rebuilds template rows from the profile | Large template sets on every catalog refresh |
 | Menu content render | Re-renders the content group on each scroll notch | Visible only with long lists; virtualized rows limit it |
 | OpenPerf | Instrumentation itself allocates and logs when probeEnabled is on | Keep disabled for normal play; use for measurements |
 
-No Claret measurements have been made. Use the method above with the same replay, camera and mod list; report median of three runs.
+Use the method above with the same replay, camera and mod list; report the median of three runs. For live-only overlays, repeat the same scenario in a test match.

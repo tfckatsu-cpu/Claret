@@ -2,23 +2,23 @@
 
 > **Answers:** when mod code runs, how to read blueprints and issue orders, profiles, key mapper, templates, timing. **Read when:** an order is missing or hits the wrong unit, keys rebuild, a profile path is unclear, an engine signature is needed. **Next:** `architecture.md` for Claret wrappers; `hotbuild.md` for dispatch rules.
 
-Target snapshot: `C:/ProgramData/FAForever/gamedata/lua.nx2` (read as a ZIP in memory; `lua/version.lua` reports 3840, commit `d0f37b8a19aa1e6986edbe009a43652a25b37ab6`). Neighbouring `lua.nx4` is **Beta 3839** and is not the target. Facts below marked **(verified)** were checked against that archive or a live FAF session.
+Baseline: FAF 3840, commit `d0f37b8a19aa1e6986edbe009a43652a25b37ab6`. Unless stated otherwise, **verified** means checked against that archive or a live session on that build. Read `lua/version.lua` inside your target archive before applying these findings: a later `lua.nx2` at the same path contained FAF 3841.
 
 ## Mod loading and UI lifecycle
 
-A mod is a folder with `mod_info.lua`:
+A mod is a folder with `mod_info.lua`. This example uses ReUI. Replace the sample identity before shipping; follow the [Vault checklist](release.md#before-release).
 
 ```lua
-name = 'Claret Core (Test)'
-uid = 'claret-core-001'
-version = 46                       -- integer, +1 on every shipped change
+name = 'Example Overlay'
+uid = 'replace-with-a-unique-release-uid'
+version = 1                        -- integer release version
 description = '...'
-author = 'Claret Project'
+author = 'Your name'
 selectable = true
 enabled = true
 exclusive = false
 ui_only = true                     -- client UI only
-ReUI = 'ClaretCore=0.10.27'        -- module version ReUI uses for dependency checks
+ReUI = 'ExampleOverlay=0.1.0'      -- module version ReUI uses for dependency checks
 ```
 
 - `Options.lua` runs at mod load and registers option tables before the UI exists.
@@ -61,7 +61,10 @@ ReUI = 'ClaretCore=0.10.27'        -- module version ReUI uses for dependency ch
 
 - `GetSelectedUnits()` — current selection array.
 - `SelectUnits(list)` — replaces selection; always restore afterwards when used as a transaction.
-- `ObserveSelection(callback)` (Core wraps it as `UseSelectionHud`) — FAF's selection feed; only one replacement HUD may own it.
+- `gamemain.ObserveSelection` is a FAF selection observable. Subscribe with `AddObserver(callback, key)` and remove the subscription with `AddObserver(nil, key)`. Claret's `UseSelectionHud` ownership applies to replacement HUDs, not to the underlying observable.
+- FAF 3841 (`lua/ui/game/gamemain.lua:613–648`, checked 2026-12-03) reports `oldSelection`, `newSelection`, `added`, and `removed` before running the stock `DeselectSelens` filter. It provides no source tag; held modifiers do not prove a mouse gesture. `GetSelectedUnits()` is not a reliable read inside the engine callback.
+- A post-selection filter can only remove units that FAF included. For a Shift-add workflow, preserve old selections and prune only confirmed additions. Let the stock filter finish first; it may schedule its own correction. Before a deferred write, check that a newer selection did not supersede the candidate and re-read the live roster. Keep cooperating filters behind one correction writer.
+- A target returned by `UserUnit:GetGuardedEntity()` is positive evidence of an active Guard order, not a complete detector for repair or every kind of assist.
 - Hidden `ALLUNITS` selection is how UMT builds a shared unit cache (`MainMods/UMT/modules/units.lua`): it swaps selection, restores command mode, updates every `GameTick`, removes dead units, resets on army change. Bounded staleness, not a live event stream. EUT (`modules/mexmanager.lua`) and Beer (`modules/mexes.lua`) consume `UMT.Units.Get`; they are not independent full scans.
 - Do not generalise data about own units to enemies. Intelligence limits are engine-side and unverified as a general rule.
 
@@ -73,15 +76,15 @@ ReUI = 'ClaretCore=0.10.27'        -- module version ReUI uses for dependency ch
 
 ## Profiles and preferences
 
-- `Prefs.GetFromCurrentProfile(path)` / `Prefs.SetPreference(path, value)`, then `SavePreferences()`. Composite paths with dots.
+- Read with `Prefs.GetFromCurrentProfile(fieldName)`. Write a single profile field with `Prefs.SetToCurrentProfile(fieldName, value)`, then persist the change with `SavePreferences()`. The reader builds a path; the writer indexes the literal field name. For nested data, update the parent field without losing siblings. Global `SetPreference` takes an absolute preference path.
 - ReUI option values live under `UIModsOptions`; Claret mod keys: `ClaretHotbuild` (presets v1), `ClaretHotbuildContexts` (v1–3), `ClaretHotbuildKeyboard` (v1–2, pairs).
-- FAF key data: `UserKeyMap`, `UserKeyDebugKeyMap`, `UserKeyActions`, `keyDescriptions`.
+- `UserKeyMap` and `UserDebugKeyMap` are separate saved layers; `UserKeyActions` holds user actions. `keyDescriptions` is imported from `lua/keymap/keydescriptions.lua`, not stored in the profile.
 - Reading a profile must never write it. Saving is explicit, atomic in intent (candidate + rollback), and only when a value actually changed.
 - Malformed records are quarantined per record: raw data preserved, valid records keep working, unknown version blocks only its own profile.
 
 ## Key mapper
 
-API in `lua/keymap/keymapper.lua` (verified in the snapshot):
+Profile fields and mapping details checked 2026-12-12 in FAF 3840 ([prefs.lua](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/user/prefs.lua#L89-L114), [keymapper.lua](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/keymap/keymapper.lua#L53-L103)) and installed 3841 (`f643861f`, same files). The remaining calls below describe the 3840 snapshot.
 
 | Call | Contract |
 |---|---|
@@ -89,7 +92,7 @@ API in `lua/keymap/keymapper.lua` (verified in the snapshot):
 | `SetUserKeyMapping(key, oldKey, actionID)` | assign a combination; `oldKey` may be `nil` |
 | `ClearUserKeyMapping(key)` | clear one combination |
 | `GetCurrentKeyMap()` | key → actionID |
-| `GetKeyMappingDetails(id)` | id, name, category, action table |
+| `GetKeyMappingDetails()` | [map by chord](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/keymap/keymapper.lua#L263-L279) → `{id, name, category, key, action}`; omits unresolved actions |
 | `GetKeyMappings()` | key → action table (new map) |
 | `NormalizeKeyBinding(key)` | canonical modifier order |
 

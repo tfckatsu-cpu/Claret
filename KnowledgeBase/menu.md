@@ -37,7 +37,7 @@ ReUI.ClaretCore.RegisterSettingsSection {
 
 - Stable action id `ClaretCore_OpenMenu`, category `Claret`, shown in F1.
 - Default **Ctrl+Alt+C**, assigned once and only if free. If occupied, no automatic assignment.
-- The binding is stored in the standard FAF key profile (`UserKeyMap`/`UserKeyDebugKeyMap`) through the keymapper; there is no second `OptionValue` copy.
+- The keymapper stores the binding in the [standard FAF key profile](engine.md#profiles-and-preferences); there is no second `OptionValue` copy.
 - Change: F10 → Claret → Core → **Change**, then press a combination; saved immediately. Escape cancels. **Clear binding** removes the assignment; the F10 entry stays available, and the default is not re-assigned in a later match.
 - Conflicts are rejected with the owner's name; never reset the global key map, never overwrite another action.
 - Pressing the binding while the menu is open does not create a second window and does not discard the Hotbuild draft.

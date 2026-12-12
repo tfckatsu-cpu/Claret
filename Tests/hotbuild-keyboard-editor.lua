@@ -101,6 +101,8 @@ local choices={
         {ref={kind='action',id='build_storage_nearest'},label='Mex storage'},
         {ref={kind='action',id='build_fabs_nearest'},label='Mex fabs'},
         {ref={kind='action',id='ping_object_marker'},label='Object marker'},
+        {ref={kind='action',id='claret_selection_lock'},label='Selection lock'},
+        {ref={kind='action',id='claret_selection_lock_hover'},label='Selection lock hover'},
         {ref={kind='action',id='claret_strategic_rings_create'},label='Range ring'},
         {ref={kind='action',id='claret_strategic_rings_vision'},label='Vision ring'},
         {ref={kind='action',id='select_experimentals'},label='Land experimental'},
@@ -392,6 +394,9 @@ assert(findText('Air factory map') and not findText('▸ Выбор юнитов
 search:OnTextChanged('')
 assert(not findText('Air factory map'),'clearing search restores collapsed category state')
 assert(not findText('▸ Обстройка мексов'),'exclusive actions do not appear in ordinary categories')
+search:OnTextChanged('Selection lock')
+assert(not findText('Selection lock'),'lock is absent from ordinary action search')
+search:OnTextChanged('')
 clickText('Эксклюзив Claret')
 assert(findText('▸ Обстройка мексов') and findText('▸ Пинги') and findText('▸ Радиусы'),
     'exclusive actions are grouped by purpose')
@@ -399,6 +404,8 @@ clickText('▸ Обстройка мексов')
 assert(findText('Mex storage') and findText('Mex fabs') and not findText('Object marker'),'exclusive groups expand independently')
 clickText('▸ Радиусы')
 assert(findText('Range ring') and findText('Vision ring'),'both ring actions are available')
+search:OnTextChanged('Selection lock')
+assert(findText('Selection lock') and findText('Selection lock hover'),'both locks appear in exclusive action search')
 search:OnTextChanged('marker')
 assert(findText('Object marker'),'exclusive search includes collapsed categories')
 search:OnTextChanged('')

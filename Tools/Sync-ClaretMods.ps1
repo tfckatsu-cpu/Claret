@@ -1,14 +1,14 @@
-[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
+﻿[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('ClaretCore', 'ClaretHotbuild', 'ClaretUI', 'ClaretCinema', 'ClaretQoL')]
+    [ValidateSet('ClaretCore', 'ClaretHotbuild', 'ClaretUI', 'ClaretCinema', 'ClaretQoL', 'ClaretHardcore')]
     [string]$Mod,
 
     [Parameter(Mandatory = $true)]
     [ValidateNotNullOrEmpty()]
     [string[]]$Paths,
 
-    [ValidateSet('ClaretCore', 'ClaretHotbuild', 'ClaretUI', 'ClaretCinema', 'ClaretQoL')]
+    [ValidateSet('ClaretCore', 'ClaretHotbuild', 'ClaretUI', 'ClaretCinema', 'ClaretQoL', 'ClaretHardcore')]
     [string[]]$CoveredMods
 )
 
@@ -22,7 +22,7 @@ if ($LASTEXITCODE -ne 0 -or (Resolve-Path -LiteralPath $gitRoot).Path -ne $repoR
 
 $branch = [string](& git -C $repoRoot branch --show-current)
 $branchStatus = $LASTEXITCODE
-$branchMatch = [regex]::Match($branch, '^component/(core|ui|hotbuild|qol|cinema|shared|integration)/[a-z0-9]+(?:-[a-z0-9]+)*$')
+$branchMatch = [regex]::Match($branch, '^component/(core|ui|hotbuild|qol|cinema|hardcore|shared|integration)/[a-z0-9]+(?:-[a-z0-9]+)*$')
 if ($branchStatus -ne 0 -or -not $branchMatch.Success) {
     throw "Синхронизация требует ветку component/<id>/<slug>; текущая ветка: '$branch'."
 }
@@ -34,6 +34,7 @@ $modComponents = @{
     ClaretUI = 'ui'
     ClaretCinema = 'cinema'
     ClaretQoL = 'qol'
+    ClaretHardcore = 'hardcore'
 }
 if ($component -eq 'integration') {
     $coverage = @($CoveredMods | Sort-Object -Unique)

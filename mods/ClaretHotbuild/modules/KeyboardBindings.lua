@@ -476,6 +476,24 @@ function Create(runtime)
         local chord=Chord(key,mods)
         if not chord or chord=='' then return false,T('hotbuild.keyboard_bindings.s017') end
         local pair=pairsByKey[chord]
+        if ref.kind=='action' and ref.id=='claret_selection_lock_hover' and pair then
+            return false,T('hotbuild.selection_lock.standalone')
+        end
+        if ref.kind=='preset' or ref.kind=='composite' then
+            if pair and pair.action=='claret_selection_lock_hover' then
+                return false,T('hotbuild.selection_lock.standalone')
+            end
+            local ids=OwnIds()
+            for _,map in ipairs(AllMaps()) do
+                for mappedKey,id in pairs(map) do
+                    local existing=ids[id]
+                    if Mapper.NormalizeKeyBinding(mappedKey)==chord and existing
+                        and existing.kind=='action' and existing.id=='claret_selection_lock_hover' then
+                        return false,T('hotbuild.selection_lock.standalone')
+                    end
+                end
+            end
+        end
         if pair and not PairIsMapped(chord) then
             local occupant
             for _,map in ipairs(AllMaps()) do
@@ -499,7 +517,7 @@ function Create(runtime)
             local existing=OwnIds()[foreign]
             if existing and (existing.kind=='action' or existing.kind=='composite') then foreign=nil end
         end
-        if foreign and ref.kind=='action' then
+        if foreign and ref.kind=='action' and ref.id~='claret_selection_lock_hover' then
             local existing=OwnIds()[foreign]
             if existing and existing.kind=='composite' then foreign=nil end
         end
@@ -640,6 +658,9 @@ function Create(runtime)
             if not a.legacy and not a.hidden and a.id~='sacu_tech' then
                 local label = a.id == 'smart_missile' and T('hotbuild.keyboard_bindings.s031')
                     or T(a.labelKey or a.label or a.id)
+                if (a.id=='claret_selection_lock' or a.id=='claret_selection_lock_hover') and not runtime.selectionLock then
+                    label=label..' — '..T(runtime.selectionLockReason or 'hotbuild.selection_lock.unavailable')
+                end
                 table.insert(choices.actions,{ref={kind='action',id=a.id},label=label,
                     searchLabel=SearchText(a.labelKey or a.label or a.id),context=a.contexts})
             end

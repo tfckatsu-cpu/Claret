@@ -1,6 +1,8 @@
 # ReUI: Source Review Findings
 
-Review date: 2026-11-10. Scope: separate ReUI version 8 source copy / UID `reui-1.4.0`. The installed version is version 7 / UID `reui-1.3.2`; some of its implementation is bytecode, so do not automatically transfer findings to it.
+Local check, 2026-12-12: `../mods/ReUI/mod_info.lua` reports v9, UID `reui-1.4.1`; `Main.lua` reports 1.4.1 and requires Core >= 1.7.0 and UI.QoL >= 1.1.0. These are minimums, not the versions of the installed components. Verify each API in the target component.
+
+The 2026-11-10 review below compares a v8 source copy (`reui-1.4.0`) with the then-installed v7 (`reui-1.3.2`, partly bytecode). References to the installed version in that review describe v7, not v9.
 
 ## Loading and dependencies
 
@@ -102,7 +104,7 @@ Historical observation: the reviewed `LINQ.lua` header says copyright 2025 4z0t 
 
 ### 8. Versions and hypothesis checks
 
-Fact: installed Main.lua reports 1.3.2 and requires Core>=1.7.0, UI.QoL>=1.0.0; separate source copy is 1.4.0 and QoL>=1.1.0. Matching minimum Core version does not prove implementation equivalence. Manifest versions 7/8 are not versions of every API.
+In the November comparison, v7 required Core>=1.7.0, UI.QoL>=1.0.0; the separate v8 source copy required UI.QoL>=1.1.0. Matching minimum Core versions do not prove implementation equivalence.
 
 History source: https://github.com/4z0t/FAF-UI-Mods/commits/develop/ . The cached page shows updates but not a reliable current list of all breakages as of review. The issues page did not load. Do not guess incompatibility frequency.
 
@@ -110,7 +112,7 @@ To answer the performance question, compare A: minimal UI; B: ReUI only, with Qo
 
 ## Recovered Installed ReUI Family
 
-2026-11-13: at the user's request, all 92 bytecode Lua files from 9 installed ReUI/ReUI.* mods were decompiled; 68 text files were not duplicated. Architecture map, method, versions, and limitations: [.local/reui-decompiled/README.md](.local/reui-decompiled/README.md); file-by-file index: [.local/reui-decompiled/index.md](.local/reui-decompiled/index.md). All 92 disassembly round-trips matched byte-for-byte; Lua output passed syntax parsing. Execution in FAF and semantic equivalence were not verified. Originals were not changed. Construction 1.3.0 is already readable: its `SetupConstructionControl` replaces the construction cluster; its built-in cargo marker is linked to `TransportCargoContext` and `DisplayBPID(..., "down")`. This is not a replacement of the entire bottom HUD.
+2026-11-13: at the user's request, all 92 bytecode Lua files from 9 installed ReUI/ReUI.* mods were decompiled; 68 text files were not duplicated. Optional private research: `.local/reui-decompiled/README.md` and `index.md`. All 92 disassembly round-trips matched byte-for-byte; Lua output passed syntax parsing. Execution in FAF and semantic equivalence were not verified. Originals were not changed. Construction 1.3.0 is already readable: its `SetupConstructionControl` replaces the construction cluster; its built-in cargo marker is linked to `TransportCargoContext` and `DisplayBPID(..., "down")`. This is not a replacement of the entire bottom HUD.
 
 ## Local research tools
 

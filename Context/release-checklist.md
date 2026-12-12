@@ -10,9 +10,10 @@ Use for every task that changes shipped mod files. Docs-only changes skip mod ve
 ## Branch and PR policy
 
 - `main` is the only permanent branch and the target for PRs. Do not write to `main` directly or use `dev` for new changes.
-- Keep at most one open PR per component. Use branches such as `component/ui/mex-overlays`: `component/<id>/<slug>`, where `<id>` is `core`, `ui`, `hotbuild`, `qol`, `cinema`, or `shared` (cross-project docs/tooling only) and the slug is lowercase kebab case.
+- Keep at most one open PR per component. Use branches such as `component/ui/mex-overlays`: `component/<id>/<slug>`, where `<id>` is `core`, `ui`, `hotbuild`, `qol`, `cinema`, `hardcore`, or `shared` (cross-project docs/tooling only) and the slug is lowercase kebab case.
 - If an unambiguous open same-repository PR covers the component, append approved commits to its latest head. Create another branch from current `origin/main` only when there is no overlapping open PR. Do not overwrite or reset an existing branch.
 - Use `component/integration/<slug>` when components must land together (for example, a changed API or dependency UID). Record the covered components as `Components: core, hotbuild` in the PR body, and resolve any overlap with an open PR before publishing. See the `claret-topic-pr` skill for selection and publication checks.
+- Cinema and Hardcore pin the Core UID. When that UID changes, include both dependent manifests in the integration review and check the exact snapshot with all six mirrors present.
 
 ## 2. Version identity (when mod code changes)
 
@@ -36,6 +37,7 @@ Use for every task that changes shipped mod files. Docs-only changes skip mod ve
 
 ## 3. Local checks
 
+- For every candidate, including docs-only changes, run `node Tests/check-docs.cjs --target repo` on the prepared snapshot. Include required skills, commands, helpers and fixtures. A clean local workspace check alone cannot detect an omitted file in a PR.
 - Focused: `node Tests/check-core.cjs --target live --only <pattern>` from the primary checkout. The `live` runner resolves `../mods/` relative to the checkout; do not use it from an unrelated worktree.
 - Full: `node Tests/check-core.cjs --target live --quiet` on the working mods, and `node Tests/check-core.cjs --target repo --quiet` on the exact prepared PR snapshot. See [runner setup](testing.md). Both must be green for shipped changes.
 - Static checks run first: `#`, `continue`, localization parity, Core↛Hotbuild, version identity.
@@ -66,11 +68,10 @@ From PowerShell at the component branch checkout or linked worktree root:
 
 ## 7. Close the task
 
-- Rewrite `Stage/stage-1-status.md` (results, decisions, pending checks, open questions, ≤ ~5000 characters).
-- Add 2–3 lines to `Stage/stage-1-research.md` (date, change, decision).
+- When local notes exist, use [checkpoint](../.opencode/commands/checkpoint.md) or [handoff](../.opencode/commands/handoff.md) to record results and pending work.
 - Update the owner document in `Context/` if behaviour changed; move superseded text to `Context/.local/history/`.
 
 ## Rollback
 
-- Code: `git revert <commit>`; restoring a single file from the mirror is acceptable for hotfixes after checking both copies match.
-- Never leave originals and mirrors diverged: after a revert, re-run the sync for the touched paths.
+- A Git revert requires an approved commit on the component branch. It changes the mirror only. Never copy a mirror over a working mod, even for one file.
+- For a working rollback, inspect newer edits and apply only the agreed inverse change to the original. Test and confirm it before any approved original-to-mirror sync. Report remaining differences; do not resync a reverted change back into the release.

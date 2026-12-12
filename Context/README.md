@@ -1,76 +1,44 @@
 # Claret maintainer reference
 
-Engineering guidance for changing Claret. For general FAF UI modding, start with the [public guide](../KnowledgeBase/README.md) instead. When a Claret document and the relevant code disagree, verify the code and update the owning document.
+For Claret start with [AGENTS.md](../AGENTS.md). For a different FAF mod use the [public guide](../KnowledgeBase/README.md).
 
-For versions, identify the tree first: `Main.lua` and `mod_info.lua` in the repository's `mods/` describe the mirror builds, and those under the sibling `../mods/` describe the working builds. Private `Stage/` notes record local checks and pending work.
+## Pick the target first
+
+From the project root, `../mods/` contains the working originals (`live`); `mods/` contains release mirrors (`repo`). For the selected mod read its `Main.lua`, `mod_info.lua` and the relevant README section **in that tree**. Check `BuildStamp` when present. Do not infer live behaviour from a mirror or a past test. Private `Stage/` notes are optional.
 
 ## How to choose a file
 
-`AGENTS.md` is read at the start of every task; it points here. This page is the map: use the table below to pick the **owner** document, read one or two files, not the whole folder.
+Start with one matching row. For cross-area work follow the feature rule first, then the relevant UI or shared contract. Search by heading or symbol rather than loading whole files.
 
-| Your task or symptom | Read |
+| Task | Owner or entry point |
 |---|---|
-| Button/panel/label looks wrong, layout shifts, scale applied twice, dialog behind a panel, control not destroyed, tooltip stuck | `ui-rules.md` then `ui-style.md` |
-| Colours, fonts, spacing, component states, visual reference | `ui-style.md` |
-| Menu does not open/close, F10 entry, key capture, drag, section switching, drafts | `menu-rules.md` |
-| Selection Info stats, display modes, or interaction | [Claret UI README](../mods/ClaretUI/README.md#selection-info) |
-| On-screen alerts, HQ and ACU completion, strategic missile stock, display styles | [Claret UI README](../mods/ClaretUI/README.md#notifications) |
-| InfoShare work list, map labels, ally exchange, and stock Notify fallback | [Claret UI README](../mods/ClaretUI/README.md#infoshare) |
-| Engineer indicator tier, colour, zoom fade, or display options | [Claret UI README](../mods/ClaretUI/README.md#engineer-indicators) |
-| Hotkey does nothing, preset/context assignment, double-press, templates, engineer chains, saved key data | `hotbuild-rules.md` |
-| Profile fails to load, "damaged records" line, unknown version, save blocked | `hotbuild-rules.md` (data model) then `tech-findings.md` (profiles) |
-| Lua error, missing global, module fails to load, `#`/`continue`, upvalue limit, `pcall` cost | `tech-findings.md` |
-| ReUI API, module version, loader behaviour | `reui-notes.md` |
-| Add or fix a test, runner fails, fixture categories, static checks | `testing.md` |
-| Release, version bump, sync, commit, rollback | `release-checklist.md` |
-| "Why is it like this?", architecture choices | `decisions.md` |
-| "Does it work?", downgrade, deferred modules, unverified scenarios | `known-limitations.md` |
-| Claret cross-mod dependencies | [Claret edges](dependency-map.md#claret-edges-current) |
-| Other mods: current API, historical versions or licences | [Sources](#sources), `license-audit.md` |
-| Performance work | `performance-hotspots.md` |
-| Naming, wording, glossary | `localization-glossary.md` |
-
-If a task spans two areas (for example a Hotbuild UI change), read the feature owner first, then the UI owner. Do not read `.local/history/` unless you need the rationale behind an old decision.
-
-## Owners: one rule, one document
-
-| Document | Owns |
-|---|---|
-| `ui-rules.md` | implementation patterns: scale, depth, lifecycle, input, dialogs, data safety, dialect |
-| `ui-style.md` | visual language: colours, fonts, metrics, components, states |
-| `menu-rules.md` | menu behaviour: launcher/panel, sections, drag, capture, closing |
-| `hotbuild-rules.md` | Hotbuild semantics: contexts, pairs, templates, repeats, saved data |
-| `tech-findings.md` | engine facts and limits: LuaPlus, import, profiles, timing, SimCallback |
-| `reui-notes.md` | ReUI APIs and version differences |
-| `testing.md` | runner, fixtures, stubs, static checks, test rules |
-| `release-checklist.md` | version identity, checks, sync, commit, rollback |
-| `decisions.md` | ADR log: what was decided, why, consequences |
-| `known-limitations.md` | accepted gaps, unverified scenarios, downgrade |
-| `performance-hotspots.md` | measurement method and candidate hotspots |
-| `localization-glossary.md` | terms and wording rules |
-| `mod-inventory.md` | dated reference inventory: versions, UIDs, archived comparisons |
-| `license-audit.md` | licenses and required notices |
-| `dependency-map.md` | Claret edges and a separately labelled historical third-party survey |
-| `feature-catalog.md` | dated survey of *reference* mods, not current Claret features |
-
-Rules that used to live in several files now live in one owner and are linked from the others. When adding a rule, put it in the owner and link it — do not copy paragraphs.
+| Overview, product goals, edit permissions | [Overview](quick-reference.md), [goals](../Credits%20and%20more/goals.md), [permissions](../AGENTS.md#scope-and-permissions) |
+| ClaretCore: registry, lifecycle, localization, public API | Target Core README and `Main.lua`; [dependencies](dependency-map.md#claret-edges-current) |
+| ClaretHotbuild: presets, templates, dispatch, context priority | [Hotbuild rules](hotbuild-rules.md); start at the matching heading |
+| Key conflicts, migration, quarantine, profiles | [Data model](hotbuild-rules.md#current-data-model) → [FAF profiles](tech-findings.md#profiles-and-key-maps) |
+| ClaretUI: Selection Info, Notifications, InfoShare, Engineer Indicators, Upgrade indicators, Idle units | Matching heading in the target `ClaretUI/README.md`; if absent, verify that feature in the target modules |
+| ClaretQoL: assist, filters, Ctrl-Move, builder selection | Target QoL README and [selection ownership](hotbuild-rules.md#selection-lock-and-qol) |
+| ClaretCinema: shortcuts, drawer, flight, HUD | [Cinema controls](menu-rules.md#cinema) and target `ClaretCinema/modules/Director.lua` |
+| ClaretHardcore: challenge settings, player eligibility, quota | [Hardcore settings](menu-rules.md#hardcore), target `ClaretHardcore/README.md`, `Session.lua` and `DefenseQuota.lua` |
+| UI layout, input, depth, lifecycle, scaling, components | [Implementation](ui-rules.md) → [visual rules](ui-style.md); target Core `modules/Theme.lua`, `claret-ui-reference.png` |
+| F10, launcher, settings, capture, drafts, Escape | [Menu rules](menu-rules.md) |
+| LuaPlus, module loading, profiles, timing, SimCallback | [Engine findings](tech-findings.md) |
+| ReUI loader, hooks, options, bytecode, versions | [ReUI notes](reui-notes.md) |
+| Tests, fixtures, docs checker | [Testing](testing.md) |
+| Version bump, dependencies, sync, Git, rollback | [Release checklist](release-checklist.md) |
+| Rationale, gaps or performance | [Decisions](decisions.md), [limitations](known-limitations.md), [measurement](performance-hotspots.md) |
+| Wording or translation | [Glossary](localization-glossary.md); `claret-ux-writing` for labels, `claret-humanizer` for prose |
+| Other mods, code or assets | [Sources](#sources), [licence audit](license-audit.md) |
+| Historical comparisons only | [Mod inventory](mod-inventory.md), [feature survey](feature-catalog.md), [library comparison](library-recommendation.md); search `faf-actions-inventory.md` by ID only |
 
 ## Freshness
 
-- Every document starts with a header: what it describes, against which versions it was verified, and the date.
-- A document that no longer matches the code is either updated or moved to `.local/history/` — it is never left as current-looking prose.
-- `.local/prestudy-notes.md` contains unverified findings from public sources. Private research notes belong under the ignored `Context/.local/` directory.
+One rule, one owner. Update the owner with changed behaviour and link to it from summaries. Record version, source and date for build-specific findings. Separate in-game observations, mock results and assumptions. Update the standalone guide when the underlying lesson applies outside Claret. Run [documentation checks](testing.md#documentation-checks).
 
-## History
-
-`.local/history/` holds superseded analyses and target specs kept for rationale: Hotbuild keys analysis, keyboard open performance study, context plan, the 2026-11-13 context target spec. They describe older builds (0.10.15, pre-pair) and must not be used as current specs. Add new history there instead of deleting context; delete only duplicates and noise.
+Keep superseded rationale in ignored `.local/history/` and unverified reports in `.local/`. Neither is a specification. Do not read them for routine work.
 
 ## Sources
 
-- [`../KnowledgeBase/`](../KnowledgeBase/README.md) — a standalone public guide based on Claret experience, with versioned examples. Change Claret rules in their owner document here; when a change also affects public guidance, update the relevant guide page. Do not use the guide as a current Claret build inventory.
-
-- For current third-party behavior, inspect the matching installed mod under the sibling `../mods/` read-only. Record manifest version/UID, the file or symbol, and the check date. If it is unavailable locally, use a matching upstream release or revision, not an arbitrary newer checkout.
-- Historical surveys can name a dated archive path as provenance without requiring that archive. The ignored `sources/` cache is not part of normal onboarding. Open it only to reproduce a finding that actually depends on a historical snapshot.
-- Keep raw engine dumps under `.local/` and search only the relevant fragment. The optional [native action index](../KnowledgeBase/native-key-actions.md) is a dated lookup, not a document to read up front.
-- `.local/reui-decompiled/` is the preserved ReUI bytecode research snapshot. For a new local run and its limits, see [ReUI notes](reui-notes.md#local-research-tools).
-- `claret-ui-reference.png` — visual reference.
+- Inspect the matching installed third-party mod read-only or its exact upstream revision. Record author, version, UID, symbol and date. Count folders with `mod_info.lua`; count libraries separately, nested components as part of their mod.
+- Historical `sources/` paths identify past snapshots. No cache, dump or decompilation is needed for routine work. For bytecode see [local research tools](reui-notes.md#local-research-tools).
+- Read engine build identity from `lua/version.lua`. Search the [FAF 3840 action index](../KnowledgeBase/native-key-actions.md) by ID only and confirm behaviour on the target build.

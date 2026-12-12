@@ -69,7 +69,7 @@ Never promote these to rules without a check against `lua.nx2` or a live session
 
 ## Documentation hygiene
 
-- `Stage/stage-1-status.md` and `stage-1-research.md` are Russian working notes, not specifications.
-- `Context/.local/friend-notes.md`, `Context/.local/community-notes.md`, `Context/.local/prestudy-notes.md` are unverified by definition.
+- Treat handoff notes as a record of prior work. Confirm the build and relevant source before carrying a conclusion forward.
+- Keep community claims separate from observations and verified rules.
 - Empty-texture log noise `GetResource: Invalid name ""` was observed once and not investigated.
 - A document that no longer matches the code is updated or moved to history; it is never left as current-looking prose.

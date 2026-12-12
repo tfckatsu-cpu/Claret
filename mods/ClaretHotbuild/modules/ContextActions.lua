@@ -173,6 +173,8 @@ local definitions = {
     {id='append_transport_cargo', labelKey='hotbuild.action.append_transport_cargo.label', descriptionKey='hotbuild.action.append_transport_cargo.description', contexts={'transport'}, special='append_transport_cargo'},
     {id='claret_strategic_rings_create', labelKey='hotbuild.action.claret_strategic_rings_create.label', descriptionKey='hotbuild.action.claret_strategic_rings_create.description', contexts={'empty'}, special='create_strategic_rings'},
     {id='claret_strategic_rings_vision', labelKey='hotbuild.action.claret_strategic_rings_vision.label', descriptionKey='hotbuild.action.claret_strategic_rings_vision.description', contexts={'empty'}, special='create_vision_ring'},
+    {id='claret_selection_lock', labelKey='hotbuild.action.claret_selection_lock.label', contexts={}},
+    {id='claret_selection_lock_hover', labelKey='hotbuild.action.claret_selection_lock_hover.label', contexts={}},
     {id='reclaim', labelKey='hotbuild.action.reclaim.label', contexts={'acu','sacu','engineer','other'}, order='RULEUCC_Reclaim'},
     {id='assist', labelKey='hotbuild.action.assist.label', contexts={'acu','sacu','engineer','other'}, order='RULEUCC_Guard'},
     {id='move', labelKey='hotbuild.action.move.label', contexts={'acu','sacu','engineer','transport','scout','other'}, order='RULEUCC_Move'},

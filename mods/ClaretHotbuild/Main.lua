@@ -1,6 +1,6 @@
-Version = '0.10.87'
+Version = '0.10.88'
 -- Bump for every Hotbuild code change so the loaded build is identifiable.
-local BuildStamp = '20261201-16'
+local BuildStamp = '20261202-30'
 LOG('[Claret][build] hotbuild='..Version..' stamp='..BuildStamp)
 
 ReUI.Require {
@@ -13,6 +13,7 @@ ReUI.Require {
 }
 
 function Main(isReplay)
+    local selectionLockEnabled = not isReplay
     local Localization = ReUI.ClaretCore.Localization
     local localizationTables = import('/mods/ClaretHotbuild/modules/LocalizationStrings.lua').Strings
     local localizationOk, localizationError = Localization.Register('hotbuild', localizationTables)
@@ -26,6 +27,22 @@ function Main(isReplay)
         OnChanged = { Add = function() end, Remove = function() end },
     }
     local service
+    local selectionLock, lockView
+    local function StopLock(runtime)
+        local lock, view = selectionLock, lockView
+        selectionLock, lockView = nil, nil
+        if runtime then
+            runtime.selectionLock, runtime.selectionLockView, runtime.selectionLockFail = nil, nil, nil
+        end
+        if lock then
+            local ok, err = pcall(lock.Destroy, lock)
+            if not ok then WARN('[ClaretHotbuild] Selection lock teardown: ' .. tostring(err)) end
+        end
+        if view then
+            local ok, err = pcall(view.Destroy, view)
+            if not ok then WARN('[ClaretHotbuild] Selection lock view teardown: ' .. tostring(err)) end
+        end
+    end
     local navigatorMemory = { pageId = 'keyboard', hotbuild = {}, contexts = {} }
     local function Ensure()
         if not service then service = Runtime.Create(isReplay) end
@@ -90,10 +107,21 @@ function Main(isReplay)
     HookFactoryTemplateChange('CreateBuildTemplate')
     HookFactoryTemplateChange('RemoveTemplate')
 
+    if selectionLockEnabled then
+        ReUI.Core.Hook('/lua/ui/game/gamemain.lua', 'DeselectSelens', function(original)
+            return function(selection)
+                if selectionLock then return selectionLock:ObserveFilter(original, selection) end
+                return original(selection)
+            end
+        end)
+    end
     ReUI.Core.Hook('/lua/ui/game/gamemain.lua', 'OnSelectionChanged', function(original,module)
         local isIgnored=rawget(module,'IsIgnoredSelection')
         return function(oldSelection, newSelection, added, removed)
             local ignored=isIgnored and isIgnored()
+            if selectionLock then
+                return selectionLock:ObserveSelection(original, ignored, oldSelection, newSelection, added, removed)
+            end
             local result=original(oldSelection,newSelection,added,removed)
             if service and not ignored then service:QuickSelectionChanged(newSelection or {}) end
             return result
@@ -184,8 +212,57 @@ function Main(isReplay)
         owner:DisableHitTest()
         local onDestroy = owner.OnDestroy
         owner.OnDestroy = function(self)
+            StopLock(service)
             if service then service:Destroy(); service = nil end
             onDestroy(self)
+        end
+        if selectionLockEnabled then
+            local runtime = service
+            local failed = false
+            local function Fail(err)
+                if failed then return end
+                failed = true
+                WARN('[ClaretHotbuild] Selection lock disabled for this match: ' .. tostring(err))
+                StopLock(runtime)
+            end
+            local ok, err = pcall(function()
+                local Lock = import('/mods/ClaretHotbuild/modules/SelectionLock.lua')
+                if Lock.DelisActive(rawget(_G, '__active_mods')) then
+                    runtime.selectionLockReason = 'hotbuild.selection_lock.delis'
+                    return
+                end
+                local gameMain = import('/lua/ui/game/gamemain.lua')
+                local ignored = rawget(gameMain, 'IsIgnoredSelection')
+                if type(ignored) ~= 'function' or GetFocusArmy() < 1 then return end
+                local world = import('/lua/ui/game/worldview.lua')
+                local commands = import('/lua/ui/game/commandmode.lua')
+                selectionLock = Lock.Create({
+                    Notify = function(selection) runtime:QuickSelectionChanged(selection) end,
+                    IsIgnored = ignored,
+                    Schedule = function(callback) ForkThread(callback) end,
+                    Fail = Fail,
+                    CanHover = function()
+                        if gameMain.gameUIHidden then return false end
+                        local function Over(view)
+                            return view and not IsDestroyed(view) and not view:IsHidden() and view.CursorOverWorld
+                        end
+                        return Over(world.viewLeft)
+                    end,
+                    CanDoubleClick = function(view, event)
+                        local m = event.Modifiers
+                        return event.Type == 'ButtonDClick' and m and m.Left
+                            and not (m.Shift or m.Ctrl or m.Alt or m.Right or m.Middle)
+                            and world.viewLeft == view and not world.viewRight and view.CursorOverWorld
+                            and type(event.MouseX) == 'number' and type(event.MouseY) == 'number'
+                            and view:HitTest(event.MouseX, event.MouseY) and not view:IsInputLocked()
+                            and not gameMain.gameUIHidden and not GetInputCapture() and not commands.GetCommandMode()[1]
+                    end,
+                })
+                local view = import('/mods/ClaretHotbuild/modules/SelectionLockView.lua')
+                lockView = view.Create(owner, gameMain, selectionLock, Fail)
+                runtime.selectionLock, runtime.selectionLockView, runtime.selectionLockFail = selectionLock, lockView, Fail
+            end)
+            if not ok then Fail(err) end
         end
         LOG('[ClaretHotbuild ' .. Version .. '] ready')
     end)

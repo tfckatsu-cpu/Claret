@@ -1,4 +1,4 @@
-# Claret Hotbuild — prototype 0.10.87
+# Claret Hotbuild — prototype 0.10.88
 
 Ctrl-Move rearming has moved to Claret QoL; Hotbuild alone no longer enables it.
 
@@ -10,7 +10,7 @@ Selecting the ACU moves the camera to it. The **Select ACU** key can be configur
 
 0.10.14: refined the depth of the modal keyboard assignment list and restoration of hover states. These fixes require in-game verification.
 
-Enable ReUI, Claret Core 0.10.43 or newer, and Claret Hotbuild 0.10.87, then start a new match. Hotbuild is always active; there is no menu toggle. A previously saved disable option is ignored; the profile and bindings are saved. Open the main menu with F10 → Claret → Hotbuild. Claret tabs have been removed from ReUI Options.
+Enable ReUI, Claret Core 0.10.43 or newer, and Claret Hotbuild 0.10.88, then start a new match. Hotbuild is always active; there is no menu toggle. A previously saved disable option is ignored; the profile and bindings are saved. Open the main menu with F10 → Claret → Hotbuild. Claret tabs have been removed from ReUI Options.
 
 Hotbuild uses the shared Claret language setting. The interface follows the game language by default; choose **English** or **Russian** under F10 → Claret → Core → **Interface language** to override it. The setting is saved and applies to open Claret windows immediately.
 
@@ -25,6 +25,8 @@ Bindings are stored per chord in `ClaretHotbuildKeyboard` (`chord -> preset / co
 `key` and `grid.context` inside `ClaretHotbuild` presets are historical metadata from the pre-pair format. They are preserved but never updated when a binding changes, and current builds use them only as a fallback when the keyboard profile cannot be read. An older Claret build may therefore not see bindings created after the migration to pairs.
 
 ## Multifunction bindings and unit selection
+
+Selection lock keeps locked units out of mixed selections while allowing them to be selected separately. In **Keyboard → Claret exclusive → Unit selection**, assign separate keys to toggle the selected units and the owned unit under the cursor; neither action has a default key. Press the same key again to unlock. A gold padlock marks locked units, and locks are cleared at the end of the match. The cursor action applies to the left world view; the lock is unavailable in replays or when Delis Better Selection Control v6 is active. Selection correction is deferred, so a locked unit in a transient mixed selection can still receive a command before correction.
 
 In normal mode, a multifunction binding applies to the current selection according to its selected context. Absolute mode uses only the **Nothing selected** row, regardless of the current selection. Assign a multifunction binding in the **Actions** slot on the **Keyboard** page.
 
