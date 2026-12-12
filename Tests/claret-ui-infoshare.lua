@@ -1,6 +1,18 @@
 table.getn = table.getn or function(values) return #values end
 local env = setmetatable({}, { __index = _G })
 local beat, receive, receiveTis, rendered, renderedSilos, renderedList, selectionObserver
+local shownList, shownWorld
+local laterBeats = 0
+-- LuaPlus rejects numeric entries here; Fengari's concat accepts them.
+env.table = setmetatable({ concat = function(values, separator)
+    for _, value in ipairs(values) do
+        assert(type(value) == 'string', 'LuaPlus table.concat requires string entries')
+    end
+    return table.concat(values, separator)
+end }, { __index = table })
+env.math = setmetatable({}, { __index = function(_, key)
+    if key ~= 'huge' then return math[key] end
+end })
 env.LOG = function() end
 local time = 0
 local sync, packets, callbacks, tisPackets, tisSilos = {}, {}, {}, {}, {}
@@ -21,6 +33,7 @@ local unit = {
     GetWorkProgress = function() return missileProgress end,
     GetMissileInfo = function() return { tacticalSiloStorageCount = missileStock } end,
 }
+local beatFunctions = {}
 local game = {
     OriginalFocusArmy = 1,
     ObserveSelection = { AddObserver = function(_, callback) selectionObserver = callback end },
@@ -28,20 +41,27 @@ local game = {
         if channel == 'TIS' then receiveTis = callback
         elseif channel == 'ClaretUI.InfoShare' then receive = callback end
     end,
-    AddBeatFunction = function(callback) beat = callback end,
-    RemoveBeatFunction = function() beat = nil end,
+    AddBeatFunction = function(callback)
+        beat = callback
+        beatFunctions[1] = callback
+        beatFunctions[2] = function() laterBeats = laterBeats + 1 end
+    end,
+    RemoveBeatFunction = function() beat, beatFunctions = nil, {} end,
 }
 env.import = function(path)
     if path == '/lua/ui/game/gamemain.lua' then return game end
     assert(path == '/mods/ClaretUI/modules/InfoShareDisplay.lua')
     return { Create = function()
-        return { Render = function(_, rows, _, _, silos, listRows)
+        return { Render = function(_, rows, showList, showWorld, silos, listRows)
             rendered, renderedSilos, renderedList = rows, silos, listRows
+            shownList, shownWorld = showList, showWorld
         end }
     end }
 end
 env.ReUI = { ClaretCore = { Localization = { Text = function(key)
     if key == 'claretui.notifications.upgrade.Shield' then return 'Персональный щит — готов.' end
+    if key == 'claretui.infoshare.hqT2' then return 'HQ T2' end
+    if key == 'claretui.infoshare.hqT3' then return 'HQ T3' end
     return key
 end } } }
 env.UnitData = { ['11'] = {} }
@@ -55,16 +75,32 @@ env.GetSystemTimeSeconds = function() return time end
 env.GetGameTimeSeconds = env.GetSystemTimeSeconds
 env.GameTick = function() return math.floor(time * 10) end
 env.IsAlly = function(a, b) return a == 1 and b == 2 end
-env.GetSessionClients = function()
-    return {
-        { connected = true, authorizedCommandSources = { 1 } },
-        { connected = true, authorizedCommandSources = { 2 } },
-        { connected = true, authorizedCommandSources = { 3 } },
-        { connected = true, authorizedCommandSources = { 4 } },
-    }
+local clients = {
+    { connected = true, authorizedCommandSources = { 1 } },
+    { connected = true, authorizedCommandSources = { 2 } },
+    { connected = true, authorizedCommandSources = { 3 } },
+    { connected = true, authorizedCommandSources = { 4 } },
+}
+local expectedClients = { [2] = true }
+env.GetSessionClients = function() return clients end
+local clientOrder
+env.pairs = function(values)
+    if values ~= clients or not clientOrder then return pairs(values) end
+    local offset = 0
+    return function()
+        offset = offset + 1
+        local id = clientOrder[offset]
+        if id ~= nil then return id, values[id] end
+    end
 end
 env.SessionSendChatMessage = function(clients, packet)
-    assert(table.concat(clients, ',') == '2', 'Only the allied player receives InfoShare packets')
+    local missing = {}
+    for id in pairs(expectedClients) do missing[id] = true end
+    for _, id in ipairs(clients) do
+        assert(missing[id], 'Only connected allies receive InfoShare packets, by numeric client ID')
+        missing[id] = nil
+    end
+    assert(next(missing) == nil, 'All expected allies receive the packet')
     if packet.TIS then
         assert(packet.Identifier == nil and packet.to == 'allies', 'TIS must use the legacy chat envelope')
         table.insert(packet.text.nuke and tisSilos or tisPackets, packet.text)
@@ -76,6 +112,7 @@ env.AddOnSyncHashedCallback = function(callback, key) sync[key] = callback end
 env.RemoveOnSyncHashedCallback = function(key) sync[key] = nil end
 
 local scope = {
+    Guard = function(_, callback) return callback end,
     Bind = function(_, event, callback) callbacks[event] = callback end,
     Defer = function() end,
 }
@@ -92,10 +129,10 @@ local options = {}
 for _, name in ipairs({ 'Own', 'Allies', 'Smd', 'Silo', 'Experimental', 'Acu', 'SendSmd', 'SendExperimental', 'SendAcu' }) do
     options['infoShare' .. name] = Option(true)
 end
-for _, name in ipairs({ 'List', 'World' }) do options['infoShare' .. name] = Option(false) end
+for _, name in ipairs({ 'List', 'World', 'Hq' }) do options['infoShare' .. name] = Option(false) end
 local function Advance(seconds)
     time = time + seconds
-    if beat then beat() end
+    for _, callback in ipairs(beatFunctions) do callback() end
 end
 local function Latest() return packets[table.getn(packets)] end
 
@@ -108,9 +145,32 @@ while true do
     index = index + 1
 end
 assert(startUpvalues <= 32, 'InfoShare.Start exceeds the FAF LuaPlus limit: ' .. startUpvalues .. ' upvalues')
+do
+    local lifecycle = setmetatable({}, {__index=env})
+    assert(loadfile('../mods/ClaretCore/modules/Lifecycle.lua', 't', lifecycle))()
+    local register = game.RegisterChatFunc
+    game.RegisterChatFunc = function(callback, channel)
+        register(callback, channel)
+        if callback and channel == 'ClaretUI.InfoShare' then error('chat registration failed') end
+    end
+    local failure
+    local controller = lifecycle.Create(function(child) env:Start(child, false, options) end,
+        function(message) failure = message end)
+    assert(not controller:SetEnabled(true) and failure:find('chat registration failed', 1, true))
+    assert(not next(sync) and not receiveTis and not receive and not beat and not env.SetPreview(true),
+        'partial chat registration unwinds sync, both chat channels and the preview listener')
+    game.RegisterChatFunc = register
+end
 env.Start(env, scope, false, options)
 assert(beat and Latest().rows[1].progress == 42 and Latest().rows[1].position[3] == 3)
 assert(rendered == nil, 'Automatic sharing works with both HUD modes disabled')
+local beforePreview = table.getn(packets)
+assert(env.SetPreview(true) and shownList and shownWorld and renderedList[1].preview and rendered[2].preview,
+    'Preview uses sample rows for both displays even when both options are off')
+assert(table.getn(packets) == beforePreview and not options.infoShareList:Get() and not options.infoShareWorld:Get(),
+    'Opening the preview neither sends a snapshot nor changes display preferences')
+env.SetPreview(false)
+assert(not shownList and not shownWorld, 'Closing the preview restores the saved display modes')
 options.infoShareList:Set(true)
 assert(rendered[1].status == '42%')
 fraction = 0.50
@@ -267,9 +327,12 @@ assert(tisPackets[2].progress == 0.43 and tisPackets[2].eta == -1,
 assert(tisPackets[2].pos[1] == 4 and tisPackets[2].blueprint == 'uel0401',
     'Claret progress includes enough information to recover a missed init')
 delayedFraction = 0.50
+local beforeExperimentalBeat = laterBeats
 Advance(0.5)
 assert(table.getn(tisPackets) == 3 and tisPackets[3].progress == 0.5 and tisPackets[3].eta == 4
     and not tisPackets[3].init, 'A legacy heartbeat carries the measured construction ETA')
+assert(laterBeats == beforeExperimentalBeat + 1 and rendered[1].status == '50%' and renderedList[1].status == '50%',
+    'Publishing TIS does not interrupt experimental progress in the views or later OnBeat callbacks')
 delayedFraction = 1
 Advance(0.5)
 assert(tisPackets[4].is_done and tisPackets[5].remove and tisPackets[5].id == 12,
@@ -643,4 +706,90 @@ Advance(0.5)
 assert(crowdedProbes[527] == 1 and crowdedProbes[528] == 1,
     'A multi-builder selection reclaims expired slots when admission first reaches capacity')
 
-print('PASS: InfoShare native, stock Notify and TeamInfo Share v11 exchange; Start upvalues: ' .. startUpvalues)
+-- A fresh legacy stream tests roster changes independently of the earlier scenarios.
+env.__active_mods = {}
+delayedFraction = 0.30
+env.Start(env, scope, false, options)
+Advance(0.5)
+local beforeRoster = table.getn(tisPackets)
+armies[4] = { human = true, nickname = 'Second ally', authorizedCommandSources = { 5 } }
+env.IsAlly = function(a, b) return a == 1 and (b == 2 or b == 4) end
+local second = { connected = true, authorizedCommandSources = { 5 } }
+clients[7], clients.metadata = second, second
+expectedClients[7] = true
+clientOrder = { 7, 'metadata', 4, 3, 2, 1 }
+delayedFraction = 0.40
+Advance(0.5)
+assert(tisPackets[beforeRoster + 1].remove and tisPackets[beforeRoster + 2].init
+    and tisPackets[beforeRoster + 3].progress == 0.40,
+    'Changing the numeric recipient set restarts the stream for the current allies')
+beforeRoster = table.getn(tisPackets)
+clientOrder = { 2, 7, 1, 3, 4, 'metadata' }
+delayedFraction = 0.50
+Advance(1)
+assert(table.getn(tisPackets) == beforeRoster + 1 and tisPackets[beforeRoster + 1].progress == 0.50
+    and not tisPackets[beforeRoster + 1].init and Latest().rows[1].progress == 50,
+    'A fresh enumeration of the same recipients at ten ticks sends progress without reinitializing')
+beforeRoster = table.getn(tisPackets)
+clients[2].connected, clients[7].connected = false, false
+expectedClients = {}
+Advance(0.5)
+assert(table.getn(tisPackets) == beforeRoster, 'Disconnected allies receive no legacy traffic')
+clients[2].connected, expectedClients[2] = true, true
+delayedFraction = 0.60
+Advance(0.5)
+assert(tisPackets[beforeRoster + 1].init and tisPackets[beforeRoster + 2].progress == 0.60,
+    'An ally coming back after the recipient set emptied receives a fresh initialization')
+beforeRoster = table.getn(tisPackets)
+Advance(1.5)
+assert(tisPackets[beforeRoster + 1].remove and tisPackets[beforeRoster + 2].init,
+    'A gap longer than ten simulation ticks still restarts the stream')
+
+local hqProgress = 0.41
+local hqBp = { BlueprintId = 'ueb0201', CategoriesHash = { FACTORY = true, RESEARCH = true },
+    General = { UpgradesFrom = 'ueb0101', UnitName = 'Land HQ' } }
+env.__blueprints.ueb0201 = hqBp
+local hq = {
+    IsDead = function() return false end, GetArmy = function() return 1 end,
+    GetEntityId = function() return 700 end, GetBlueprint = function() return hqBp end,
+    GetFocus = function() return nil end,
+    GetFractionComplete = function() return hqProgress end, GetPosition = function() return { 1, 2, 3 } end,
+}
+local factoryBp = { BlueprintId = 'ueb0101', CategoriesHash = { FACTORY = true } }
+local factory = {
+    IsDead = function() return false end, GetArmy = function() return 1 end,
+    GetEntityId = function() return 701 end, GetBlueprint = function() return factoryBp end,
+    GetFocus = function() return hq end,
+}
+local function FindHq(rows)
+    for _, row in ipairs(rows) do
+        if row.kind == 'hq' then return row end
+    end
+end
+options.infoShareList:Set(true)
+options.infoShareOwn:Set(true)
+selectionObserver({ newSelection = { factory } })
+Advance(0.5)
+assert(not FindHq(renderedList), 'HQ upgrades are hidden by default')
+options.infoShareHq:Set(true)
+factoryBp.CategoriesHash = { ENGINEER = true }
+Advance(0.5)
+assert(not FindHq(renderedList), 'An HQ reached through an engineer is not a factory upgrade')
+factoryBp.CategoriesHash = { FACTORY = true }
+hqBp.CategoriesHash.RESEARCH = nil
+Advance(0.5)
+assert(not FindHq(renderedList), 'Support factory upgrades are excluded')
+hqBp.CategoriesHash.RESEARCH = true
+sync.EnhanceMessage({ { army = 1, category = 'tech', trigger = 'started', source = 'researchlandtech2' } })
+Advance(2)
+local hqRow = FindHq(renderedList)
+assert(hqRow and hqRow.name == 'HQ T2' and hqRow.progress == 41 and hqRow.position[3] == 3,
+    'Owned factory upgrades show the target HQ tier, progress and position')
+assert(not FindHq(Latest().rows) and not Latest().enabled.hq, 'HQ progress stays out of the native exchange')
+hqProgress = 1
+Advance(0.5)
+assert(FindHq(renderedList).phase == 'done', 'HQ completion follows the normal work result flow')
+options.infoShareHq:Set(false)
+assert(not FindHq(renderedList), 'Turning off HQ display hides even a result immediately')
+
+print('PASS: InfoShare HUD, HQ progress, preview and native/Notify/TIS exchange; Start upvalues: ' .. startUpvalues)

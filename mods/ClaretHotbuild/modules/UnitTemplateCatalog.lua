@@ -1,3 +1,5 @@
+local SourceCache = import('/mods/ClaretHotbuild/modules/TemplateSourceCache.lua')
+
 local function T(key, first)
     local core = ReUI and ReUI.ClaretCore
     local localization=core and core.Localization
@@ -119,6 +121,7 @@ end
 -- Queue templates stay faction-bound: no cross-faction variants are created.
 function Create(base, source)
     local records,byId={},{}
+    local snapshot
     local result={}
     local function Add(record)
         local previous=byId[record.id]
@@ -128,11 +131,8 @@ function Create(base, source)
             byId[record.id]=record
         end
     end
-    function result:RefreshTemplates()
-        local refresh=rawget(base,'RefreshTemplates')
-        if type(refresh)=='function' then base:RefreshTemplates() end
+    local function Reload(values)
         records,byId={},{}
-        local values=type(source)=='function' and source() or nil
         if values==nil or (type(values)=='table' and table.getn(values)==0) then
             if not noTemplatesLogged then
                 LOG('[ClaretHotbuild] no factory queue templates in profile')
@@ -151,6 +151,18 @@ function Create(base, source)
         for _,record in pairs(byId) do if record then table.insert(records,record) end end
         table.sort(records,function(a,b) if a.name~=b.name then return a.name<b.name end; return a.id<b.id end)
         LOG('[ClaretHotbuild] Unit templates loaded: source='..table.getn(values)..', available='..table.getn(records))
+    end
+    function result:RefreshTemplates()
+        local refresh = rawget(base, 'RefreshTemplates')
+        local revision = type(refresh) == 'function' and refresh(base)
+        local cacheable = type(refresh) ~= 'function' or type(revision) == 'number'
+        -- Queue icon lookups include the construction catalog's entries.
+        local values = type(source) == 'function' and source() or nil
+        local language = SourceCache.Language()
+        if cacheable and SourceCache.Matches(snapshot, values, language, revision) then return end
+        snapshot = nil
+        Reload(values)
+        if cacheable then snapshot = SourceCache.Capture(values, language, revision) end
     end
     if type(base.TemplateKey)=='function' then
         function result:TemplateKey(id) return base:TemplateKey(id) end

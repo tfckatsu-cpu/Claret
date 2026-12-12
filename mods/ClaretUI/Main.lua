@@ -1,6 +1,6 @@
-Version = '0.2.138'
+Version = '0.2.139'
 -- Bump for every Claret UI code change so the loaded build is identifiable.
-local BuildStamp = '20261201-3'
+local BuildStamp = '20261212-1'
 LOG('[Claret][build] ui='..Version..' stamp='..BuildStamp)
 
 ReUI.Require {
@@ -19,14 +19,23 @@ function Main(isReplay)
     if not localizationOk then error(localizationError) end
     local options = ReUI.Options.Mods['ClaretUI']
     import('/mods/ClaretUI/modules/features/AllRings.lua').Install()
-    if not isReplay then import('/mods/ClaretUI/modules/features/Mexes.lua').InstallKeys() end
+    if not isReplay then
+        import('/mods/ClaretUI/modules/features/Mexes.lua').InstallKeys()
+        import('/mods/ClaretUI/modules/features/UpgradeIndicators.lua').Install()
+    end
     local Runtime = import('/mods/ClaretUI/modules/Runtime.lua')
+    local core = ReUI.ClaretCore
+    local markerLayout = rawget(core, 'MarkerLayoutV1')
+    if markerLayout then
+        for _, id in ipairs({ 'ui.idle', 'ui.engineer', 'ui.mex_tier', 'ui.mex_upgrade' }) do
+            markerLayout.Register(id)
+        end
+    end
     local service
     local function Ensure()
-        if not service then service = Runtime.Create(isReplay, options) end
+        if not service then service = Runtime.Create(isReplay, options, markerLayout) end
         return service
     end
-    local core = ReUI.ClaretCore
     local capability = rawget(core, 'HasCapability')
     local modern = type(capability)=='function' and capability('module_registry_v1')
     local official = modern and import('/mods/ClaretCore/modules/OfficialModules.lua') or nil
@@ -41,7 +50,7 @@ function Main(isReplay)
     local section = {
         id = 'ui', title = 'UI', titleKey = 'claretui.section.title', descriptionKey = 'claretui.section.description',
         inline = function(parent, layout)
-            return UiSection.Create(parent, layout, options, ReUI.Options.Mods['ClaretCore'])
+            return UiSection.Create(parent, layout, options, ReUI.Options.Mods['ClaretCore'], markerLayout)
         end,
     }
     local sectionOk, sectionError

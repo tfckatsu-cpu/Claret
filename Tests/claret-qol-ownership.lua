@@ -30,6 +30,8 @@ local function run(roster, replay, probe)
             end
             if path == '/mods/ClaretCore/modules/OfficialModules.lua' then return {RegisterQoL=function() return true end} end
             if path == '/mods/ClaretQoL/modules/Localization.lua' then return {Strings={}} end
+            if path == '/mods/ClaretQoL/modules/SelectionLockFilter.lua' then return {} end
+            if path == '/mods/ClaretQoL/modules/SmartSelectionPolicy.lua' then return {CreateBuilder=function() return {} end} end
             if path == '/mods/ClaretQoL/modules/MixedEngineerAssist.lua' then
                 installed[path]=true
                 return {Install=function() end}
@@ -67,7 +69,7 @@ local releasedHotbuild={uid=hotbuildManifest.uid,name=hotbuildManifest.name}
 local probes
 installed,hasHotbuild,_,probes=run({releasedSelf,releasedHotbuild},false,realActions)
 assert(installed and hasHotbuild and probes==1, 'prepared manifests and real contract enable the hook')
-installed,_,_,probes=run({releasedSelf,selfMod,releasedHotbuild},false,realActions)
+installed,_,_,probes=run({releasedSelf,{uid='claret-qol-009',name='Claret QoL'},releasedHotbuild},false,realActions)
 assert(not installed and probes==0, 'the outgoing QoL UID still vetoes duplicate ownership')
 installed,hasHotbuild,_,probes=run({selfMod,{uid='claret-hotbuild-999',name='Claret Hotbuild'}},false,realActions)
 assert(installed and hasHotbuild and probes==1, 'future Hotbuild UID uses the explicit contract')

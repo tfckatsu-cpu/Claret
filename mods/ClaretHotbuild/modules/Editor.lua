@@ -174,7 +174,6 @@ function Create(parent, service, embedded, memory)
     local function T(key,first,second,third) return Localization.Text(key,first,second,third) end
     local Group=import('/lua/maui/group.lua').Group
     local Bitmap=import('/lua/maui/bitmap.lua').Bitmap
-    local Edit=import('/lua/maui/edit.lua').Edit
     local Combo=import('/lua/ui/controls/combo.lua').Combo
     local UI=import('/lua/ui/uiutil.lua')
     local Helpers=import('/lua/maui/layouthelpers.lua')
@@ -192,7 +191,7 @@ function Create(parent, service, embedded, memory)
     local ratio=scale/pixel; local L=ReUI.UI.FloorLayouter(scale)
     local setup={
         displayCatalog=displayCatalog,Theme=Theme,C=C,Group=Group,Bitmap=Bitmap,
-        Edit=Edit,Combo=Combo,UI=UI,Helpers=Helpers,Tooltip=Tooltip,Escape=Escape,
+        Combo=Combo,UI=UI,Helpers=Helpers,Tooltip=Tooltip,Escape=Escape,
         frame=frame,pixel=pixel,scale=scale,ratio=ratio,L=L,embedded=embedded,
         parent=parent,service=service,shared=EditorShared,
     }
@@ -201,7 +200,8 @@ function Create(parent, service, embedded, memory)
         -- them without making the large pcall closure capture every helper.
         local displayCatalog=setup.displayCatalog
         local Theme,C=setup.Theme,setup.C
-        local Group,Bitmap,Edit,Combo=setup.Group,setup.Bitmap,setup.Edit,setup.Combo
+        local Group,Bitmap,Combo=setup.Group,setup.Bitmap,setup.Combo
+        local Controls=import('/mods/ClaretHotbuild/modules/EditorControls.lua')
         local UI,Helpers=setup.UI,setup.Helpers
         local Tooltip,Escape=setup.Tooltip,setup.Escape
         local frame,pixel,scale,ratio,L=setup.frame,setup.pixel,setup.scale,setup.ratio,setup.L
@@ -229,9 +229,9 @@ function Create(parent, service, embedded, memory)
             L(p):AtLeftTopIn(owner,x,y):Width(w):Height(h); return p
         end
         local bg=Panel(frame,0,0,1080,920,C.canvas); bg.Depth:Set(function() return frame.Depth()+1 end); bg:DisableHitTest()
-        local function Text(owner,text,x,y,size,color)
+        local function Text(owner,text,x,y,size,color,font)
             if type(text)=='string' and string.sub(text,1,9)=='hotbuild.' then text=T(text) end
-            local t=UI.CreateText(owner,text,(size or Theme.Metrics.secondaryText)*ratio,Theme.Fonts.body)
+            local t=UI.CreateText(owner,text,(size or Theme.Metrics.secondaryText)*ratio,font or Theme.Fonts.body)
             t.Depth:Set(function() return owner.Depth()+2 end)
             t:SetColor(color or C.text); t:DisableHitTest()
             L(t):AtLeftTopIn(owner,x,y); return t
@@ -241,9 +241,10 @@ function Create(parent, service, embedded, memory)
             local h=Theme.Metrics.buttonHeight
             local b=Panel(owner,x,y,w,h,normal); local border=Theme.Outline(b,L,w,h)
             local label=Text(b,text,0,0,Theme.Metrics.buttonText); L(label):AtCenterIn(b)
-            local hovered=false
+            local hovered,enabled=false,true
             local function Paint()
-                if b.saveButton and not b.saveEnabled then b:SetSolidColor(C.disabled); border(C.border); return end
+                label:SetColor(enabled and C.text or C.disabledText)
+                if not enabled then b:SetSolidColor(C.surface); border(C.border); return end
                 b:SetSolidColor(b.pressed and (primary and C.accentPressed or C.pressed) or hovered and (primary and C.accentHover or C.hover) or normal)
                 border(hovered and C.selectedBorder or C.border)
             end
@@ -252,35 +253,17 @@ function Create(parent, service, embedded, memory)
                 elseif e.Type=='MouseExit' then hovered=false; self.pressed=false; Paint()
                 elseif e.Type=='ButtonRelease' then self.pressed=false; Paint()
                 elseif e.Type=='ButtonPress' and not (e.Modifiers and e.Modifiers.Right) then
-                    if self.saveButton and not self.saveEnabled then return true end
+                    if not enabled then return true end
                     self.pressed=true; Paint(); fn(); return true
                 end
                 return true
             end
+            function b:SetEnabled(value)
+                enabled=value
+                if not enabled then self.pressed=false end
+                Paint()
+            end
             return b
-        end
-        local function Field(owner,x,y,w,max)
-            local input=Edit(owner)
-            input.Depth:Set(function() return owner.Depth()+2 end)
-            L(input):AtLeftTopIn(owner,x,y):Width(w):Height(Theme.Metrics.fieldHeight)
-            UI.SetupEditStd(input,C.text,nil,C.text,C.surface,Theme.Fonts.body,Theme.Metrics.text*ratio,max)
-            input.OnEnterPressed=function() return true end
-            return input
-        end
-        local function SearchField(owner,x,y,w,max)
-            local plate=Panel(owner,x,y,w,Theme.Metrics.fieldHeight,C.surface)
-            plate:DisableHitTest()
-            local input=Edit(owner)
-            input.Depth:Set(function() return owner.Depth()+2 end)
-            L(input):AtLeftTopIn(owner,x+28,y):Width(w-28):Height(Theme.Metrics.fieldHeight)
-            UI.SetupEditStd(input,C.text,nil,C.text,C.selected,Theme.Fonts.body,Theme.Metrics.text*ratio,max)
-            input.OnEnterPressed=function() return true end
-            local mark=Bitmap(owner)
-            mark:SetTexture('/mods/ClaretHotbuild/textures/search-icon.dds')
-            mark.Depth:Set(function() return owner.Depth()+3 end)
-            mark:DisableHitTest()
-            L(mark):AtLeftTopIn(owner,x+8,y+10):Width(16):Height(16)
-            return input
         end
         local catalog=service:Catalog()
         local compatibility
@@ -302,7 +285,7 @@ function Create(parent, service, embedded, memory)
         local function Change()
             if not loading then
                 dirty=true; leaveIntent=nil; Status(T('hotbuild.common.unsaved'))
-                if saveButton then saveButton.saveEnabled=true; saveButton:SetSolidColor(C.accent) end
+                if saveButton then saveButton:SetEnabled(true) end
                 if SyncSelector then SyncSelector() end
             end
         end
@@ -491,13 +474,15 @@ function Create(parent, service, embedded, memory)
             end end
             return result,issue
         end
-        local name=Field(frame,315,88,300,64)
-        local nameBorder=Panel(frame,315,88,300,36,C.transparent)
-        local nameOutline=Theme.Outline(nameBorder,L,300,36,C.border)
-        nameBorder:DisableHitTest()
-        local nameWarning=Text(frame,'',315,48,Theme.Metrics.label,C.danger)
+        local name=Controls.Field(frame,L,ratio,344,88,354,64)
+        local nameWarning=Text(frame,'',344,128,Theme.Metrics.label,C.danger)
         local function InvalidName(value)
             return type(value)=='string' and string.find(value,'[^ -~]')~=nil
+        end
+        local function RefreshNameWarning(value)
+            local invalid=InvalidName(value)
+            name:SetInvalid(invalid)
+            nameWarning:SetText(invalid and T('hotbuild.editor.status.invalid_name') or '')
         end
         Load=function(binding)
             loading=true; draft=binding; dirty=false; legacyIssue=nil; buildingTop=1
@@ -533,10 +518,13 @@ function Create(parent, service, embedded, memory)
             end
             loading=false
             if s then s.grid=grid; s.draft=draft; s.legacyIssue=legacyIssue; s.buildingTop=buildingTop end
-            if saveButton then saveButton.saveEnabled=false; saveButton:SetSolidColor(C.disabled) end
+            RefreshNameWarning(binding and binding.name or '')
+            if saveButton then saveButton:SetEnabled(false) end
         end
-        name.OnTextChanged=function(self,value)
-            nameWarning:SetText(InvalidName(value) and T('hotbuild.editor.status.invalid_name') or '')
+        local previousNameChanged=name.OnTextChanged
+        name.OnTextChanged=function(self,value,previous)
+            if previousNameChanged then previousNameChanged(self,value,previous) end
+            RefreshNameWarning(value)
             if draft and not loading then draft.name=value; Change() end
         end
         local function Writable()
@@ -546,7 +534,8 @@ function Create(parent, service, embedded, memory)
         end
         Panel(frame, 24, 20, 4, 24, C.accent):DisableHitTest()
         Text(frame, 'hotbuild.page.hotbuild.title', 40, 16, Theme.Metrics.title)
-        Text(frame,T('hotbuild.editor.binding'),24,67,14,C.muted); Text(frame,T('hotbuild.editor.name'),315,67,14,C.muted)
+        Text(frame,T('hotbuild.editor.binding'),24,67,14,C.muted)
+        Text(frame,T('hotbuild.editor.name'),344,67,Theme.Metrics.secondaryText,C.text,Theme.Fonts.heading)
         local selectorButton=Button(frame,'',24,88,270,function() end)
         local selectorLabel=Text(selectorButton,'',12,7,Theme.Metrics.buttonText)
         local selectorArrow=Text(selectorButton,'▼',244,7,Theme.Metrics.label,C.muted)
@@ -574,7 +563,6 @@ function Create(parent, service, embedded, memory)
             listPanel.Depth:Set(function() return frame.Depth()+100 end)
             local background=Panel(listPanel,0,0,372,listHeight,C.canvas); background.Depth:Set(listPanel.Depth)
             Theme.Outline(background,L,372,listHeight)
-            local listScrollbar
             local slots={}
             local function PaintDelete(slot)
                 local armed=slot.record and deleteIntent==slot.record.id
@@ -658,17 +646,6 @@ function Create(parent, service, embedded, memory)
                 Tooltip.AddAutoUpdatedControlTooltip(slot.delete,function() return T('hotbuild.editor.delete_binding') end,function() return slot.record and slot.record.name or '' end)
                 slots[i]=slot
             end
-            local function SyncScrollbar()
-                if table.getn(bindings)>visibleRows then
-                    if not listScrollbar then
-                        listScrollbar=UI.CreateVertScrollbarFor(listPanel,-20)
-                        if listScrollbar.Depth then listScrollbar.Depth:Set(function() return listPanel.Depth()+4 end) end
-                    end
-                    if listScrollbar.Show then listScrollbar:Show() end
-                elseif listScrollbar and listScrollbar.Hide then
-                    listScrollbar:Hide()
-                end
-            end
             function listPanel:GetScrollValues()
                 local total=table.getn(bindings)
                 return 1,math.max(visibleRows,total),listTop,math.max(listTop,math.min(total,listTop+visibleRows-1))
@@ -687,7 +664,7 @@ function Create(parent, service, embedded, memory)
             background.HandleEvent=ScrollList
             listPanel.HandleEvent=ScrollList
             RenderRows()
-            SyncScrollbar()
+            if listPanel:IsScrollable() then Controls.Scrollbar(listPanel,L,-20) end
         end
         local function OpenList()
             CloseList()
@@ -704,7 +681,7 @@ function Create(parent, service, embedded, memory)
         SyncSelector=function()
             selectorLabel:SetText(draft and Short(draft.name,25)..(dirty and '  •' or '')..(service.model:Get(draft.id) and '' or ' *') or T('hotbuild.editor.no_bindings'))
         end
-        Button(frame,T('hotbuild.editor.create_new'),625,88,135,function()
+        Button(frame,T('hotbuild.editor.create_new'),720,88,156,function()
             if not MayLeave('new') then return end
             CloseList()
             local n=1; while service.model:Get('b'..n) do n=n+1 end
@@ -959,9 +936,9 @@ function Create(parent, service, embedded, memory)
             Status(saved and (msg or T('hotbuild.editor.status.saved_hint')) or msg,not saved)
             return saved
         end
-        saveButton=Button(frame,T('hotbuild.common.save'),768,88,110,function() SaveDraft() end,true)
-        saveButton.saveButton=true; saveButton.saveEnabled=false; saveButton:SetSolidColor(C.disabled)
-        local keyHint=Text(frame,T('hotbuild.common.used_keys','—'),625,128,13,C.muted)
+        saveButton=Button(frame,T('hotbuild.common.save'),888,88,168,function() SaveDraft() end,true)
+        saveButton:SetEnabled(false)
+        local keyHint=Text(frame,T('hotbuild.common.used_keys','—'),656,128,13,C.muted)
         -- Picker is created once per click and destroyed on selection/close.
         local popup, pickerOverlay, pickerPreview
         ClosePopup=function()
@@ -997,8 +974,9 @@ function Create(parent, service, embedded, memory)
             Text(popup,T('hotbuild.editor.choose_object',faction,tier and (' · '..tier) or ''),18,12,18)
             Text(popup,T(kind=='GATE' and 'hotbuild.editor.gate_hint' or 'hotbuild.editor.tier_hint'),18,39,12,C.muted)
             Button(popup,'×',682,8,30,ClosePopup)
-            local search=SearchField(popup,18,64,684,80)
+            local search=Controls.Field(popup,L,ratio,18,64,684,80,T('hotbuild.common.search'))
             local container=Panel(popup,18,105,662,478,C.canvas)
+            local scrollbar
             local pool,found,top={}, {},1
             local ShowPreview, HidePreview
             local function Render()
@@ -1026,6 +1004,9 @@ function Create(parent, service, embedded, memory)
                     return a.id<b.id
                 end)
                 top=math.max(1,math.min(top,math.max(1,table.getn(found)-10)))
+                if scrollbar then
+                    if container:IsScrollable() then scrollbar:Show() else scrollbar:Hide() end
+                end
                 for i,slot in ipairs(pool) do
                     local r=found[top+i-1]; slot.record=r
                     if r then
@@ -1045,6 +1026,7 @@ function Create(parent, service, embedded, memory)
                 end
             end
             function container:GetScrollValues(axis) return 1,math.max(11,table.getn(found)),top,top+10 end
+            function container:IsScrollable() return table.getn(found)>11 end
             function container:ScrollSetTop(axis,value) top=math.floor(value); Render() end
             function container:ScrollLines(axis,delta) self:ScrollSetTop(axis,top+delta) end
             function container:ScrollPages(axis,delta) self:ScrollLines(axis,delta*11) end
@@ -1052,7 +1034,7 @@ function Create(parent, service, embedded, memory)
                 if e.Type=='WheelRotation' then self:ScrollLines(nil,e.WheelRotation>0 and -1 or 1) end
                 return true
             end
-            UI.CreateVertScrollbarFor(container)
+            scrollbar=Controls.Scrollbar(container,L,8)
             -- Hover preview: a template row shows its composition without leaving the list.
             local LayerTexture={LAND='/textures/ui/common/icons/units/land_up.dds',
                 NAVAL='/textures/ui/common/icons/units/sea_up.dds',
@@ -1254,7 +1236,12 @@ function Create(parent, service, embedded, memory)
                     return true
                 end
             end
-            search.OnTextChanged=function() top=1; Render() end
+            local previousSearchChanged=search.OnTextChanged
+            search.OnTextChanged=function(self,value,previous)
+                if previousSearchChanged then previousSearchChanged(self,value,previous) end
+                self:ShowSearchHint(value=='')
+                top=1; Render()
+            end
             search:SetText(''); Render()
         end
         local function Draw(cell,id)
@@ -1295,7 +1282,7 @@ function Create(parent, service, embedded, memory)
             unitHeading=unitHeading,unitLabels=unitLabels,unitFactionIcons=unitFactionIcons,unitCells=unitCells,unitTiers=visibleUnitTiers,
             service=service,short=Short,colors=C,compatibility=compatibility,draft=draft,keyHint=keyHint,statusText=status,
             buildingTop=buildingTop,rowControls=rowControls,writable=Writable,change=Change,draw=Draw,drawUnit=DrawUnit,
-            cells=cells,domains=domains,factions=factions,name=name,nameOutline=nameOutline,invalidName=InvalidName,legacyIssue=legacyIssue,statusFn=Status}
+            cells=cells,domains=domains,factions=factions,legacyIssue=legacyIssue,statusFn=Status}
         Refresh=function()
             s.tooltip.DestroyMouseoverDisplay()
             -- Keep exactly one trailing empty build row; additional rows appear as choices are made.
@@ -1310,7 +1297,6 @@ function Create(parent, service, embedded, memory)
             s.layout(s.background):Height(920+extra)
             s.layout(s.viewport):Height(s.visibleRows*65+s.peekHeight)
             s.layout(s.unitHeading):AtLeftTopIn(s.frame,24,498+extra)
-            s.layout(s.keyHint):AtLeftTopIn(s.frame,625,128)
             local keyboard=s.service.keyboardBindings
             local assigned=s.draft and keyboard and keyboard.KeysFor and keyboard:KeysFor({kind='preset',id=s.draft.id}) or {}
             s.keyHint:SetText(s.short(T('hotbuild.common.used_keys',table.getn(assigned)>0 and table.concat(assigned,', ') or '—'),58))
@@ -1369,7 +1355,6 @@ function Create(parent, service, embedded, memory)
                     end
                 end
             end
-            s.nameOutline(s.invalidName(s.name.GetText and s.name:GetText() or '') and s.colors.danger or s.colors.border)
             if s.legacyIssue then s.statusFn(T(s.legacyIssue)..' '..T('hotbuild.editor.status.create_binding'),true) end
         end
         local initial=memory.bindingId and service.model:Get(memory.bindingId)
@@ -1378,10 +1363,7 @@ function Create(parent, service, embedded, memory)
             initial={id='b'..n,name=T('hotbuild.editor.status.new_binding'),key='',entries={}}
         end
         Load(initial)
-        buildingScrollbar=UI.CreateVertScrollbarFor(viewport)
-        if buildingScrollbar and buildingScrollbar.Depth then
-            buildingScrollbar.Depth:Set(function() return viewport.Depth()+3 end)
-        end
+        buildingScrollbar=Controls.Scrollbar(viewport,L,0)
         s.buildingScrollbar=buildingScrollbar
         SyncSelector(); Refresh()
         local problems=service.model:GetQuarantine()

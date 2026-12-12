@@ -10,10 +10,12 @@ local filters = {
     AllMilitary = 'ringsDirectFire', IndirectFire = 'ringsIndirectFire',
     AntiAir = 'ringsAntiAir', AntiNavy = 'ringsAntiNavy', Defense = 'ringsCountermeasure',
     Radar = 'ringsRadar', Sonar = 'ringsSonar', Omni = 'ringsOmni', CounterIntel = 'ringsCounterIntel',
+    RegenAura = 'ringsRegenAura',
 }
 local movement = { Move = true, AggressiveMove = true, Patrol = true, Teleport = true }
 local buildOrders = { RULEUCC_Repair = true, RULEUCC_Reclaim = true, RULEUCC_Guard = true }
 local session
+local syncedEnhancements = empty
 
 local function QueuePosition(unit)
     if IsKeyDown('SHIFT') then
@@ -169,7 +171,31 @@ local function Draw(rings, position, settings)
     end
 end
 
+local function DrawPermanentAuras(auras)
+    local style = Data.Style('RegenAura')
+    local army = GetFocusArmy()
+    for id, aura in pairs(auras) do
+        local unit = aura.unit
+        if not unit or IsDestroyed(unit) then
+            unit = GetUnitById(id)
+            aura.unit = unit
+            aura.radius = unit and not IsDestroyed(unit) and Data.RegenAuraRadius(unit:GetBlueprint(), aura.enhancement)
+        end
+        if aura.radius and unit and not IsDestroyed(unit) and not unit:IsDead()
+            and (army == -1 or (army > 0 and IsAlly(army, unit:GetArmy()))) then
+            UI_DrawCircle(unit:GetInterpolatedPosition(), aura.radius, style.color, style.thickness)
+        end
+    end
+end
+
 function Install()
+    ReUI.Core.Hook('/lua/enhancementcommon.lua', 'SetEnhancementTable', function(original)
+        return function(enhancements)
+            original(enhancements)
+            syncedEnhancements = enhancements or empty
+            if session then session:RefreshAuras() end
+        end
+    end)
     ReUI.Core.Hook(viewModule, 'RegisterWorldView', function(original)
         return function(view)
             original(view)
@@ -197,6 +223,25 @@ function Start(self, scope, isReplay, options)
     for _, key in ipairs({ 'ringSelectionKey', 'ringBuildKey', 'ringsActualBuild', 'ringsMinimap', 'ringsTransportTest' }) do
         Observe(key)
     end
+    local alwaysAura = options.ringsRegenAuraAlways
+    function owner:RefreshAuras()
+        local previous = self.auras or empty
+        self.auras = nil
+        if not self.enabled or not alwaysAura:Get() then return end
+        local auras = {}
+        for id, slots in pairs(syncedEnhancements) do
+            local enhancement = Data.RegenAuraEnhancement(slots)
+            if enhancement then
+                local entityId = tonumber(id)
+                if entityId then
+                    local aura = previous[entityId]
+                    auras[entityId] = aura and aura.enhancement == enhancement and aura or { enhancement = enhancement }
+                end
+            end
+        end
+        if next(auras) then self.auras = auras end
+    end
+    scope:Bind(alwaysAura.OnChanged, function() owner:RefreshAuras() end)
 
     function owner:Attach(view)
         if not self.enabled or self.views[view] then return end
@@ -215,13 +260,10 @@ function Start(self, scope, isReplay, options)
         end
         local shape = { OnRender = true }
         function shape:Render()
+            if not owner.enabled or view:IsHidden() or (minimap and not settings.ringsMinimap) then return end
+            if owner.auras then DrawPermanentAuras(owner.auras) end
             local active = owner.active
-            if not owner.enabled or not active or not active.CursorOverWorld or active:IsHidden() then return end
-            if minimap then
-                if not settings.ringsMinimap then return end
-            elseif active ~= view then
-                return
-            end
+            if not active or not active.CursorOverWorld or active:IsHidden() or (not minimap and active ~= view) then return end
             local frame = owner.views[active].state
             if frame.cursor then
                 Draw(frame.hover, frame.cursor, settings)
@@ -273,6 +315,7 @@ end
 function SetVisible(self, visible)
     if not session then return end
     session.enabled = visible
+    session:RefreshAuras()
     if visible then
         for _, view in pairs(import(viewModule).GetWorldViews()) do session:Attach(view) end
     else

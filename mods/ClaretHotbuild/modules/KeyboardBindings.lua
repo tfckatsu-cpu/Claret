@@ -19,6 +19,7 @@ function Create(runtime)
     local descriptions=import('/lua/keymap/keydescriptions.lua').keyDescriptions
     local ContextActions=import('/mods/ClaretHotbuild/modules/ContextActions.lua')
     local Compatibility=import('/mods/ClaretHotbuild/modules/Compatibility.lua')
+    local KeyboardMaps=import('/mods/ClaretHotbuild/modules/KeyboardMaps.lua')
     local service={}
     local actionPrefix='ClaretHotkeyContext_'
     local compositePrefix='ClaretHotkeyComposite_'
@@ -37,6 +38,8 @@ function Create(runtime)
         select_transport={select_transport_screen=true,select_transport_map=true},
         select_transport_nearest={select_transport_screen=true,select_transport_map=true},
         select_scout={select_all_scouts=true},
+        stop={soft_stop=true},
+        soft_stop={stop=true},
     }
     local transportActions={'append_transport_cargo','ferry','transport_order'}
     local previousTransport={dock=true,dock_damaged=true,append_transport_cargo=true,ferry=true,transport_order=true,load_transports=true,select_transports_accumulate=true}
@@ -93,24 +96,35 @@ function Create(runtime)
         table.insert(bits,key)
         return Mapper.NormalizeKeyBinding(table.concat(bits,'-'))
     end
-    local function Parse(key)
-        local normalized=Mapper.NormalizeKeyBinding(key)
-        local parsed=Mapper.NormalizeKey(normalized)
-        return parsed
+    function service:GetChoiceAvailability(ref)
+        if type(ref)=='table' and ref.kind=='action'
+            and (ref.id=='claret_selection_lock' or ref.id=='claret_selection_lock_hover') then
+            local available,reason=runtime:SelectionLockAvailability()
+            if not available then return false,T(reason or 'hotbuild.selection_lock.unavailable') end
+        end
+        return true
     end
-    local function Label(ref)
+    local function Label(ref,withAvailability)
         if ref.kind=='pair' then
             local pair=pairsByKey[ref.id] or {}
             local preset=pair.preset and Label({kind='preset',id=pair.preset})
             local composite=pair.composite and Label({kind='composite',id=pair.composite})
-            local action=pair.action and Label({kind='action',id=pair.action})
+            local action=pair.action and Label({kind='action',id=pair.action},withAvailability)
             local label=preset and composite and (preset..' · '..composite) or preset or composite
             if action then label=label and (label..' · '..action) or action end
             return label or ref.id
         end
         if ref.kind=='preset' then local b=runtime.model:Get(ref.id); return b and b.name or ref.id end
         if ref.kind=='composite' then local b=runtime.contextModel:Get(ref.id); return b and b.name or ref.id end
-        if ref.kind=='action' then local a=ContextActions.Get(ref.id); return a and ((a.id=='smart_missile' and T('hotbuild.keyboard_bindings.s001') or a.label)..(a.obsolete and T('hotbuild.keyboard_bindings.s002') or '')) or ref.id end
+        if ref.kind=='action' then
+            local a=ContextActions.Get(ref.id)
+            local label=a and ((a.id=='smart_missile' and T('hotbuild.keyboard_bindings.s001') or a.label)..(a.obsolete and T('hotbuild.keyboard_bindings.s002') or '')) or ref.id
+            if withAvailability then
+                local available,reason=service:GetChoiceAvailability(ref)
+                if not available then return label..' — '..reason end
+            end
+            return label
+        end
         return ref.id or T('hotbuild.keyboard_bindings.s003')
     end
     local function GetMap(name) return Prefs.GetFromCurrentProfile(name) or {} end
@@ -122,7 +136,8 @@ function Create(runtime)
     local function CurrentMap() return type(Mapper.GetCurrentKeyMap)=='function' and (Mapper.GetCurrentKeyMap() or {}) or {} end
     local function DebugMap() return type(Mapper.GetUserDebugKeyMap)=='function' and (Mapper.GetUserDebugKeyMap() or {}) or {} end
     local function AllMaps() return {GetMap('UserKeyMap'),GetMap('UserDebugKeyMap'),CurrentMap(),DebugMap()} end
-    local function OwnIds()
+    local function SavedMaps() return {GetMap('UserKeyMap'),GetMap('UserDebugKeyMap')} end
+    local function OwnIds(maps)
         local ids={}
         for chord in pairs(pairsByKey) do ids[PairId(chord)]={kind='pair',id=chord} end
         for _,b in ipairs(runtime.model:List()) do ids[ActionId({kind='preset',id=b.id})]={kind='preset',id=b.id} end
@@ -132,7 +147,7 @@ function Create(runtime)
             ids[KeyboardCompositeId(ref)]=ref
         end
         for _,a in ipairs(ContextActions.List()) do ids[ActionId({kind='action',id=a.id})]={kind='action',id=a.id} end
-        for _,map in ipairs({GetMap('UserKeyMap'),GetMap('UserDebugKeyMap')}) do
+        for _,map in ipairs(maps or SavedMaps()) do
             for _,id in pairs(map) do
                 local prefix='ClaretHotbuildAbsolute_'
                 if type(id)=='string' and string.sub(id,1,string.len(prefix))==prefix and not ids[id] then
@@ -168,12 +183,9 @@ function Create(runtime)
         Mapper.SetUserKeyAction(id,definition)
         descriptions[id]=label
     end
-    local function OwnKeys(id)
-        local result={}
-        for _,map in ipairs({GetMap('UserKeyMap'),GetMap('UserDebugKeyMap')}) do
-            for key,action in pairs(map) do if action==id then table.insert(result,key) end end
-        end
-        return result
+    local function MappedActions(chord)
+        local _,byChord=KeyboardMaps.Index(SavedMaps(),Mapper.NormalizeKeyBinding)
+        return byChord[chord] or {}
     end
     local function Candidate(ref)
         if type(ref)~='table' or type(ref.kind)~='string' or type(ref.id)~='string' then return false end
@@ -193,7 +205,19 @@ function Create(runtime)
             if Mapper.NormalizeKeyBinding(key)==chord then return 'Hotbuild modifier' end
         end
     end
-    local PairIsMapped
+    local function PairIsMapped(chord,actions,ids)
+        if not actions then return false end
+        if actions[PairId(chord)] then return true end
+        local pair=pairsByKey[chord]
+        if pair and pair.doubleFirst then
+            ids=ids or OwnIds()
+            for id in pairs(actions) do
+                local ref=ids[id]
+                if ref and ref.kind=='action' and ref.id==pair.doubleFirst then return true end
+            end
+        end
+        return false
+    end
     local function WithShift(chord)
         local parts={}
         for part in string.gmatch(chord,'[^%-]+') do table.insert(parts,part) end
@@ -204,7 +228,7 @@ function Create(runtime)
         table.insert(parts,key)
         return Mapper.NormalizeKeyBinding(table.concat(parts,'-'))
     end
-    local function FactoryShiftOverrides()
+    local function FactoryShiftOverrides(byChord,ids)
         local generated=type(Mapper.GenerateHotbuildModifiers)=='function'
             and (Mapper.GenerateHotbuildModifiers() or {}) or {}
         local generatedByChord={}
@@ -214,19 +238,10 @@ function Create(runtime)
         end
         local overrides={}
         for chord,pair in pairs(pairsByKey) do
-            if pair.preset and PairIsMapped(chord) then
+            if pair.preset and PairIsMapped(chord,byChord[chord],ids) then
                 local shifted=WithShift(chord)
                 local native=shifted and generatedByChord[shifted]
-                local userOwnsShifted=false
-                if shifted then
-                    for _,map in ipairs({GetMap('UserKeyMap'),GetMap('UserDebugKeyMap')}) do
-                        for key in pairs(map) do
-                            if Mapper.NormalizeKeyBinding(key)==shifted then userOwnsShifted=true; break end
-                        end
-                        if userOwnsShifted then break end
-                    end
-                end
-                if shifted and not userOwnsShifted then
+                if shifted and not byChord[shifted] then
                     local fallback=type(native)=='table' and type(native.action)=='string' and native.action
                         or string.format(
                             'UI_Lua import("/mods/ClaretHotbuild/modules/Runtime.lua").ExecuteKeyboardPair(%q,false)',
@@ -313,6 +328,7 @@ function Create(runtime)
             if not pairsValue[chord] then assignments[chord]=nil end
         end
         for chord,pair in pairs(pairsValue) do
+            assert(not quarantinedChords[chord], 'cannot replace a quarantined assignment')
             managed[chord]=true
             assignments[chord]={preset=pair.preset,composite=pair.composite,action=pair.action,doubleFirst=pair.doubleFirst,doubleSecond=pair.doubleSecond}
         end
@@ -326,8 +342,8 @@ function Create(runtime)
         local maps={CopyMap(Prefs.GetFromCurrentProfile('UserKeyMap') or CurrentMap()) or {},
             CopyMap(Prefs.GetFromCurrentProfile('UserDebugKeyMap') or DebugMap()) or {}}
         local proposed=CopyPairs(loaded)
-        local ids=OwnIds()
-        local changed=false
+        local ids=OwnIds(maps)
+        local migrated={}
         for _,map in ipairs(maps) do
             for key,id in pairs(map) do
                 local ref=ids[id]
@@ -342,8 +358,9 @@ function Create(runtime)
                         end
                     end
                 end
-                if ref and (ref.kind=='preset' or (ref.kind=='composite' and not ref.legacy)) then
-                    local chord=Mapper.NormalizeKeyBinding(key)
+                local chord=Mapper.NormalizeKeyBinding(key)
+                if ref and not quarantinedChords[chord]
+                    and (ref.kind=='preset' or (ref.kind=='composite' and not ref.legacy)) then
                     local pair
                     if ref.kind=='preset' then
                         local preset=runtime.model:Get(ref.id)
@@ -356,11 +373,12 @@ function Create(runtime)
                     local old=proposed[chord]
                     if old then pair.doubleFirst=old.doubleFirst; pair.doubleSecond=old.doubleSecond; pair.action=old.action end
                     proposed[chord]=pair
-                    map[key]=PairId(chord); changed=true
+                    map[key]=PairId(chord)
+                    migrated[chord]=true
                 end
             end
         end
-        if not changed then return end
+        if not next(migrated) then return end
         local beforeProfile=Prefs.GetFromCurrentProfile(profileName)
         local beforeUser=Prefs.GetFromCurrentProfile('UserKeyMap')
         local beforeDebug=Prefs.GetFromCurrentProfile('UserDebugKeyMap')
@@ -370,7 +388,7 @@ function Create(runtime)
             pairsByKey=proposed
             Prefs.SetToCurrentProfile(profileName,Profile(proposed))
             Prefs.SetToCurrentProfile('UserKeyMap',maps[1]); Prefs.SetToCurrentProfile('UserDebugKeyMap',maps[2])
-            for chord in pairs(proposed) do Register(PairId(chord),{kind='pair',id=chord}) end
+            for chord in pairs(migrated) do Register(PairId(chord),{kind='pair',id=chord}) end
             SavePreferences()
         end)
         if not ok then
@@ -405,6 +423,7 @@ function Create(runtime)
     function service:SetDoubleForKey(key,mods,first,second)
         if pairError then return false,pairError end
         local chord=Chord(key,mods); local allowed=doubleTargets[first]
+        if quarantinedChords[chord] then return false,T('hotbuild.keyboard_bindings.damaged') end
         if not chord or not allowed or not allowed[second] then return false,T('hotbuild.keyboard_bindings.s011') end
         local secondAction=ContextActions.Get(second)
         if not secondAction or secondAction.obsolete then return false,T('hotbuild.keyboard_bindings.s011') end
@@ -443,25 +462,12 @@ function Create(runtime)
         for i,warning in ipairs(pairWarnings) do result[i]={chord=warning.chord,reason=warning.reason} end
         return result
     end
-    PairIsMapped=function(chord)
-        local id=PairId(chord)
-        for _,map in ipairs({GetMap('UserKeyMap'),GetMap('UserDebugKeyMap')}) do
-            for key,value in pairs(map) do
-                if Mapper.NormalizeKeyBinding(key)==chord then
-                    if value==id then return true end
-                    local pair=pairsByKey[chord]
-                    local ref=OwnIds()[value]
-                    if pair and pair.doubleFirst and ref and ref.kind=='action' and ref.id==pair.doubleFirst then return true end
-                end
-            end
-        end
-        return false
-    end
     function service:PairedBindings(model)
         local result={}
+        local _,byChord=KeyboardMaps.Index(SavedMaps(),Mapper.NormalizeKeyBinding)
         for chord,pair in pairs(pairsByKey) do
             local binding=pair.preset and model:Get(pair.preset)
-            if binding and pair.composite and PairIsMapped(chord) then
+            if binding and pair.composite and PairIsMapped(chord,byChord[chord]) then
                 binding.grid=binding.grid or {buildings={},units={}}
                 binding.grid.context=pair.composite; binding.key=chord
                 table.insert(result,binding)
@@ -473,8 +479,11 @@ function Create(runtime)
         if pairError then return false,pairError end
         if not Candidate(ref) then return false,T('hotbuild.keyboard_bindings.s015') end
         if ref.legacy then return false,T('hotbuild.keyboard_bindings.s016') end
+        local available,reason=self:GetChoiceAvailability(ref)
+        if not available then return false,reason end
         local chord=Chord(key,mods)
         if not chord or chord=='' then return false,T('hotbuild.keyboard_bindings.s017') end
+        if quarantinedChords[chord] then return false,T('hotbuild.keyboard_bindings.damaged') end
         local pair=pairsByKey[chord]
         if ref.kind=='action' and ref.id=='claret_selection_lock_hover' and pair then
             return false,T('hotbuild.selection_lock.standalone')
@@ -494,7 +503,7 @@ function Create(runtime)
                 end
             end
         end
-        if pair and not PairIsMapped(chord) then
+        if pair and not PairIsMapped(chord,MappedActions(chord)) then
             local occupant
             for _,map in ipairs(AllMaps()) do
                 for mappedKey,id in pairs(map) do
@@ -509,7 +518,10 @@ function Create(runtime)
                 or (occupant and (Mapper.GetActionName(occupant) or occupant))
             local message=label and (T('hotbuild.keyboard_bindings.s020')..tostring(label)..'?')
                 or T('hotbuild.keyboard_bindings.s021')
-            return false,message,{kind='conflict',id='stale:'..chord}
+            -- The editor may stay open while FAF changes the occupant. A
+            -- confirmation only covers the assignment shown in that dialog.
+            local source=occupant and ('action:'..occupant) or (generated and 'modifier' or 'empty')
+            return false,message,{kind='conflict',id='stale:'..chord..':'..source,stale=true}
         end
         local except=pair and PairId(chord) or (ref.kind=='action' and ActionId(ref) or PairId(chord))
         local foreign=ForeignAt(chord,except)
@@ -574,7 +586,7 @@ function Create(runtime)
                         seen[token]=true
                         local label=labels[id]
                         if not label then
-                            local labelStart=perf and perf:Now(); label=Label(ref)
+                            local labelStart=perf and perf:Now(); label=Label(ref,true)
                             if perf then perf:Add('labels',labelStart) end
                             labels[id]=label
                         end
@@ -586,7 +598,7 @@ function Create(runtime)
                                 ref={kind='preset',id=pair.preset}
                                 presetLabel=Label(ref)
                                 if pair.composite then linkedRef={kind='composite',id=pair.composite}; linkedLabel=Label(linkedRef) end
-                                if pair.action then linkedRef={kind='action',id=pair.action}; linkedLabel=Label(linkedRef) end
+                                if pair.action then linkedRef={kind='action',id=pair.action}; linkedLabel=Label(linkedRef,true) end
                             elseif pair.action then ref={kind='action',id=pair.action}
                             else ref={kind='composite',id=pair.composite} end
                         elseif ref.kind=='preset' then
@@ -658,72 +670,46 @@ function Create(runtime)
             if not a.legacy and not a.hidden and a.id~='sacu_tech' then
                 local label = a.id == 'smart_missile' and T('hotbuild.keyboard_bindings.s031')
                     or T(a.labelKey or a.label or a.id)
-                if (a.id=='claret_selection_lock' or a.id=='claret_selection_lock_hover') and not runtime.selectionLock then
-                    label=label..' — '..T(runtime.selectionLockReason or 'hotbuild.selection_lock.unavailable')
-                end
                 table.insert(choices.actions,{ref={kind='action',id=a.id},label=label,
                     searchLabel=SearchText(a.labelKey or a.label or a.id),context=a.contexts})
             end
         end
         return choices
     end
-    local function SamePair(a,b)
-        if a==nil or b==nil then return a==b end
-        return a.preset==b.preset and a.composite==b.composite and a.action==b.action
-            and a.doubleFirst==b.doubleFirst and a.doubleSecond==b.doubleSecond
-    end
-    local function WritePairs(proposed,extraChanged,cleanupIds,clearAll)
-        local changed={}
-        for chord in pairs(extraChanged or {}) do changed[chord]=true end
-        for chord,pair in pairs(pairsByKey) do if not SamePair(pair,proposed[chord]) then changed[chord]=true end end
-        for chord,pair in pairs(proposed) do if not SamePair(pair,pairsByKey[chord]) then changed[chord]=true end end
-        if not next(changed) then return true end
-        local beforePairs=CopyPairs(pairsByKey)
+    -- Single-key edits and set deletion share one rollback boundary. A stale
+    -- saved pair can change without granting permission to rebind its key.
+    local function CommitMaps(proposed,changes,cleanupIds)
+        if not next(changes) then return true end
+        for chord in pairs(changes) do
+            if quarantinedChords[chord] then return false,T('hotbuild.keyboard_bindings.damaged') end
+        end
+        local beforePairs=pairsByKey
         local beforeProfile=Prefs.GetFromCurrentProfile(profileName)
-        local beforeUser=CopyMap(Prefs.GetFromCurrentProfile('UserKeyMap'))
-        local beforeDebug=CopyMap(Prefs.GetFromCurrentProfile('UserDebugKeyMap'))
+        local beforeUser=Prefs.GetFromCurrentProfile('UserKeyMap')
+        local beforeDebug=Prefs.GetFromCurrentProfile('UserDebugKeyMap')
         local beforeActions=CopyMap(Prefs.GetFromCurrentProfile('UserKeyActions'))
         local beforeDescriptions=CopyMap(descriptions)
-        local userMap=CopyMap(beforeUser or CurrentMap()) or {}
-        local debugMap=CopyMap(beforeDebug or DebugMap()) or {}
+        local maps={CopyMap(beforeUser or CurrentMap()),CopyMap(beforeDebug or DebugMap())}
         local good,err=pcall(function()
+            local touched=KeyboardMaps.Edit(maps,changes,cleanupIds,Mapper.NormalizeKeyBinding)
             pairsByKey=proposed
             Prefs.SetToCurrentProfile(profileName,Profile(proposed))
-            for index,name in ipairs({'UserKeyMap','UserDebugKeyMap'}) do
-                local map=index==1 and userMap or debugMap
-                for existing in pairs(map) do
-                    local chord=Mapper.NormalizeKeyBinding(existing)
-                    local mappedId=map[existing]
-                    if changed[chord] and (clearAll and clearAll[chord] or cleanupIds and cleanupIds[mappedId]
-                        or beforePairs[chord] and mappedId==PairId(chord)) then map[existing]=nil end
+            for chord,edit in pairs(changes) do
+                if edit.ref then Register(edit.id,edit.ref) end
+                if not proposed[chord] then cleanupIds[PairId(chord)]=true end
+            end
+            if next(cleanupIds) then
+                local actions=CopyMap(Prefs.GetFromCurrentProfile('UserKeyActions')) or {}
+                for _,map in ipairs(maps) do
+                    for _,id in pairs(map) do cleanupIds[id]=nil end
                 end
-                Prefs.SetToCurrentProfile(name,map)
-            end
-            for chord in pairs(changed) do
-                if proposed[chord] then
-                    local id=PairId(chord)
-                    Register(id,{kind='pair',id=chord})
-                    Mapper.SetUserKeyMapping(chord,nil,id)
-                else Mapper.ClearUserKeyMapping(chord) end
-            end
-            -- Mapper APIs operate on the active map; restore unrelated debug and
-            -- foreign mappings from the profile snapshots after the mutation.
-            for chord in pairs(changed) do if proposed[chord] then userMap[chord]=PairId(chord) end end
-            Prefs.SetToCurrentProfile('UserKeyMap',userMap)
-            Prefs.SetToCurrentProfile('UserDebugKeyMap',debugMap)
-            for chord in pairs(changed) do if not proposed[chord] and table.getn(OwnKeys(PairId(chord)))==0 then
-                local actions=CopyMap(Prefs.GetFromCurrentProfile('UserKeyActions')) or {}
-                actions[PairId(chord)]=nil
+                for id in pairs(cleanupIds) do
+                    actions[id]=nil
+                    descriptions[id]=nil
+                end
                 Prefs.SetToCurrentProfile('UserKeyActions',actions)
-                descriptions[PairId(chord)]=nil
-            end end
-            for id in pairs(cleanupIds or {}) do if table.getn(OwnKeys(id))==0 then
-                local actions=CopyMap(Prefs.GetFromCurrentProfile('UserKeyActions')) or {}
-                actions[id]=nil
-                Prefs.SetToCurrentProfile('UserKeyActions',actions)
-                descriptions[id]=nil
-            end end
-            Mapper.SaveUserKeyMap()
+            end
+            if touched then KeyboardMaps.Save(Prefs,Mapper,maps) end
             SavePreferences()
             local refreshed,refreshError=service:Refresh(); if refreshed==false then error(refreshError or 'refresh failed') end
         end)
@@ -741,106 +727,42 @@ function Create(runtime)
         end
         return true
     end
-    local function WriteAssignment(chord,proposed,newId,newRef)
-        local beforePairs=CopyPairs(pairsByKey)
-        local beforeProfile=Prefs.GetFromCurrentProfile(profileName)
-        local beforeUser=CopyMap(Prefs.GetFromCurrentProfile('UserKeyMap'))
-        local beforeDebug=CopyMap(Prefs.GetFromCurrentProfile('UserDebugKeyMap'))
-        local beforeActions=CopyMap(Prefs.GetFromCurrentProfile('UserKeyActions'))
-        local beforeDescriptions=CopyMap(descriptions)
-        local userMap=CopyMap(beforeUser or CurrentMap()) or {}
-        local debugMap=CopyMap(beforeDebug or DebugMap()) or {}
-        local good,err=pcall(function()
-            pairsByKey=proposed
-            Prefs.SetToCurrentProfile(profileName,Profile(proposed))
-            for index,name in ipairs({'UserKeyMap','UserDebugKeyMap'}) do
-                local map=index==1 and userMap or debugMap
-                for existing in pairs(map) do
-                    if Mapper.NormalizeKeyBinding(existing)==chord then map[existing]=nil end
-                end
-                Prefs.SetToCurrentProfile(name,map)
+    local function DeleteSlot(kind,id)
+        if pairError then return false,pairError end
+        if type(id)~='string' or id=='' then return false,T('hotbuild.keyboard_bindings.s034') end
+        local proposed=CopyPairs(pairsByKey)
+        local changes,cleanupIds={},{}
+        for chord,pair in pairs(proposed) do
+            if pair[kind]==id then
+                pair[kind]=nil
+                if not next(pair) then proposed[chord]=nil end
+                changes[chord]={previous=PairId(chord)}
             end
-            if newId then
-                Register(newId,newRef)
-                Mapper.SetUserKeyMapping(chord,nil,newId)
-            else
-                Mapper.ClearUserKeyMapping(chord)
-            end
-            if not proposed[chord] and table.getn(OwnKeys(PairId(chord)))==0 then
-                local actions=CopyMap(Prefs.GetFromCurrentProfile('UserKeyActions')) or {}
-                actions[PairId(chord)]=nil
-                Prefs.SetToCurrentProfile('UserKeyActions',actions)
-                descriptions[PairId(chord)]=nil
-            end
-            Mapper.SaveUserKeyMap()
-            SavePreferences()
-            local refreshed,refreshError=service:Refresh(); if refreshed==false then error(refreshError or 'refresh failed') end
-        end)
-        if not good then
-            pairsByKey=beforePairs
-            Prefs.SetToCurrentProfile(profileName,beforeProfile)
-            Prefs.SetToCurrentProfile('UserKeyMap',beforeUser)
-            Prefs.SetToCurrentProfile('UserDebugKeyMap',beforeDebug)
-            Prefs.SetToCurrentProfile('UserKeyActions',beforeActions)
-            for id in pairs(descriptions) do descriptions[id]=nil end
-            for id,value in pairs(beforeDescriptions or {}) do descriptions[id]=value end
-            pcall(SavePreferences)
-            pcall(function() service:Refresh() end)
-            return false,T('hotbuild.keyboard_bindings.s033')..tostring(err)
         end
-        return true
+        local maps=SavedMaps()
+        local ids=OwnIds(maps)
+        for _,map in ipairs(maps) do
+            for key,mappedId in pairs(map) do
+                local assigned=ids[mappedId]
+                if assigned and assigned.kind==kind and assigned.id==id then
+                    local chord=Mapper.NormalizeKeyBinding(key)
+                    if chord then
+                        changes[chord]=changes[chord] or {}
+                        cleanupIds[mappedId]=true
+                    end
+                end
+            end
+        end
+        for chord,edit in pairs(changes) do
+            if proposed[chord] then edit.id=PairId(chord) end
+        end
+        return CommitMaps(proposed,changes,cleanupIds)
     end
     function service:ClearCompositeAssignments(id)
-        if pairError then return false,pairError end
-        if type(id)~='string' or id=='' then return false,T('hotbuild.keyboard_bindings.s034') end
-        local proposed=CopyPairs(pairsByKey)
-        local found=false
-        local extraChanged,cleanupIds={},{}
-        for chord,pair in pairs(proposed) do
-            if pair.composite==id then
-                found=true
-                pair.composite=nil
-                if not pair.preset and not pair.action and not pair.doubleFirst then proposed[chord]=nil end
-            end
-        end
-        local ids=OwnIds()
-        for _,map in ipairs({GetMap('UserKeyMap'),GetMap('UserDebugKeyMap')}) do
-            for key,mappedId in pairs(map) do
-                local assigned=ids[mappedId]
-                if assigned and assigned.kind=='composite' and assigned.id==id then
-                    local chord=Mapper.NormalizeKeyBinding(key)
-                    if chord then extraChanged[chord]=true; cleanupIds[mappedId]=true; found=true end
-                end
-            end
-        end
-        if not found then return true end
-        return WritePairs(proposed,extraChanged,cleanupIds)
+        return DeleteSlot('composite',id)
     end
     function service:ClearPresetAssignments(id)
-        if pairError then return false,pairError end
-        if type(id)~='string' or id=='' then return false,T('hotbuild.keyboard_bindings.s034') end
-        local proposed=CopyPairs(pairsByKey)
-        local found=false
-        local extraChanged,cleanupIds={},{ }
-        for chord,pair in pairs(proposed) do
-            if pair.preset==id then
-                found=true
-                pair.preset=nil
-                if not pair.composite and not pair.action and not pair.doubleFirst then proposed[chord]=nil end
-            end
-        end
-        local ids=OwnIds()
-        for _,map in ipairs({GetMap('UserKeyMap'),GetMap('UserDebugKeyMap')}) do
-            for key,mappedId in pairs(map) do
-                local assigned=ids[mappedId]
-                if assigned and assigned.kind=='preset' and assigned.id==id then
-                    local chord=Mapper.NormalizeKeyBinding(key)
-                    if chord then extraChanged[chord]=true; cleanupIds[mappedId]=true; found=true end
-                end
-            end
-        end
-        if not found then return true end
-        return WritePairs(proposed,extraChanged,cleanupIds)
+        return DeleteSlot('preset',id)
     end
     -- Clear every assignment for exactly this chord in one profile transaction.
     function service:ClearChord(key,mods)
@@ -860,14 +782,14 @@ function Create(runtime)
         if not found then return false,T('hotbuild.keyboard_bindings.s035') end
         local proposed=CopyPairs(pairsByKey)
         proposed[chord]=nil
-        return WritePairs(proposed,{[chord]=true},cleanup,{[chord]=true})
+        return CommitMaps(proposed,{[chord]={replace=true}},cleanup)
     end
     function service:Set(ref,key,mods,confirmedConflict)
         local ok,msg,details=self:Validate(ref,key,mods)
         if not ok and (not details or details.kind~='conflict' or details.id~=confirmedConflict) then return false,msg end
         local chord=Chord(key,mods)
         local proposed=CopyPairs(pairsByKey)
-        local replaceStale=details and details.id=='stale:'..chord and confirmedConflict==details.id
+        local replaceStale=details and details.stale
         if replaceStale then
             proposed[chord]=nil
         end
@@ -903,7 +825,7 @@ function Create(runtime)
             proposed[chord]=nil
             id=ActionId(ref); mappedRef=ref
         end
-        return WriteAssignment(chord,proposed,id,mappedRef)
+        return CommitMaps(proposed,{[chord]={replace=true,id=id,ref=mappedRef}},{})
     end
     function service:Clear(ref,key,mods)
         if pairError then return false,pairError end
@@ -911,32 +833,33 @@ function Create(runtime)
         local chord=Chord(key,mods)
         local proposed=CopyPairs(pairsByKey)
         local pair=proposed[chord]
+        local mapped=MappedActions(chord)
         if pair then
             if ref.kind=='action' and pair.doubleFirst==ref.id and not pair.action then
                 proposed[chord]=nil
                 local oldId=ActionId(ref)
-                local found=false; for _,owned in ipairs(OwnKeys(oldId)) do if Mapper.NormalizeKeyBinding(owned)==chord then found=true end end
-                if not found then return false,T('hotbuild.keyboard_bindings.s037') end
-                return WriteAssignment(chord,proposed,nil,nil)
+                if not mapped[oldId] then return false,T('hotbuild.keyboard_bindings.s037') end
+                return CommitMaps(proposed,{[chord]={previous=oldId}},{})
             end
+            if not mapped[PairId(chord)] then return false,T('hotbuild.keyboard_bindings.s037') end
             if ref.kind=='preset' and pair.preset==ref.id then pair.preset=nil
             elseif ref.kind=='composite' and pair.composite==ref.id then pair.composite=nil
             elseif ref.kind=='action' and pair.action==ref.id then pair.action=nil; pair.doubleFirst=nil; pair.doubleSecond=nil
             else return false,T('hotbuild.keyboard_bindings.s038') end
             if not pair.preset and not pair.composite and not pair.action and not pair.doubleFirst then proposed[chord]=nil end
             local id=proposed[chord] and PairId(chord) or nil
-            return WriteAssignment(chord,proposed,id,id and {kind='pair',id=chord} or nil)
+            return CommitMaps(proposed,{[chord]={previous=PairId(chord),id=id}},{})
         end
         local id=ref.legacy and ActionId(ref) or (ref.kind=='composite' and KeyboardCompositeId(ref) or ActionId(ref))
-        local found=false
-        for _,owned in ipairs(OwnKeys(id)) do if Mapper.NormalizeKeyBinding(owned)==chord then found=true end end
-        if not found then return false,T('hotbuild.keyboard_bindings.s039') end
-        return WriteAssignment(chord,proposed,nil,nil)
+        if not mapped[id] then return false,T('hotbuild.keyboard_bindings.s039') end
+        return CommitMaps(proposed,{[chord]={previous=id}},{})
     end
     function service:Refresh()
-        local ids=OwnIds()
+        local maps=SavedMaps()
+        local ids=OwnIds(maps)
+        local assigned,byChord=KeyboardMaps.Index(maps,Mapper.NormalizeKeyBinding)
         for id,ref in pairs(ids) do
-            if table.getn(OwnKeys(id))>0 then Register(id,ref) end
+            if assigned[id] then Register(id,ref) end
         end
         local mappings=Mapper.GetKeyMappings(true)
         local current=CurrentMap()
@@ -971,7 +894,7 @@ function Create(runtime)
         if SessionIsActive() then
             if probe and probe:Get() then LOG('[Claret][keymap] op=add by=FAF.hotbuild:addModifiers') end
             import('/lua/keymap/hotbuild.lua').addModifiers()
-            local overrides=FactoryShiftOverrides()
+            local overrides=FactoryShiftOverrides(byChord,ids)
             if next(overrides) then
                 if probe and probe:Get() then
                     for key in pairs(overrides) do LOG('[Claret][keymap] factory_shift_intercept key='..key) end
@@ -990,6 +913,6 @@ function Create(runtime)
     function service:Stop() end
     Migrate()
     if pairError then WARN('[ClaretHotbuild] '..pairError) end
-    if not pairError then service:Refresh() end
+    -- Runtime.Create applies the full map after registering the model actions.
     return service
 end

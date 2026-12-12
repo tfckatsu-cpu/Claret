@@ -32,16 +32,17 @@ local function Dispatch(method,prefix,id,kind,chord,shiftHeld)
         action=prefix..string.gsub(tostring(id),'.',function(c) return string.format('%02X',string.byte(c)) end)
         LOG('[Claret][keys] invoke action='..action..' kind='..tostring(kind)..' shift='..tostring(shiftHeld))
     end
-    if not current then
-        if tracing then LOG('[Claret][keys] dispatch action='..action..' result=skipped:no_session') end
+    local status
+    if not current then status='skipped:no_session'
+    elseif not current.active then status='skipped:inactive'
+    elseif current.isReplay then status='skipped:replay'
+    elseif IsKeyCaptureActive() then status='skipped:key_capture' end
+    if status then
+        if tracing then LOG('[Claret][keys] dispatch action='..action..' result='..status) end
         return false
     end
-    local status
     if tracing then
-        if not current.active then status='skipped:inactive'
-        elseif current.isReplay then status='skipped:replay'
-        elseif IsKeyCaptureActive() then status='skipped:key_capture'
-        elseif kind=='preset' and not current.model:Get(id) then status='unknown_id'
+        if kind=='preset' and not current.model:Get(id) then status='unknown_id'
         elseif kind=='composite' and not current.contextModel:Get(id) then status='unknown_id'
         elseif kind=='action' and not ContextActions.Get(id) then status='unknown_id'
         elseif type(current[method])~='function' then status='no_handler' end
@@ -50,16 +51,14 @@ local function Dispatch(method,prefix,id,kind,chord,shiftHeld)
         if tracing then LOG('[Claret][keys] dispatch action='..action..' result=no_handler') end
         return false,'no_handler'
     end
-    if current.active and not current.isReplay and not IsKeyCaptureActive() then
-        local quickId
-        if kind=='pair' then quickId='keyboard:pair:'..id
-        elseif chord then quickId='keyboard:pair:'..chord
-        elseif kind=='action' then quickId='keyboard:action:'..id
-        elseif method=='ExecuteAbsolute' then quickId='absolute:'..id
-        elseif method=='ExecuteKeyboardComposite' then quickId='keyboard:composite:'..id
-        else quickId=id end
-        current:TouchQuick(quickId)
-    end
+    local quickId
+    if kind=='pair' then quickId='keyboard:pair:'..id
+    elseif chord then quickId='keyboard:pair:'..chord
+    elseif kind=='action' then quickId='keyboard:action:'..id
+    elseif method=='ExecuteAbsolute' then quickId='absolute:'..id
+    elseif method=='ExecuteKeyboardComposite' then quickId='keyboard:composite:'..id
+    else quickId=id end
+    current:TouchQuick(quickId)
     local result,message
     if method=='Execute' then
         result,message=current[method](current,id,nil,nil,nil,shiftHeld)
@@ -91,6 +90,7 @@ function ExecuteFactoryShift(chord,nativeAction)
     if current and type(current.ExecuteFactoryShift)=='function' then
         return current:ExecuteFactoryShift(chord,nativeAction)
     end
+    if IsKeyCaptureActive() then return false end
     if type(nativeAction)=='string' and type(ConExecute)=='function' then ConExecute(nativeAction); return true end
     return false
 end
@@ -404,7 +404,10 @@ function Create(isReplay)
             local contextKeysOk, contextKeysMessage = keys:ApplyAbsolute(self.contextModel:List())
             if not contextKeysOk then ok, message = contextKeysOk, contextKeysMessage end
         end
-        if not keyboardBindings:GetPairError() then keyboardBindings:Refresh() end
+        if not keyboardBindings:GetPairError() then
+            local applied,reason=keyboardBindings:Refresh()
+            if applied==false then ok,message=false,reason end
+        end
         if not ok then WARN('[ClaretHotbuild] ' .. tostring(message)) end
         return ok, message
     end
@@ -595,12 +598,12 @@ function Create(isReplay)
     function service:KeyboardChoices() return keyboardBindings:GetChoices() end
     function service:SetKeyboardAssignment(ref,key,mods)
         local ok,message=keyboardBindings:Set(ref,key,mods)
-        if ok then continuation:Clear(); keyboardBindings:Refresh() end
+        if ok then continuation:Clear() end
         return ok,message
     end
     function service:ClearKeyboardAssignment(ref,key,mods)
         local ok,message=keyboardBindings:Clear(ref,key,mods)
-        if ok then continuation:Clear(); keyboardBindings:Refresh() end
+        if ok then continuation:Clear() end
         return ok,message
     end
     function service:ValidateKeyboardAssignment(ref,key,mods) return keyboardBindings:Validate(ref,key,mods) end
@@ -621,12 +624,16 @@ function Create(isReplay)
     function service:ExecuteMappedAbsolute(id,chord) return self:ExecuteAbsolute(id,nil,chord) end
     function service:ExecuteMappedComposite(id,chord) return self:ExecuteKeyboardComposite(id,nil,chord) end
 
+    function service:SelectionLockAvailability()
+        if self.active and not self.isReplay and self.selectionLock then return true end
+        return false, self.selectionLockReason or 'hotbuild.selection_lock.unavailable'
+    end
+
     function service:ExecuteKeyboardAction(actionId,chord)
         if not self.active or self.isReplay or IsKeyCaptureActive() then return false end
         if actionId=='claret_selection_lock' or actionId=='claret_selection_lock_hover' then
-            if not self.selectionLock then
-                return false,T(self.selectionLockReason or 'hotbuild.selection_lock.unavailable')
-            end
+            local available, reason = self:SelectionLockAvailability()
+            if not available then return false,T(reason) end
             local toggle=actionId=='claret_selection_lock_hover' and self.selectionLock.ToggleHovered
                 or self.selectionLock.Toggle
             local ok,toggled=pcall(toggle,self.selectionLock)
@@ -647,6 +654,12 @@ function Create(isReplay)
         context.keyboardAction=true
         local double=chord and keyboardBindings:GetDouble(chord)
         local second=double and double.first==actionId and ContextActions.Get(double.second)
+        if second and (actionId=='stop' or actionId=='soft_stop') then
+            -- The saved order of this pair does not change its selection-based behavior.
+            second=context.factorySelection and ContextActions.Get('stop') or nil
+            actionId=second and 'soft_stop' or 'stop'
+            action=ContextActions.Get(actionId)
+        end
         if second and second.id=='load_transports' then
             continuation:Clear()
             if ContextActions.Available(second,context) then
@@ -700,6 +713,7 @@ function Create(isReplay)
     end
 
     function service:ExecuteKeyboardPair(chord,shiftHeld)
+        if not self.active or self.isReplay or IsKeyCaptureActive() then return false end
         if shiftHeld==nil then
             local ok,down=pcall(IsKeyDown,16)
             shiftHeld=ok and down==true
@@ -764,7 +778,8 @@ function Create(isReplay)
     end
 
     function service:ExecuteFactoryShift(chord,nativeAction)
-        if self.active and not self.isReplay and not IsKeyCaptureActive() then
+        if IsKeyCaptureActive() then return false end
+        if self.active and not self.isReplay then
             if not adapter then adapter=Adapter.Create(self:Catalog()) end
             local ok,context=pcall(adapter.Context,adapter,self.isReplay)
             local pair=keyboardBindings:GetPair(chord)

@@ -27,20 +27,33 @@ for (let index = 0; index < args.length; index++) {
     target = value;
   }
 }
+const modsRoot = target === 'repo' ? 'mods' : '../mods';
+const hardcore = `${modsRoot}/ClaretHardcore`;
+const includeHardcore = target === 'live' || fs.existsSync(hardcore);
+const skipped = [];
 // Every top-level test file is auto-discovered; only *-helper.lua is reserved.
 const testFiles = fs.readdirSync(__dirname, { withFileTypes: true })
   .filter((entry) => entry.isFile() && entry.name.endsWith('.lua') && !entry.name.endsWith('-helper.lua'))
   .map((entry) => entry.name)
   .filter((name) => pattern === null || name.includes(pattern))
+  .filter((name) => {
+    if (includeHardcore || name !== 'claret-hardcore.lua') return true;
+    skipped.push(name);
+    return false;
+  })
   .sort();
+for (const name of skipped) console.log(`SKIP: ${name} (no ClaretHardcore release mirror)`);
+if (!testFiles.length && skipped.length) {
+  usageError(`Test files: 0 passed, 0 failed, ${skipped.length} skipped; no runnable tests for ${target}`);
+}
 if (testFiles.length === 0) {
   usageError(pattern === null ? 'No Lua test files discovered' : `No Lua test files match --only ${JSON.stringify(pattern)}`);
 }
 
-const modsRoot = target === 'repo' ? 'mods' : '../mods';
 const modDirs = Object.fromEntries(
   ['ClaretCore', 'ClaretHotbuild', 'ClaretUI', 'ClaretCinema', 'ClaretQoL'].map((name) => [name, `${modsRoot}/${name}`]),
 );
+if (includeHardcore) modDirs.ClaretHardcore = hardcore;
 const { ClaretCore: core, ClaretHotbuild: hotbuild, ClaretUI: ui, ClaretCinema: cinema, ClaretQoL: qol } = modDirs;
 console.log(target === 'repo' ? 'Target: repository mirrors in mods/' : 'Target: working mods in ../mods/');
 for (const dir of Object.values(modDirs)) {
@@ -116,6 +129,7 @@ function checkNoVarargs(dir) {
 checkNoVarargs(ui);
 checkNoVarargs(cinema);
 checkNoVarargs(qol);
+if (modDirs.ClaretHardcore) checkNoVarargs(hardcore);
 // FAF's import returns the module environment, not the chunk's return value: a
 // module that only declares `local` helpers and ends with `return { ... }`
 // loads as an empty table and the caller reports a nonexistent global. Every
@@ -313,5 +327,5 @@ for (const file of testFiles) {
   } else passedCount++;
   lua.lua_close(L);
 }
-console.log(`Test files: ${passedCount} passed, ${failures.length} failed${failures.length ? ': ' + failures.join(', ') : ''}`);
+console.log(`Test files: ${passedCount} passed, ${failures.length} failed, ${skipped.length} skipped${failures.length ? ': ' + failures.join(', ') : ''}`);
 if (failures.length) process.exitCode = 1;

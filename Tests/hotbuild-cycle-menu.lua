@@ -126,6 +126,9 @@ modules['/mods/ClaretHotbuild/modules/Compatibility.lua']={
  ValidateContext=function() return true end,
 }
 modules['/mods/ClaretHotbuild/modules/Catalog.lua']={Create=function() return catalog end}
+local sourceCacheModule=setmetatable({},{__index=env})
+assert(loadfile('../mods/ClaretHotbuild/modules/TemplateSourceCache.lua','t',sourceCacheModule),'load template source cache')()
+modules['/mods/ClaretHotbuild/modules/TemplateSourceCache.lua']=sourceCacheModule
 local templateModule=setmetatable({},{__index=env})
 assert(loadfile('../mods/ClaretHotbuild/modules/TemplateCatalog.lua','t',templateModule))()
 modules['/mods/ClaretHotbuild/modules/TemplateCatalog.lua']=templateModule

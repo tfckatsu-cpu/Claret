@@ -1,5 +1,4 @@
--- Claret UI section: a list of feature groups on the left and the selected
--- group's settings on the right. Only the right column changes width.
+-- Claret UI section: feature navigation on the left and settings on the right.
 local Theme = import('/mods/ClaretCore/modules/Theme.lua')
 local C = Theme.Colors
 local M = Theme.Metrics
@@ -15,6 +14,10 @@ local DETAIL_WIDTH = 384
 local DETAIL_GAP = M.panelGap
 local ROW_HEIGHT = M.rowHeight
 local ROW_GAP = 8
+local SECTION_HEADER_HEIGHT = M.panelGap + ROW_GAP
+local NAV_SECTION_GAP = 12
+local NAV_ICON_SIZE = M.text
+local NAV_ICON_PATH = '/mods/ClaretUI/textures/navigation/'
 local DETAIL_HEADER_HEIGHT = 68
 local DETAIL_ROW_GAP = 8
 local PREVIEW_KEYS = {
@@ -25,14 +28,18 @@ local PREVIEW_KEYS = {
 local function VisibleEntries(group)
     if not group.advancedOpen then return group.entries end
     local entries = {}
-    for _, entry in ipairs(group.entries) do table.insert(entries, entry) end
-    for _, entry in ipairs(group.advancedEntries) do table.insert(entries, entry) end
+    for _, entry in ipairs(group.entries) do
+        table.insert(entries, entry)
+        if entry.kind == 'disclosure' then
+            for _, advanced in ipairs(group.advancedEntries) do table.insert(entries, advanced) end
+        end
+    end
     return entries
 end
 
 -- The section factory is a module global: FAF's import returns the module
 -- environment, and a `local` name is never visible to the caller.
-function Create(parent, layout, options, coreOptions)
+function Create(parent, layout, options, coreOptions, markerLayout)
     local scale = layout.scale
     local pixel = Helpers.GetPixelScaleFactor()
     local ratio = scale / pixel
@@ -52,6 +59,26 @@ function Create(parent, layout, options, coreOptions)
         return control
     end
 
+    local function Divider(owner, y)
+        local divider = Bitmap(owner)
+        divider:SetSolidColor(C.border)
+        divider:DisableHitTest()
+        divider.Depth:Set(function() return owner.Depth() + 1 end)
+        L(divider):AtLeftTopIn(owner, 0, y)
+        divider.Height:Set(math.max(1, L:ScaleNumber(1)))
+        return divider
+    end
+
+    local function AddSectionHeading(owner, labelKey, y)
+        local heading = Text(owner, labelKey, 0, y + 2, M.secondaryText, C.muted)
+        heading:SetFont(Theme.Fonts.heading, M.secondaryText * ratio)
+        local divider = Divider(owner, y + SECTION_HEADER_HEIGHT / 2)
+        L(divider):AtRightIn(owner, 0)
+        local gap = L:ScaleNumber(ROW_GAP)
+        divider.Left:Set(function() return math.min(owner.Right(), heading.Right() + gap) end)
+        return heading
+    end
+
     local selectionEntries = {
         { labelKey = 'claretui.selection.enabled', option = options.selectionHud, height = M.coreRowHeight },
         { labelKey = 'claretui.selection.dynamic', option = options.selectionDynamic, height = ROW_HEIGHT },
@@ -68,7 +95,94 @@ function Create(parent, layout, options, coreOptions)
             option = options['selection_' .. field.key], height = ROW_HEIGHT })
     end
 
-    local groups = {
+    local indicatorPages = {
+        {
+            labelKey = 'claretui.mex.title',
+            descriptionKey = 'claretui.mex.description',
+            entries = {
+                { labelKey = 'claretui.mex.panel', option = options.mexPanel, height = ROW_HEIGHT },
+                { labelKey = 'claretui.mex.panel_mode', option = options.mexPanelMode, kind = 'choice', height = ROW_HEIGHT,
+                    choices = {
+                        { value = 'static', labelKey = 'claretui.mex.mode_static', width = 82 },
+                        { value = 'dynamic', labelKey = 'claretui.mex.mode_dynamic', width = 106 },
+                    },
+                },
+                { labelKey = 'claretui.mex.overlay', option = options.mexOverlay, height = ROW_HEIGHT },
+                { labelKey = 'claretui.mex.overlay_scale', option = options.mexOverlayScale, kind = 'slider', height = 62 },
+                { labelKey = 'claretui.mex.panel_locked', option = options.mexPanelLocked, height = ROW_HEIGHT },
+                { labelKey = 'claretui.mex.panel_scale', option = options.mexPanelScale, kind = 'slider', height = 62 },
+                { labelKey = 'claretui.mex.panel_transparency', option = options.mexPanelTransparency,
+                    kind = 'slider', height = 62, min = 0, max = 100, defaultValue = 0 },
+            },
+        },
+        {
+            labelKey = 'claretui.upgrade.title',
+            descriptionKey = 'claretui.upgrade.description',
+            entries = {
+                { labelKey = 'claretui.upgrade.factories', option = options.upgradeFactories, height = ROW_HEIGHT },
+                { labelKey = 'claretui.upgrade.mexes', option = options.mexNumbers, height = ROW_HEIGHT },
+                { labelKey = 'claretui.upgrade.shields', option = options.upgradeShields, height = ROW_HEIGHT },
+                { labelKey = 'claretui.upgrade.radar', option = options.upgradeRadar, height = ROW_HEIGHT },
+                { labelKey = 'claretui.upgrade.sonar', option = options.upgradeSonar, height = ROW_HEIGHT },
+            },
+        },
+        {
+            labelKey = 'claretui.engineers.title',
+            descriptionKey = 'claretui.engineers.description',
+            entries = {
+                { labelKey = 'claretui.engineers.enabled', option = options.engineerIndicators, height = M.coreRowHeight },
+                { labelKey = 'claretui.engineers.scale', option = options.engineerIndicatorsScale, kind = 'slider', height = 62 },
+                { labelKey = 'claretui.engineers.hide_far', option = options.engineerIndicatorsHideFar, height = ROW_HEIGHT },
+                { labelKey = 'claretui.engineers.idle_only', option = options.engineerIndicatorsIdleOnly, height = ROW_HEIGHT },
+                { labelKey = 'claretui.engineers.optimize', hintKey = 'claretui.engineers.optimize_hint',
+                    option = options.engineerIndicatorsOptimize, height = M.coreRowHeight },
+            },
+        },
+        {
+            labelKey = 'claretui.idle_buildings.title',
+            descriptionKey = 'claretui.idle_buildings.description',
+            entries = {
+                { labelKey = 'claretui.idle_buildings.acu', option = options.idleBuildings, height = ROW_HEIGHT },
+                { labelKey = 'claretui.idle_buildings.factories', option = options.idleFactories, height = ROW_HEIGHT },
+                { labelKey = 'claretui.idle_buildings.scale', option = options.idleMarkerScale, kind = 'slider', height = 62 },
+            },
+        },
+    }
+    local markerEditor
+    if markerLayout then
+        markerEditor = import('/mods/ClaretUI/modules/MarkerLayoutEditor.lua')
+        table.insert(indicatorPages, 1, {
+            labelKey = 'claretui.marker_layout.title',
+            descriptionKey = 'claretui.marker_layout.description',
+            entries = { { kind = 'marker_layout', height = markerEditor.Height(markerLayout) } },
+        })
+    end
+
+    local panelPages = {
+        {
+            labelKey = 'claretui.tab.commander',
+            descriptionKey = 'claretui.tab.commander_description',
+            entries = {
+                { labelKey = 'claretui.setting.acu', option = options.acuHealth, height = M.coreRowHeight },
+                { labelKey = 'claretui.setting.acu_compact', option = options.acuCompact, height = M.coreRowHeight },
+                { labelKey = 'claretui.setting.acu_upgrades', option = options.acuUpgradeIcons, height = M.coreRowHeight },
+                { labelKey = 'claretui.setting.acu_veterancy', option = options.acuVeterancy, height = M.coreRowHeight },
+                { labelKey = 'claretui.setting.acu_locked', option = options.acuLocked, height = M.coreRowHeight },
+                { labelKey = 'claretui.setting.acu_scale', option = options.acuScale, kind = 'slider', height = 62 },
+                { labelKey = 'claretui.setting.acu_reset_position', kind = 'action', height = M.buttonHeight, action = function()
+                    import('/mods/ClaretUI/modules/features/AcuHealth.lua').ResetPosition()
+                end },
+            },
+        },
+        {
+            labelKey = 'claretui.selection.title',
+            descriptionKey = 'claretui.selection.description',
+            entries = selectionEntries,
+            advancedEntries = selectionAdvanced,
+        },
+    }
+
+    local mapPages = {
         {
             labelKey = 'claretui.positions.title',
             descriptionKey = 'claretui.positions.description',
@@ -84,36 +198,7 @@ function Create(parent, layout, options, coreOptions)
                 },
                 { labelKey = 'claretui.positions.scale', option = options.revealPositionsScale, kind = 'slider', height = 62 },
                 { labelKey = 'claretui.positions.fill_transparency', option = options.revealPositionsFillTransparency,
-                    kind = 'slider', height = 62, min = 0, max = 100, defaultValue = 100 },
-            },
-        },
-        {
-            labelKey = 'claretui.tab.commander',
-            descriptionKey = 'claretui.tab.commander_description',
-            entries = {
-                { labelKey = 'claretui.setting.acu', option = options.acuHealth, height = M.coreRowHeight },
-                { labelKey = 'claretui.setting.acu_upgrades', option = options.acuUpgradeIcons, height = M.coreRowHeight },
-                { labelKey = 'claretui.setting.acu_veterancy', option = options.acuVeterancy, height = M.coreRowHeight },
-                { labelKey = 'claretui.setting.acu_locked', option = options.acuLocked, height = M.coreRowHeight },
-                { labelKey = 'claretui.setting.acu_scale', option = options.acuScale, kind = 'slider', height = 62 },
-            },
-        },
-        {
-            labelKey = 'claretui.selection.title',
-            descriptionKey = 'claretui.selection.description',
-            entries = selectionEntries,
-            advancedEntries = selectionAdvanced,
-        },
-        {
-            labelKey = 'claretui.engineers.title',
-            descriptionKey = 'claretui.engineers.description',
-            entries = {
-                { labelKey = 'claretui.engineers.enabled', option = options.engineerIndicators, height = M.coreRowHeight },
-                { labelKey = 'claretui.engineers.scale', option = options.engineerIndicatorsScale, kind = 'slider', height = 62 },
-                { labelKey = 'claretui.engineers.hide_far', option = options.engineerIndicatorsHideFar, height = ROW_HEIGHT },
-                { labelKey = 'claretui.engineers.idle_only', option = options.engineerIndicatorsIdleOnly, height = ROW_HEIGHT },
-                { labelKey = 'claretui.engineers.optimize', hintKey = 'claretui.engineers.optimize_hint',
-                    option = options.engineerIndicatorsOptimize, height = M.coreRowHeight },
+                    kind = 'slider', height = 62, min = 0, max = 100, defaultValue = 20 },
             },
         },
         {
@@ -131,6 +216,8 @@ function Create(parent, layout, options, coreOptions)
                 { labelKey = 'claretui.setting.rings_attack_key', kind = 'keypair', option = options.ringSelectionKey, height = ROW_HEIGHT },
                 { labelKey = 'claretui.setting.rings_build_key', kind = 'keypair', option = options.ringBuildKey, height = ROW_HEIGHT },
                 { labelKey = 'claretui.setting.rings_enabled', option = options.allRings, height = ROW_HEIGHT },
+                { labelKey = 'claretui.setting.rings_regen_aura', option = options.ringsRegenAura, height = ROW_HEIGHT },
+                { labelKey = 'claretui.setting.rings_regen_aura_always', option = options.ringsRegenAuraAlways, height = ROW_HEIGHT },
                 { labelKey = 'claretui.setting.rings_reclaim_hint', kind = 'hint', height = 28 },
                 { labelKey = 'claretui.setting.rings_advanced', kind = 'disclosure', height = ROW_HEIGHT },
             },
@@ -149,49 +236,47 @@ function Create(parent, layout, options, coreOptions)
                 { labelKey = 'claretui.setting.rings_counter_intel', option = options.ringsCounterIntel, height = ROW_HEIGHT },
             },
         },
-        {
-            labelKey = 'claretui.mex.title',
-            descriptionKey = 'claretui.mex.description',
-            entries = {
-                { labelKey = 'claretui.mex.panel', option = options.mexPanel, height = ROW_HEIGHT },
-                { labelKey = 'claretui.mex.panel_mode', option = options.mexPanelMode, kind = 'choice', height = ROW_HEIGHT,
-                    choices = {
-                        { value = 'static', labelKey = 'claretui.mex.mode_static', width = 82 },
-                        { value = 'dynamic', labelKey = 'claretui.mex.mode_dynamic', width = 106 },
-                    },
-                },
-                { labelKey = 'claretui.mex.overlay', option = options.mexOverlay, height = ROW_HEIGHT },
-                { labelKey = 'claretui.mex.overlay_scale', option = options.mexOverlayScale, kind = 'slider', height = 62 },
-                { labelKey = 'claretui.mex.numbers', option = options.mexNumbers, height = ROW_HEIGHT },
-                { labelKey = 'claretui.mex.panel_locked', option = options.mexPanelLocked, height = ROW_HEIGHT },
-                { labelKey = 'claretui.mex.panel_scale', option = options.mexPanelScale, kind = 'slider', height = 62 },
-                { labelKey = 'claretui.mex.panel_transparency', option = options.mexPanelTransparency,
-                    kind = 'slider', height = 62, min = 0, max = 100, defaultValue = 0 },
-            },
-        },
+    }
+
+    local preview = false
+    local function ToggleInfoSharePreview()
+        local infoShare = import('/mods/ClaretUI/modules/features/InfoShare.lua')
+        preview = infoShare.SetPreview(not preview)
+    end
+    local function CloseInfoSharePreview()
+        if preview then ToggleInfoSharePreview() end
+    end
+
+    local communicationPages = {
         {
             labelKey = 'claretui.infoshare.title',
             descriptionKey = 'claretui.infoshare.description',
             entries = {
+                { labelKey = 'claretui.infoshare.generalHeading', kind = 'heading', height = SECTION_HEADER_HEIGHT },
+                { labelKey = 'claretui.infoshare.previewOn', activeLabelKey = 'claretui.infoshare.previewOff',
+                    kind = 'action', action = ToggleInfoSharePreview, isActive = function() return preview end, height = ROW_HEIGHT },
+                { labelKey = 'claretui.infoshare.filters', kind = 'disclosure', height = ROW_HEIGHT },
+                { labelKey = 'claretui.infoshare.listHeading', kind = 'heading', height = SECTION_HEADER_HEIGHT },
                 { labelKey = 'claretui.infoshare.List', option = options.infoShareList, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.WorkNames', option = options.infoShareWorkNames, height = ROW_HEIGHT },
-                { labelKey = 'claretui.infoshare.World', option = options.infoShareWorld, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.Locked', option = options.infoShareLocked, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.Scale', option = options.infoShareScale, kind = 'slider', height = 62 },
                 { labelKey = 'claretui.infoshare.Transparency', option = options.infoShareTransparency,
                     kind = 'slider', height = 62, min = 0, max = 100, defaultValue = 0 },
+                { labelKey = 'claretui.infoshare.mapHeading', kind = 'heading', height = SECTION_HEADER_HEIGHT },
+                { labelKey = 'claretui.infoshare.World', option = options.infoShareWorld, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.LabelScale', option = options.infoShareLabelScale, kind = 'slider', height = 62 },
-                { labelKey = 'claretui.selection.advanced', kind = 'disclosure', height = ROW_HEIGHT },
-            },
-            advancedEntries = {
                 { labelKey = 'claretui.infoshare.ExperimentalIcon', option = options.infoShareExperimentalIcon, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.SmdIcon', option = options.infoShareSmdIcon, height = ROW_HEIGHT },
+                { labelKey = 'claretui.infoshare.Silo', option = options.infoShareSilo, height = ROW_HEIGHT },
+            },
+            advancedEntries = {
                 { labelKey = 'claretui.infoshare.Own', option = options.infoShareOwn, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.Allies', option = options.infoShareAllies, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.Smd', option = options.infoShareSmd, height = ROW_HEIGHT },
-                { labelKey = 'claretui.infoshare.Silo', option = options.infoShareSilo, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.Experimental', option = options.infoShareExperimental, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.Acu', option = options.infoShareAcu, height = ROW_HEIGHT },
+                { labelKey = 'claretui.infoshare.Hq', option = options.infoShareHq, height = ROW_HEIGHT },
             },
         },
         {
@@ -215,17 +300,29 @@ function Create(parent, layout, options, coreOptions)
     }
 
     local root = Group(parent)
+    local oldDestroy = root.OnDestroy
+    root.OnDestroy = function(self)
+        CloseInfoSharePreview()
+        if oldDestroy then oldDestroy(self) end
+    end
     root:DisableHitTest()
     L(root):Fill(parent)
     root.Depth:Set(function() return parent.Depth() + 1 end)
     local list = Group(root); list:DisableHitTest()
     list.Depth:Set(function() return root.Depth() + 1 end)
-    local listHeight = table.getn(groups) * (ROW_HEIGHT + ROW_GAP) - ROW_GAP
-    L(list):AtLeftTopIn(root, 0, 0):Width(LIST_WIDTH):Height(listHeight)
+    L(list):AtLeftTopIn(root, 0, 0):Width(LIST_WIDTH)
+    local sections = {
+        { labelKey = 'claretui.nav.panels', icon = 'panels.png', pages = panelPages },
+        { labelKey = 'claretui.nav.map', icon = 'map.png', pages = mapPages },
+        { labelKey = 'claretui.nav.indicators', icon = 'indicators.png', pages = indicatorPages },
+        { labelKey = 'claretui.nav.communication', icon = 'communication.png', pages = communicationPages },
+    }
+    local listHeight
 
     local rows = {}
     local detail
     local refreshDetail
+    local cancelMarkerDrag
     local selected
     local detailLeft = LIST_WIDTH + DETAIL_GAP
 
@@ -251,12 +348,13 @@ function Create(parent, layout, options, coreOptions)
             local active = selected == row.group
             local fill = row.pressed and C.pressed or row.hover and C.hover or active and C.selected or C.canvas
             row.paint(fill, active and C.selectedBorder or C.border)
-            row.name:SetColor(C.text)
+            row.mark:SetSolidColor(active and C.accentText or C.transparent)
         end
     end
 
     local function ClearDetail()
         if detail then
+            if cancelMarkerDrag then cancelMarkerDrag(); cancelMarkerDrag = nil end
             detail:Destroy()
             detail = nil
             refreshDetail = nil
@@ -297,8 +395,17 @@ function Create(parent, layout, options, coreOptions)
             local row = Group(page)
             row.Depth:Set(function() return page.Depth() + 1 end)
             L(row):AtLeftTopIn(page, 0, y):AtRightIn(page, 0):Height(entry.height)
-            local label = Text(row, entry.labelKey, 16, 6, M.buttonText, C.text)
-            if entry.kind == 'slider' then
+            local labelKey = entry.labelKey
+            local label = entry.kind == 'heading' and AddSectionHeading(row, labelKey, 0)
+                or Text(row, labelKey, 16, 6, M.buttonText, C.text)
+            if entry.kind == 'heading' then
+                row:DisableHitTest()
+                table.insert(refreshRows, function() label:SetText(T(labelKey)) end)
+            elseif entry.kind == 'marker_layout' then
+                local refresh
+                refresh, cancelMarkerDrag = markerEditor.Create(row, L, ratio, DETAIL_WIDTH, markerLayout, T)
+                table.insert(refreshRows, refresh)
+            elseif entry.kind == 'slider' then
                 L(label):AtLeftTopIn(row, 16, 2)
                 local min, max = entry.min or 50, entry.max or 200
                 local sliderWidth = DETAIL_WIDTH - 32
@@ -428,6 +535,33 @@ function Create(parent, layout, options, coreOptions)
                 Sync()
                 local labelKey = entry.labelKey
                 table.insert(refreshRows, function() label:SetText(T(labelKey)) end)
+            elseif entry.kind == 'action' then
+                local paintSurface = ButtonSurface(row, DETAIL_WIDTH, entry.height)
+                L(label):AtCenterIn(row)
+                row:EnableHitTest()
+                local action, labelKey, activeLabelKey, isActive = entry.action, entry.labelKey, entry.activeLabelKey, entry.isActive
+                local function UpdateLabel()
+                    label:SetText(T(isActive and isActive() and activeLabelKey or labelKey))
+                end
+                local hover, pressed = false, false
+                local function Paint()
+                    paintSurface(pressed and C.pressed or hover and C.hover or C.surface, C.border)
+                end
+                row.HandleEvent = function(self, event)
+                    if event.Type == 'MouseEnter' then hover = true
+                    elseif event.Type == 'MouseExit' then hover, pressed = false, false
+                    elseif event.Type == 'ButtonRelease' then pressed = false
+                    elseif event.Type == 'ButtonPress' and (not event.Modifiers or event.Modifiers.Left) then
+                        pressed = true
+                        action()
+                        UpdateLabel()
+                    end
+                    Paint()
+                    return true
+                end
+                table.insert(refreshRows, UpdateLabel)
+                UpdateLabel()
+                Paint()
             elseif entry.kind == 'hint' then
                 label:SetFont(Theme.Fonts.body, M.caption * ratio)
                 label:SetColor(C.muted)
@@ -520,22 +654,25 @@ function Create(parent, layout, options, coreOptions)
     end
 
     local function Navigate(group)
+        CloseInfoSharePreview()
         ClearDetail()
         if selected == group then selected = nil else selected = group end
         ApplySize()
         if selected then BuildDetail(selected) end
     end
 
-    for index, group in ipairs(groups) do
-        local pageGroup = group
+    local function AddNavigationRow(group, y)
         local control = Group(list)
         control.Depth:Set(function() return list.Depth() + 1 end)
-        local y = (index - 1) * (ROW_HEIGHT + ROW_GAP)
         L(control):AtLeftTopIn(list, 0, y):Width(LIST_WIDTH):Height(ROW_HEIGHT)
         local paint = ButtonSurface(control, LIST_WIDTH, ROW_HEIGHT)
         local name = Text(control, group.labelKey, 0, 0, M.launcherText, C.text)
         L(name):AtCenterIn(control)
-        local row = { group = pageGroup, control = control, name = name, paint = paint }
+        local mark = Bitmap(control)
+        mark:DisableHitTest()
+        mark.Depth:Set(function() return control.Depth() + 2 end)
+        L(mark):AtLeftTopIn(control, 4, 8):Width(4):Height(ROW_HEIGHT - 16)
+        local row = { group = group, name = name, paint = paint, mark = mark }
         control.HandleEvent = function(self, event)
             if event.Type == 'MouseEnter' then
                 row.hover = true
@@ -545,7 +682,7 @@ function Create(parent, layout, options, coreOptions)
                 row.pressed = false
             elseif event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right) then
                 row.pressed = true
-                Navigate(pageGroup)
+                Navigate(group)
             end
             PaintRows()
             return true
@@ -553,16 +690,65 @@ function Create(parent, layout, options, coreOptions)
         table.insert(rows, row)
     end
 
+    local headings = {}
+    local iconGap = L:ScaleNumber(ROW_GAP)
+    local y = 0
+    for sectionIndex, section in ipairs(sections) do
+        if sectionIndex > 1 then y = y + NAV_SECTION_GAP end
+        local icon = Bitmap(list)
+        icon:SetTexture(NAV_ICON_PATH .. section.icon)
+        icon:DisableHitTest()
+        icon.Depth:Set(function() return list.Depth() + 1 end)
+        L(icon):AtLeftTopIn(list, 0, y + 2):Width(NAV_ICON_SIZE):Height(NAV_ICON_SIZE)
+
+        local heading = Text(list, section.labelKey, 0, y + 2, M.text, C.text)
+        heading:SetFont(Theme.Fonts.heading, M.text * ratio)
+        icon.Left:Set(function()
+            local headingWidth = icon.Width() + iconGap + heading.Width()
+            return list.Left() + math.floor((list.Width() - headingWidth) / 2)
+        end)
+        heading.Left:Set(function() return icon.Right() + iconGap end)
+
+        local dividerY = y + 2 + NAV_ICON_SIZE / 2
+        local leftDivider = Divider(list, dividerY)
+        leftDivider.Width:Set(function() return math.max(0, icon.Left() - iconGap - list.Left()) end)
+        local rightDivider = Divider(list, dividerY)
+        rightDivider.Left:Set(function() return math.min(list.Right(), heading.Right() + iconGap) end)
+        L(rightDivider):AtRightIn(list, 0)
+
+        headings[sectionIndex] = heading
+        y = y + SECTION_HEADER_HEIGHT
+        for index, group in ipairs(section.pages) do
+            if index > 1 then y = y + ROW_GAP end
+            AddNavigationRow(group, y)
+            y = y + ROW_HEIGHT
+        end
+    end
+    listHeight = y
+    L(list):Height(listHeight)
+
     PaintRows()
 
     return {
-        AfterParentShow = ApplySize,
+        AfterParentShow = function()
+            ApplySize()
+            if refreshDetail then refreshDetail() end
+        end,
         OnLanguageChanged = function()
             ApplySize()
+            for index, heading in ipairs(headings) do heading:SetText(T(sections[index].labelKey)) end
             for _, row in ipairs(rows) do row.name:SetText(T(row.group.labelKey)) end
             PaintRows()
             if refreshDetail then refreshDetail() end
         end,
-        CanLeave = function() return true end,
+        BeforeParentHide = function()
+            CloseInfoSharePreview()
+            if cancelMarkerDrag then cancelMarkerDrag() end
+        end,
+        CanLeave = function()
+            CloseInfoSharePreview()
+            if cancelMarkerDrag then cancelMarkerDrag() end
+            return true
+        end,
     }
 end

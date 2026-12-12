@@ -80,10 +80,11 @@ function Create(start, report)
     local function Clean()
         if not scope then return end
         scope.closed = true
-        for i = table.getn(cleanups), 1, -1 do
-            local callback = cleanups[i]
-            cleanups[i] = nil
-            local ok, err = pcall(callback)
+        -- LuaPlus retains the size recorded by table.insert across direct nil writes.
+        local pending = cleanups
+        cleanups = {}
+        for i = table.getn(pending), 1, -1 do
+            local ok, err = pcall(pending[i])
             if not ok then
                 SafeReport('cleanup failed: ' .. SafeString(err))
             end

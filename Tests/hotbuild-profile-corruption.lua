@@ -68,6 +68,7 @@ local environment = setmetatable({
 
 local mapper = {
     NormalizeKeyBinding = normalize,
+    GetActionName = function(id) return id end,
     GetCurrentKeyMap = function()
         local result = {}
         for k, v in pairs(userKeyMap) do result[k] = v end
@@ -233,6 +234,47 @@ assert(savedKeyboard.assignments['Ctrl-Q'] and savedKeyboard.assignments['Ctrl-Q
     'B: the quarantined pair record is preserved verbatim')
 assert(savedKeyboard.assignments['Ctrl-W'] == nil, 'B: the cleared managed pair is removed')
 b:Destroy()
+
+-- B2. A direct legacy mapping does not grant permission to replace a damaged pair.
+do
+    savedPresets = validPreset()
+    local other = validPreset().bindings[1]
+    other.id, other.name, other.key = 'ok2', 'Another scout', 'W'
+    savedPresets.bindings[2] = other
+    savedKeyboard = { version = 2, assignments = {
+        ['Ctrl-Q'] = { preset = 'ok1', unexpected = 'x' },
+    } }
+    savedContexts = nil
+    freshWorld()
+    local legacy = 'ClaretHotbuild_' .. enc('ok1')
+    userKeyMap['Ctrl-Q'] = legacy
+    userKeyMap['Ctrl-W'] = 'ClaretHotbuild_' .. enc('ok2')
+    local service = startService()
+    local kb = service.keyboardBindings
+    local function checkQuarantine(stage)
+        local raw = savedKeyboard.assignments['Ctrl-Q']
+        assert(raw and raw.preset == 'ok1' and raw.unexpected == 'x' and table.getsize(raw) == 2,
+            'B2: the raw keyboard record survives ' .. stage)
+        assert(userKeyMap['Ctrl-Q'] == legacy and not kb:GetPair('Ctrl-Q'),
+            'B2: the direct mapping stays outside managed pairs after ' .. stage)
+    end
+    checkQuarantine('startup')
+    assert(not kb:GetPairError() and table.getn(kb:GetPairWarnings()) == 1
+        and userKeyMap['Ctrl-W'] == 'ClaretHotkeyPair_' .. enc('Ctrl-W')
+        and savedKeyboard.assignments['Ctrl-W'].preset == 'ok2',
+        'B2: the unrelated direct mapping still migrates')
+    local replacement = { kind = 'preset', id = 'ok2' }
+    assert(not kb:Set(replacement, 'Q', { ctrl = true }), 'B2: a damaged chord refuses reassignment')
+    assert(not kb:Set(replacement, 'Q', { ctrl = true }, legacy),
+        'B2: confirming the native occupant cannot override quarantine')
+    assert(not kb:ClearChord('Q', { ctrl = true }) and not kb:ClearPresetAssignments('ok1'),
+        'B2: clearing the chord or deleting the directly mapped preset cannot bypass quarantine')
+    checkQuarantine('refused edits')
+    assert(kb:ClearChord('W', { ctrl = true }) and not savedKeyboard.assignments['Ctrl-W'],
+        'B2: the migrated chord remains editable')
+    checkQuarantine('a later keyboard save')
+    service:Destroy()
+end
 
 -- C. One malformed context record: the valid context saves, the raw record stays.
 savedPresets = validPreset()

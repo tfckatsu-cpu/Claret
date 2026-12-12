@@ -1,5 +1,4 @@
-table.getn = function(value) return #value end
-local env = setmetatable({}, {__index=_G})
+local env = setmetatable({table=dofile('Tests/lua50-sizes-helper.lua')()}, {__index=_G})
 assert(loadfile('../mods/ClaretCore/modules/Lifecycle.lua', 't', env))()
 
 local function joined(values) return table.concat(values, ',') end
@@ -8,6 +7,24 @@ local function state(controller)
     return name, failure
 end
 local poison = setmetatable({}, {__tostring=function() error('formatter failed') end})
+
+do
+    local cleanups, starts, reports = {}, 0, 0
+    local controller=env.Create(function(scope)
+        starts=starts+1
+        local run=starts
+        scope:Defer(function() table.insert(cleanups, 'first' .. run) end)
+        scope:Defer(function() table.insert(cleanups, 'second' .. run) end)
+    end, function() reports=reports+1 end)
+    for cycle=1,5 do
+        assert(controller:SetEnabled(true) and controller:IsActive(), 'enable cycle ' .. cycle)
+        assert(controller:SetEnabled(false) and not controller:IsActive(), 'disable cycle ' .. cycle)
+        assert(joined(cleanups)=='second' .. cycle .. ',first' .. cycle,
+            'only the current cleanups run once in reverse order on cycle ' .. cycle)
+        assert(reports==0, 'successful cleanup emits no diagnostics on cycle ' .. cycle)
+        cleanups={}
+    end
+end
 
 do
     local controller, cleanups, reentrant = nil, {}, nil

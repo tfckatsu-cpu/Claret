@@ -37,6 +37,10 @@ function RegisterCinema(definition)
     return RegisterModule('claret.cinema',definition)
 end
 
+function RegisterHardcore(definition)
+    return RegisterModule('claret.hardcore',definition)
+end
+
 function RegisterHotbuildFeature(start, option)
     return RegisterFeature('claret.hotbuild',start,option)
 end

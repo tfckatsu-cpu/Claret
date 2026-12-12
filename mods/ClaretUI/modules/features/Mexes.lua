@@ -24,60 +24,20 @@ local pauseTexture = '/textures/ui/common/game/strategicicons/pause_rest.dds'
 local session
 local keyPrefix = 'claret_mex_'
 local keyActions = {}
+local Discovery = import('/mods/ClaretUI/modules/SelectionDiscovery.lua')
+local Fade = import('/mods/ClaretCore/modules/MarkerFade.lua')
 
 local function T(key)
     return ReUI.ClaretCore.Localization.Text('claretui.mex.' .. key)
 end
 
 local function Discover(onScreen)
-    local failures = {}
-    local function Failed(stage, reason)
-        table.insert(failures, { stage, reason })
-    end
-    local gotPrevious, previous = pcall(GetSelectedUnits)
-    if not gotPrevious then
-        Failed('selection snapshot', previous)
-    else
-        local cached, cacheResult = pcall(Commands.CacheAndClearCommandMode)
-        if not cached or cacheResult == false then
-            Failed('command mode cache; state unknown', cacheResult)
-        else
-            local suppressed, suppressResult = pcall(Game.SetIgnoreSelection, true)
-            if not suppressed or suppressResult == false then
-                Failed('selection suppression; state unknown', suppressResult)
-                Failed('command mode restore skipped', 'suppression state unknown')
-            else
-                local ok, selection = pcall(function()
-                    UISelectionByCategory(category, false, onScreen, false, false)
-                    return GetSelectedUnits() or {}
-                end)
-                if not ok then Failed('discovery', selection) end
-                local restored, restoreResult = pcall(SelectUnits, previous)
-                if not restored or restoreResult == false then
-                    Failed('selection restore; state unknown', restoreResult)
-                end
-                local reset, resetResult = pcall(Game.SetIgnoreSelection, false)
-                if not reset or resetResult == false then
-                    Failed('selection suppression restore; state unknown', resetResult)
-                end
-                if restored and restoreResult ~= false and reset and resetResult ~= false then
-                    local modeRestored, modeResult = pcall(Commands.RestoreCommandMode, true)
-                    if not modeRestored or modeResult == false then
-                        Failed('command mode restore; state unknown', modeResult)
-                    end
-                else
-                    Failed('command mode restore skipped', 'selection or suppression state unknown')
-                end
-                if table.getn(failures) == 0 then return selection end
-            end
-        end
-    end
-    for _, failure in ipairs(failures) do
-        local printable, message = pcall(tostring, failure[2])
-        WARN('[ClaretUI] Mex selection failed: ' .. failure[1] .. ': '
-            .. (printable and type(message) == 'string' and message or '<unprintable error>'))
-    end
-    return nil
+    return Discovery.Run(function()
+        UISelectionByCategory(category, false, onScreen, false, false)
+        return GetSelectedUnits() or {}
+    end, GetSelectedUnits, Game.SetIgnoreSelection, SelectUnits, function(message)
+        WARN('[ClaretUI] Mex ' .. message)
+    end, Commands)
 end
 
 local function Owned(unit, army)
@@ -267,9 +227,19 @@ local function MakeArrow(plate, layout, x, y)
     return arrow
 end
 
-local function MakePanel(owner, parent, scale)
+local function DiagnosticsEnabled()
+    local options = ReUI.Options and ReUI.Options.Mods and ReUI.Options.Mods['ClaretCore']
+    local probe = options and options.probeEnabled
+    return probe and probe:Get() == true
+end
+
+local function Trace(message)
+    LOG('[ClaretUI][mex-diag] ' .. message)
+end
+
+local function MakePanel(owner, parent, scale, scope)
     local L = ReUI.UI.FloorLayouter(scale)
-    local panel = Group(parent)
+    local panel = scope:Own(Group(parent))
     panel:DisableHitTest()
     local width, height, gap = cellWidth, M.rowHeight + 32, 4
     L(panel):Width(0):Height(height + gap * 2)
@@ -278,7 +248,7 @@ local function MakePanel(owner, parent, scale)
     if type(position) == 'table' and type(position.x) == 'number' and type(position.y) == 'number'
         and position.x - position.x == 0 and position.y - position.y == 0 then
         x, y = position.x, position.y
-        LOG(string.format('[ClaretUI][mex-diag] loaded position x=%.2f y=%.2f', x, y))
+        if DiagnosticsEnabled() then Trace(string.format('loaded position x=%.2f y=%.2f', x, y)) end
     end
     ReUI.UI.FloorLayouter(owner.scale)(panel):AtLeftTopIn(parent, x, y)
     panel.Depth:Set(function() return parent.Depth() + 20 end)
@@ -429,7 +399,7 @@ local function MakePanel(owner, parent, scale)
                         option:Set({ x = x, y = y })
                         option:Save()
                         SavePreferences()
-                        LOG(string.format('[ClaretUI][mex-diag] saved position x=%.2f y=%.2f', x, y))
+                        if DiagnosticsEnabled() then Trace(string.format('saved position x=%.2f y=%.2f', x, y)) end
                     end
                 else
                     Activate(modifiers)
@@ -514,12 +484,10 @@ end
 
 local function ApplyPanelLayout(owner, groups)
     local adaptive = owner.options.mexPanelMode and owner.options.mexPanelMode:Get() == 'dynamic'
-    local tiers, signature, count = {}, '', 0
-    for id, column in ipairs(columns) do
-        if not adaptive or table.getn(groups[id]) > 0 then tiers[column[1]] = true end
-    end
-    for id, column in ipairs(columns) do
-        if tiers[column[1]] then
+    local visible, signature, count = {}, '', 0
+    for id in ipairs(columns) do
+        if not adaptive or table.getn(groups[id]) > 0 then
+            visible[id] = true
             signature = signature .. tostring(id)
             count = count + 1
         end
@@ -530,7 +498,9 @@ local function ApplyPanelLayout(owner, groups)
         and (count == 0 or not panel:IsHidden()) then return end
     owner.adaptive = adaptive
     owner.layoutSignature = signature
-    LOG('[ClaretUI][mex-layout] mode=' .. (adaptive and 'adaptive' or 'static') .. ' cells=' .. tostring(count) .. ' slots=' .. signature)
+    if DiagnosticsEnabled() then
+        LOG('[ClaretUI][mex-layout] mode=' .. (adaptive and 'adaptive' or 'static') .. ' cells=' .. tostring(count) .. ' slots=' .. signature)
+    end
 
     local L, gap, width = owner.layout, owner.gap, owner.cellWidth
     local height = owner.cellHeight + 2 * gap
@@ -547,9 +517,9 @@ local function ApplyPanelLayout(owner, groups)
     end
 
     local x = gap
-    for id, column in ipairs(columns) do
+    for id in ipairs(columns) do
         local item = owner.cells[id]
-        if tiers[column[1]] then
+        if visible[id] then
             if item then
                 L(item.cell):AtLeftTopIn(panel, x, gap)
             else
@@ -565,29 +535,49 @@ local function ApplyPanelLayout(owner, groups)
 end
 
 
-local function MakeMarker(view, scale, numbered)
+local function MakeMarker(view)
     local plate = Bitmap(view)
     plate.Left:Set(view.Left)
     plate.Top:Set(view.Top)
     plate:DisableHitTest()
     plate:Hide()
-    local size = numbered and 18 or M.glyph
-    plate.Width:Set(math.floor(size * scale))
-    plate.Height:Set(math.floor(size * scale))
+    plate.Width:Set(1)
+    plate.Height:Set(1)
     plate.Depth:Set(function() return view.Depth() + 2 end)
-    local marker = { plate = plate, size = size }
-    if numbered then
-        local bar = Fill(plate, C.health)
-        bar.Left:Set(plate.Left)
-        bar.Top:Set(plate.Bottom)
-        bar.Width:Set(0)
-        bar.Height:Set(math.max(1, math.floor(2 * scale)))
-        bar:Hide()
-        marker.bar = bar
-    else
-        plate:SetSolidColor(C.transparent)
+    plate:SetSolidColor(C.transparent)
+    local progress = Bitmap(plate)
+    progress:DisableHitTest()
+    progress.Depth:Set(function() return plate.Depth() + 1 end)
+    progress.Left:Set(plate.Left)
+    progress.Width:Set(plate.Width)
+    progress.Height:Set(1)
+    progress.Top:Set(function() return plate.Bottom() - progress.Height() end)
+    progress:Hide()
+    return { plate = plate, progress = progress }
+end
+
+local function PaintMapProgress(marker, progress, alpha, resize)
+    local fill = marker.progress
+    local total = marker.plate.Height()
+    local height = math.floor(total * progress)
+    if not marker.tech or alpha == 0 or height == 0 then
+        if not fill:IsHidden() then fill:Hide() end
+        marker.fillHeight = nil
+        return
     end
-    return marker
+
+    -- Crop the matching mask, not just its control, so the transparent digit
+    -- and rounded corners stay aligned with the unscaled tier texture.
+    if resize or marker.fillHeight ~= height then
+        marker.fillHeight = height
+        fill.Height:Set(height)
+        fill:SetUV(0, 1 - height / total, 1, 1)
+    end
+    if marker.fillAlpha ~= alpha then
+        marker.fillAlpha = alpha
+        fill:SetAlpha(alpha)
+    end
+    if fill:IsHidden() then fill:Show() end
 end
 
 
@@ -598,52 +588,59 @@ local function ClearMarkers(owner)
     owner.markers = {}
 end
 
-local function UpdateMarkers(owner)
+local function UpdateMarkers(owner, delta)
     local view = World.viewLeft
     if view ~= owner.view then
         ClearMarkers(owner)
         owner.view = view
     end
-    local showArrows = owner.options.mexNumbers:Get()
     local numbered = owner.options.mexOverlay:Get()
-    if (not showArrows and not numbered) or not view or IsDestroyed(view) or view:IsHidden() then
+    if not view or IsDestroyed(view) or view:IsHidden() or Game.gameUIHidden or GetFocusArmy() ~= owner.army then
         if next(owner.markers) then ClearMarkers(owner) end
+        if not numbered then owner.updater:SetNeedsFrameUpdate(false) end
         return
     end
     local percent = numbered and owner.options.mexOverlayScale:Get() or 100
     if type(percent) ~= 'number' or percent ~= percent or percent < 50 or percent > 200 then percent = 100 end
     local scale = owner.scale * percent / 100
-    if numbered ~= owner.numbered or scale ~= owner.markerScale then
-        ClearMarkers(owner)
-        owner.numbered, owner.markerScale = numbered, scale
+    local tierX, tierY
+    if owner.markerLayout then
+        tierX, tierY = owner.markerLayout.Get('ui.mex_tier')
     end
+    local left, top = view.Left(), view.Top()
+    local pixel = owner.scale
     for id, row in pairs(owner.rows) do
         local marker = owner.markers[id]
         local pos
-        local showArrow = showArrows and row.state ~= 'idle'
-        if Owned(row.unit, owner.army) and (numbered or showArrow) then
+        if Owned(row.unit, owner.army) and (numbered or marker) then
             pos = view:GetScreenPos(row.unit)
         end
         if pos then
             if not marker then
-                marker = MakeMarker(view, scale, numbered)
+                marker = MakeMarker(view)
                 owner.markers[id] = marker
             end
             local plate = marker.plate
-            local x = math.floor(view.Left() + pos.x - plate.Width() / 2)
-            local y = math.floor(view.Top() + pos.y - plate.Height() / 2)
+            local markerScale = numbered and scale or marker.scale
+            local resize = marker.scale ~= markerScale
+            if resize then
+                marker.scale = markerScale
+                plate.Width:Set(math.max(1, math.floor(18 * markerScale)))
+                plate.Height:Set(math.max(1, math.floor(18 * markerScale)))
+            end
+            local baseX, baseY = left + pos.x, top + pos.y
+            local halfW, halfH = plate.Width() / 2, plate.Height() / 2
+            local x = math.floor(baseX - halfW + (tierX or 0) * pixel)
+            local y = math.floor(baseY - halfH + (tierY or 0) * pixel)
             if x ~= marker.x then marker.x = x; plate.Left:Set(x) end
             if y ~= marker.y then marker.y = y; plate.Top:Set(y) end
-            if showArrow and not marker.arrow then
-                marker.arrow = MakeArrow(plate, ReUI.UI.FloorLayouter(scale), marker.size - 7, -3)
-            elseif not showArrow and marker.arrow then
-                marker.arrow:Destroy()
-                marker.arrow = nil
-            end
             if numbered then
                 if row.tech ~= marker.tech then
                     marker.tech = row.tech
                     plate:SetTexture('/mods/ClaretUI/textures/engineers/tier-' .. tostring(row.tech) .. '.png', 0)
+                    marker.progress:SetTexture('/mods/ClaretUI/textures/mexes/tier-progress-' .. tostring(row.tech) .. '.png', 0)
+                    marker.progress:SetColorMask(C.health)
+                    marker.fillHeight = nil
                     marker.color = nil
                 end
                 local color = row.state == 'idle' and C.hudValue or C.hudDamage
@@ -651,16 +648,18 @@ local function UpdateMarkers(owner)
                     marker.color = color
                     plate:SetColorMask(color)
                 end
-                local width = math.floor(row.progress * plate.Width())
-                if width ~= marker.progressWidth then
-                    marker.progressWidth = width
-                    marker.bar.Width:Set(width)
-                    marker.bar:SetHidden(width == 0)
-                end
             end
-            if plate:IsHidden() then plate:Show() end
+            local alpha = Fade.Apply(marker, plate, numbered and 1 or 0, delta)
+            PaintMapProgress(marker, row.progress, alpha, resize)
+            if numbered or alpha > 0 then
+                if plate:IsHidden() then plate:Show() end
+            else
+                plate:Destroy()
+                owner.markers[id] = nil
+            end
         elseif marker then
-            marker.plate:Hide()
+            marker.plate:Destroy()
+            owner.markers[id] = nil
         end
     end
     for id, marker in pairs(owner.markers) do
@@ -669,18 +668,18 @@ local function UpdateMarkers(owner)
             owner.markers[id] = nil
         end
     end
+    if not numbered and not next(owner.markers) then
+        if not owner.tracking then owner.rows = {} end
+        owner.updater:SetNeedsFrameUpdate(false)
+    end
 end
 
-local function Trace(message)
-    LOG('[ClaretUI][mex-diag] ' .. message)
-end
-
-function Start(self, scope, isReplay, options)
+function Start(self, scope, isReplay, options, markerLayout)
     local parent = Game.GetStatusCluster()
     local ready = parent and not IsDestroyed(parent) or false
-    Trace('start replay=' .. tostring(isReplay) .. ' statusCluster=' .. tostring(ready))
+    if DiagnosticsEnabled() then Trace('start replay=' .. tostring(isReplay) .. ' statusCluster=' .. tostring(ready)) end
     if isReplay or not ready then return end
-    local owner = { options = options, enabled = false, scale = Helpers.GetPixelScaleFactor(),
+    local owner = { options = options, markerLayout = markerLayout, enabled = false, scale = Helpers.GetPixelScaleFactor(),
         markers = {}, rows = {}, units = {}, nextDiscovery = 0, nextSample = 0 }
     local scaleOption, modeOption = options.mexPanelScale, options.mexPanelMode
     local function PanelScale()
@@ -688,7 +687,7 @@ function Start(self, scope, isReplay, options)
         if type(value) ~= 'number' or value ~= value or value < 50 or value > 200 then value = 100 end
         return owner.scale * value / 100
     end
-    local panel, createCell, layout, resizePanel, cellWidthValue, cellHeightValue, gap = MakePanel(owner, parent, PanelScale())
+    local panel, createCell, layout, resizePanel, cellWidthValue, cellHeightValue, gap = MakePanel(owner, parent, PanelScale(), scope)
     owner.panel, owner.cells, owner.layout, owner.resizePanel = panel, {}, layout, resizePanel
     owner.createCell = createCell
     owner.cellWidth, owner.cellHeight, owner.gap = cellWidthValue, cellHeightValue, gap
@@ -708,9 +707,12 @@ function Start(self, scope, isReplay, options)
 
     function owner:Sample()
         local army = GetFocusArmy()
-        if army ~= self.tracedArmy then
+        local diagnostics = DiagnosticsEnabled()
+        if diagnostics and army ~= self.tracedArmy then
             self.tracedArmy = army
             Trace('sample army=' .. tostring(army))
+        elseif not diagnostics then
+            self.tracedArmy, self.tracedCensus = nil, nil
         end
         if army < 1 then
             self.army, self.groups, self.rows, self.units = nil, nil, {}, {}
@@ -735,16 +737,19 @@ function Start(self, scope, isReplay, options)
         self.units = units
         local groups, rows = Inspect(units, army, retainTarget)
         self.groups, self.rows = groups, rows
-        local tiers = { 0, 0, 0 }
-        for id, group in ipairs(groups) do
-            local tier = math.floor((id - 1) / 3) + 1
-            tiers[tier] = tiers[tier] + table.getn(group)
-        end
-        local census = string.format('known=%d T1=%d T2=%d T3=%d', table.getn(units), tiers[1], tiers[2], tiers[3])
-        local changed = census ~= self.tracedCensus
-        if changed then
-            self.tracedCensus = census
-            Trace('sample ' .. census)
+        local changed
+        if diagnostics then
+            local tiers = { 0, 0, 0 }
+            for id, group in ipairs(groups) do
+                local tier = math.floor((id - 1) / 3) + 1
+                tiers[tier] = tiers[tier] + table.getn(group)
+            end
+            local census = string.format('known=%d T1=%d T2=%d T3=%d', table.getn(units), tiers[1], tiers[2], tiers[3])
+            changed = census ~= self.tracedCensus
+            if changed then
+                self.tracedCensus = census
+                Trace('sample ' .. census)
+            end
         end
         if self.enabled then
             ApplyPanelLayout(self, groups)
@@ -755,7 +760,7 @@ function Start(self, scope, isReplay, options)
         end
     end
     local function ApplyPanelMode()
-        Trace('mode changed to ' .. tostring(modeOption:Get()) .. ' enabled=' .. tostring(owner.enabled))
+        if DiagnosticsEnabled() then Trace('mode changed to ' .. tostring(modeOption:Get()) .. ' enabled=' .. tostring(owner.enabled)) end
         if owner.enabled and owner.groups and not IsDestroyed(panel) then
             ApplyPanelLayout(owner, owner.groups)
             UpdatePanel(owner, owner.groups)
@@ -765,7 +770,9 @@ function Start(self, scope, isReplay, options)
     local function Beat()
         if not tracedBeat then
             tracedBeat = true
-            Trace('first beat enabled=' .. tostring(owner.enabled) .. ' panelDestroyed=' .. tostring(IsDestroyed(panel)))
+            if DiagnosticsEnabled() then
+                Trace('first beat enabled=' .. tostring(owner.enabled) .. ' panelDestroyed=' .. tostring(IsDestroyed(panel)))
+            end
         end
         if owner.tracking and not IsDestroyed(panel) then
             local now = GetSystemTimeSeconds()
@@ -776,12 +783,12 @@ function Start(self, scope, isReplay, options)
         end
     end
     -- Map markers keep their own frame updates while the panel is hidden.
-    local updater = Group(parent)
+    local updater = scope:Own(Group(parent))
     updater:DisableHitTest()
     layout(updater):AtLeftTopIn(parent, 0, 0):Width(0):Height(0)
     owner.updater = updater
-    updater.OnFrame = function()
-        UpdateMarkers(owner)
+    updater.OnFrame = function(_, delta)
+        UpdateMarkers(owner, delta)
     end
     function owner:DismissInput()
         for _, item in pairs(self.cells) do item:ResetInput() end
@@ -791,25 +798,25 @@ function Start(self, scope, isReplay, options)
         end
     end
     function owner:ApplyDemand()
-        local markers = options.mexOverlay:Get() or options.mexNumbers:Get()
+        local markers = options.mexOverlay:Get()
         local tracking = self.enabled or markers
         local wasTracking = self.tracking
         self.tracking = tracking
-        self.updater:SetNeedsFrameUpdate(markers)
+        self.updater:SetNeedsFrameUpdate(markers or next(self.markers) ~= nil)
         if not tracking then
-            self.groups, self.rows = nil, {}
-            ClearMarkers(self)
+            self.groups = nil
         elseif not wasTracking then
             self.nextDiscovery, self.nextSample = 0, GetSystemTimeSeconds() + 0.1
             self:Sample()
         end
-        if markers then UpdateMarkers(self) else ClearMarkers(self) end
+        if markers or next(self.markers) then UpdateMarkers(self, 0) end
     end
     local function ApplyMarkers()
         if not IsDestroyed(panel) then owner:ApplyDemand() end
     end
-    options.mexOverlay.OnChanged:Add(ApplyMarkers)
-    options.mexNumbers.OnChanged:Add(ApplyMarkers)
+    scope:Defer(function() ClearMarkers(owner) end)
+    scope:Defer(function() owner:DismissInput() end)
+    scope:Bind(options.mexOverlay.OnChanged, ApplyMarkers)
     local transparency = options.mexPanelTransparency
     local function ApplyTransparency()
         local value = transparency:Get()
@@ -823,36 +830,27 @@ function Start(self, scope, isReplay, options)
         end
     end
     ApplyTransparency()
-    transparency.OnChanged:Add(ApplyTransparency)
+    scope:Bind(transparency.OnChanged, ApplyTransparency)
     local lockOption = options.mexPanelLocked
     local function ApplyPanelLock()
         if lockOption:Get() then owner:DismissInput() end
     end
-    lockOption.OnChanged:Add(ApplyPanelLock)
-    scope:Defer(function()
-        options.mexOverlay.OnChanged:Remove(ApplyMarkers)
-        options.mexNumbers.OnChanged:Remove(ApplyMarkers)
-        lockOption.OnChanged:Remove(ApplyPanelLock)
-        transparency.OnChanged:Remove(ApplyTransparency)
-        session = nil
-        Game.RemoveBeatFunction(Beat)
-        scaleOption.OnChanged:Remove(ApplyPanelScale)
-        if modeOption then modeOption.OnChanged:Remove(ApplyPanelMode) end
-        owner:DismissInput()
-        ClearMarkers(owner)
-        if not IsDestroyed(updater) then updater:Destroy() end
-        if not IsDestroyed(panel) then panel:Destroy() end
-    end)
-    scaleOption.OnChanged:Add(ApplyPanelScale)
-    if modeOption then modeOption.OnChanged:Add(ApplyPanelMode) end
-    Game.AddBeatFunction(Beat)
+    scope:Bind(lockOption.OnChanged, ApplyPanelLock)
+    scope:Bind(scaleOption.OnChanged, ApplyPanelScale)
+    if modeOption then scope:Bind(modeOption.OnChanged, ApplyPanelMode) end
+    local tick = scope:Guard(Beat)
+    scope:Defer(function() Game.RemoveBeatFunction(tick) end)
+    Game.AddBeatFunction(tick)
+    scope:Defer(function() session = nil end)
     session = owner
-    Trace('ready option=' .. tostring(options.mexPanel:Get()) .. ' mode=' .. tostring(modeOption and modeOption:Get()))
+    if DiagnosticsEnabled() then
+        Trace('ready option=' .. tostring(options.mexPanel:Get()) .. ' mode=' .. tostring(modeOption and modeOption:Get()))
+    end
 end
 
 function SetVisible(self, visible)
     local owner = session
-    Trace('visibility=' .. tostring(visible) .. ' session=' .. tostring(owner ~= nil))
+    if DiagnosticsEnabled() then Trace('visibility=' .. tostring(visible) .. ' session=' .. tostring(owner ~= nil)) end
     if not owner or IsDestroyed(owner.panel) then return end
     owner.tracedCensus, owner.tracedArmy = nil, nil
     owner.enabled = visible

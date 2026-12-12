@@ -36,7 +36,10 @@ local base={
 }
 
 local source={{name='Мой отряд',templateData={{id='uel0101',count=2},{id='uel0102',count=1}}}}
-local catalog=module('UnitTemplateCatalog').Create(base,function() return source end)
+local catalog=module('UnitTemplateCatalog',{import=function(path)
+    assert(path=='/mods/ClaretHotbuild/modules/TemplateSourceCache.lua','Unexpected factory template import: '..path)
+    return module('TemplateSourceCache')
+end}).Create(base,function() return source end)
 local list=catalog:List({kind='LAND',faction='UEF',search='ШАБЛОН ЮНИТОВ'})
 assert(#list==1,'queue template must be listed for its unit row and searchable by its localized kind')
 local record=list[1]

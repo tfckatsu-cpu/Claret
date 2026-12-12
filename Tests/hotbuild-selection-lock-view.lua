@@ -11,6 +11,7 @@ local function Control(parent)
     function c:DisableHitTest() self.inert = true end
     function c:SetSolidColor(color) self.color = color end
     function c:SetTexture(texture) self.texture = texture end
+    function c:SetAlpha(alpha) self.alpha = alpha end
     function c:SetNeedsFrameUpdate(on) self.updating = on end
     function c:Hide() self.hidden = true end
     function c:Show() self.hidden = false end
@@ -44,6 +45,9 @@ local deps = {
     ['/lua/ui/game/worldview.lua'] = world,
     ['/mods/ClaretCore/modules/Theme.lua'] = {Colors = {warning='gold', canvas='dark'}, Metrics = {secondaryText=14}},
 }
+local fade = setmetatable({}, {__index=_G})
+assert(loadfile('../mods/ClaretCore/modules/MarkerFade.lua', 't', fade), 'load marker fade')()
+deps['/mods/ClaretCore/modules/MarkerFade.lua'] = fade
 local env = setmetatable({
     import = function(path) return deps[path] end,
     IsDestroyed = function(c) return c.destroyed end,
@@ -61,7 +65,9 @@ local lock = {
     Visit = function(_, callback)
         visits = visits + 1
         if updateFailure then error('test update failure') end
-        if markerVisible then callback(9, {GetInterpolatedPosition=function() return markerPosition end}) end
+        if markerVisible then
+            callback(9, {GetInterpolatedPosition=function() return markerPosition end, IsDead=function() return false end})
+        end
     end,
 }
 local result
@@ -133,4 +139,29 @@ assert(root.destroyed and failures == 2 and view.HandleEvent == Later, 'update f
 local lastClicks = clicks
 assert(view:HandleEvent(dbl) == false and clicks == lastClicks, 'wrapper under a later handler becomes inert')
 
-print('PASS: view marker geometry, visibility, handler chaining, and experimental failure isolation')
+updateFailure = false
+local customX, customY = 20, -14
+result = env.Create(owner, gameMain, lock, Fail, nil, {Get=function(id)
+    assert(id == 'hotbuild:lock', 'view reads only the padlock position')
+    return customX, customY
+end})
+root = controls[#controls]
+result:Wake()
+marker = controls[#controls]
+assert(marker.Left() == 159 and marker.Top() == 38, 'custom position moves the marker centre and applies UI scale once')
+customX, customY = nil, nil
+root:OnFrame()
+assert(marker.Left() == 129 and marker.Top() == 76, 'reset uses the original position without recreating the marker')
+root:OnFrame(0.075)
+assert(marker.alpha == 0.5, 'padlock fades in over the same time as the engineer indicator')
+root:OnFrame(0.075)
+assert(marker.alpha == 1, 'padlock reaches full opacity')
+markerVisible = false
+result:Wake()
+root:OnFrame(0.075)
+assert(marker.alpha == 0.5 and root.updating and not marker.destroyed, 'unlocking leaves time for the padlock to fade out')
+root:OnFrame(0.075)
+assert(marker.destroyed and not root.updating, 'last padlock releases its control and stops updating')
+result:Destroy()
+
+print('PASS: view marker geometry, custom position, visibility, chaining, and failure isolation')

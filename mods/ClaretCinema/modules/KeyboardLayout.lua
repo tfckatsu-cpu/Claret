@@ -23,15 +23,17 @@ function Chord(key, ctrl, shift, alt)
 end
 
 local allowed = {}
-for _, row in ipairs(Rows) do
-    for _, key in ipairs(row[3]) do
-        if key[2] and key[2] ~= 'Esc' then
-            for mask = 0, 7 do
-                allowed[Chord(key[2], math.mod(mask, 2) == 1, math.mod(math.floor(mask / 2), 2) == 1, mask >= 4)] = true
-            end
-        end
+local function Allow(key)
+    for mask = 0, 7 do
+        allowed[Chord(key, math.mod(mask, 2) == 1, math.mod(math.floor(mask / 2), 2) == 1, mask >= 4)] = true
     end
 end
+for _, row in ipairs(Rows) do
+    for _, key in ipairs(row[3]) do
+        if key[2] and key[2] ~= 'Esc' then Allow(key[2]) end
+    end
+end
+for _, key in ipairs({'LeftArrow', 'RightArrow', 'UpArrow', 'DownArrow', 'Backtick', 'Chevron'}) do Allow(key) end
 
 function IsAssignable(key)
     return type(key) == 'string' and allowed[key] == true

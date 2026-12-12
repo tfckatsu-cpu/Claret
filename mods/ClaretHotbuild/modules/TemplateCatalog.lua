@@ -1,3 +1,5 @@
+local SourceCache = import('/mods/ClaretHotbuild/modules/TemplateSourceCache.lua')
+
 local function T(key, first, second, third)
     local core = ReUI and ReUI.ClaretCore
     local localization=core and core.Localization
@@ -76,6 +78,7 @@ end
 function Create(base,source,unitGroups,strictEquivalents,allowConversions)
     local records,byId={},{}
     local families={}
+    local snapshot, revision = nil, 0
     local equivalents
     if strictEquivalents then
         equivalents=strictEquivalents
@@ -83,9 +86,8 @@ function Create(base,source,unitGroups,strictEquivalents,allowConversions)
         equivalents=import('/mods/ClaretHotbuild/modules/Equivalents.lua').Create(base,unitGroups)
     end
     local result={}
-    function result:RefreshTemplates()
+    local function Reload(values, convert)
         records,byId,families={},{},{}
-        local values=source()
         if values==nil or (type(values)=='table' and table.getn(values)==0) then
             if not noTemplatesLogged then
                 LOG('[ClaretHotbuild] no build templates in profile')
@@ -107,7 +109,7 @@ function Create(base,source,unitGroups,strictEquivalents,allowConversions)
             if record then
                 Add(record)
                 local family={record.id}
-                if equivalents and (not allowConversions or allowConversions()) then
+                if convert then
                     for _,faction in ipairs({'UEF','AEON','CYBRAN','SERAPHIM'}) do
                         if faction~=record.faction then
                             local data={record.templateData[1],record.templateData[2]}
@@ -135,6 +137,16 @@ function Create(base,source,unitGroups,strictEquivalents,allowConversions)
         for _,record in pairs(byId) do if record then table.insert(records,record) end end
         table.sort(records,function(a,b) if a.name~=b.name then return a.name<b.name end; return a.id<b.id end)
         LOG('[ClaretHotbuild] Templates loaded: source='..table.getn(values)..', available='..table.getn(records))
+    end
+    function result:RefreshTemplates()
+        local values, language = source(), SourceCache.Language()
+        local convert = equivalents ~= nil and (not allowConversions or not not allowConversions())
+        if SourceCache.Matches(snapshot, values, language, convert) then return revision end
+        snapshot = nil
+        Reload(values, convert)
+        snapshot = SourceCache.Capture(values, language, convert)
+        revision = revision + 1
+        return revision
     end
     function result:Get(id) return base:Get(id) or byId[id] or nil end
     function result:DisplayName(name,id,blueprint) return base:DisplayName(name,id,blueprint) end

@@ -2,7 +2,8 @@ table.getn = table.getn or function(t) return #t end
 local selected, rollover
 local unitsById, jobs, notifications, writes = {}, {}, {}, {}
 local focus, suppressed, mode = 1, false, false
-local writeMode, delayed
+local shiftHeld = false
+local writeMode, delayed, reentryAdded
 local lock
 
 local function Unit(id, x, blueprint)
@@ -21,10 +22,10 @@ local function Stock(_, candidate)
     if candidate and table.getn(candidate) > 0 then lock:ObserveFilter(StockFilter, candidate) end
     return 'stock result'
 end
-local function Choose(units, stock)
+local function Choose(units, stock, added, removed)
     local old = selected
     selected = units
-    return lock:ObserveSelection(stock or Stock, suppressed, old, units, {}, {})
+    return lock:ObserveSelection(stock or Stock, suppressed, old, units, added or {}, removed or {})
 end
 local function RunJob()
     local job = table.remove(jobs, 1)
@@ -43,13 +44,17 @@ local mod = setmetatable({
         if writeMode == 'defer' then delayed = units
         elseif writeMode == 'silent' then selected = units
         elseif writeMode == 'unavailable' then selected = nil
-        else Choose(units) end
+        else Choose(units, nil, reentryAdded) end
     end,
 }, {__index = _G})
 local loaded, loadError = loadfile('../mods/ClaretHotbuild/modules/SelectionLock.lua', 't', mod)
 assert(loaded, loadError or 'selection lock loads')
 loaded()
+local filter = setmetatable({}, {__index=_G})
+assert(loadfile('../mods/ClaretQoL/modules/SelectionLockFilter.lua', 't', filter))()
 local cfg = {
+    FilterMixed = filter.FilterMixed,
+    IsShiftHeld = function() return shiftHeld end,
     IsIgnored = function() return suppressed end,
     Schedule = function(job) table.insert(jobs, job) end,
     Notify = function(units) table.insert(notifications, units) end,
@@ -59,11 +64,13 @@ local cfg = {
 }
 local function Last() return notifications[table.getn(notifications)] end
 local function Reset()
+    cfg.Builder, cfg.CanBuildSelection = nil, nil
     lock = mod.Create(cfg)
     selected, rollover = nil, nil
-    writeMode, delayed = nil, nil
+    writeMode, delayed, reentryAdded = nil, nil, nil
     jobs, notifications, writes = {}, {}, {}
     focus, suppressed, mode = 1, false, false
+    shiftHeld = false
 end
 
 local a, b, c, off, different = Unit(1, 25), Unit(2, 35), Unit(3, 45), Unit(4, 150), Unit(5, 65, 'air')
@@ -105,6 +112,20 @@ assert(table.getn(selected) == 1 and selected[1] == b and table.getn(notificatio
 Choose({a, c})
 assert(not next(jobs) and Last() == selected and lock:Toggle() and not lock:HasLocks(),
     'all-locked group stays selectable, and the same key unlocks all its units')
+
+Reset()
+selected = {a}
+lock:Toggle()
+shiftHeld = true
+Choose(mixed)
+assert(selected == mixed and Last() == mixed and not next(jobs) and not next(writes) and lock:HasLocks(),
+    'Shift keeps the entire mixed selection without clearing locks or scheduling correction')
+shiftHeld = false
+Choose(mixed)
+shiftHeld = true
+RunJob()
+assert(selected[1] == b and table.getn(selected) == 2 and selected[2] == c and lock:HasLocks(),
+    'pressing Shift after a normal selection does not cancel its queued lock correction')
 
 Reset()
 selected = {a}
@@ -233,5 +254,185 @@ assert(visited == 0 and not lock:HasLocks(), 'transfer and focus change cannot r
 assert(mod.DelisActive({{uid='delis-better-selection-control-v6'}})
     and not mod.DelisActive({{uid='another-mod'}}) and not mod.DelisActive(nil),
     'only the verified UID in the active set disables lock behavior')
+
+-- Builder selection correction shares the stock and lock transaction.
+a.dead, b.army, unitsById[3] = false, 1, c
+local context = {}
+local captures, applies, currentChecks, stockDone
+local function Builder()
+    captures, applies, currentChecks, stockDone = 0, 0, 0, false
+    cfg.CanBuildSelection = function() return true end
+    cfg.Builder = {
+        Capture = function()
+            captures = captures + 1
+            return context
+        end,
+        IsCurrent = function(ctx)
+            assert(ctx == context, 'captured context reaches validation')
+            currentChecks = currentChecks + 1
+            return true
+        end,
+        Apply = function(units, old, added, ctx)
+            assert(ctx == context, 'captured context reaches builder')
+            assert(stockDone, 'builder apply runs after stock')
+            applies = applies + 1
+            return {b, c}
+        end,
+    }
+    lock = mod.Create(cfg)
+end
+local function ObservedStock(_, candidate)
+    stockDone = true
+    return Stock(nil, candidate)
+end
+local function Sequence(actual, expected, message)
+    assert(actual and table.getn(actual) == table.getn(expected), message)
+    for i, unit in ipairs(expected) do assert(actual[i] == unit, message) end
+end
+
+Reset()
+Builder()
+selected = {b}
+assert(Choose({b, c, off}, ObservedStock, {c, off}) == 'stock result', 'stock return survives builder')
+assert(captures == 1 and not next(writes), 'builder captures once and defers correction')
+RunJob()
+Sequence(selected, {b, c}, 'builder preserves old unit and strips only unwanted added unit')
+assert(applies == 1 and currentChecks > 0 and table.getn(writes) == 1, 'builder applies once')
+
+Reset()
+Builder()
+selected = {b}
+Choose({b, c, off}, function(_, candidate)
+    stockDone = true
+    lock:ObserveFilter(function() return {b}, true end, candidate)
+end, {c, off})
+assert(applies == 0 and not next(jobs), 'stock-changed selection is exclusively stock-owned')
+Choose({b, c, off}, function() stockDone = true end, {c, off})
+assert(applies == 0 and not next(jobs), 'unknown stock filter contract does not invoke builder')
+
+Reset()
+Builder()
+selected = {b}
+context.skipAssisting = true
+cfg.Builder.ApplyAssist = function(units, old, added)
+    Sequence(units, {b, c}, 'assist filter runs on the stock survivors')
+    Sequence(old, {b}, 'assist filter sees the original selection')
+    Sequence(added, {c, off}, 'assist filter sees additions before stock pruning')
+    return {b}
+end
+Choose({b, c, off}, function(_, candidate)
+    local filtered, changed = lock:ObserveFilter(function() return {b, c}, true end, candidate)
+    Sequence(filtered, {b}, 'the stock write omits the newly added assistant')
+    assert(changed, 'the engine still owns the stock selection write')
+end, {c, off})
+assert(not next(jobs) and not next(writes), 'the assist filter does not schedule another selection write')
+context.skipAssisting = nil
+
+Reset()
+Builder()
+selected = {a}
+lock:Toggle()
+selected = {b}
+cfg.Builder.Apply = function(units, old, added, ctx)
+    applies = applies + 1
+    assert(ctx == context and old[1] == b and added[1] == c, 'builder receives selection delta')
+    Sequence(units, {b, c, off}, 'builder receives post-lock ordering')
+    return {b, c}
+end
+Choose({a, b, c, off}, ObservedStock, {c, off, a})
+RunJob()
+Sequence(selected, {b, c}, 'combined correction applies builder after lock')
+assert(applies == 1 and table.getn(writes) == 1, 'combined correction uses one write')
+
+Reset()
+Builder()
+selected = {c}
+lock:Toggle()
+selected = {b}
+shiftHeld = true
+Choose({b, c, off}, ObservedStock, {c, off})
+shiftHeld = false
+RunJob()
+Sequence(selected, {b, c}, 'the assigned category filter still applies and preserves the Shift lock bypass through reentry')
+assert(applies == 1 and table.getn(writes) == 1 and not next(jobs) and lock:HasLocks(),
+    'releasing Shift before category correction does not schedule another lock pass')
+
+Reset()
+Builder()
+selected = {a}
+lock:Toggle()
+selected = {b}
+Choose({a, b, c, off}, ObservedStock, {c, off, a})
+suppressed = true
+Choose({a, b, c, off}, ObservedStock, {c, off, a})
+suppressed = false
+RunJob()
+Sequence(selected, {b, c, off}, 'ignored newer callback cancels builder but keeps pending lock correction')
+assert(applies == 0 and table.getn(writes) == 1, 'lock survives independent builder cancellation')
+
+Reset()
+Builder()
+selected = {b}
+Choose({b, c, off}, ObservedStock, {c, off})
+selected = {b}
+lock:Toggle()
+selected = {b, c, off}
+RunJob()
+Sequence(selected, {b, c, off}, 'a new mixed lock cancels the builder-only job')
+assert(not next(writes) and not next(jobs), 'builder-only job cannot create a follow-up lock correction')
+
+Reset()
+Builder()
+selected = {b}
+local beforeIgnored = {b, c, off}
+Choose(beforeIgnored, ObservedStock, {c, off})
+suppressed = true
+Choose({a})
+suppressed = false
+RunJob()
+assert(not next(writes) and table.getn(notifications) == 1 and Last() == beforeIgnored,
+    'a stale builder-only job cannot notify quick repeat about an ignored roster')
+
+for _, failure in ipairs({'Capture', 'IsCurrent', 'Apply', 'guard'}) do
+    Reset()
+    Builder()
+    if failure == 'guard' then cfg.CanBuildSelection = function() error('guard') end
+    else cfg.Builder[failure] = function() error(failure) end end
+    selected = {b}
+    Choose({b, c, off}, ObservedStock, {c, off})
+    if next(jobs) then RunJob() end
+    Sequence(selected, {b, c, off}, 'provider failures leave selection unchanged: ' .. failure)
+    assert(not next(writes), 'provider failures do not write: ' .. failure)
+end
+
+for _, invalid in ipairs({{c}, {c, b}, {b, a}, {b, c, c}, {b, c}}) do
+    Reset()
+    Builder()
+    cfg.Builder.Apply = function() return invalid end
+    selected = {b}
+    Choose({b, c, off, different}, ObservedStock, {c, off})
+    RunJob()
+    Sequence(selected, {b, c, off, different}, 'invalid builder output cannot remove old or nonadded, add or reorder units')
+    assert(not next(writes), 'invalid output is rejected')
+end
+
+Reset()
+Builder()
+selected = {b}
+reentryAdded = {c, off}
+Choose({b, c, off}, ObservedStock, {c, off})
+RunJob()
+assert(captures == 1 and applies == 1 and table.getn(writes) == 1,
+    'synchronous correction reentry cannot capture builder even with spurious added units')
+
+Reset()
+Builder()
+selected = {b}
+writeMode = 'defer'
+Choose({b, c, off}, ObservedStock, {c, off})
+RunJob()
+Choose(delayed, ObservedStock, {}, {off})
+assert(captures == 1 and applies == 1 and table.getn(writes) == 1,
+    'late removal-only callback cannot reapply builder')
 
 print('PASS: selection lock registry, guarded correction, stock coexistence, and explicit double-click')

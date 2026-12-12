@@ -499,6 +499,7 @@ function Available(action, context)
     if IsKeyboardPause(action, context) then
         return table.getn(KeyboardPauseSelection(context.selection)) > 0
     end
+    if context.keyboardAction and context.factorySelection and action.id=='soft_stop' then return true end
     if action.global then return true end
     if action.id=='toggle_all' then
         for _, unit in ipairs(context.selection or {}) do

@@ -5,9 +5,12 @@ local controls={}
 local scrollbarTargets={}
 local scrollbarWidgets={}
 local configuredEditSizes={}
-local function value(v) return setmetatable({v=v,Set=function(self,n) self.v=n end},{__call=function(self) return self.v end}) end
+local function value(v)
+    return setmetatable({v=v,Set=function(self,n) self.v=n end},
+        {__call=function(self) if type(self.v)=='function' then return self.v() end; return self.v end})
+end
 local function control(parent)
-    local c={parent=parent,Width=value(1920),Height=value(1080),Depth=value(0),text=''}
+    local c={parent=parent,Width=value(1920),Height=value(1080),Depth=value(0),Left=value(0),Top=value(0),text=''}
     if parent then
         parent.children=parent.children or {}
         parent.children[#parent.children+1]=c
@@ -39,17 +42,17 @@ local function control(parent)
     return c
 end
 local function createText(parent,text) local c=control(parent); c.text=text; return c end
-local function layout(c)
+local layout=setmetatable({ScaleNumber=function(_,n) return n end},{__call=function(_,c)
     local l={}
     function l:Width(v) c.Width:Set(v); return self end
     function l:Height(v) c.Height:Set(v); return self end
     function l:AtCenterIn() return self end
     function l:AtLeftTopIn(_,x,y) c.x=x; c.y=y; return self end
     return l
-end
+end})
 local Theme={Fonts={body='Nunito',heading='Nunito SemiBold'},Metrics={buttonHeight=36,buttonText=15,fieldHeight=36,text=16},Colors={canvas='canvas',surface='surface',raised='raised',hover='hover',accent='accent',
     selected='selected',selectedBorder='selectedBorder',border='border',text='text',muted='muted',
-    danger='danger',warning='warning',warningSurface='warningSurface',warningBorder='warningBorder',accentHover='accentHover',accentText='accentText',disabled='disabled'},
+    danger='danger',warning='warning',warningSurface='warningSurface',warningBorder='warningBorder',accentHover='accentHover',accentText='accentText',disabled='disabled',transparent='transparent'},
     Outline=function(control)
         return function(color) control.outline=color end
     end,
@@ -60,27 +63,30 @@ local imports={
     ['/mods/ClaretCore/modules/Theme.lua']=Theme,
     ['/lua/maui/group.lua']={Group=control}, ['/lua/maui/bitmap.lua']={Bitmap=control},
     ['/lua/maui/edit.lua']={Edit=function(parent)
-        local field=control(parent); field.Width:Set(0); field.Height:Set(0); return field
+        local field=control(parent)
+        field.Width:Set(0); field.Height:Set(0)
+        function field:HandleEvent() return false end
+        return field
     end}, ['/lua/maui/layouthelpers.lua']={GetPixelScaleFactor=function() return 1 end},
     ['/lua/ui/uiutil.lua']={bodyFont='Arial',CreateText=createText,SetupEditStd=function(field)
         assert(field.Width()>0 and field.Height()>0,'context edit geometry must be assigned before SetupEditStd')
         assert(field.Width()>0 and field.Height()>0,'context edit uses positive geometry before SetupEditStd')
         configuredEditSizes[#configuredEditSizes+1]={width=field.Width(),height=field.Height()}
-    end,
-        CreateVertScrollbarFor=function(target)
-            scrollbarTargets[#scrollbarTargets+1]=target
-            local scroll=control(target)
-            scroll.visible=true
-            function scroll:Show() self.visible=true end
-            function scroll:Hide() self.visible=false end
-            scrollbarWidgets[#scrollbarWidgets+1]=scroll
-            return scroll
-        end},
+    end},
     ['/lua/ui/game/tooltip.lua']={DestroyMouseoverDisplay=function() end,
         AddAutoUpdatedControlTooltip=function(c,title,body) c.tooltip={title=title,body=body} end},
     ['/lua/ui/dialogs/eschandler.lua']={PushEscapeHandler=function() end,PopEscapeHandler=function() end},
 }
 local logs={}
+dofile('Tests/hotbuild-editor-controls-helper.lua').Load(imports,function(target)
+    scrollbarTargets[#scrollbarTargets+1]=target
+    local scroll=control(target)
+    scroll.visible=true
+    function scroll:Show() self.visible=true end
+    function scroll:Hide() self.visible=false end
+    scrollbarWidgets[#scrollbarWidgets+1]=scroll
+    return scroll
+end)
 local env=setmetatable({ReUI={ClaretCore={Localization=testLocalization},UI={FloorLayouter=function() return layout end}},
     LOG=function(message) logs[#logs+1]=message end,
     import=function(path) return assert(imports[path],path) end,
@@ -119,7 +125,7 @@ for _,c in ipairs(controls) do
     end
 end
 local hint=false
-for _,c in ipairs(controls) do if c.text=='используется на клавишах: F3, Alt-K' then hint=true end end
+for _,c in ipairs(controls) do if c.text=='Клавиши: F3, Alt-K' then hint=true end end
 assert(hint,'composite shows assigned keys as a read-only hint')
 assert(#configuredEditSizes>=1,'context editor configures its name field after layout')
 local savedPicker
@@ -169,6 +175,11 @@ local function click(value)
     assert(target.HandleEvent,'control has no click handler: '..value)
     target:HandleEvent({Type='ButtonPress',Modifiers={}})
 end
+do
+    local create=assert(find('+ Новый набор'),'new set button is visible').parent
+    local save=assert(find('Сохранить'),'save button is visible').parent
+    assert(create.y==save.y and save.x-create.x-create.Width()==12,'save sits beside new set')
+end
 local function inside(c,root)
     local p=c
     while p do if p==root then return true end; p=p.parent end
@@ -199,7 +210,7 @@ local function treeButton(root,id)
         if not c.destroyed and inside(c,root) and type(c.text)=='string'
             and isTitle
             and button and button.HandleEvent and panel and panel.parent==root
-            and panel.Width()==480 and panel.Height()==614 then return button
+            and panel.Width()==480 and panel.Height()==596 then return button
         end
     end
 end
@@ -214,7 +225,7 @@ end
 local function selectSaved(root,name)
     local list
     for _,c in ipairs(controls) do
-        if not c.destroyed and inside(c,root) and c.GetScrollValues and c.ScrollSetTop and c.parent then list=c.parent; break end
+        if not c.destroyed and inside(c,root) and c.GetScrollValues and c.Width()==372 then list=c; break end
     end
     assert(list,'saved dropdown list is visible')
     for _,c in ipairs(controls) do
@@ -313,11 +324,17 @@ for _,c in ipairs(controls) do if not c.destroyed and inside(c,savedDeleteFrame)
 assert(deletePickerList,'delete fixture opens its saved-set list')
 clickDeleteSaved(savedDeleteFrame)
 assert(not deleteCalled and savedDeleteService.contextModel:Get('delete_me'),
-    'the first click only arms deletion')
-assert(findIn(savedDeleteFrame,'Удалить «Delete me»'),'the armed row names the set')
+    'the remove icon only opens confirmation')
+assert(findIn(savedDeleteFrame,'Удалить сохранённый набор?') and findIn(savedDeleteFrame,'Delete me')
+    and findIn(savedDeleteFrame,'Набор будет снят с клавиш: F3, Alt-K'),
+    'confirmation names the set and displays its keys')
+clickIn(savedDeleteFrame,'Отмена')
+assert(not deleteCalled and savedDeleteService.contextModel:Get('delete_me'),
+    'cancel leaves the set untouched and returns to the list')
 clickDeleteSaved(savedDeleteFrame)
+clickIn(savedDeleteFrame,'Удалить')
 assert(deleteCalled and not savedDeleteService.contextModel:Get('delete_me'),
-    'the second click deletes the set with explicit authorization')
+    'the confirmation button deletes the set with explicit authorization')
 local stillOpen=false
 for _,c in ipairs(controls) do
     if not c.destroyed and inside(c,savedDeleteFrame) and c.GetScrollValues and c.Width()==372 then stillOpen=true end
@@ -361,7 +378,7 @@ clickIn(frame,'Overcharge')
 -- Rebuilding a grouped catalog must survive selection, filtering, and scrolling.
 local search, catalog
 for _,c in ipairs(controls) do
-    if not c.destroyed and c.parent==frame and c.OnEscPressed then search=c end
+    if not c.destroyed and c.parent==frame and c.ShowSearchHint then search=c end
     if not c.destroyed and inside(c,frame) and c.GetScrollValues and c.Width()==520 then catalog=c end
 end
 assert(search and catalog, 'search field and scrollable catalog exist')
@@ -431,9 +448,9 @@ assert(contextTile.color=='selected' and contextTile.outline=='selectedBorder',
     'selected context tile restores its selected fill and outline after hover')
 local unselectedOccupied=tileIn(frame,'Ничего не выделено')
 unselectedOccupied:HandleEvent({Type='MouseEnter'}); unselectedOccupied:HandleEvent({Type='MouseExit'})
-assert(unselectedOccupied.color=='surface' and unselectedOccupied.outline=='border',
+assert(unselectedOccupied.color=='surface' and unselectedOccupied.outline=='transparent',
     'unassigned context tile restores its empty fill and normal outline after hover')
-local activeAction=tileIn(frame,'Overcharge')
+local activeAction=tileIn(catalogIn(frame),'Overcharge')
 activeAction:HandleEvent({Type='MouseEnter'}); activeAction:HandleEvent({Type='MouseExit'})
 assert(activeAction.color=='selected' and activeAction.outline=='selectedBorder',
     'selected action tile restores its selected fill and outline after hover')
@@ -471,7 +488,7 @@ for _,target in ipairs(scrollbarTargets) do
     if target.GetScrollValues then
         local minimum,maximum,top,bottom=target:GetScrollValues()
         assert(bottom>=top,'scrollbar range must not end before its top')
-        if inside(target,emptyFrame) and target.Height()<200 then emptySaved=target end
+    if inside(target,emptyFrame) and target.Width()==372 then emptySaved=target end
     end
 end
 for _,target in ipairs(controls) do
@@ -498,11 +515,15 @@ assert(stableRepair and not stableRepair.hidden,
     'selecting ACU refreshes the compatible action catalog')
 do
     clickIn(stableFrame,'Ничего не выделено')
-    stableSearch.text='Вся авиация'; stableSearch:OnTextChanged(stableSearch.text)
+    stableSearch.text='АВИАЦИЯ вся'; stableSearch:OnTextChanged(stableSearch.text)
     local stableCatalog=catalogIn(stableFrame)
     assert(stableCatalog and findIn(stableCatalog,'Авиация')
         and findIn(stableCatalog,'Вся авиация на карте') and findIn(stableCatalog,'Вся авиация на экране'),
-        'No selection offers both all-air selectors in its Air action group')
+        'search matches multiple Russian words regardless of order or case')
+    stableSearch:OnTextChanged('нет такого действия zzz')
+    assert(findIn(stableCatalog,'Ничего не найдено'),'empty search explains why the list is empty')
+    clickIn(stableFrame,'×')
+    assert(stableSearch:GetText()=='' and stableCatalog:IsScrollable(),'clearing search restores the full catalog')
 end
 stableSearch.text=''; stableSearch:OnTextChanged('')
 stableFrame:Destroy()
@@ -514,6 +535,18 @@ clickAcu(inheritedFrame)
 local inheritedMode=findIn(inheritedFrame,'● Наследовать')
 assert(inheritedMode and inheritedMode.parent and inheritedMode.parent.color=='selected',
     'child mode buttons stay visible and mark the active inherited mode')
+assert(findIn(inheritedFrame,'Из группы «Строители»'),
+    'the selected child identifies the group that supplies its action')
+do
+    local detail=inheritedMode.parent.parent
+    for _,label in ipairs({'К группе','Отключить','● Наследовать'}) do
+        local button=assert(findIn(inheritedFrame,label),'context detail exposes '..label).parent
+        assert(detail.Width()==520 and button.parent==detail and button.Depth()>detail.Depth(),
+            'the context card must not intercept clicks on '..label)
+    end
+end
+clickIn(inheritedFrame,'К группе')
+assert(treeButton(inheritedFrame,'builder').color=='selected','the group link selects the parent context')
 inheritedFrame:Destroy()
 
 clickAcu(emptyFrame)
@@ -523,9 +556,9 @@ assert(acuCount>9,'ACU has enough compatible actions to exercise scrolling')
 local hint,selectedTitle
 for _,c in ipairs(controls) do
     if c.parent==emptyFrame and string.find(c.text,'Действий: ',1,true) then hint=c end
-    if c.parent==emptyFrame and (c.text=='ACU' or c.text=='acu') then selectedTitle=c end
+    if c.parent and c.parent.parent==emptyFrame and c.text=='ACU' then selectedTitle=c end
 end
-assert(selectedTitle and hint and string.find(hint.text,'Действий: '..acuCount..' ·',1,true),
+assert(selectedTitle and hint and hint.text=='Действий: '..acuCount,
     'selecting ACU updates the context title and compatible-action count hint: title='..tostring(selectedTitle and selectedTitle.text)..' hint='..tostring(hint and hint.text)..' expected='..tostring(acuCount))
 local overcharge
 local _,maximumTop=emptyCatalog:GetScrollValues()
@@ -586,8 +619,10 @@ if #emptyService.contextModel:List()~=1 then
     error('empty profile save commits a record; visible controls: '..table.concat(visible,' | '))
 end
 local savedRow
+openSaved(emptyFrame)
 for _,c in ipairs(controls) do
-    if not c.destroyed and inside(c,emptyFrame) and c.text=='Created empty' then
+    if not c.destroyed and inside(c,emptyFrame) and c.text=='Created empty'
+        and c.parent and c.parent.parent and c.parent.parent.Width()==372 then
         local candidate=c
         while candidate and not candidate.HandleEvent do candidate=candidate.parent end
         if candidate then savedRow=candidate end
@@ -665,12 +700,12 @@ local headingCount=0
 for _ in pairs(seenGroups) do headingCount=headingCount+1 end
 assert(headingCount>=2,'compatible actions use multiple descriptive headings throughout the scrollable catalog')
 manyCatalog:ScrollSetTop('Vert',1)
-assert(not findIn(manyFrame,'Своё'),'own-mode button is removed from the interface')
+assert(not findIn(manyCatalog,'Своё'),'own mode does not appear as a catalog action')
 for _,label in ipairs({'Отключить','Наследовать'}) do
     local mode=findIn(manyFrame,label)
     assert(mode and not mode.hidden,'child mode button remains visible: '..label)
 end
-local ownMode=findIn(manyFrame,'СВОЁ')
+local ownMode=findIn(treeButton(manyFrame,'acu'),'Своё')
 assert(ownMode and ownMode.parent and ownMode.parent.color=='selected',
     'an existing own-mode assignment remains active without the button')
 local inheritChild
@@ -683,7 +718,7 @@ end
 assert(inheritChild,'child context exposes an inherit mode button')
 inheritChild:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})
 assert(findIn(manyFrame,'● Наследовать'),'inherit mode button marks the active mode')
-assert(findIn(manyFrame,'НАСЛЕДУЕТ'),'reset control sets the selected child to inherit mode')
+assert(findIn(treeButton(manyFrame,'acu'),'Из группы'),'reset control sets the selected child to inherit mode')
 assert(findIn(manyFrame,'Активно: 0 · переопределено: 0'),
     'resetting the only child override updates the effective and override counts')
 clickIn(manyFrame,'Строители')
@@ -705,11 +740,15 @@ assert(findIn(manyFrame,'Активно: 0 · переопределено: 0'),
 clickAcu(manyFrame)
 clickIn(manyFrame,'Отключить')
 assert(findIn(manyFrame,'● Отключить'),'disabled mode button marks the selected mode')
-assert(findIn(manyFrame,'ОТКЛЮЧЕНО')
+assert(findIn(treeButton(manyFrame,'acu'),'Отключено')
     and manyService.contextModel:Get('saved_scroll_1').rows[1].mode=='inherit',
     'disabling the child updates the draft while leaving the stored profile unchanged')
+clickIn(manyFrame,'К группе')
+assert(treeButton(manyFrame,'builder').color=='selected','a disabled child can still navigate to its parent')
+clickAcu(manyFrame)
+assert(findIn(manyFrame,'● Отключить'),'navigating to the parent preserves the unsaved mode')
 clickIn(manyFrame,'Наследовать')
-assert(findIn(manyFrame,'● Наследовать') and findIn(manyFrame,'НАСЛЕДУЕТ'),
+assert(findIn(manyFrame,'● Наследовать') and findIn(treeButton(manyFrame,'acu'),'Из группы'),
     'inherit mode button restores inheritance from the disabled mode')
 local manySaved, manyScrollbar
 for _,target in ipairs(scrollbarTargets) do
@@ -880,7 +919,7 @@ local function assertCatalog(context)
             or (id=='transport_order' and context=='other') or (id=='shield' and context=='factory')
     end
     for _,action in ipairs(actions.List()) do if (not action.hidden or action.compositeOnly) and actions.SupportsComposite(action.id,context) and not obsolete(action.id) then expected=expected+1 end end
-    local hint=findIn(groupFrame,'Действий: '..expected..' · колесо мыши прокручивает список')
+    local hint=findIn(groupFrame,'Действий: '..expected)
     assert(hint,context..' catalog count must match applicability')
     local catalog
     catalog=catalogIn(groupFrame)
@@ -911,6 +950,7 @@ for _,entry in ipairs({{'Наземные','land'},{'Авиация','air'},{'Ф
     selectGroupTile(entry[1]); assertCatalog(entry[2])
 end
 selectGroupTile('Наземные'); clickIn(groupFrame,'Атаковать цель'); clickIn(groupFrame,'Сохранить')
+assert(treeButton(groupFrame,'land').color=='selected','saving preserves the context being edited')
 assert(groupService.contextModel:ResolveAction('groups','land')=='attack' and groupService.contextModel:ResolveAction('groups','air')=='move',
     'land override leaves air inheriting units: land='..tostring(groupService.contextModel:ResolveAction('groups','land'))..' air='..tostring(groupService.contextModel:ResolveAction('groups','air')))
 selectGroupTile('Наземные'); clickIn(groupFrame,'Отключить'); clickIn(groupFrame,'Сохранить')
@@ -938,7 +978,7 @@ selectGroupTile('Под курсором')
 for _,id in ipairs({'upgrade_structure_under_cursor','upgrade_structure_pause'}) do
     assert(actions.Supports(id,'cursor'),id..' is supported by the cursor tile')
 end
-assert(findIn(groupFrame,'Улучшить здание под курсором и поставить на пауз…'), 'cursor upgrade uses the new localized action name')
+assert(findIn(catalogIn(groupFrame),'Улучшить здание под курсором и поставить на пауз'), 'cursor upgrade uses the localized action name')
 selectGroupTile('Ничего не выделено')
 assert(not findIn(groupFrame,'Погрузить в транспорт'),
     'load into transports is unavailable in multifunction actions')
@@ -955,8 +995,8 @@ do
             if not control.destroyed and inside(control,groupFrame) and control.text==label then return control.parent end
         end
     end
-    local selectionOverrideOption=assert(option('Сбрасывать выделение'))
-    local keepBuildersOption=assert(option('Исключение: строители'))
+    local selectionOverrideOption=assert(option('Заменять выделение'))
+    local keepBuildersOption=assert(option('Сохранять выбранных строителей'))
     local toggleClick={Type='ButtonPress',Modifiers={Left=true}}
     assert(not selectionOverrideOption.settingEnabled)
     assert(not keepBuildersOption:HandleEvent(toggleClick) and not keepBuildersOption.settingEnabled)
@@ -1057,6 +1097,11 @@ for index,case in ipairs(continuationCases) do
     for _,c in ipairs(controls) do if not c.destroyed and inside(c,target) and type(c.text)=='string' and c.text~='' then treeText[#treeText+1]=c.text end end
     assert((target.color=='disabled' and lockHint~=nil)==shouldLock,
         actionId..' continuation lock state for '..targetId..' color='..tostring(target.color)..' hint='..tostring(lockHint and lockHint.text)..' tile='..table.concat(treeText,'|'))
+    if shouldLock then
+        target:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})
+        clickIn(f,'К цепочке')
+        assert(treeButton(f,'empty').color=='selected','the chain link returns to the context that starts it')
+    end
     f:Destroy()
 end
 -- A conflicting saved row remains in the draft and can be repaired explicitly.
@@ -1127,7 +1172,7 @@ assert(savedLegacy.rows[1].action=='attack' and savedLegacy.rows[4].action=='mis
     and savedLegacy.rows[5].action=='suicide', 'saving retains obsolete assignments')
 clickIn(legacyFrame,'Войска'); clickIn(legacyFrame,'Наземные')
 local legacySearch
-for _,c in ipairs(controls) do if not c.destroyed and c.parent==legacyFrame and c.OnEscPressed then legacySearch=c end end
+for _,c in ipairs(controls) do if not c.destroyed and c.parent==legacyFrame and c.ShowSearchHint then legacySearch=c end end
 assert(legacySearch,'legacy replacement search is available')
 legacySearch:OnTextChanged('мгновенно')
 clickIn(legacyFrame,'Самоуничтожение мгновенно'); clickIn(legacyFrame,'Сохранить')
@@ -1154,7 +1199,7 @@ clickIn(commandGroupFrame,'Войска')
 clickIn(commandGroupFrame,'Наземные')
 local modeSearch
 for _,c in ipairs(controls) do
-    if not c.destroyed and c.parent==commandGroupFrame and c.OnEscPressed then modeSearch=c end
+    if not c.destroyed and c.parent==commandGroupFrame and c.ShowSearchHint then modeSearch=c end
 end
 assert(modeSearch,'catalog has search')
 modeSearch:OnTextChanged('Режим огня')

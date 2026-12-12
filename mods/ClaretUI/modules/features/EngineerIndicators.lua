@@ -5,6 +5,8 @@ local Game = import('/lua/ui/game/gamemain.lua')
 local Commands = import('/lua/ui/game/commandmode.lua')
 local World = import('/lua/ui/game/worldview.lua')
 local Colors = import('/mods/ClaretCore/modules/Theme.lua').Colors
+local ApproachOpacity = import('/mods/ClaretCore/modules/MarkerFade.lua').Step
+local Discovery = import('/mods/ClaretUI/modules/SelectionDiscovery.lua')
 
 local DISCOVERY_INTERVAL = 2
 local STATE_SWEEPS_PER_SECOND = 5
@@ -13,7 +15,6 @@ local OPTIMIZED_MARKER_LIMIT = 128
 local OPTIMIZED_SCAN_PER_FRAME = 60
 local FADE_START_ZOOM = 0.55
 local FADE_END_ZOOM = 0.65
-local FADE_SECONDS = 0.15
 local MARKER_SIZE = 18
 local SYNC_KEY = 'ClaretUI.EngineerIndicators'
 local textures = {
@@ -76,6 +77,10 @@ local function SelectEngineers()
     return GetSelectedUnits()
 end
 
+local function WarnDiscovery(message)
+    WARN('[ClaretUI] Engineer ' .. message)
+end
+
 local function Prune(owner)
     for i = owner.count, 1, -1 do
         local entry = owner.units[i]
@@ -84,48 +89,8 @@ local function Prune(owner)
 end
 
 local function Discover(owner)
-    local failures = {}
-    local function Failed(stage, reason)
-        table.insert(failures, { stage, reason })
-    end
-    local gotPrevious, previous = pcall(GetSelectedUnits)
-    local units
-    if not gotPrevious then
-        Failed('selection snapshot', previous)
-    else
-        local suppressed, suppressResult = pcall(Game.SetIgnoreSelection, true)
-        if not suppressed or suppressResult == false then
-            Failed('selection suppression; state unknown', suppressResult)
-        else
-            local ok, discovered = pcall(SelectEngineers)
-            if ok then units = discovered else Failed('discovery', discovered) end
-            local restored, restoreResult = pcall(SelectUnits, previous)
-            if not restored or restoreResult == false then
-                Failed('selection restore; state unknown', restoreResult)
-            end
-            local reset, resetResult = pcall(Game.SetIgnoreSelection, false)
-            if not reset or resetResult == false then
-                Failed('selection suppression restore; state unknown', resetResult)
-            end
-        end
-    end
-    if table.getn(failures) > 0 then
-        local messages = {}
-        for _, failure in ipairs(failures) do
-            local printable, message = pcall(tostring, failure[2])
-            table.insert(messages, failure[1] .. ': '
-                .. (printable and type(message) == 'string' and message or '<unprintable error>'))
-        end
-        local signature = table.concat(messages, ' | ')
-        if owner.discoveryFailed ~= signature then
-            for _, message in ipairs(messages) do
-                WARN('[ClaretUI] Engineer discovery failed: ' .. message)
-            end
-        end
-        owner.discoveryFailed = signature
-        return
-    end
-    owner.discoveryFailed = nil
+    local units = Discovery.Run(SelectEngineers, GetSelectedUnits, Game.SetIgnoreSelection, SelectUnits, WarnDiscovery)
+    if not units then return end
 
     Prune(owner)
     if units then
@@ -236,11 +201,6 @@ local function TrimPool(owner, reserved)
     end
 end
 
-local function ApproachOpacity(previous, target, delta)
-    local step = delta / FADE_SECONDS
-    return math.min(previous + step, math.max(previous - step, target))
-end
-
 local function PaintMarker(marker, x, y, size, opacity, idleColor)
     local control = marker.control
     if marker.idleColor ~= idleColor then
@@ -275,6 +235,11 @@ local function Draw(owner, view, delta)
     local gap = math.max(1, floor(2 * pixelScale + 0.5))
     local opacity = owner.opacity
     local half = size * 0.5
+    local offsetX, offsetY = -half, gap
+    if owner.markerLayout then
+        local x, y = owner.markerLayout.Get('ui.engineer')
+        if x then offsetX, offsetY = x * pixelScale - half, y * pixelScale - half end
+    end
     local visible, count = owner.visible, 0
 
     -- Return markers first, so a pan can reuse them on the same frame.
@@ -319,7 +284,7 @@ local function Draw(owner, view, delta)
                     remaining = remaining - 1
                 end
                 entry.marker = marker
-                marker.statusOpacity = owner.idleOnly and 0 or 1
+                marker.statusOpacity = 0
                 if marker.tier ~= entry.tier then
                     marker.tier = entry.tier
                     marker.idleColor = nil
@@ -332,10 +297,10 @@ local function Draw(owner, view, delta)
             if marker.statusOpacity ~= target then
                 marker.statusOpacity = ApproachOpacity(marker.statusOpacity, target, delta)
             end
-            if marker.statusOpacity == 0 then
+            if marker.statusOpacity == 0 and target == 0 then
                 Release(owner, entry)
             else
-                local x, y = floor(left + entry.x - half), floor(top + entry.y + gap)
+                local x, y = floor(left + entry.x + offsetX), floor(top + entry.y + offsetY)
                 PaintMarker(marker, x, y, size, opacity * marker.statusOpacity, owner.idleOnly or entry.idle)
                 if acquired then marker.control:Show() end
             end
@@ -434,7 +399,7 @@ local function ReadScale(value)
     return value * 0.01
 end
 
-function Start(self, scope, isReplay, options)
+function Start(self, scope, isReplay, options, markerLayout)
     local root = GetFrame(0)
     if not root then return end
     local driver = scope:Own(Group(root))
@@ -447,20 +412,20 @@ function Start(self, scope, isReplay, options)
         driver = driver, enabled = false, army = 0, count = 0, units = {}, byId = {},
         pool = {}, visible = {}, visibleCount = 0, nextDiscovery = 0, cursor = 1, sampleCredit = 0,
         hideFar = hideFar:Get() ~= false,
-        scale = ReadScale(scale:Get()),
+        scale = ReadScale(scale:Get()), markerLayout = markerLayout,
         optimize = optimize:Get() == true, idleOnly = idleOnly:Get() == true, quotas = {}, frame = 0,
     }
     driver.OnFrame = function(_, delta) Frame(owner, delta) end
-    owner.onSync = function(sync) OnSync(owner, sync) end
+    owner.onSync = scope:Guard(function(sync) OnSync(owner, sync) end)
     session = owner
+    scope:Defer(function()
+        session = nil
+        SetEnabled(owner, false)
+    end)
     scope:Bind(hideFar.OnChanged, function(_, value) owner.hideFar = value ~= false end)
     scope:Bind(scale.OnChanged, function(_, value) owner.scale = ReadScale(value) end)
     scope:Bind(optimize.OnChanged, function(_, value) owner.optimize = value == true end)
     scope:Bind(idleOnly.OnChanged, function(_, value) owner.idleOnly = value == true end)
-    scope:Defer(function()
-        SetEnabled(owner, false)
-        session = nil
-    end)
 end
 
 function SetVisible(self, visible)

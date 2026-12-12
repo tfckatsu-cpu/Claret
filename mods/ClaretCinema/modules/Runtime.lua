@@ -1,5 +1,6 @@
 local current
 local controls, director
+local replay
 local pendingOwner, pendingRecover
 local path = '/mods/ClaretCinema/modules/Runtime.lua'
 local listeners = {}
@@ -8,11 +9,22 @@ local dockPreferences
 local preference = 'ClaretCinemaBindings'
 local settings = {actions = {hud = 'H'}}
 local autoHideHud = false
+local stagingDefaults = {
+    {'faf:track_unit', 'R', 'T'},
+    {'faf:debug_create_unit', 'Alt-F2', 'Ctrl-Shift-U'},
+    {'faf:debug_copy_units', 'Ctrl-Shift-C'},
+    {'faf:debug_paste_units', 'Ctrl-Shift-V'},
+    {'motion_stop', 'Ctrl-X'},
+}
 local defaults = {
     move_origin = 'Ctrl-Q', move_target = 'Ctrl-W',
     move_jump_origin = 'Ctrl-A', move_jump_target = 'Ctrl-S', move_play = 'Ctrl-Z',
+    move_append = 'Ctrl-E', pan_play = 'Ctrl-P', spin_play = 'Ctrl-R',
+    free = 'Ctrl-F', reset = 'Ctrl-Backspace',
+    ['faf:pause'] = 'Pause', ['faf:decrease_game_speed'] = 'NumMinus', ['faf:increase_game_speed'] = 'NumPlus',
 }
 local commands = import('/mods/ClaretCinema/modules/Commands.lua')
+local nativeActions = import('/mods/ClaretCinema/modules/NativeActions.lua')
 local choices = commands.Choices
 local choicesById = {}
 local menuAction = 'UI_Lua import("/mods/ClaretCore/modules/MenuKey.lua").Open()'
@@ -30,11 +42,66 @@ local function ActionLayout(actions)
     for id, key in pairs(actions) do
         local choice = choicesById[id]
         if key ~= '' and choice and not choice.reason then
-            result[key] = choice.definition
+            result[key] = not nativeActions.GuardedCommand(id) and choice.definition
                 or {action = string.format('UI_Lua import("%s").Perform(%q)', path, id), category = 'camera'}
         end
     end
     return result
+end
+
+local function CopyPreferences(saved)
+    local result = {actions = {}}
+    if type(saved) == 'table' then
+        for field, value in pairs(saved) do if field ~= 'actions' then result[field] = value end end
+        if type(saved.actions) == 'table' then
+            for id, key in pairs(saved.actions) do result.actions[id] = key end
+        end
+    end
+    return result
+end
+
+local function SaveInitial(prefs, initial, previous)
+    local ok, message = pcall(function()
+        prefs.SetToCurrentProfile(preference, initial)
+        SavePreferences()
+    end)
+    if not ok then
+        WARN('[ClaretCinema] Default binding save failed: ' .. tostring(message))
+        local restored, reason = pcall(prefs.SetToCurrentProfile, preference, previous)
+        if not restored then WARN('[ClaretCinema] Default binding rollback failed: ' .. tostring(reason)) end
+    end
+    return ok
+end
+
+local function SetStagingDefaults(profile, mapper, legacy)
+    local reserved = {}
+    local function Key(chord) return string.lower(mapper.NormalizeKeyBinding(chord)) end
+    local function Reserve(chord)
+        if type(chord) == 'string' and chord ~= '' then
+            local key = Key(chord)
+            reserved[key] = (reserved[key] or 0) + 1
+        end
+    end
+    Reserve(profile.toggle)
+    if profile.actions.hud == nil then Reserve(legacy or 'H') end
+    for _, chord in pairs(profile.actions) do Reserve(chord) end
+    for _, map in ipairs({mapper.GetCurrentKeyMap(), mapper.GetUserDebugKeyMap()}) do
+        for chord, id in pairs(map) do
+            if id == 'ClaretCore_OpenMenu' then Reserve(chord) end
+        end
+    end
+    for _, info in ipairs(stagingDefaults) do
+        local id, desired, former = info[1], info[2], info[3]
+        local old, choice = profile.actions[id], choicesById[id]
+        local known = choice and (id == 'motion_stop'
+            or choice.definition and choice.definition.action == nativeActions.GuardedCommand(id))
+        if known
+            and (old == nil or old == former and reserved[Key(old)] == 1) and not reserved[Key(desired)] then
+            profile.actions[id] = desired
+            Reserve(desired)
+        end
+    end
+    profile.stagingDefaults = 1
 end
 
 local function Changed(kind, ok, message)
@@ -83,6 +150,7 @@ function ToggleAutoHideHud()
     return true
 end
 function GetChord(id)
+    if id == 'mode' then return current and current.Key() end
     local chord = settings.actions[id]
     if not chord or chord == '' then return nil end
     return chord, IsMenuChord(chord)
@@ -97,9 +165,10 @@ function IsMenuChord(chord)
 end
 
 function GetAssignment(chord)
-    if current and chord == current.Key() then return 'mode' end
+    if not current then return nil end
+    if current.SameKey(chord, current.Key()) then return 'mode' end
     for id, key in pairs(settings.actions) do
-        if key ~= '' and key == chord then return id end
+        if key ~= '' and current.SameKey(chord, key) then return id end
     end
 end
 
@@ -115,9 +184,22 @@ function GetNormalAction(chord)
     return nil, true
 end
 
+local function RecoverBindings()
+    local ok, detail = current.Disable(false)
+    if not current.IsActive() then
+        director.Stop()
+        controls.Restore()
+        local configured, reason = current.Configure(ActionLayout(settings.actions), settings.toggle)
+        if not configured then ok, detail = false, reason end
+    end
+    if not ok then WARN('[ClaretCinema] Binding recovery failed: ' .. tostring(detail)) end
+    Changed('bindings')
+    return false, 'cinema.binding_recovery'
+end
+
 function Assign(id, key)
     if not current then return false, 'cinema.map_wait' end
-    if current.IsActive() then return false, 'cinema.turn_off_to_edit' end
+    if id == 'mode' and current.IsActive() then return false, 'cinema.turn_off_to_edit' end
     local layout = import('/mods/ClaretCinema/modules/KeyboardLayout.lua')
     if key ~= '' and not layout.IsAssignable(key) then return false, 'cinema.reserved' end
     local choice = choicesById[id]
@@ -133,39 +215,59 @@ function Assign(id, key)
         if candidate.toggle == settings.toggle then return true end
     else
         if key ~= '' and IsMenuChord(key) then return false, 'cinema.menu_reserved' end
-        if key ~= '' and (key == current.Key() or key == settings.toggle) then return false, 'cinema.reserved' end
+        if key ~= '' and (current.SameKey(key, current.Key()) or current.SameKey(key, settings.toggle)) then
+            return false, 'cinema.reserved'
+        end
         local assigned = GetAssignment(key)
         if assigned and assigned ~= id then return false, 'cinema.chord_busy' end
         if key == candidate.actions[id] then return true end
         candidate.actions[id] = key
     end
 
-    local configured, detail = current.Configure(ActionLayout(candidate.actions), candidate.toggle)
+    local prefs = import('/lua/user/prefs.lua')
+    local read, saved = pcall(prefs.GetFromCurrentProfile, preference)
+    if not read then return false, 'cinema.save_failed' end
+    if saved ~= nil and (type(saved) ~= 'table' or saved.actions ~= nil and type(saved.actions) ~= 'table') then
+        return false, 'cinema.bindings_quarantine'
+    end
+    local persisted = CopyPreferences(saved)
+    if id == 'mode' then persisted.toggle = candidate.toggle else persisted.actions[id] = key end
+    local attemptedSave
+    local function Persist()
+        attemptedSave = true
+        return pcall(function()
+            prefs.SetToCurrentProfile(preference, persisted)
+            SavePreferences()
+        end)
+    end
+    local function RevertPreference()
+        local reverted, rollbackError = pcall(prefs.SetToCurrentProfile, preference, saved)
+        if not reverted then WARN('[ClaretCinema] Preference rollback failed: ' .. tostring(rollbackError)) end
+        return reverted
+    end
+    local wasActive = current.IsActive()
+    local configured, detail, rollbackFailed = current.Configure(
+        ActionLayout(candidate.actions), candidate.toggle, wasActive and Persist or nil)
     if not configured then
+        local reverted = not attemptedSave or RevertPreference()
         WARN('[ClaretCinema] Binding update failed: ' .. tostring(detail))
+        if rollbackFailed then return RecoverBindings() end
+        if not reverted then return false, 'cinema.binding_recovery' end
+        if attemptedSave then return false, 'cinema.save_failed' end
         return false, 'cinema.switch_failed'
     end
-    local prefs = import('/lua/user/prefs.lua')
-    local saved = prefs.GetFromCurrentProfile(preference)
-    local persisted = {actions = {}}
-    if type(saved) == 'table' then
-        for field, value in pairs(saved) do if field ~= 'actions' then persisted[field] = value end end
-        if type(saved.actions) == 'table' then
-            for action, chord in pairs(saved.actions) do persisted.actions[action] = chord end
+    if not wasActive then
+        local ok, message = Persist()
+        if not ok then
+            local restored, restoreError = current.Configure(ActionLayout(settings.actions), settings.toggle)
+            local reverted = RevertPreference()
+            WARN('[ClaretCinema] Binding save failed: ' .. tostring(message))
+            if not restored then
+                WARN('[ClaretCinema] Map rollback failed: ' .. tostring(restoreError))
+                return RecoverBindings()
+            end
+            return false, reverted and 'cinema.save_failed' or 'cinema.binding_recovery'
         end
-    end
-    if id == 'mode' then persisted.toggle = candidate.toggle else persisted.actions[id] = key end
-    local ok, message = pcall(function()
-        prefs.SetToCurrentProfile(preference, persisted)
-        SavePreferences()
-    end)
-    if not ok then
-        local restored, restoreError = current.Configure(ActionLayout(settings.actions), settings.toggle)
-        local reverted, rollbackError = pcall(prefs.SetToCurrentProfile, preference, saved)
-        WARN('[ClaretCinema] Binding save failed: ' .. tostring(message))
-        if not restored then WARN('[ClaretCinema] Map rollback failed: ' .. tostring(restoreError)) end
-        if not reverted then WARN('[ClaretCinema] Preference rollback failed: ' .. tostring(rollbackError)) end
-        return false, 'cinema.save_failed'
     end
     settings = candidate
     Changed()
@@ -178,8 +280,31 @@ function Clear(chord)
     return Assign(id, '')
 end
 
+local function RunNative(id, command, debugOnly)
+    local choice = choicesById[id]
+    if not choice then return false, 'cinema.native_missing' end
+    if debugOnly
+        and (replay ~= false or SessionIsMultiplayer() ~= false or DebugFacilitiesEnabled() ~= true) then
+        return false, 'cinema.needs_offline_debug'
+    end
+    if choice.reason then return false, choice.reason end
+    if not choice.definition or choice.definition.action ~= command then return false, 'cinema.native_missing' end
+    if id == 'faf:track_unit' or id == 'faf:debug_create_unit' then
+        local stopped, problem = director.Stop()
+        if not stopped then return false, problem end
+    end
+    local ok, message = pcall(ConExecute, command)
+    if not ok then WARN('[ClaretCinema] Native command failed: ' .. tostring(message)) end
+    return ok, not ok and 'cinema.camera_unavailable' or nil
+end
+
 function RunDrawer(id)
     if not current then return false, 'cinema.camera_unavailable' end
+    if id == 'move_append' then
+        local ok, message = director.CaptureWaypoint()
+        if ok then Changed('pose') end
+        return ok, message
+    end
     local tab = id == 'move_origin' and 'move' or id == 'move_target' and 'move'
         or id == 'pan_origin' and 'pan' or id == 'spin_origin' and 'spin'
     if tab then
@@ -205,7 +330,10 @@ end
 
 function Perform(id)
     if current and current.IsActive() then
-        local ok, message = RunDrawer(id)
+        local command, debugOnly = nativeActions.GuardedCommand(id)
+        local ok, message
+        if command then ok, message = RunNative(id, command, debugOnly)
+        else ok, message = RunDrawer(id) end
         Changed('action', ok, message)
         return ok, message
     end
@@ -218,6 +346,10 @@ function Toggle()
         director.Stop()
         controls.Restore()
         ok, message = current.Disable(false)
+        if not current.IsActive() then
+            local configured, reason = current.Configure(ActionLayout(settings.actions), settings.toggle)
+            if not configured then ok, message = false, reason end
+        end
     elseif current.OwnsHooks() then
         ok, message = current.Enable()
     else
@@ -242,7 +374,8 @@ function Start(isReplay)
         pendingOwner, pendingRecover = nil, nil
     end
     local mapper = import('/lua/keymap/keymapper.lua')
-    choices = import('/mods/ClaretCinema/modules/NativeActions.lua').Build(
+    replay = isReplay
+    choices = nativeActions.Build(
         commands.Choices, mapper, isReplay, SessionIsMultiplayer(), DebugFacilitiesEnabled()
     )
     choicesById = {}
@@ -258,6 +391,13 @@ function Start(isReplay)
     end)
     local saved = prefs.GetFromCurrentProfile(preference)
     local legacy = prefs.GetFromCurrentProfile('ClaretCinemaHudKey')
+    if saved == nil and (legacy == '' or layout.IsAssignable(legacy))
+        or type(saved) == 'table' and (saved.actions == nil or type(saved.actions) == 'table')
+            and saved.stagingDefaults == nil then
+        local updated = CopyPreferences(saved)
+        SetStagingDefaults(updated, mapper, legacy)
+        if SaveInitial(prefs, updated, saved) then saved = updated end
+    end
     settings = {actions = {}}
     local occupied = {}
     if type(saved) == 'table' and layout.IsAssignable(saved.toggle) then
@@ -274,23 +414,20 @@ function Start(isReplay)
             if key ~= '' then occupied[key] = true end
         end
     end
-    -- Only initialize a fresh profile once. Existing, damaged, or legacy
-    -- preferences must never gain defaults again after a user clears a key.
+    -- Initialize general defaults only for a fresh profile.
     if saved == nil and legacy == nil then
         local initial = {actions = {}}
         for id, key in pairs(settings.actions) do initial.actions[id] = key end
-        for id, key in pairs(defaults) do
-            if not occupied[key] then initial.actions[id] = key end
+        for _, choice in ipairs(choices) do
+            local id = choice.id
+            local key = defaults[id]
+            if key and not occupied[key] then
+                initial.actions[id], occupied[key] = key, true
+            end
         end
-        local ok, message = pcall(function()
-            prefs.SetToCurrentProfile(preference, initial)
-            SavePreferences()
-        end)
-        if ok then
+        SetStagingDefaults(initial, mapper, legacy)
+        if SaveInitial(prefs, initial, saved) then
             settings.actions = initial.actions
-        else
-            pcall(prefs.SetToCurrentProfile, preference, saved)
-            WARN('[ClaretCinema] Default binding initialization failed: ' .. tostring(message))
         end
     end
     local ownedCursor

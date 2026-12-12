@@ -68,6 +68,7 @@ end
 
 local cleanups, optionCallbacks = {}, {}
 local scope = {
+    Guard = function(_, callback) return callback end,
     Defer = function(_, callback) table.insert(cleanups, callback) end,
     Bind = function(_, event, callback) optionCallbacks[event] = callback end,
 }

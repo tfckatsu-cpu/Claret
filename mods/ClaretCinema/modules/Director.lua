@@ -9,7 +9,7 @@ Visual = {
 
 Motion = {
     move = {
-        {id = 'seconds', label = 'cinema.duration', min = 1, max = 20, step = 0.5, initial = 2},
+        {id = 'seconds', label = 'cinema.leg_duration', min = 1, max = 20, step = 0.5, initial = 2},
     },
     pan = {
         {id = 'x', label = 'cinema.pan_x', min = -2, max = 2, step = 0.05, initial = 0},
@@ -21,6 +21,8 @@ Motion = {
         {id = 'zoom', label = 'cinema.spin_zoom', min = -3, max = 3, step = 0.1, initial = 0.4},
     },
 }
+
+MaxWaypoints = 6 -- C through H; A and B have stable legacy IDs.
 
 CurvePresets = {
     smooth = {0, 1},
@@ -61,9 +63,73 @@ local function Snap(camera, pose)
         {pose.Heading, pose.Pitch, 0}, pose.Zoom)
 end
 
+local function HeadingDelta(start, target)
+    local heading = math.mod(target - start, 2 * math.pi)
+    if heading > math.pi then return heading - 2 * math.pi end
+    if heading < -math.pi then return heading + 2 * math.pi end
+    return heading
+end
+
+local function LegDelta(a, b)
+    return {
+        x = b.Focus.x - a.Focus.x, y = b.Focus.y - a.Focus.y, z = b.Focus.z - a.Focus.z,
+        heading = HeadingDelta(a.Heading, b.Heading), pitch = b.Pitch - a.Pitch, zoom = b.Zoom - a.Zoom,
+    }
+end
+
+local function MonotoneSlope(before, after)
+    if before * after <= 0 then return 0 end
+    return 2 * before * after / (before + after)
+end
+
+local function JoinSlope(before, after)
+    local a = math.sqrt(before.x * before.x + before.z * before.z)
+    local b = math.sqrt(after.x * after.x + after.z * after.z)
+    local x, z = 0, 0
+    if a > 0 and b > 0 then
+        -- Blend directions, bounded by the shorter leg to avoid wide swings at tight turns.
+        local scale = 0.5 * math.min(a, b)
+        x = (before.x / a + after.x / b) * scale
+        z = (before.z / a + after.z / b) * scale
+    end
+    return {x = x, y = MonotoneSlope(before.y, after.y), z = z,
+        heading = MonotoneSlope(before.heading, after.heading),
+        pitch = MonotoneSlope(before.pitch, after.pitch), zoom = MonotoneSlope(before.zoom, after.zoom)}
+end
+
+local function RoutePose(run, elapsed)
+    local legCount = table.getn(run.legs)
+    if elapsed >= run.duration then return run.legs[legCount].target, true end
+    local position
+    if run.curveFirst == 1 / 3 and run.curveSecond == 2 / 3 then
+        position = elapsed * legCount / run.duration
+    else
+        position = CurveValue(elapsed / run.duration, run.curveFirst, run.curveSecond) * legCount
+    end
+    local index = math.floor(position) + 1
+    if index > legCount then return run.legs[legCount].target, false end
+    local leg = run.legs[index]
+    local a, d = leg.start, leg.delta
+    local t = position - (index - 1)
+    if t <= 0 then return a, false end
+    -- Cubic Hermite: both sides of each waypoint share the same tangent.
+    local blend = t * t * (3 - 2 * t)
+    local u, v = t * (1 - t) * (1 - t), -t * t * (1 - t)
+    local m, n = leg.inSlope, leg.outSlope
+    return {
+        Focus = {x = a.Focus.x + d.x * blend + m.x * u + n.x * v,
+            y = a.Focus.y + d.y * blend + m.y * u + n.y * v,
+            z = a.Focus.z + d.z * blend + m.z * u + n.z * v},
+        Heading = a.Heading + d.heading * blend + m.heading * u + n.heading * v,
+        Pitch = a.Pitch + d.pitch * blend + m.pitch * u + n.pitch * v,
+        Zoom = a.Zoom + d.zoom * blend + m.zoom * u + n.zoom * v,
+    }, false
+end
+
 function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
     local service = {}
     local tabs = {move = {}, pan = {}, spin = {}}
+    local waypoints = {}
     local curve = {first = 0, second = 1, preset = 'smooth'}
     local visual, touched = {}, {}
     local active, listener, closed
@@ -105,6 +171,8 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
     function service.Get(tab, id) return tabs[tab][id] end
     function service.IsActive() return active ~= nil end
     function service.GetCurve() return curve.first, curve.second, curve.preset end
+    function service.WaypointCount() return table.getn(waypoints) end
+    function service.GetWaypoint(index) return waypoints[index] end
 
     function service.SetCurve(first, second)
         if type(first) ~= 'number' or type(second) ~= 'number'
@@ -156,6 +224,26 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
         end)
     end
 
+    function service.CaptureWaypoint(index)
+        if not tabs.move.target then return false, 'cinema.no_target' end
+        local count = table.getn(waypoints)
+        index = index or count + 1
+        if index < 1 or index > count + 1 or index > MaxWaypoints or index ~= math.floor(index) then
+            return false, 'cinema.route_full'
+        end
+        return Guard(function()
+            local pose = CopyPose(cameraFor():SaveSettings())
+            if index > count then table.insert(waypoints, pose)
+            else waypoints[index] = pose end
+        end)
+    end
+
+    function service.RemoveWaypoint(index)
+        if not waypoints[index] then return false, 'cinema.pose_empty' end
+        table.remove(waypoints, index)
+        return true
+    end
+
     function service.ToggleOrigin(tab)
         local entry = tabs[tab]
         if not entry.origin then return false, 'cinema.no_origin' end
@@ -177,12 +265,20 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
         return ok, message
     end
 
-    function service.Jump(tab, slot)
-        local pose = tabs[tab][slot]
-        if not pose then return false, slot == 'origin' and 'cinema.no_origin' or 'cinema.no_target' end
+    local function JumpTo(pose, missing)
+        if not pose then return false, missing end
         local ok, message = service.Stop()
         if not ok then return false, message end
         return Guard(function() Restore(cameraFor(), pose) end)
+    end
+
+    function service.Jump(tab, slot)
+        local pose = tabs[tab][slot]
+        return JumpTo(pose, slot == 'origin' and 'cinema.no_origin' or 'cinema.no_target')
+    end
+
+    function service.JumpWaypoint(index)
+        return JumpTo(waypoints[index], 'cinema.pose_empty')
     end
 
     function service.Play(tab, preview)
@@ -196,13 +292,21 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
                 run.camera = cameraFor()
                 run.previous = CopyPose(run.camera:SaveSettings())
                 run.start = CopyPose(entry.useOrigin and entry.origin or run.previous)
-                run.target = CopyPose(entry.target)
-                run.duration = entry.seconds
+                local legCount = table.getn(waypoints) + 1
+                run.duration = entry.seconds * legCount
                 run.curveFirst, run.curveSecond = curve.first, curve.second
                 run.started = clock()
-                run.heading = math.mod(run.target.Heading - run.start.Heading, 2 * math.pi)
-                if run.heading > math.pi then run.heading = run.heading - 2 * math.pi end
-                if run.heading < -math.pi then run.heading = run.heading + 2 * math.pi end
+                run.legs = {}
+                local start, previous = run.start, nil
+                for index = 1, legCount do
+                    local target = CopyPose(index == 1 and entry.target or waypoints[index - 1])
+                    local delta = LegDelta(start, target)
+                    local slope = previous and JoinSlope(previous.delta, delta) or delta
+                    local leg = {start = start, target = target, delta = delta, inSlope = slope, outSlope = delta}
+                    if previous then previous.outSlope = slope end
+                    run.legs[index] = leg
+                    start, previous = target, leg
+                end
             end)
             if not ok then return false, message end
             if flightChange then
@@ -221,19 +325,9 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
                             done = true
                             return
                         end
-                        local progress = math.max(0, math.min(1, (clock() - run.started) / run.duration))
-                        local t = CurveValue(progress, run.curveFirst, run.curveSecond)
-                        local a, b = run.start, run.target
-                        local pose = progress >= 1 and b or {
-                            Focus = {x = a.Focus.x + (b.Focus.x - a.Focus.x) * t,
-                                y = a.Focus.y + (b.Focus.y - a.Focus.y) * t,
-                                z = a.Focus.z + (b.Focus.z - a.Focus.z) * t},
-                            Heading = a.Heading + run.heading * t,
-                            Pitch = a.Pitch + (b.Pitch - a.Pitch) * t,
-                            Zoom = a.Zoom + (b.Zoom - a.Zoom) * t,
-                        }
+                        local pose, finished = RoutePose(run, math.max(0, clock() - run.started))
                         Snap(run.camera, pose)
-                        if progress >= 1 then
+                        if finished then
                             if run.preview then run.returnNext = true else done = true end
                         end
                     end)

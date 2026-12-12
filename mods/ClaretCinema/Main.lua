@@ -1,4 +1,4 @@
-Version = '0.1.12'
+Version = '0.1.16'
 
 ReUI.Require {
     'ClaretCore >= 0.10.43',
@@ -34,5 +34,5 @@ function Main(isReplay)
             LOG('[ClaretCinema] Shooting drawer ready')
         end
     end)
-    LOG('[ClaretCinema ' .. Version .. '] Keyboard settings registered')
+    LOG('[ClaretCinema ' .. Version .. '] Shortcut settings registered')
 end

@@ -1,17 +1,17 @@
 name = 'Claret QoL'
 icon = '/mods/ClaretQoL/icon.png'
-uid = 'claret-qol-009'
-version = 9
+uid = 'claret-qol-010'
+version = 10
 description = [[
 [EN] Requires Claret Core and ReUI.
-Optional gameplay conveniences: auto-assist for mixed engineer selections with Claret Hotbuild, instant construction assist, starting land factory placement, Ctrl move-order lock, and an FPS limit.
+Customize unit selection and show who assists whom with stars and links. Includes instant assist, mixed-engineer auto-assist with Hotbuild, starting land factory placement, Ctrl-Move, and an FPS limit.
 
 [RU] Требуются Claret Core и ReUI.
-Дополнительные удобства: автоассист при смешанном выделении инженеров с Claret Hotbuild, мгновенный ассист строительства, размещение стартового наземного завода, сохранение приказа движения через Ctrl и ограничение FPS.
+Настройте фильтры выделения и смотрите, кто кому помогает, по звёздам и линиям ассиста. Есть мгновенный ассист, автоассист разноуровневых инженеров с Hotbuild, размещение стартового наземного завода, удержание приказа движения через Ctrl и ограничение FPS.
 ]]
 author = 'Katsu- [FAFMeme]'
 selectable = true
 enabled = true
 exclusive = false
 ui_only = true
-ReUI = 'ClaretQoL=0.1.7'
+ReUI = 'ClaretQoL=0.1.8'

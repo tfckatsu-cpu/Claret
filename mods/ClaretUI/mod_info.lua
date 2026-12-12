@@ -1,12 +1,12 @@
 name = 'Claret UI'
-uid = 'claret-ui-141'
-version = 141
+uid = 'claret-ui-142'
+version = 142
 description = [[
 [EN] Requires Claret Core and ReUI.
-Optional interface features: ACU health and upgrade icons, selection stats, engineer and mex markers, range previews, notifications, and allied information sharing.
+Customize your HUD: ACU health and veterancy, selection stats, idle and upgrade markers, extractor status, range previews, and starting positions. Enable notifications and use InfoShare to follow allied construction progress.
 
 [RU] Требуются Claret Core и ReUI.
-Дополнения к интерфейсу: здоровье и улучшения БМК, статистика выделения, метки инженеров и мексов, зоны дальности, уведомления и обмен информацией с союзниками.
+Настройте интерфейс матча: здоровье и ветеранство БМК, статистику выделения, метки простоя и апгрейдов, состояние мексов, кольца дальности и стартовые позиции. Включайте уведомления и следите за ходом строительства союзников через InfoShare.
 ]]
 author = 'Katsu- [FAFMeme]'
 icon = '/mods/ClaretUI/icon.png'
@@ -15,4 +15,4 @@ selectable = true
 enabled = true
 exclusive = false
 ui_only = true
-ReUI = 'ClaretUI=0.2.138'
+ReUI = 'ClaretUI=0.2.139'

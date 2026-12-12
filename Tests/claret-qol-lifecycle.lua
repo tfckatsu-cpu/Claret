@@ -11,8 +11,9 @@ assert(loadfile('../mods/ClaretCore/modules/Registry.lua', 't', registryModule))
 local registry = registryModule.Create(function(message) error(message) end, function() end)
 local cleaned = {a=0, b=0}
 local canUseMixed
-local function option()
-    local result = {value=true}
+local mixedInvalidations = 0
+local function option(initial)
+    local result = {value=initial ~= false}
     result.OnChanged = {
         Add=function(self, callback) self.callback=callback end,
         Remove=function(self) self.callback=nil end,
@@ -30,12 +31,18 @@ local api = {RegisterFeature=function(id, start, value)
     return true
 end, Localization={Register=function() return true end}, RegisterModule=function() return true end}
 local env = setmetatable({
-    ReUI={Require=function() end, Options={OptionValue=option, Mods={ClaretQoL={fpsLimit=option(),fpsRate=option(),startupFactory=option(),mixedEngineerAssist=option()}}}, ClaretCore={HasCapability=function() return true end, APIv1=api}},
+    ReUI={Require=function() end, Options={OptionValue=option, Mods={ClaretQoL={fpsLimit=option(),fpsRate=option(),startupFactory=option(),mixedEngineerAssist=option(),selectionAssistStars=option(false)}}}, ClaretCore={HasCapability=function() return true end, APIv1=api}},
     import=function(path)
         if path == '/mods/ClaretCore/modules/OfficialModules.lua' then return {RegisterQoL=function() return true end} end
-        if path == '/mods/ClaretQoL/modules/MixedEngineerAssist.lua' then return {Install=function(_, canUse) canUseMixed=canUse end} end
+        if path == '/mods/ClaretQoL/modules/MixedEngineerAssist.lua' then
+            return {Install=function(_, canUse)
+                canUseMixed=canUse
+                return function() mixedInvalidations=mixedInvalidations+1 end
+            end}
+        end
         if path == '/mods/ClaretQoL/modules/StartupFactory.lua' then return {Install=function() return function() end end} end
         if path == '/mods/ClaretQoL/modules/FpsRate.lua' then return {Command=function() return 'clamp' end} end
+        if path == '/mods/ClaretQoL/modules/SmartSelectionPolicy.lua' then return {CreateBuilder=function() return {} end} end
         return {Strings={en={},ru={}}}
     end,
     LOG=function() end,
@@ -55,6 +62,6 @@ a:Set(false)
 assert(cleaned.a == 1 and cleaned.b == 0, 'disabling a cleans only its own scope')
 assert(registry:GetState('claretqol.b') == 'running', 'component b stays running')
 registry:Destroy()
-assert(not canUseMixed(), 'mixed assist hook is inert after lifecycle teardown')
+assert(not canUseMixed() and mixedInvalidations == 1, 'lifecycle teardown also cancels pending template assist')
 assert(cleaned.a == 1 and cleaned.b == 1, 'teardown cleans remaining component once')
 print('PASS: QoL components use independent Core lifecycle scopes')

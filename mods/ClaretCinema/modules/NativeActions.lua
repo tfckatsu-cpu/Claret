@@ -22,7 +22,18 @@ local debugLocal = {
     'debug_skeletons', 'debug_bones', 'debug_render_wireframe', 'toggle_profiler', 'toggle_profiler_window',
 }
 local debugSimulationView = {'debug_collision', 'debug_navpath', 'debug_grid', 'debug_weapons'}
+local debugStaging = {'debug_create_unit', 'debug_copy_units', 'debug_paste_units'}
+local guardedCommands = {
+    ['faf:track_unit'] = 'UI_TrackUnit WorldCamera',
+    ['faf:debug_create_unit'] = 'PopupCreateUnitMenu',
+    ['faf:debug_copy_units'] = 'CopySelectedUnitsToClipboard',
+    ['faf:debug_paste_units'] = 'ExecutePasteBuffer',
+}
 local labels = {
+    track_unit = 'cinema.follow_unit',
+    debug_create_unit = 'cinema.cheat_menu',
+    debug_copy_units = 'cinema.copy_units',
+    debug_paste_units = 'cinema.paste_units',
     reset_camera = 'cinema.wide_view',
     debug_skeletons = 'cinema.skeletons',
     debug_bones = 'cinema.bone_names',
@@ -64,9 +75,16 @@ function Build(custom, mapper, isReplay, multiplayer, debugAllowed)
     Append(output, 'presentation', presentation, definitions, mapper.GetActionName)
     Append(output, 'replay', replay, definitions, mapper.GetActionName)
     Append(output, 'debug', debugClient, definitions, mapper.GetActionName)
+    Append(output, 'debug', debugStaging, definitions, mapper.GetActionName,
+        (isReplay ~= false or multiplayer ~= false or debugAllowed ~= true) and 'cinema.needs_offline_debug' or nil)
     Append(output, 'debug', debugLocal, definitions, mapper.GetActionName,
         not isReplay and multiplayer ~= false and 'cinema.needs_local_view' or nil)
     Append(output, 'debug', debugSimulationView, definitions, mapper.GetActionName,
         (isReplay or multiplayer ~= false or not debugAllowed) and 'cinema.needs_offline_debug' or nil)
     return output
+end
+
+function GuardedCommand(id)
+    local command = guardedCommands[id]
+    return command, command ~= nil and id ~= 'faf:track_unit'
 end

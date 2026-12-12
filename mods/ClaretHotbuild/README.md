@@ -1,4 +1,4 @@
-# Claret Hotbuild — prototype 0.10.88
+# Claret Hotbuild 0.10.90
 
 Ctrl-Move rearming has moved to Claret QoL; Hotbuild alone no longer enables it.
 
@@ -10,11 +10,11 @@ Selecting the ACU moves the camera to it. The **Select ACU** key can be configur
 
 0.10.14: refined the depth of the modal keyboard assignment list and restoration of hover states. These fixes require in-game verification.
 
-Enable ReUI, Claret Core 0.10.43 or newer, and Claret Hotbuild 0.10.88, then start a new match. Hotbuild is always active; there is no menu toggle. A previously saved disable option is ignored; the profile and bindings are saved. Open the main menu with F10 → Claret → Hotbuild. Claret tabs have been removed from ReUI Options.
+Enable ReUI, Claret Core 0.10.44 or newer, and Claret Hotbuild 0.10.90, then start a new match. Hotbuild is always active; there is no menu toggle. A previously saved disable option is ignored; the profile and bindings are saved. Open the main menu with F10 → Claret → Hotbuild. Claret tabs have been removed from ReUI Options.
 
 Hotbuild uses the shared Claret language setting. The interface follows the game language by default; choose **English** or **Russian** under F10 → Claret → Core → **Interface language** to override it. The setting is saved and applies to open Claret windows immediately.
 
-Create a binding, give it a name, and add buildings or units from the catalog. Filters help find items; the list on the right defines the order checked from top to bottom. Press **Save**. Assign a key on Claret's **Keyboard** page.
+Create a binding, give it a name, and add buildings or units from the catalog. Filters help find items; the list on the right defines the order checked from top to bottom. Press **Save** next to **New Hotbuild**. Assign a key on Claret's **Keyboard** page.
 
 When a builder is selected, the binding starts placement of a suitable building. When a factory is selected, it queues one suitable unit. Binding contents are stored in the ClaretHotbuild profile; key assignments are saved in FAF's profile key settings.
 
@@ -26,7 +26,9 @@ Bindings are stored per chord in `ClaretHotbuildKeyboard` (`chord -> preset / co
 
 ## Multifunction bindings and unit selection
 
-Selection lock keeps locked units out of mixed selections while allowing them to be selected separately. In **Keyboard → Claret exclusive → Unit selection**, assign separate keys to toggle the selected units and the owned unit under the cursor; neither action has a default key. Press the same key again to unlock. A gold padlock marks locked units, and locks are cleared at the end of the match. The cursor action applies to the left world view; the lock is unavailable in replays or when Delis Better Selection Control v6 is active. Selection correction is deferred, so a locked unit in a transient mixed selection can still receive a command before correction.
+Selection lock requires Claret QoL. It keeps locked units out of mixed selections while allowing them to be selected separately. Hold **Shift** while selecting to include locked units without unlocking them. In **Keyboard → Claret exclusive → Unit selection**, assign separate keys to toggle the selected units and the owned unit under the cursor; neither action has a default key. Press the same key again to unlock. A gold padlock marks locked units, and locks are cleared at the end of the match. The cursor action applies to the left world view; the lock is unavailable in replays or when Delis Better Selection Control v6 is active. Selection correction is deferred, so a locked unit in a transient mixed selection can still receive a command before correction.
+
+With a compatible Claret UI build active, set the padlock position in **UI → Indicators → Marker layout**. The padlock fades in when a unit is locked and fades out when it is unlocked. Moving it does not change how selection lock works.
 
 In normal mode, a multifunction binding applies to the current selection according to its selected context. Absolute mode uses only the **Nothing selected** row, regardless of the current selection. Assign a multifunction binding in the **Actions** slot on the **Keyboard** page.
 
@@ -64,7 +66,9 @@ The keyboard catalogue offers **Create strategic rings** and **Create vision rin
 
 Every variant in the assignment dialog has a **+ Shift** button. It assigns the same variant to the selected chord and to the chord with Shift added. If one of the chords is occupied, the editor asks to confirm the replacement.
 
-Right-click a key to remove the displayed Claret, FAF, and other-mod assignments for the current modifier combination; hold Ctrl, Shift, or Alt to use that combination. Saved sets and other combinations remain. Assignments are saved immediately in the FAF profile key map. If a combination is occupied, the editor shows its current assignment and asks whether to reassign it; cancelling preserves the existing assignment. Reserved Hotbuild modifiers cannot be reassigned. Other combinations are unchanged.
+Right-click a key to remove the displayed Claret, FAF, and other-mod assignments for the current modifier combination. Hold Ctrl, Shift, or Alt to use that combination. Saved sets and other combinations remain. Assignments are saved immediately in the FAF profile key map. If a combination is occupied, the editor asks before replacing the assignment it shows. If the assignment changes while the dialog is open, confirm the new one separately.
+
+Deleting a preset or multifunction binding preserves any replacement you assigned in FAF. If a saved key assignment is damaged, Hotbuild keeps the original record and blocks edits to that combination. You can still use other combinations.
 
 Hotbuild also has **Hotbuild** and **Multifunction** pages. The navigator handles page switching and closing the shared window. The local page test passes; appearance and assignments in FAF still need to be checked in a new match.
 
@@ -122,9 +126,11 @@ API cross-check: FAF3840, `C:/ProgramData/FAForever/gamedata/lua.nx2`, 2026-11-1
 
 Local checks: `Tests/hotbuild-unit-templates.lua` (identity, malformed data, upgrade chain, dispatch counts, shift repeat, mixed selection, faction conversion), plus `hotbuild-adapter.lua` for the shared factory-order path. In a new match: create a template from a factory queue, bind it to a unit cell, and check the queued composition, Shift repeat, a T2 queue pressed from a T1 factory, an upgrade template, restart persistence and the tile label. Local simulations do not confirm engine behavior.
 
-## Selection-context multifunction bindings — Hotbuild 0.10.1
+## Selection-context multifunction bindings
 
-A multifunction binding assigns one action to each selected context type. Create one under **F10 → Claret → Hotbuild → Multifunction**: click **New set**, enter a name, then choose context tiles and compatible actions. Parent groups stay expanded, and clicking a parent selects its context. Names may contain Cyrillic. To clear a regular tile, select it and click **Clear**; child tiles under the **Builders** group also support inheritance and disabling. **Save** stores the set. When switching sets, pages, or closing with an unsaved draft, the editor offers to save, discard, or cancel the transition.
+A multifunction binding can run different actions on the same key, depending on the selection. Open **F10 → Claret → Hotbuild → Multifunction**. The editor opens the last used set or the first saved set; click **New set** to start a separate draft. Use English letters, digits, or ASCII punctuation in the name.
+
+Select a context on the left. The card on the right shows the current action and indicates whether it is inherited, disabled, obsolete, or reserved by an action chain. You can jump to the parent group or to the context that starts the chain from this card. Groups stay expanded. Choose an action from the catalog to assign it; search accepts words in any order. Use **Inherit**, **Disable**, or **Clear** where available. **Save**, next to **New set**, keeps you on the current context. When switching sets, switching pages, or closing with unsaved changes, the editor offers to save, discard, or cancel.
 
 Assign a preset and a multifunction binding in separate slots for the desired key on the **Keyboard** tab. Editors show keys as read-only; historical references in the data are preserved.
 
@@ -134,7 +140,7 @@ For an assigned **Under cursor** context, Claret first checks for a suitable own
 
 An assigned army action takes priority over building Hotbuild. A building preset blocks assignments in the **Builders** group, and factory production blocks **Factory**. ACU upgrades include engineering, resources, weapons, defense, teleportation, and special upgrades; the old engineering upgrade for SACU remains available to existing bindings but is no longer offered. Upgrade actions check selection, blueprint, and queue. In-game results, including cargo selection and later unloading, require verification.
 
-In the set list, the × button opens a confirmation showing assigned keys; after confirmation, the set is deleted and unassigned from those keys while other slots are preserved. Historical preset references remain in the data. Corrupt or unknown profile formats block writes.
+In the set list, the × button opens a confirmation with the set name and its assigned keys. Confirming deletes the set and clears its assignments while preserving the other slot on each key. Historical preset references remain in the data. Corrupt or unknown profile formats block writes.
 
 **Launch missile** selects a tactical or nuclear order based on the selected units' capabilities; mixed types do not launch. For ACU/SACU, the action depends on the available order after upgrades. When assigned to **Missiles**, the editor separately offers to fill free ACU and SACU rows. Old delayed self-destruct, refuel, fire mode, target-priority reset, and separate missile-launch actions remain in saved assignments marked **Obsolete**, but are not offered for new assignments. Immediate self-destruct is available for new assignments.
 

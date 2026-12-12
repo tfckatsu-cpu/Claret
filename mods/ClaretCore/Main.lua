@@ -1,5 +1,5 @@
-Version = '0.10.43'
-local BuildStamp = '20261201-6'
+Version = '0.10.44'
+local BuildStamp = '20261212-1'
 LOG('[Claret][build] core='..Version..' stamp='..BuildStamp)
 
 ReUI.Require {
@@ -15,6 +15,8 @@ ReUI.Require {
 function Main(isReplay)
     local logPrefix = '[ClaretCore ' .. Version .. '] '
     local options = ReUI.Options.Mods['ClaretCore']
+    local markerLayout = options.markerLayout
+        and import('/mods/ClaretCore/modules/MarkerLayout.lua').Create(options.markerLayout, SavePreferences)
     local Localization = import('/mods/ClaretCore/modules/Localization.lua').Localization
     local currentLanguage = Localization.Initialize(options.language:Get())
     local transportCargo = import('/mods/ClaretCore/modules/TransportCargo.lua').Create(isReplay)
@@ -81,7 +83,7 @@ function Main(isReplay)
     menu = import('/mods/ClaretCore/modules/Menu.lua').Create(menuKey, options.menuScale, publicLocalization)
     local officialModules = import('/mods/ClaretCore/modules/OfficialModules.lua')
     local coreToggles = {
-        {labelKey = 'core.setting.welcome', option = options.welcomeDismissed, centerLabel = true},
+        {labelKey = 'core.setting.welcome', option = options.welcomeDismissed},
     }
     if rawget(_G, 'REUI_DEV_MODE') then
         table.insert(coreToggles, 1, {
@@ -127,6 +129,7 @@ function Main(isReplay)
     local pending = {}
     local registered = { probe = true }
     local disposed = false
+    local selectionGate
     local currentSelection
     local selectionHudActive = false
 
@@ -222,6 +225,7 @@ function Main(isReplay)
         local onDestroy = owner.OnDestroy
         local stopMinimap = minimap:Start(owner)
         owner.OnDestroy = function(self)
+            if selectionGate then selectionGate.Destroy() end
             disposed = true
             uiReady = false
             officialModules.Unbind(officialBinding)
@@ -267,6 +271,7 @@ function Main(isReplay)
         LOG(logPrefix .. 'ready; replay=' .. tostring(isReplay))
         end)
         if not started then
+            if selectionGate then selectionGate.Destroy() end
             disposed = true
             uiReady = false
             officialModules.Unbind(officialBinding)
@@ -341,6 +346,14 @@ function Main(isReplay)
         IsMenuOpen=function() return menu:IsOpen() end,
         IsKeyCaptureActive=function() return menu:IsKeyCaptureActive() end,
     }
+    if isReplay == false and type(rawget(_G, '__active_mods')) == 'table' then
+        local ok, gate = pcall(function()
+            return import('/mods/ClaretCore/modules/SelectionHandoff.lua').Install(ReUI.Core, isReplay,
+                function() return uiReady and not disposed end)
+        end)
+        if ok then selectionGate = gate
+        else WARN(logPrefix .. 'selection gate unavailable: ' .. tostring(gate)) end
+    end
     return {
         GetFeatureState = function(id)
             if not registry then return 'unavailable' end
@@ -353,6 +366,8 @@ function Main(isReplay)
         GetAPIVersion = function() return 1 end,
         HasCapability = HasCapability,
         APIv1 = api,
+        ClaimSelectionGateV1 = selectionGate and selectionGate.Claim,
+        MarkerLayoutV1 = markerLayout,
         Localization = Localization,
         IsMenuOpen = function() return menu:IsOpen() end,
         IsKeyCaptureActive = function() return menu:IsKeyCaptureActive() end,

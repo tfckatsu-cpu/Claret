@@ -28,7 +28,7 @@ local core = {
     Localization = locale,
 }
 
-local controls, escape, fields, sliders = {}, {}, {}, {}
+local controls, escape, fields, sliders, focus = {}, {}, {}, {}, nil
 local function Lazy(read)
     return setmetatable({Set = function(self, anchor) self.anchor = anchor end}, {
         __call = function(self) return self.anchor and self.anchor() or read() end,
@@ -53,6 +53,15 @@ local function Control(parent, label)
     function c:SetTexture(texture) self.texture = texture end
     function c:SetAlpha(value) self.alpha = value end
     function c:DisableHitTest() self.hitTestDisabled = true end
+    function c:AcquireKeyboardFocus(block)
+        assert(block, 'shortcut capture blocks engine KeyDown')
+        local previous = focus
+        focus = self
+        if previous and previous.OnLoseKeyboardFocus then previous:OnLoseKeyboardFocus() end
+    end
+    function c:AbandonKeyboardFocus()
+        if focus == self then focus = nil end
+    end
     function c:SetNeedsFrameUpdate(value) self.needsFrame = value end
     function c:GetRootFrame() return self end
     c.Width = Lazy(function() return c.label and string.len(c.label) * 6 or 1920 end)
@@ -97,7 +106,7 @@ local reui = {
     ClaretCore = core, Require = function() end, UI = {FloorLayouter = function() return layoutFor end},
     Core = {OnPostCreateUI = function(callback) afterUI = callback end},
 }
-local active, hud, changed, toggle = false, 'H', nil, 'Ctrl-Alt-F9'
+local active, hud, changed, toggle, debugChord = false, 'H', nil, 'Ctrl-Alt-F9', 'Shift-D'
 local dockSettings = {side = 'left', locked = true, scale = 100}
 local dockListeners, dockWrites, rejectDock = {}, 0, false
 local function GetDock()
@@ -123,9 +132,18 @@ local runtime = {
     IsMenuChord = function(key) return key == 'Ctrl-M' end,
     GetAssignment = function(key) if key == toggle then return 'mode' elseif key == hud then return 'hud' end end,
     GetNormalAction = function(chord) if chord == 'Ctrl-G' then return 'stock order', true end end,
+    GetChord = function(id)
+        if id == 'mode' then return toggle end
+        if id == 'hud' and hud ~= '' then return hud end
+        if id == 'faf:debug_bones' then return debugChord end
+    end,
     Toggle = function() active = not active; changed(); return true end,
     Assign = function(id, key)
-        if id == 'mode' then toggle = key else hud = key end
+        if key == 'Ctrl-M' then return false, 'cinema.menu_reserved' end
+        if id ~= 'mode' and key == toggle then return false, 'cinema.reserved' end
+        if id == 'mode' then toggle = key
+        elseif id == 'faf:debug_bones' then debugChord = key ~= '' and key or nil
+        else hud = key end
         changed()
         return true
     end,
@@ -145,7 +163,8 @@ local drawerAuto = false
 local curveFirst, curveSecond, curvePreset = 0, 1, 'smooth'
 local postedDrag
 local drawerChord, drawerBlocked = 'Ctrl-G', false
-local tooltip
+local tooltip, waypoints
+waypoints = 0
 local demoCamera = {SaveSettings = function() return {Focus = {x = 1, y = 2, z = 3}, Zoom = 45} end}
 local drawerRuntime = {
     GetState = runtime.GetState,
@@ -156,6 +175,8 @@ local drawerRuntime = {
     Toggle = function() return true end,
     RunDrawer = function(id)
         if id == 'move_origin' then captured.moveorigin = true; drawerChanged() end
+        if id == 'move_target' then captured.movetarget = true; drawerChanged() end
+        if id == 'move_append' then waypoints = waypoints + 1; drawerChanged() end
         return true
     end,
     Subscribe = function(owner, callback) drawerChanged = callback end,
@@ -179,6 +200,8 @@ local drawerDirector = {
         for _, spec in ipairs(directorSpecs.Motion[tab]) do if spec.id == id then return spec.initial end end
     end,
     Capture = function(tab, id) captured[tab .. id] = true; return true end,
+    WaypointCount = function() return waypoints end,
+    RemoveWaypoint = function() waypoints = waypoints - 1; return true end,
     Listen = function(callback) motionListener = callback end,
     Play = function() return true end,
 }
@@ -252,9 +275,15 @@ local stubs = {
         DestroyMouseoverDisplay = function() tooltip = nil end,
     },
     ['/lua/maui/layouthelpers.lua'] = {GetPixelScaleFactor = function() return 1 end},
+    ['/lua/keymap/keymapper.lua'] = {
+        GetKeyCodeLookup = function()
+            return {[17] = 'Ctrl', [27] = 'Esc', [71] = 'G', [74] = 'J', [77] = 'M'}
+        end,
+    },
     ['/lua/ui/dialogs/eschandler.lua'] = {
         PushEscapeHandler = function(callback) table.insert(escape, callback) end,
         PopEscapeHandler = function() table.remove(escape) end,
+        HandleEsc = function() escape[table.getn(escape)]() end,
     },
 }
 local function Import(path) return assert(stubs[path], 'unexpected import: ' .. path) end
@@ -265,7 +294,13 @@ stubs['/mods/ClaretCinema/modules/Slider.lua'] = styledSlider
 local dockEditor = {ReUI = reui, import = Import}
 Load('modules/DockSettings.lua', dockEditor)()
 stubs['/mods/ClaretCinema/modules/DockSettings.lua'] = dockEditor
-Load('modules/KeyboardEditor.lua', editor)()
+assert(loadfile(root .. 'modules/KeyboardEditor.lua', 't', setmetatable(editor, {
+    __index = function(_, key)
+        local value = _G[key]
+        if value == nil then error('missing strict FAF global ' .. key) end
+        return value
+    end,
+})))()
 stubs['/mods/ClaretCinema/modules/KeyboardEditor.lua'] = editor
 local picker = {}
 Load('modules/ActionPicker.lua', picker)()
@@ -279,8 +314,20 @@ local height, width
 local page = section.inline(Control(), {scale = 1, setSize = function(w, h) width, height = w, h end})
 assert(not changed, 'defer keyboard construction until Core shows its host')
 page:AfterParentShow()
-assert(width == 552 and height == 268 and Find('Drawer button') and not Find('Show NumPad') and dockWrites == 0,
-    'open compact dock settings in the first Cinema tab')
+assert(width == 608 and Find('● Shortcuts') and Find('Hide / restore the HUD') and not Find('Show NumPad'),
+    'open action-first shortcuts without displaying a keyboard grid')
+language = 'ru'
+page:OnLanguageChanged()
+local shortened
+for _, label in ipairs(controls) do
+    local value = label.label
+    if value and string.find(value, '● Управ', 1, true) and string.sub(value, -3) == '…' then shortened = value end
+end
+assert(shortened and utf8.len(shortened) and Find('● Горячие клавиши'), 'fit a clipped Russian tab without invalid UTF-8')
+language = 'en'
+page:OnLanguageChanged()
+Click('Drawer button')
+assert(Find('● Drawer button') and dockWrites == 0, 'keep dock settings accessible without writing them on open')
 local lock = assert(Find('Lock button position'))
 local value = assert(Find('100%'))
 local right = assert(Find('Right')).parent
@@ -347,63 +394,80 @@ assert(Find('103%') and dockSettings.scale == 103 and dockWrites == savedWrites,
 ClickTrack(100)
 language = 'ru'
 page:OnLanguageChanged()
-assert(Find('Кнопка шторки') and Find('Закрепить положение кнопки') and Find('● Слева') and Find('100%'),
+assert(Find('● Кнопка шторки') and Find('Закрепить положение кнопки') and Find('● Слева') and Find('100%'),
     'localize dock controls without losing their current state')
 language = 'en'
 page:OnLanguageChanged()
-Click('Keyboard')
-assert(width == 1080 and height == 626 and Find('Cinema: OFF · Ctrl-Alt-F9'),
-    'expand for the keyboard in the second tab')
-Click('Show NumPad')
-assert(height == 906 and Find('Num7'), 'render the additional NumPad keys and resize the settings panel')
-Click('Hide NumPad')
-assert(height == 626 and not Find('Num7'), 'remove NumPad controls on collapse')
-Click('Ctrl')
-Click('M')
-assert(Find('This combination opens the Claret menu in both modes.'), 'explain the menu shortcut exception')
-assert(escape[1](), 'close the read-only menu shortcut picker')
-Click('G')
-assert(height == 976 and Find('Key assignment: Ctrl-G') and Find('Normal: stock order'),
-    'show both layouts for the selected key and modifier')
-assert(Find('Camera') and Find('Toggle free camera') and Find('Toggle selection boxes'),
-    'offer the technical command catalogue in the picker')
-Click('Game & Replay')
+Click('Shortcuts')
+assert(width == 608 and height < 650 and Find('Cinema: OFF · Ctrl-Alt-F9'), 'keep the list compact')
+escape[1] = function() assert(not page.CanLeave(), 'the shell consumes the first Escape while capture is active') end
+local function Press(raw, modifiers)
+    assert(focus and focus:HandleEvent({Type = 'KeyDown', RawKeyCode = raw, Modifiers = modifiers}),
+        'consume the captured key event')
+end
+Click('H')
+Press(17)
+assert(hud == 'H' and focus, 'a bare modifier does not save')
+Press(77, {Ctrl = true})
+assert(Find('This combination opens the Claret menu in both modes.') and focus, 'explain the reserved menu chord and keep listening')
+Press(27)
+assert(not focus and escape[1], 'cancel with the existing shell Escape handler without popping it')
+Click('H')
+Press(71, {Ctrl = true})
+assert(hud == 'Ctrl-G' and not focus, 'save a Cinema chord and release focus immediately')
+Click('FAF commands')
 assert(Find('Pause game'), 'offer game controls without a replay-only warning')
-Click('Debug')
-assert(Find('Show bone names · Replay or offline game only') and not Find('Toggle selection boxes'),
-    'show the visual debug group and explain disabled commands')
-Click('Show bone names · Replay or offline game only')
-assert(hud == 'H', 'unavailable debug rows cannot save a binding')
-Click('Camera')
-assert(Find('Camera test 1') and not Find('Camera test 12'), 'bound the initial visible catalogue rows')
 Click('›')
-assert(Find('Camera test 12') and not Find('Camera test 1'), 'page through commands without overflowing the picker')
+assert(Find('Camera test 12') and not Find('Camera test 1'), 'page native actions without expanding the panel')
+Click('Debug')
+assert(Find('Show bone names') and Find('Replay or offline game only'), 'explain unavailable debug commands')
+Click('Shift-D')
+assert(not focus, 'unavailable commands cannot start capture')
+Click('Clear')
+assert(not debugChord, 'allow clearing the saved chord of an unavailable action')
+Click('Motion')
 local field = fields[table.getn(fields)]
 field:OnTextChanged('bone')
-assert(Find('Show bone names · Replay or offline game only') and not Find('Camera test 12'),
-    'search across groups, not only the selected tab')
+assert(Find('Show bone names') and not Find('Flight: play'), 'search across groups')
+field:OnTextChanged('spin')
+assert(Find('Spin: play') and not Find('Show bone names'), 'find the existing motion actions')
 Click('Cinema controls')
-Click('A → B')
-assert(Find('A → B: set point A') and Find('Stop camera motion') and not Find('Pan: set point A'))
-Click('Pan')
-assert(Find('Pan: set point A') and Find('Stop camera motion') and not Find('Spin: play'))
-Click('Spin')
-assert(Find('Spin: play') and Find('Stop camera motion') and not Find('A → B: set point A'))
-Click('Cinema controls')
-Click('Hide / restore the HUD')
-assert(hud == 'Ctrl-G' and height == 626 and table.getn(escape) == 0, 'assign the key and close its picker')
-Click('G', true)
-assert(hud == '', 'right-click clears only the chosen Cinema chord')
-Click('J')
-Click('Toggle Cinema mode')
+Click('Ctrl-Alt-F9')
+Press(74, {Ctrl = true})
 assert(Find('Cinema: OFF · Ctrl-J'), 'the picker can rebind the mode switch itself')
 Click('Cinema: OFF · Ctrl-J')
 assert(active and Find('Cinema: ON · Ctrl-J'), 'switch mode and refresh the visible status')
+Click('Ctrl-G')
+Press(74, {Ctrl = true})
+assert(focus and Find('This combination is reserved.'), 'the active mode switch is not assignable as a Cinema action')
+Press(71)
+assert(hud == 'G' and not focus, 'Cinema commands remain editable while Cinema is on')
 Click('G')
-assert(Find('Turn off Cinema to change bindings.'), 'show a read-only picker while Cinema owns input')
-assert(escape[1]() and height == 626 and table.getn(escape) == 0, 'Escape closes the picker without closing the section')
+Click('Mouse 4')
+assert(hud == 'XButton1' and not focus, 'the capture row can also bind a mouse side button')
+Click('XButton1')
+local hudEdit = assert(Find('Press keys…'), 'show capture on the selected row')
+local y = hudEdit.parent.layoutY
+for _, label in ipairs(controls) do
+    if label.label == 'Clear' and label.parent.parent == hudEdit.parent.parent and label.parent.layoutY == y then
+        label.parent:HandleEvent({Type = 'ButtonPress'})
+    end
+end
+assert(hud == '', 'the explicit Clear button removes only the Cinema chord')
+Click('Ctrl-J')
+assert(not focus, 'the mode row cannot take focus while Cinema is active')
+Click('Cinema: ON · Ctrl-J')
+Click('Ctrl-J')
+local nested = Control()
+nested:AcquireKeyboardFocus(true)
+assert(focus == nested, 'losing capture focus does not abandon a nested dialog or modify the Escape stack')
+nested:AbandonKeyboardFocus()
+Click('Ctrl-J')
+page:BeforeParentHide()
+assert(not focus, 'hiding the host releases capture focus')
+Click('Ctrl-J')
 page:Destroy()
-assert(not changed, 'destroying the settings section removes runtime subscriptions')
+assert(not changed and not focus and escape[1], 'destroying the editor releases focus without changing the Escape stack')
 
 local drawer = {ReUI = reui, import = Import, WARN = function(message) error(message) end,
     PostDragger = function(root, key, drag) postedDrag = drag end}
@@ -429,10 +493,16 @@ assert(dock and not Find('Near field of view'), 'start with only the movie camer
 dock:HandleEvent({Type = 'MouseEnter'})
 assert(tooltip == 'Open Cinema drawer', 'explain the icon until it is clicked')
 dock:HandleEvent({Type = 'ButtonPress'})
+assert(not tooltip and Find('Set point B') and Find('Preview') and Find('Play') and not Find('Near field of view'),
+    'open directly on the flight controls')
+assert(not Find('Quick') and not Find('Follow unit') and not Find('Cheat menu') and not Find('Hide HUD') and not Find('Stop'),
+    'the former Quick commands have no buttons in the drawer')
+Click('General')
 assert(not tooltip and Find('Near field of view') and Find('Shadow resolution'),
-    'open the drawer with the original general controls')
-assert(not Find('FAF easing'), 'the General page does not offer the FAF easing switch')
-local dense = sliders[7]
+    'retain the general camera and picture controls on their own tab')
+assert(not Find('FAF easing') and not Find('Free camera override (Cinema)'),
+    'leave both engine switches out of the drawer')
+local dense = sliders[table.getn(sliders)]
 dense.Width = Lazy(function() return 384 end)
 dense._thumb.Width = Lazy(function() return 16 end)
 dense._thumb:HandleEvent({Type = 'ButtonPress', MouseX = 88, MouseY = 12})
@@ -448,8 +518,17 @@ Click('Hide HUD and cursor during flight')
 assert(drawerAuto, 'the auto-hide settings row is clickable')
 local pane = assert(Find('Claret Cinema')).parent
 local generalHeight = assert(pane.panelHeight)
-Click('A → B')
-assert(Find('Set point A · Ctrl-G') and Find('Set point B') and Find('Duration, s'), 'show the move editor and assigned chord')
+Click('Flight')
+assert(Find('Set point A · Ctrl-G') and Find('Set point B') and Find('Base time per leg, s'), 'show the flight editor and assigned chord')
+Click('Add point')
+assert(waypoints == 0, 'require B before enabling waypoint capture')
+Click('Set point B')
+Click('Add point')
+assert(Find('● C') and waypoints == 1, 'capture and select the new point')
+Click('Remove')
+assert(Find('Confirm') and waypoints == 1, 'require confirmation before removing the point')
+Click('Confirm')
+assert(waypoints == 0, 'remove the selected waypoint after confirmation')
 assert(Find('Time → flight progress') and Find('Smooth') and Find('Linear'), 'show the flight curve and presets')
 Click('Linear')
 assert(curvePreset == 'linear', 'select a curve preset')
@@ -497,7 +576,6 @@ handle:HandleEvent({Type = 'ButtonPress', MouseY = 50, MouseX = 20, KeyCode = 1}
 postedDrag:OnMove(20, -1000)
 assert(curveFirst == curveSecond, 'left control point clamps at the right control point')
 postedDrag:OnRelease(20, -1000)
-assert(pane.panelHeight < generalHeight, 'remove empty space below a shorter tab')
 Click('Set point A · Ctrl-G')
 assert(captured.moveorigin and Find('XYZ 1 / 2 / 3   ·   Zoom 45.00'), 'show a newly captured pose')
 local captureButton = assert(Find('Set point A · Ctrl-G')).parent
@@ -513,6 +591,7 @@ assert(not tooltip and Find('Set point A'), 'clearing a hovered binding dismisse
 handle:HandleEvent({Type = 'ButtonPress', MouseY = 50, MouseX = 20, KeyCode = 1})
 local staleDrag = postedDrag
 Click('Pan')
+assert(pane.panelHeight < generalHeight, 'remove empty space below a shorter tab')
 local savedCurve = curveFirst
 assert(staleDrag.destroyed, 'switching tabs cancels the active curve drag')
 staleDrag:OnMove(20, 10)
@@ -520,7 +599,7 @@ staleDrag:OnRelease(20, 10)
 assert(curveFirst == savedCurve, 'stale drag callbacks cannot edit the curve after a tab switch')
 assert(Find('Pan speed on X') and Find('Pan speed on Z') and Find('Duration, s'), 'show adjustable pan controls')
 Click('Spin')
-assert(Find('Rotation speed') and Find('Zoom speed') and Find('Stop'), 'show the spin transport')
+assert(Find('Rotation speed') and Find('Zoom speed') and not Find('Stop'), 'show spin settings without a Stop button')
 local rate = assert(Find('0.1'), 'display the current rotation speed')
 assert(rate.Left.anchor and rate.Left.anchor() > 300, 'anchor slider values on the right, independently from the caption')
 dock:HandleEvent({Type = 'MouseExit'})
@@ -581,13 +660,13 @@ assert(dockSettings.y and dockSettings.y > 0 and not Find('Near field of view'),
 dragDock:HandleEvent({Type = 'ButtonPress', MouseX = 0, MouseY = 360, KeyCode = 1})
 drag = postedDrag
 drag:OnRelease(0, 360)
-assert(Find('Near field of view'), 'an unlocked click opens the drawer on release')
+assert(Find('Set point B'), 'an unlocked click opens the drawer on release')
 dragDock:HandleEvent({Type = 'ButtonPress', MouseX = 0, MouseY = 360, KeyCode = 1})
 drag = postedDrag
 local beforeReturn = dockSettings.y
 drag:OnMove(0, 400)
 drag:OnRelease(0, 360)
-assert(Find('Near field of view') and dockSettings.y == beforeReturn,
+assert(Find('Set point B') and dockSettings.y == beforeReturn,
     'a drag back to the origin never becomes a click or rewrites position')
 SetDock({side = 'left', locked = false, scale = 100, y = 177 / 1400})
 local beforePixelReturn = dockSettings
@@ -600,6 +679,6 @@ assert(dockSettings == beforePixelReturn and dragDock.Top() == 177,
     'round-trip drag does not write or shift the saved pixel')
 SetDock({side = 'right', locked = true, scale = 100, y = dockSettings.y})
 dragDock:HandleEvent({Type = 'ButtonPress'})
-assert(not Find('Near field of view'), 'locking position does not block clicking')
+assert(not Find('Set point B'), 'locking position does not block clicking')
 dragOwner:Destroy()
 print('PASS: Cinema mounts the keyboard and operates the separate edge drawer')

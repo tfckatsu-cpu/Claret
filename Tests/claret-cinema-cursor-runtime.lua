@@ -22,7 +22,7 @@ assert(loadfile('../mods/ClaretCinema/modules/DockPreferences.lua', 't', dockPre
 local stubs = {
     ['/mods/ClaretCinema/modules/DockPreferences.lua'] = dockPreferences,
     ['/mods/ClaretCinema/modules/Commands.lua'] = commandEnv,
-    ['/mods/ClaretCinema/modules/NativeActions.lua'] = {Build = function() return {} end},
+    ['/mods/ClaretCinema/modules/NativeActions.lua'] = {Build = function() return {} end, GuardedCommand = function() end},
     ['/mods/ClaretCinema/modules/KeyboardLayout.lua'] = {IsAssignable = function() return false end},
     ['/mods/ClaretCinema/modules/InputMode.lua'] = {Create = function() return mode end},
     ['/mods/ClaretCinema/modules/Director.lua'] = {Create = function(a, b, c, d, e, callback)
@@ -33,7 +33,7 @@ local stubs = {
     ['/lua/ui/game/worldview.lua'] = {IsInputLocked = function() return locked end},
     ['/lua/user/prefs.lua'] = {GetFromCurrentProfile = function(key)
         if key == 'ClaretCinemaAutoHideHud' then return true end
-        if key == 'ClaretCinemaBindings' then return {} end
+        if key == 'ClaretCinemaBindings' then return {stagingDefaults = 1} end
     end},
 }
 local env = setmetatable({

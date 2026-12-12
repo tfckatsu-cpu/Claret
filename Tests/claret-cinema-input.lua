@@ -1,16 +1,15 @@
+table.getn = table.getn or function(t) return #t end
 local root = '../mods/ClaretCinema/'
 local keys = {}
-local hud, failAction = true, nil
+local hud, failAction, failKey = true, nil, nil
 local menuAction = 'UI_Lua import("/mods/ClaretCore/modules/MenuKey.lua").Open()'
 local function Normalize(key) return string.lower(key) end
 local function Clear() keys = {} end
 local function Add(batch)
     for key, definition in pairs(batch) do
         keys[Normalize(key)] = definition.action
-        if definition.action == failAction then
-            failAction = nil
-            error('injected failure after native write')
-        end
+        if definition.action == failAction then failAction = nil; error('injected failure after native action write') end
+        if Normalize(key) == failKey then failKey = nil; error('injected failure after native key write') end
     end
 end
 local function Remove(batch)
@@ -35,8 +34,13 @@ local nativeDefinitions = {
     ['debug_bones'] = {action = 'native bone names', category = 'debug'},
     ['debug_collision'] = {action = 'native collision', category = 'debug'},
     ['show_fps'] = {action = 'native fps', category = 'debug'},
+    ['track_unit'] = {action = 'UI_TrackUnit WorldCamera', category = 'camera'},
+    ['debug_create_unit'] = {action = 'PopupCreateUnitMenu', category = 'debug'},
+    ['debug_copy_units'] = {action = 'CopySelectedUnitsToClipboard', category = 'debug'},
+    ['debug_paste_units'] = {action = 'ExecutePasteBuffer', category = 'debug'},
 }
-local multiplayer = false
+local multiplayer, debugAllowed = false, false
+local keyMap, debugMap = {A = 'FAF'}, {}
 local settings, writes, failSave = {}, 0, false
 local console, camera = {}, {}
 local free, freeCameraWrites = false, 0
@@ -73,7 +77,8 @@ local env = setmetatable({
     IN_RemoveKeyMapTable = Remove,
     LOG = function(message) table.insert(events, message) end,
     WARN = function(message) table.insert(events, message) end,
-    DebugFacilitiesEnabled = function() return false end,
+    ConExecute = ConExecute,
+    DebugFacilitiesEnabled = function() return debugAllowed end,
     SessionIsMultiplayer = function() return multiplayer end,
     SavePreferences = function()
         if failSave then error('injected preference save failure') end
@@ -89,7 +94,8 @@ local env = setmetatable({
         if path == '/lua/keymap/keymapper.lua' then
             return {
                 NormalizeKeyBinding = Normalize,
-                GetCurrentKeyMap = function() return {A = 'FAF'} end,
+                GetCurrentKeyMap = function() return keyMap end,
+                GetUserDebugKeyMap = function() return debugMap end,
                 GetActionName = function(id) return id .. ' action' end,
                 GetKeyActions = function() return nativeDefinitions end,
             }
@@ -101,10 +107,15 @@ local env = setmetatable({
 env._G = env
 assert(loadfile(root .. 'modules/Runtime.lua', 't', env))()
 Add({P = {action = 'preexisting'}})
-local dispose = env.Start()
+local dispose = env.Start(false)
 assert(env.GetChord('move_origin') == 'Ctrl-Q' and env.GetChord('move_target') == 'Ctrl-W'
     and env.GetChord('move_jump_origin') == 'Ctrl-A' and env.GetChord('move_jump_target') == 'Ctrl-S'
     and env.GetChord('move_play') == 'Ctrl-Z', 'install the requested default flight shortcuts')
+assert(env.GetChord('motion_stop') == 'Ctrl-X' and env.GetChord('move_append') == 'Ctrl-E'
+    and env.GetChord('faf:track_unit') == 'R' and env.GetChord('faf:debug_create_unit') == 'Alt-F2'
+    and env.GetChord('faf:debug_copy_units') == 'Ctrl-Shift-C' and env.GetChord('faf:debug_paste_units') == 'Ctrl-Shift-V'
+    and env.GetChord('faf:pause') == 'Pause', 'install fresh footage defaults without replacing the existing flight controls')
+assert(not env.Perform('faf:track_unit') and console[1] == nil, 'stock staging commands are inactive outside Cinema')
 writes = 0
 env.IN_AddKeyMapTable({A = {action = 'late'}})
 env.Toggle()
@@ -133,7 +144,23 @@ assert(not keys.a and not keys.b and not keys['ctrl-alt-f9'] and keys.h and keys
     'remove all ordinary bindings including keys not assigned to Cinema')
 assert(keys['ctrl-alt-x'] == menuAction and not keys['ctrl-alt-c'],
     'pass through the actual menu action, not the default Claret chord or other bindings')
-assert(not env.Assign('hud', 'G') and writes == 0, 'leave the active isolated layout unchanged while editing')
+assert(env.Perform('faf:track_unit') and console[1] == 'UI_TrackUnit WorldCamera'
+    and not env.Perform('faf:debug_create_unit') and not env.Perform('faf:debug_copy_units')
+    and not env.Perform('faf:debug_paste_units') and console[2] == nil,
+    'follow using FAF, but do not run any staging debug command without debug facilities')
+assert(not env.Assign('mode', 'G') and writes == 0, 'keep the active exit chord unchanged')
+assert(env.Assign('hud', 'A') and keys.a:find('Perform("hud")', 1, true) and not keys.h
+    and keys['ctrl-alt-x'] == menuAction and keys['ctrl-alt-f8'],
+    'capture an ordinary Hotbuild chord while active without removing the retained menu and exit')
+assert(env.Assign('hud', 'H') and keys.h and not keys.a, 'move the active HUD chord back to H')
+-- Make the candidate native write fail after installing it, then repeat with a failed save.
+failAction = keys.h
+assert(not env.Assign('hud', 'G') and keys.h and not keys.g, 'recover the previous overlay after a partial native write')
+failSave = true
+assert(not env.Assign('hud', 'B') and keys.h and not keys.b
+    and settings.ClaretCinemaBindings.actions.hud == 'H', 'roll back a failed save without leaving Cinema')
+failSave = false
+writes = 0
 env.Perform('hud')
 assert(not hud, 'hide the HUD with the Cinema action')
 env.Toggle()
@@ -150,6 +177,22 @@ assert(not keys['ctrl-alt-x'], 'a rebuild drops a menu chord no longer present i
 env.Toggle()
 assert(keys.c == 'rebuilt' and not keys.a and not keys.d and not keys.h and keys['ctrl-alt-f9'],
     'apply the latest rebuilt normal map and its removals on exit')
+assert(env.Toggle(), 'enter Cinema before exercising failed overlay and preference recovery')
+env.IN_AddKeyMapTable({B = {action = 'Hotbuild while isolated'}})
+failSave, failKey = true, 'h'
+local savedOk, recovery = env.Assign('hud', 'G')
+failSave = false
+assert(not savedOk and recovery == 'cinema.binding_recovery' and not env.GetState()
+    and keys.b == 'Hotbuild while isolated' and keys.c == 'rebuilt' and not keys.g and not keys.h,
+    'exit to the latest normal map when a failed save cannot restore the previous overlay')
+assert(env.Toggle() and keys.h and not keys.g, 're-enter with the saved chord, not the failed candidate')
+failSave, failKey, failAction = true, 'h', 'rebuilt'
+savedOk, recovery = env.Assign('hud', 'G')
+failSave = false
+assert(not savedOk and recovery == 'cinema.binding_recovery' and env.GetState()
+    and keys.h and not keys.g and not keys.c and settings.ClaretCinemaBindings.actions.hud == 'H',
+    'if both rollback and normal replay fail, restore the committed Cinema layout, never the unsaved candidate')
+assert(env.Toggle(), 'resume ordinary keys for entry failure testing')
 
 failAction = keys['ctrl-alt-f9']
 env.Toggle()
@@ -233,7 +276,27 @@ assert(env.Clear('Ctrl-J') and keys['ctrl-alt-f9'] and not keys['ctrl-j'], 'clea
 assert(env.Assign('faf:debug_bones', 'F4') and not env.Assign('faf:debug_collision', 'F3'),
     'client visuals can be bound offline without enabling debug, but dbg tools require debug facilities')
 dispose()
+debugAllowed = true
+dispose = env.Start(false)
+env.IN_ClearKeyMap()
+env.IN_AddKeyMapTable({G = {action = 'normal G'}})
+assert(env.Toggle() and keys['alt-f2']:find('Perform', 1, true)
+    and keys['ctrl-shift-c']:find('Perform', 1, true) and keys['ctrl-shift-v']:find('Perform', 1, true),
+    'all offline staging chords use the guarded runtime path')
+local before = table.getn(console)
+assert(env.Perform('faf:debug_create_unit') and env.Perform('faf:debug_copy_units') and env.Perform('faf:debug_paste_units')
+    and console[before + 1] == 'PopupCreateUnitMenu' and console[before + 2] == 'CopySelectedUnitsToClipboard'
+    and console[before + 3] == 'ExecutePasteBuffer', 'dispatch the exact FAF offline debug commands')
+nativeDefinitions.debug_paste_units.action = 'Wrong command'
+assert(not env.Perform('faf:debug_paste_units') and console[before + 4] == nil,
+    'do not dispatch an unexpected command supplied under the stock action ID')
+nativeDefinitions.debug_paste_units.action = 'ExecutePasteBuffer'
 multiplayer = true
+before = table.getn(console)
+assert(not env.Perform('faf:debug_create_unit') and not env.Perform('faf:debug_copy_units')
+    and not env.Perform('faf:debug_paste_units') and table.getn(console) == before,
+    'recheck the cheat availability at dispatch rather than trusting a prior snapshot')
+dispose()
 dispose = env.Start(false)
 env.IN_ClearKeyMap()
 env.IN_AddKeyMapTable({G = {action = 'normal G'}})
@@ -244,6 +307,14 @@ dispose = env.Start(true)
 env.IN_ClearKeyMap()
 env.IN_AddKeyMapTable({G = {action = 'normal G'}})
 assert(env.Toggle() and keys.f4 == 'native bone names', 'reuse the saved bone binding in a replay')
+assert(not keys['alt-f2'] and not keys['ctrl-shift-c'] and not keys['ctrl-shift-v']
+    and not env.Perform('faf:debug_create_unit') and not env.Perform('faf:debug_copy_units')
+    and not env.Perform('faf:debug_paste_units'), 'never run or install the debug staging keys in a replay')
+assert(not env.Assign('hud', 'Alt-F2'), 'do not silently overwrite an unavailable action’s saved chord')
+assert(env.Assign('faf:debug_create_unit', '') and env.Assign('hud', 'Alt-F2')
+    and keys['alt-f2']:find('Perform("hud")', 1, true),
+    'clear an unavailable command explicitly, then reuse its saved chord')
+assert(env.Assign('hud', ''), 'keep the explicitly unbound HUD state for the remaining checks')
 dispose()
 
 local poses, flights, snaps, spins = 0, 0, 0, {}
@@ -263,7 +334,8 @@ env.GetCamera = function() return cameraStub end
 env.ForkThread = function(callback) table.insert(threads, coroutine.create(callback)) end
 env.WaitFrames = function() coroutine.yield() end
 env.GetSystemTimeSeconds = function() return time end
-dispose = env.Start(true)
+multiplayer = false
+dispose = env.Start(false)
 env.IN_ClearKeyMap()
 env.IN_AddKeyMapTable({G = {action = 'normal G'}})
 assert(env.Assign('move_origin', 'F1') and env.Assign('move_target', 'F2') and env.Assign('move_play', 'F3'))
@@ -285,6 +357,9 @@ assert(coroutine.resume(threads[1]), 'the flight thread waits for its first UI f
 time = 1
 assert(coroutine.resume(threads[1]) and snaps == 2,
     'the shortcut drives a frame of SnapTo flight with the runtime clock')
+assert(env.Perform('faf:debug_copy_units') and env.Perform('faf:debug_paste_units') and env.GetDirector().IsActive(),
+    'copying and pasting in an offline debug game does not stop the flight')
+assert(env.Perform('motion_stop') and not env.GetDirector().IsActive(), 'the Stop shortcut still cancels flight')
 env.Perform('pan_origin')
 env.Perform('pan_play')
 env.Perform('motion_stop')
@@ -314,6 +389,34 @@ dispose = env.Start(true)
 assert(not env.GetChord('move_jump_origin'), 'explicitly cleared defaults stay unbound on reload')
 dispose()
 local preserved = settings.ClaretCinemaBindings
+local raw = {toggle = 'F8', other = {future = true}, actions = {
+    ['faf:track_unit'] = 'T', ['faf:debug_create_unit'] = 'Ctrl-Shift-U',
+    ['faf:debug_copy_units'] = '', unknown = 'ctrl-shift-v', quarantine = {value = 'raw'},
+}}
+settings.ClaretCinemaBindings = raw
+debugMap = {['Alt-F2'] = 'ClaretCore_OpenMenu'}
+failSave = true
+dispose = env.Start(false)
+assert(env.GetChord('faf:track_unit') == 'T' and settings.ClaretCinemaBindings == raw and not raw.stagingDefaults,
+    'a failed default save restores the same profile and keeps the previous live chord')
+dispose()
+failSave = false
+dispose = env.Start(false)
+local upgraded = settings.ClaretCinemaBindings
+assert(env.GetChord('faf:track_unit') == 'R' and env.GetChord('faf:debug_create_unit') == 'Ctrl-Shift-U'
+    and not env.GetChord('faf:debug_copy_units') and not env.GetChord('faf:debug_paste_units')
+    and env.GetChord('motion_stop') == 'Ctrl-X',
+    'change the old track default but preserve an explicit clear and conflicts with existing normalized chords')
+assert(upgraded ~= raw and upgraded.stagingDefaults == 1 and upgraded.toggle == 'F8'
+    and upgraded.other == raw.other and upgraded.actions.quarantine == raw.actions.quarantine
+    and raw.actions['faf:track_unit'] == 'T', 'save a copied record without rewriting unknown metadata')
+assert(env.Assign('faf:track_unit', 'T'), 'allow an explicit override back to the old chord')
+dispose()
+debugMap = {}
+dispose = env.Start(false)
+assert(env.GetChord('faf:track_unit') == 'T' and env.GetChord('faf:debug_create_unit') == 'Ctrl-Shift-U',
+    'the one-time upgrade does not override user edits or retry a skipped conflict later')
+dispose()
 settings.ClaretCinemaBindings = {actions = {hud = 'G', move_origin = 'F1'}}
 dispose = env.Start(true)
 assert(env.GetChord('move_origin') == 'F1' and not env.GetChord('move_target')

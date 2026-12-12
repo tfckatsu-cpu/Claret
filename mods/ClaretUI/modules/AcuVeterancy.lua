@@ -10,9 +10,85 @@ local TEXTURES = {
 }
 
 StripHeight = 14
+CompactHeight = 3
 local function IsFinite(value)
     -- LuaPlus has no math.huge. Non-finite values do not subtract to zero.
     return type(value) == 'number' and value - value == 0
+end
+
+function CreateCompact(panel, track, Layout, Theme, above, gap)
+    local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
+    local Group = import('/lua/maui/group.lua').Group
+    local bar, segments
+    local lastLevel, lastProgress, lastScale
+
+    local function PositionSegment(segment, left, width, height)
+        segment.Left:Set(function() return bar.Left() + left end)
+        segment.Top:Set(function() return bar.Top() end)
+        segment.Width:Set(width)
+        segment.Height:Set(height)
+    end
+
+    return function(level, progress, scale)
+        if level == nil then
+            if bar then
+                bar:Hide()
+                bar:Destroy()
+                bar, segments = nil, nil
+                lastLevel, lastProgress, lastScale = nil, nil, nil
+            end
+            return
+        end
+        if not bar then
+            bar = Group(panel)
+            bar:DisableHitTest()
+            bar.Depth:Set(function() return above.Depth() + 1 end)
+            segments = {}
+            for index = 1, MAX_LEVEL do
+                local segment = Bitmap(bar)
+                segment:SetSolidColor(Theme.Colors.raised)
+                segment:DisableHitTest()
+                segment.Depth:Set(function() return bar.Depth() + 1 end)
+
+                local fill = Bitmap(segment)
+                fill:SetSolidColor(Theme.Colors.warning)
+                fill:DisableHitTest()
+                fill.Depth:Set(function() return bar.Depth() + 2 end)
+                segments[index] = { track = segment, fill = fill }
+            end
+        end
+        local resized = scale ~= lastScale
+        if resized then
+            local width = track.Width()
+            local height = math.max(1, Layout:ScaleNumber(CompactHeight * scale))
+            local segmentGap = math.max(1, Layout:ScaleNumber(gap * scale))
+            local available = width - segmentGap * (MAX_LEVEL - 1)
+            Layout(bar):AtLeftTopIn(track, 0, -(CompactHeight + gap) * scale)
+            bar.Width:Set(width)
+            bar.Height:Set(height)
+            for index, item in ipairs(segments) do
+                local start = math.floor(available * (index - 1) / MAX_LEVEL)
+                local finish = math.floor(available * index / MAX_LEVEL)
+                PositionSegment(item.track, start + (index - 1) * segmentGap, finish - start, height)
+                Layout(item.fill):AtLeftTopIn(item.track, 0, 0)
+                item.fill.Height:Set(height)
+            end
+        end
+        if resized or level ~= lastLevel or progress ~= lastProgress then
+            for index, item in ipairs(segments) do
+                local segment, fill = item.track, item.fill
+                local fraction = index <= level and 1 or (index == level + 1 and progress or 0)
+                if fraction > 0 then
+                    fill.Width:Set(math.max(1, math.floor(segment.Width() * fraction)))
+                    fill:Show()
+                else
+                    fill.Width:Set(0)
+                    fill:Hide()
+                end
+            end
+        end
+        lastLevel, lastProgress, lastScale = level, progress, scale
+    end
 end
 
 local function ReadStats(unit)
@@ -66,7 +142,7 @@ function Create(panel, track, Layout, Theme, above)
             bar.Depth:Set(function() return above.Depth() + 1 end)
             -- Bitmap.Width normally comes from the texture, not its anchors.
             -- The track's edges are already in screen pixels.
-            bar.Width:Set(function() return track.Right() - track.Left() end)
+            bar.Width:Set(function() return track.Width() end)
             fill = Bitmap(bar)
             fill:SetSolidColor(Theme.Colors.warning)
             fill:DisableHitTest()

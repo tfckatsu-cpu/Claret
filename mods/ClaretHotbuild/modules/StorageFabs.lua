@@ -1,4 +1,29 @@
 local MAX_MEX_MOUSE_DISTANCE = 3
+local selecting = false
+
+-- FAF's ignore flag also prevents selection changes from ending command mode.
+-- Do not cache/restart the mode: that resets the state of queued Shift orders.
+local function WithTemporarySelection(selection, callback)
+    if selecting then error('nested temporary selection') end
+    local gameMain = import('/lua/ui/game/gamemain.lua')
+    selecting = true
+    local ignored, ignoreError = pcall(gameMain.SetIgnoreSelection, true)
+    if not ignored or ignoreError == false then
+        pcall(gameMain.SetIgnoreSelection, false)
+        selecting = false
+        error(ignored and 'selection suppression rejected' or ignoreError)
+    end
+    local ok, result = pcall(callback)
+    local restored, restoreError = pcall(SelectUnits, selection)
+    local resumed, resumeError = pcall(gameMain.SetIgnoreSelection, false)
+    selecting = false
+    if not ok then error(result) end
+    if not restored then error(restoreError) end
+    if not resumed or resumeError == false then
+        error(resumed and 'selection suppression restore rejected' or resumeError)
+    end
+    return result
+end
 
 local function GetAxis(position, index, axis)
     return position[index] or position[axis]
@@ -23,7 +48,7 @@ local function GetNearestIdleMexs()
     ConExecute('UI_SelectByCategory +nearest +idle +inview MASSEXTRACTION')
     local selectedMexs = GetSelectedUnits() or {}
     local nearbyMexs = {}
-    for _, mex in selectedMexs do
+    for _, mex in ipairs(selectedMexs) do
         if IsNearMouse(mex, mousePosition) then
             table.insert(nearbyMexs, mex)
         end
@@ -47,8 +72,9 @@ local function PrepareBuild(fabs)
         return nil
     end
 
-    local mexs = GetNearestIdleMexs()
-    SelectUnits(engineers)
+    -- Searching is not a user selection. Keep the whole original roster and
+    -- command mode even when no eligible mex is found.
+    local mexs = WithTemporarySelection(selection, GetNearestIdleMexs)
     if table.getn(mexs) == 0 then
         return nil
     end
@@ -58,29 +84,18 @@ end
 
 local function IssueBuild(build)
     ForkThread(function()
-        local originalSelection = GetSelectedUnits() or {}
-        local gameMain = import('/lua/ui/game/gamemain.lua')
-        local ignoreSet = false
-        local ok, err = pcall(function()
-            gameMain.SetIgnoreSelection(true)
-            ignoreSet = true
-            SelectUnits(build.engineers)
-            for _, mex in build.mexs do
+        for _, mex in ipairs(build.mexs) do
+            local originalSelection = GetSelectedUnits() or {}
+            WithTemporarySelection(originalSelection, function()
+                SelectUnits(build.engineers)
                 if build.fabs then
                     SimCallback({ Func = 'RingWithFabricators', Args = { target = mex:GetEntityId(), allFabricators = true } }, true)
                 else
                     SimCallback({ Func = 'RingWithStorages', Args = { target = mex:GetEntityId() } }, true)
                 end
-                WaitSeconds(0.1)
-            end
-        end)
-        local restored, restoreError = pcall(SelectUnits, originalSelection)
-        if ignoreSet then
-            local reset, resetError = pcall(gameMain.SetIgnoreSelection, false)
-            if not reset then error(resetError) end
+            end)
+            WaitSeconds(0.1)
         end
-        if not ok then error(err) end
-        if not restored then error(restoreError) end
     end)
 end
 
