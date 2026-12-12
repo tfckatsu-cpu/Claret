@@ -26,12 +26,13 @@ Start with one matching row. For cross-area work follow the feature rule first, 
 | ReUI loader, hooks, options, bytecode, versions | [ReUI notes](reui-notes.md) |
 | A log warning or a missing optional feature | [Find the log text](../KnowledgeBase/pitfalls.md#find-a-failure-by-log-text) · [Compatibility and conflicts](dependency-map.md#optional-features-and-conflicts) |
 | Reproduce a bug or check a fix | [Symptom → module → focused test](testing.md#find-the-first-regression-test) |
+| Which build was checked in FAF? | [Recorded observations](faf-checks.md#recorded-observations) · [Next checks](faf-checks.md#next-checks) |
 | Test setup, fixtures, docs checker | [Testing](testing.md) · [Documentation checks](testing.md#documentation-checks) |
 | Version bump, dependencies, sync, Git, rollback | [Release checklist](release-checklist.md) |
 | Rationale, gaps or performance | [Decisions](decisions.md), [limitations](known-limitations.md), [measurement](performance-hotspots.md) |
 | Wording or translation | [Glossary](localization-glossary.md); `claret-ux-writing` for labels, `claret-humanizer` for prose |
 | Other mods, code or assets | [Sources](#sources), [licence audit](license-audit.md) |
-| Historical comparisons only | [Mod inventory](mod-inventory.md), [feature survey](feature-catalog.md), [library comparison](library-recommendation.md); search `faf-actions-inventory.md` by ID only |
+| Compare older mod versions, hooks or library choices | [November 2026 source reviews](archive/README.md) |
 
 ## Freshness
 

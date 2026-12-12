@@ -85,7 +85,7 @@ Do not stub away the behaviour under test. If a test needs `pcall` to hide an er
 1. User-visible result first (applied key, saved record, shown label), internal state second.
 2. Data preservation: raw invalid records keep order, IDs and unknown fields; FAF actions and key assignments of quarantined presets survive. Check [accepted records](pitfalls.md#preset-round-trip) separately.
 3. Atomicity: a failed save leaves profile and engine maps unchanged.
-4. No accidental side effects: unassigned presets register no native action; untouched maps stay untouched.
+4. Check action registration and key assignment separately. Hotbuild's `Keys.lua` registers a FAF action for each saved preset even without a key. Verify that saving a preset does not assign a key or change unrelated mappings.
 
 ## When a test fails
 
@@ -99,14 +99,11 @@ A real case: 14 red tests once hid a broken module load, and a hand-kept test li
 
 ## In-game checks
 
-Stubs prove nothing about rendering, input, focus or orders. When a real check is needed:
+Fengari runs the logic with mocked Maui and engine calls. Check rendering, focus, input routing, dragging, scale and orders in FAF:
 
 - One scenario at a time; note version, map/scenario, UI scale, observed result, limitation.
+- Match the startup stamp to the tested code. Two builds can share a version and UID. If a stamp is absent, record the package identity or revision and note the uncertainty.
 - In a disposable local test match, use F10 → Restart game when you have permission to restart. Do not disturb live or networked games.
 - Read a small fragment from the end of `game.log` and redact personal paths before sharing it.
 - `ClaretHotbuild/modules/OpenPerf.lua`, gated by `probeEnabled`, logs the hotbuild open path for timing work.
 - Performance measurements are run by the user (`performance.md`), not inferred from a single session.
-
-## Limits
-
-Fengari is not LuaPlus and Maui is mocked. Tests prove logic and data handling — never rendering, input routing, drag, scale or engine orders. In-game checks stay necessary; record version, scenario, observed result and limitation.

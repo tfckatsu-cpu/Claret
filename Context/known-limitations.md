@@ -4,8 +4,8 @@ Current gaps that are accepted, deferred or unverified. Update this page when a 
 
 ## Verification gaps
 
-- Tests run in Fengari with mocked Maui and engine: they prove logic and data handling, never rendering, input routing or engine orders.
-- Earlier S1–S4 and numbered prototype checks are historical. Recheck the target build for scale extremes, raised-panel depth, cargo indicators and duplicate legacy keys. On 2026-12-12 the user confirmed assist stars, links and bindings generally in FAF 3841 (QoL 0.1.8 and Hotbuild 0.10.90, `20261212-1`); individual combinations and display modes were not confirmed.
+- Compare [FAF observations by build](faf-checks.md#recorded-observations) with the [next checks](faf-checks.md#next-checks). Earlier S1–S4 and numbered prototype checks are historical.
+- Regression cases from 2026-11-21: Hotbuild preview after closing, tile seams, unit rows, duplicate legacy keys and Shift handling; UI input below short columns, EN/RU, scale extremes, raised-panel depth, cargo indicators, ACU Health scale persistence, both alert thresholds and their release, zero shield and dragging. Check the target build before reporting a defect.
 - Fixture operation counts do not measure frame time. See [performance checks](performance-hotspots.md) for the method.
 
 ## Data and compatibility

@@ -92,12 +92,6 @@ The matching test suite adds case A2 to `Tests/hotbuild-profile-corruption.lua`.
 
 The cargo bridge uses ReUI private APIs (`ReUI.UI.Global.Construction`, `TransportCargo` handler fields) that were never verified against the installed version; it fails soft with a `WARN`.
 
-## Verification gaps (as of 2026-11-21)
-
-- Tests prove logic and data handling only. Rendering, input routing, drag, scale, dialogs and engine orders are unproven by the suite.
-- Pending in-game checks: Hotbuild preview after closing, sizes and seams, unit-layer tiling, unit row; Claret UI input under a short column, both locales, ACU Health scale persistence, both alert thresholds and their release, shield at zero, dragging; cargo indicator builds 132/134/135/126/127; dialog depth after a panel raise; UI scale at extremes; duplicate legacy key in a real profile; Shift intercept after build 147.
-- Performance has not been measured for Claret.
-
 ## Community claims still unverified
 
 | Claim | Status |

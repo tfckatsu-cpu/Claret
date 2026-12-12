@@ -1,10 +1,6 @@
 # Reference Mod Feature Catalog
 
-> Historical survey of reference mods. For Claret itself use the [component overview](quick-reference.md) and the target build's README and entry points.
-
-Review date: 2026-11-10. Initial Stage 1 pass; this is not claimed to be a complete survey.
-
-This is a historical survey, with later rechecks dated in individual rows. Literal `sources/MainMods/<mod>/...` entries are historical labels; the remainder is a path relative to that mod, not a required local copy. For current lookup inspect `../mods/<mod>/...` or the exact upstream release or revision, when available, and check its version. The local bytecode inventory mentioned in rows is optional historical material, not a prerequisite.
+Initial review: 2026-11-10. Later checks are dated in individual rows. See [source copies](mod-inventory.md) for the versions compared and the [component overview](../quick-reference.md) for Claret itself.
 
 Entries marked as claimed features describe the manifest. Entries checked against installed code give the version and review date. Neither check establishes runtime behaviour in a match.
 
@@ -53,5 +49,6 @@ Entries marked as claimed features describe the manifest. Entries checked agains
 | TeamMouse | Claimed features | Notice: AI was used for developing this mod. \nShow your teammates what you are doing. Shares mouse position, order cursor, build selection and drag-selections with your team, with smooth interpolation, zoom-aware scaling, and a HUD indicator \nhttps://github.com/Lightningbulb2/TeamMouse | Implementation requires verification; see the local bytecode inventory when available | sources/MainMods/TeamMouse/mod_info.lua; v6 |
 | TIS | Claimed features | Shares data in team about nukes, smds and exps completions requires UI mod tools | Implementation requires verification; see the local bytecode inventory when available | sources/MainMods/TIS/mod_info.lua; v11 |
 | UMT | Claimed features | Tools for UI modding. IF YOU EXPERIENCE ANY ISSUES WITH SELECTION SOUNDS TRY "Selection Fix" | Implementation requires verification; see the local bytecode inventory when available | sources/MainMods/UMT/mod_info.lua; v13 |
-## Overlaps to Review
+
+## Possible overlaps
 Assumptions based on descriptions: AOE and AKA provide composite actions; GS and SplitGroupScatter cycle through a selected group; EUT and DelisRedundantEcoHelp mark extractors; Mouse and TeamMouse show ally cursors; cinematics and CinematicsMod change visual settings; EconomyMiddle lays out ReUI.Economy rather than independently providing economy data. These are overlaps in purpose, not proof of identical algorithms.

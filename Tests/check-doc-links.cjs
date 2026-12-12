@@ -3,11 +3,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const existenceOnly = new Set([
-    'knowledgebase/native-key-actions.md',
-    'context/faf-actions-inventory.md',
-]);
-
 // Single-line inline links, including images, optional titles and balanced (name) in paths.
 const link = /(?<!\\)\[((?:\\.|[^\[\]\\])*)\]\(\s*(?:<([^>]*)>|((?:\\.|[^\s()\\]|\([^()]*\))*))(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/g;
 
@@ -72,7 +67,7 @@ module.exports = function checkLinks(files, report, checkLua, checkRows) {
 
     function document(target) {
         const name = path.relative(root, target).split(path.sep).join('/').toLowerCase();
-        if (existenceOnly.has(name)) return null;
+        if (name === 'knowledgebase/native-key-actions.md') return null;
         if (!documents.has(target)) documents.set(target, parseDocument(target));
         return documents.get(target);
     }

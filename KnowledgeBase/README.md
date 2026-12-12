@@ -75,7 +75,7 @@ If a section answers the question, stop reading. Do not load whole files to "get
 3. Historical notes — rationale only, never a current specification.
 
 - In-game observations and engine source checks apply to the build that was checked. Do not treat other claims as in-game evidence.
-- Unverified community claims and pending checks are collected in `pitfalls.md`; never promote them to rules silently.
+- Verify [community claims](pitfalls.md#community-claims-still-unverified) before treating them as rules.
 - Stubs, Lua parsing and unit tests do not prove rendering, input or orders.
 
 ## Answer rules

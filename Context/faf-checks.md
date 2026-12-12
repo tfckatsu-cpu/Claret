@@ -1,0 +1,47 @@
+# FAF verification by build
+
+Compare the session's `[Claret][build]` line with `Version` and `BuildStamp` in the [selected tree](README.md#pick-the-target-first). A matching mod version or Vault UID alone is insufficient. A newer build does not inherit a pass or a failure.
+
+## Recorded observations
+
+The sessions below ran FAF 3841 (`f643861f`) and ReUI 1.4.1. The date is when the evidence was checked. `Player` means a reported result; `Log` means the game recorded an event. Neither a startup line nor a passing local test establishes that a control worked.
+
+| Checked | Mod and version | BuildStamp | Scenario | Result and evidence | What remains unknown |
+|---|---|---|---|---|---|
+| 2026-12-12 | QoL 0.1.8 | `20261212-1` | Display assist stars and links | **Observed · Player.** Both were visible. Session A confirms the build. | Individual display modes, helper counts, camera movement and FPS. |
+| 2026-12-12 | Hotbuild 0.10.90 | `20261212-1` | Use Claret bindings | **Partial · Player.** Bindings worked generally. Session A confirms the build. | Exact chords, capture, double presses and preset persistence on `20261212-2`. |
+| 2026-12-12 | Hardcore 0.1.15 | `20261212-4` | Queue several T1 structures together | **Observed · Log A.** Orders at 122.2 s, completions at 148.1 and 278.2 s; `builtT1` advanced from 0 to 1 to 2. | No separate order issued after the first completion. The counter alone does not prove what the overlay showed. |
+| 2026-12-12 | Hardcore 0.1.15 | `20261212-3` | Issue two T1 orders close together | **Partial · Log B.** Second order at 35.1 s, first completion at 35.3 s, second completion at 43.6 s. | Both orders overlapped. This cannot establish that an empty tracking list accepts a new order. |
+| 2026-12-11 | UI 0.2.138 | `20261210-8` | Refresh upgrade indicators in a network match | **Failed · Log C.** `Upgrade indicators sampling failed` with `table index is nil` in `UpgradeIndicators.lua:153`. | [Recorded length analysis](tech-findings.md#luaplus-dialect-verified-2026-11-18) and a local regression test do not verify recovery in a newer match. |
+| 2026-12-11 | Hotbuild 0.10.89 | `20261211-3` | Open and use the Hotbuild interface | **Partial · Player.** The interface was confirmed generally. Session D confirms the build. | Particular editor paths and later 0.10.90 builds. |
+
+### Evidence references
+
+These are source locations for the observations, not files needed by a clean checkout. Each identity comes from the same session as the observation. Log line numbers refer to the unfiltered file.
+
+| Session | Log basename | Identity lines | Event lines |
+|---|---|---|---|
+| A | `offline-1797056160925730100-10.log` | 844–901 | 2755–2765, 2791 (quota); visibility and bindings were player reports |
+| B | `offline-1797027772316467400-9.log` | 10725–10782 | 12560–12568 (quota) |
+| C | `game-28249312-1796934041397620500-7.log` | 2163–2208 | 4020–4022 (sampling error) |
+| D | `offline-1796973857511264400-1.log` | 9067–9124 | Interface result reported by the player |
+
+## Next checks
+
+These are proposed checks, **not results**. Run one at a time. If the loaded build differs, record the actual build in a new observation. The [focused tests](testing.md#find-the-first-regression-test) cover the corresponding logic outside FAF.
+
+| Target | One scenario | What to record |
+|---|---|---|
+| UI 0.2.139 `20261212-1` | In an offline match, watch an upgrading structure as it is replaced. Then start a second upgrade. | Whether the old arrow disappears, the next arrow updates and any sampling error recurs. Record a network retest separately. |
+| Hotbuild 0.10.90 `20261212-2` | In a disposable test profile, rename one of two presets, save and restart. | Whether both presets and their assignments reload. Check hidden fields with the [round-trip fixture](../KnowledgeBase/pitfalls.md#preset-round-trip). |
+| Hardcore 0.1.15 `20261212-4` | Start with no other queued orders. Wait for the first T1 completion before issuing a second order. | Two distinct order times, first completion **before** the second order, and the counter after each completion. |
+| Core 0.10.44 `20261212-1` | Enter key capture, press Escape once, then close the menu. | Whether the first Escape cancels capture, the next closes the menu and the previous binding survives. |
+| QoL 0.1.8 `20261212-1` | With assist links enabled, pan away and back to the same selection. | Which links and stars disappear and return, display mode and zoom. Measure FPS separately. |
+| Cinema 0.1.16 | Play a route with three points, stop mid-flight and reopen the controls. | Camera position and whether controls respond. This build has no stamp; record the source revision or package UID and loader version line. |
+
+## Recording a result
+
+1. Capture the date, FAF patch and commit, ReUI package version, session mode and relevant mod versions. For each stamped mod use `[Claret][build]` from the correct startup segment. If a stamp is missing, record the identity available and the uncertainty.
+2. Record the reproducing action and observed result separately. Include UI scale, language, active integrations or timing only where they affect the check. Cite a player report or a short redacted log reference. Keep local paths and raw logs out of the repository.
+3. Use **Observed** for the narrow result seen, **Failed** for a reproduced failure, **Partial** for a related but incomplete scenario. Leave unrun cases in the queue. Add a row for a retest rather than replacing older evidence. Give a different FAF/ReUI combination its own heading.
+4. Link a remaining problem from [known limitations](known-limitations.md#verification-gaps). Keep mock results in [testing](testing.md#limits) and frame measurements in [performance checks](performance-hotspots.md).

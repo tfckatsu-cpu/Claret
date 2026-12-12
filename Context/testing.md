@@ -22,11 +22,11 @@ After the same dependency install, run `node Tests/check-core.cjs --target live 
 
 After dependency setup, run `node Tests/check-docs.cjs` from the checkout root. The default `--target repo` checks only this checkout. `--target live` instead checks the working manifests and, when present, the private status. Neither command starts FAF or writes files.
 
-- Checks the guide and maintainer indexes, relative inline Markdown links and heading anchors, project command templates and skill references. Public guide links must stay inside `KnowledgeBase/`. The large action inventories are existence-only; external URLs are not fetched.
+- Checks the guide, maintainer and [archive](archive/README.md) indexes, relative inline Markdown links and heading anchors, project command templates and skill references. Public guide links must stay inside `KnowledgeBase/`. Only the existence of the [action index](../KnowledgeBase/native-key-actions.md) is checked. External URLs are not fetched.
 - Parses fenced `lua` examples in scanned documents with the runner's pinned Lua 5.1 parser. Errors point to the source line; the parser's bracketed location is relative to the example. Use a comment for omitted steps, and `text` for intentionally invalid syntax. Parsing does not execute examples or reproduce LuaPlus.
 - Checks the Core signature tables and direct example calls in `KnowledgeBase/architecture.md` against the selected mod tree. See [Core API checks](#core-api-checks) for coverage and conventions.
 - Flags private paths in public prose, damaged control characters and known incorrect FAF keymap spellings. Checks direct Lua fixture references and installed runner dependencies. It cannot resolve computed paths, test skill activation or prove that a dependency is committed. Run on the exact candidate checkout before publication.
-- Compares the chosen tree's README, `Main.lua`, `mod_info.lua`, UIDs and literal Claret requirements. Only the local `Рабочие версии:` line is compared with live identities. Do not update dated examples to follow an unrelated build.
+- Compares the selected tree's README, `Main.lua`, `mod_info.lua` and UIDs. Checks literal `Claret… >= x.y.z` entries in `ReUI.Require` against that tree and requires a Core minimum for each feature mod. External ReUI versions are not checked. Only the local `Рабочие версии:` line is compared with live identities.
 - Local status: under 5,000 characters, three standing sections and at most one [handoff](../.opencode/commands/handoff.md). The last field gives one concrete next step. Without a pending task omit the handoff entirely. In a clone without local notes `status not checked` is expected.
 
 An error gives the file and line (line 1 for file-wide checks) and a nonzero exit. These checks complement the Lua suite; neither a valid link nor a matching manifest proves the described behaviour.
@@ -76,39 +76,12 @@ Use the [verification gaps](known-limitations.md#verification-gaps) to choose th
 - Architecture: Core must not import Hotbuild; Core and Hotbuild must not import UI. The checks look for literal import paths.
 - Version identity: `Version` in `Main.lua` = version part of `ReUI` in `mod_info.lua` = README heading. The integer Vault `version` and `BuildStamp` are separate. The runner rejects changelog files inside mod folders.
 
-## Anatomy of a test
+## Writing a regression test
 
-Start from the [restart fixture](../KnowledgeBase/testing.md#anatomy-of-a-test). Run the chunk in a fresh environment and read exports from that environment, just as FAF `import` does. For list mutation use the [recorded-size helper](#limits). `Tests/core-smoke.lua` demonstrates a multi-module fixture.
-
-- Assertions carry a message explaining the expected behaviour; a bare `assert(x)` is not acceptable in new tests.
-- End with one `print('PASS: ...')` describing the coverage.
-- Keep tests deterministic: own time counter instead of `os.time`, sorted iteration for output, no randomness.
-- Tests must not write real profiles, call the engine or depend on the user's data. Fixtures are plain tables.
-
-## Stubs
-
-- Real module code, fake engine: stub `Prefs`, `Mapper`, `IN_*KeyMap`, `GetSelectedUnits`, `IsDestroyed`, MAUI controls (`Width/Height/Depth` as callable variables, `Destroy`, `OnDestroy`, `SetTexture`, `SetText`, `SetupEditStd`), `ReUI` with `ClaretCore.Localization`.
-- Unit fixtures need the categories the code checks: engineers must be `ENGINEER` **and** `MOBILE`; factories `FACTORY`; presets building structures need `STRUCTURE`/`BUILTBY...FACTORY` as the code expects. A missing category is the most common stale fixture.
-- Profile fixtures: presets `{version=1, bindings={...}}`, contexts `{version=3, bindings={...}}`, keyboard `{version=2, assignments={['Ctrl-A']={preset='x'}}}`. Corrupt cases use raw tables with unknown fields.
-- Do not stub away the behaviour under test. If a test needs `pcall` to hide an error, the test is wrong.
-
-## What to assert
-
-- User-visible result (applied key, saved record, shown label) before internal state.
-- Data preservation: raw invalid records keep order, IDs and unknown fields; FAF actions and key assignments of quarantined presets survive. Also check [accepted presets](../KnowledgeBase/pitfalls.md#preset-round-trip) after editing a neighbour, reloading and reordering entries.
-- Atomicity: a failed save leaves profile and engine maps unchanged.
-- No accidental side effects: unassigned presets register no native action, untouched maps stay untouched.
-
-## When a test fails
-
-1. Read the assertion message; run `--only <name>` for the short trace.
-2. Decide: stale expectation (cite the current code line) or production defect.
-3. Stale expectation: update the value with a one-line justification, keep the intent.
-4. Defect: fix the code, keep the test as the regression guard; never delete the assertion.
-5. Never weaken a test to make it pass (no always-true checks, no removed coverage).
+Start with the [restart fixture](../KnowledgeBase/testing.md#anatomy-of-a-test) or `Tests/core-smoke.lua` for multiple modules. See [stubs and profile shapes](../KnowledgeBase/testing.md#stubs), [assertions](../KnowledgeBase/testing.md#what-to-assert) and [failure diagnosis](../KnowledgeBase/testing.md#when-a-test-fails). For lists that change size, use the [recorded-size helper](#limits).
 
 ## Limits
 
-Fengari is not LuaPlus and Maui is mocked. Tests prove logic and data handling, not rendering, input routing or engine orders. In-game checks stay necessary; record version, scenario, result and limitation.
+Fengari is not LuaPlus and Maui is mocked. Tests prove logic and data handling, not rendering, input routing or engine orders. Record actual matches in the [FAF verification register](faf-checks.md#recording-a-result).
 
 For lists updated over time, exercise removal (including the last entry) and then add an entry again. Set `table = dofile('Tests/lua50-sizes-helper.lua')()` in the module's test environment to model [recorded table sizes](tech-findings.md#luaplus-dialect-verified-2026-11-18) without replacing the test runner's table library. Core cleanup, Cinema waypoints, Hardcore quotas, upgrade arrows and assist markers use this model. Compare build stamps and look for the first sampling error before treating a difference between sessions as multiplayer-specific.

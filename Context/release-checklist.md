@@ -44,7 +44,7 @@ Use for every task that changes shipped mod files. Docs-only changes skip mod ve
 
 ## 4. In-game verification (user)
 
-- The user runs the build and confirms the change; record version, scenario, observed result.
+- The user runs the build and confirms the change. Record the loaded build, scenario, observed result and limits in [FAF verification by build](faf-checks.md#recording-a-result).
 - No sync or commit before this confirmation, unless the user explicitly asks for a checkpoint.
 
 ## 5. Sync originals → mirrors
