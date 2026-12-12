@@ -17,19 +17,21 @@ All Claret settings live in **F10 → Claret**. There are no ReUI Options tabs f
 
 ## Sections
 
-```lua
-ReUI.ClaretCore.RegisterSettingsSection {
-    id = 'hotbuild', title = 'Hotbuild',
-    titleKey = 'hotbuild.section.title', descriptionKey = 'hotbuild.section.description',
-    inline = function(parent, layout) return editor end,
-}
-```
+Use the [v1 registration example](architecture.md#settings-section-contract) for a new extension. Core 0.10.44 refreshes the launcher when a module registers, even while the menu is open. It shows up to six rows before scrolling. Leave order to Core.
 
-- Section list on the left, scrolls above six sections. New sections appear the next time the menu opens.
-- `inline(parent, layout)` builds content inside the shared window; `layout.scale` is the shared scale.
-- Master-detail pages: `layout.setSize(w, h, {split, left, right})`; Core adds 48 horizontally and 124 vertically; the empty part of the bounding rectangle passes pointer input through.
-- Inline-only pages: `layout.setSize(w, h)`. Width-only change: `layout.setWidth(innerWidth)` (Core adds 48 for insets). All size changes go through `SetPanelSize` so shell, close button, drag header and scroll viewport follow.
-- Core calls `editor:OnResize(innerWidth, innerHeight)` when it resizes the panel.
+`inline(parent, layout)` builds the page and must return an editor. Core invokes its optional callbacks in **two different ways** (`ClaretCore/modules/Menu.lua`, checked 2026-12-12):
+
+| Call as made by Core | Contract |
+|---|---|
+| `editor.CanLeave(intent, continuation)` | No `self`. The intent is `'close'` or `'section'`. Return `true` to leave now. For a dialog return `nil`, then call `continuation(true)` to proceed or `continuation(false)` to keep the draft. |
+| `editor.OnLanguageChanged()` | No `self`. Capture the controls in a closure and refresh translated text. |
+| `editor:AfterParentShow()` | Receives `self`. The page can become visible more than once. Build remembered content once, then refresh it. |
+| `editor:OnResize(innerWidth, innerHeight)` | Receives `self` and the content dimensions after insets. Do not subtract the insets again. |
+
+Using `function editor:CanLeave(...)` shifts the arguments: the intent becomes `self` and the continuation moves into the intent slot. If a click stops closing a page, check the signature before changing the Escape handler.
+
+- Use `layout.scale` once. For an inline page, `layout.setSize(w, h)` adds 48 horizontally and 124 vertically. For one dimension use `layout.setWidth(w)` or `layout.setHeight(h)`.
+- Master-detail pages need **named** fields: `layout.setSize(w, h, {split = x, left = leftHeight, right = rightHeight})`. A positional array leaves `columns.split` nil. The empty part of the bounding rectangle passes pointer input through.
 - Build remembered pages in `AfterParentShow`, not inside `inline(...)`; building while the panel is hidden leaves size-only Maui controls with a circular `Left`/`Top` chain (game-log error).
 - The unused "accessory" hook is not used; do not resurrect it.
 

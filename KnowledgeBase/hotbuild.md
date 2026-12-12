@@ -6,16 +6,41 @@ Case study: Claret Hotbuild 0.10.90, checked 2026-12-12. For a different build r
 
 ## Data model
 
-| Profile key | Content | Version |
-|---|---|---|
-| `ClaretHotbuildKeyboard` | `chord -> {preset|composite|action, double?}` — **the single source of truth** | 1–2 |
-| `ClaretHotbuildContexts` | context bindings | 1–3, exported as 3 |
-| `ClaretHotbuild` | presets | 1 |
+Checked in working build `20261212-2`, `modules/Model.lua`, `ContextModel.lua`, `KeyboardBindings.lua`, `KeyboardEditor.lua` and `Runtime.lua`. These are **separate FAF profile fields**, not a nested object in ReUI options.
 
-- The [FAF key maps](engine.md#profiles-and-preferences) determine what a physical key invokes. A saved pair does not authorize reclaiming a key reassigned in FAF. Check both saved layers, preserve unrelated occupants and confirm any replacement against the occupant shown.
-- Preset `key` and `grid.context` are historical metadata: preserved, never updated, used only as a fallback when the keyboard profile cannot be read. New bindings do not write them. Duplicate legacy `key` values are allowed (`Model:Put` does not reject them).
-- Malformed records are quarantined **per record**: raw data preserved, valid records keep working, an unknown version blocks only its own profile, editors show a localized damaged-record summary. No deletion/recovery UI yet.
-- A downgrade below the pair migration may not see bindings created on 0.10.38+.
+| Profile field | Stored data | Read → write |
+|---|---|---|
+| `ClaretHotbuild` | Ordered `bindings` list of presets. Each has `id`, `name`, `key`, `entries` and optional `grid`. | 1 → 1 |
+| `ClaretHotbuildContexts` | Ordered `bindings` list of multifunction sets with context rows. | 1–3 → 3 |
+| `ClaretHotbuildKeyboard` | `assignments` map keyed by normalized chord. Values refer to sets or actions by ID. | 1–2 → 2 |
+| `ClaretHotbuildKeyboardColors` | Optional display preference, off by default. It owns no keys. | Boolean |
+
+For example, the following is a **keyboard fixture**, not a complete profile or a command to install a binding. The referenced preset and set must exist separately.
+
+```lua
+local keyboard = {
+    version = 2,
+    assignments = {
+        ['Ctrl-W'] = { preset = 'b1', composite = 'c1' },
+        ['Ctrl-Q'] = { action = 'stop', doubleFirst = 'stop', doubleSecond = 'soft_stop' },
+    },
+}
+```
+
+`preset`, `composite`, `action`, `doubleFirst` and `doubleSecond` are the recognized record fields. Present values must be nonempty strings. A build preset and an action slot can coexist. Double actions use **two fields**, not a nested `double` table. A missing half quarantines the record. Check `LoadPairs` for allowed combinations and compatibility exceptions before interpreting older transport or retired actions.
+
+### Diagnose a missing shortcut
+
+1. **Check the physical key.** Normalize the chord, then compare `UserKeyMap` and `UserDebugKeyMap` with the [FAF mapping details](engine.md#key-mapper). An unresolved action may be absent from the details. A saved pair alone is not permission to reclaim a reassigned chord.
+2. **Check the profile boundary.** `GetPairError()` reports a profile or migration failure. `GetPairWarnings()` identifies individual skipped records. Preserve the raw record, both map layers and any unrelated slots. `Model:CanWrite()` and `ContextModel:CanSave()` gate the two set types independently.
+3. **Resolve IDs, not display names.** Look up the preset and composite in their own lists. A new preset starts with `key = ''`; the field must be a string but need not contain the active chord. Legacy `grid.context` can be used during migration. At dispatch, `Runtime:Execute` falls back to it only without a chord and with a pair error.
+4. **Check the dispatcher.** `ExecuteKeyboardPair` refuses inactive services, replays and key capture. A valid binding can still be inapplicable to the selection. Inspect [keyboard priority and timing](#keyboard) before changing any saved data.
+
+### Quarantine and format changes
+
+An unsupported profile version blocks writes to that field. In a readable profile, a quarantined record is retained as raw data while valid neighbours remain usable. Check `BuildStamp` before relying on preservation of unknown fields in **accepted** v1 presets. Build `20261212-1` can lose them. Working build `20261212-2` keeps unknown profile, preset, grid and entry fields outside the editor and restores them on export. Reordering entries preserves their metadata; deleting an entry and later adding it again starts fresh. See [the round-trip case](pitfalls.md#preset-round-trip).
+
+Do not deduplicate presets by their legacy `key`. New assignments do not synchronize their chords back into it, so a downgrade to a reader that relies on `key` can hide newer bindings.
 
 ## Contexts
 
@@ -79,11 +104,11 @@ Single choke point: `Adapter:CanBuild` in `ClaretHotbuild/modules/Adapter.lua`. 
 
 - For English building and unit names pass the **full blueprint** to `Catalog:DisplayName`, not the category table; `LOC` depends on game language, so when Claret is set to English use the blueprint's English fallback fields. Check with Russian game locale too.
 - Action labels go through `ReUI.ClaretCore.Localization`; never `rawget(_G, 'ReUI')`.
-- User-defined preset and template names are preserved verbatim.
+- Distinguish the saved name from its localized display label. The local `Validate` function in `Model.lua` trims preset names and checks 1–128 bytes. `Runtime:Commit` rejects preset names outside printable ASCII. This is not a rule for FAF template names.
 
 ## Tests
 
-`Tests/hotbuild-adapter.lua` (mex, factory+structure, factory+engineer, ACU/SACU placement, shift keeps count 1, attached-factory guards), `Tests/hotbuild-context-runtime.lua` (shift fallback), `Tests/hotbuild-unit-templates.lua`, `Tests/hotbuild-catalog.lua`, `Tests/hotbuild-context-labels.lua`, `Tests/hotbuild-keys.lua`, `Tests/hotbuild-runtime.lua`.
+Start with `Tests/hotbuild-profile-corruption.lua` for quarantine and version isolation, `Tests/hotbuild-keyboard-editor.lua` for assignment conflicts, and `Tests/hotbuild-context-runtime.lua` for dispatch. Other fixtures include `Tests/hotbuild-adapter.lua`, `Tests/hotbuild-unit-templates.lua`, `Tests/hotbuild-catalog.lua`, `Tests/hotbuild-context-labels.lua`, `Tests/hotbuild-keys.lua` and `Tests/hotbuild-runtime.lua`.
 
 ## Verification gaps
 

@@ -1,6 +1,6 @@
 # Reference Mod Feature Catalog
 
-> Scope: reference mods used by Claret. The current Claret feature set is in quick-reference.md and ../Stage/stage-1-status.md.
+> Historical survey of reference mods. For Claret itself use the [component overview](quick-reference.md) and the target build's README and entry points.
 
 Review date: 2026-11-10. Initial Stage 1 pass; this is not claimed to be a complete survey.
 

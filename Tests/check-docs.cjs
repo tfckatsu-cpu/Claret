@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const checkLinks = require('./check-doc-links.cjs');
+const checkDocApi = require('./check-doc-api.cjs');
 process.chdir(path.resolve(__dirname, '..'));
 
 const args = process.argv.slice(2);
@@ -85,7 +86,24 @@ for (const file of files) {
     }
   }
 }
-const links = checkLinks(files, report);
+// Parse only tagged examples, never execute guide code or imported game modules.
+// The dependency check below also diagnoses a missing local install.
+const luaParser = fs.existsSync('Tests/node_modules/luaparse/package.json')
+  ? require('./node_modules/luaparse') : null;
+const api = luaParser && checkDocApi(root, luaParser, read, report);
+let luaExamples = 0;
+const links = checkLinks(files, report, (file, fenceLine, code) => {
+  if (!luaParser) return;
+  luaExamples++;
+  try {
+    luaParser.parse(code, {
+      luaVersion: '5.1', locations: true,
+      onCreateNode: node => api?.checkCall(file, fenceLine, node),
+    });
+  } catch (error) {
+    report(file, fenceLine + (error.line || 1), `Invalid Lua example: ${error.message}`);
+  }
+}, api?.checkRows);
 
 // Check local fixtures, including dependencies of tests skipped on the release tree.
 for (const entry of entries('Tests')) {
@@ -175,6 +193,6 @@ for (const [file, uid] of requirements) {
   if (!uids.has(uid)) report(file, 1, `Unknown Claret dependency: ${uid}`);
 }
 
-console.log(`Docs (${live ? 'live' : 'repo'}): ${files.length} files, ${links} links, ${skills.size} skills, ${mods.length} mods, ` +
+console.log(`Docs (${live ? 'live' : 'repo'}): ${files.length} files, ${links} links, ${luaExamples} Lua examples, ${api?.size ?? 0} Core signatures, ${skills.size} skills, ${mods.length} mods, ` +
   `status ${status === null ? 'not checked' : `${status.length} chars`}, ${errors} errors`);
 if (errors) process.exitCode = 1;

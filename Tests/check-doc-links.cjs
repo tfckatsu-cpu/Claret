@@ -14,20 +14,31 @@ const link = /(?<!\\)\[((?:\\.|[^\[\]\\])*)\]\(\s*(?:<([^>]*)>|((?:\\.|[^\s()\\]
 function parseDocument(filename) {
     const anchors = new Set();
     const links = [];
+    const samples = [];
+    const rows = [];
     let fence;
     const lines = fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/);
     for (const [index, line] of lines.entries()) {
         if (fence) {
-            if (fence.test(line)) fence = null;
+            if (fence.end.test(line)) {
+                if (fence.lua) samples.push({ line: fence.line, code: lines.slice(fence.line, index).join('\n') });
+                fence = null;
+            }
             continue;
         }
-        const opening = line.match(/^ {0,3}(`{3,}|~{3,})/);
+        const opening = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
         if (opening) {
             const marker = opening[1];
-            fence = new RegExp(`^ {0,3}${marker[0]}{${marker.length},}\\s*$`);
+            fence = {
+                end: new RegExp(`^ {0,3}${marker[0]}{${marker.length},}\\s*$`),
+                line: index + 1,
+                lua: /^lua(?:\s|$)/i.test(opening[2].trim()),
+            };
             continue;
         }
 
+        const firstCell = line.match(/^ {0,3}\|\s*`([^`]+)`\s*\|/);
+        if (firstCell) rows.push({ line: index + 1, code: firstCell[1] });
         const heading = line.match(/^ {0,3}#{1,6}\s+(.*)/);
         if (heading) {
             const slug = heading[1].replace(/\s+#+\s*$/, '').trim()
@@ -44,7 +55,8 @@ function parseDocument(filename) {
             if (!/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(href)) links.push({ line: index + 1, href });
         }
     }
-    return { anchors, links };
+    if (fence?.lua) samples.push({ line: fence.line, code: null });
+    return { anchors, links, samples, rows };
 }
 
 function inside(base, target) {
@@ -52,7 +64,7 @@ function inside(base, target) {
     return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`);
 }
 
-module.exports = function checkLinks(files, report) {
+module.exports = function checkLinks(files, report, checkLua, checkRows) {
     const root = fs.realpathSync('.');
     const kb = path.join(root, 'KnowledgeBase');
     const documents = new Map();
@@ -79,7 +91,14 @@ module.exports = function checkLinks(files, report) {
             report(file, 1, `Document ${outside}: ${file}`);
             continue;
         }
-        for (const { line, href } of document(realSource)?.links ?? []) {
+        const sourceDoc = document(realSource);
+        if (!sourceDoc) continue;
+        if (checkRows) checkRows(file, sourceDoc.rows);
+        for (const { line, code } of sourceDoc.samples) {
+            if (code === null) report(file, line, 'Unclosed Lua code fence');
+            else if (checkLua) checkLua(file, line, code);
+        }
+        for (const { line, href } of sourceDoc.links) {
             count++;
             let pathname, fragment;
             try {

@@ -9,7 +9,7 @@ Start from the [maintainer map](README.md) for engineering rules. Read the selec
 | UI | Game overlays, including Selection Info (**Информация выделения**), indicators, notifications and InfoShare. |
 | QoL | Assist, selection policies, Ctrl-Move, startup and frame settings. |
 | Cinema | Camera routes, recording controls and a separate shortcut layout. |
-| Hardcore | Local challenge settings and build limits. Working tree only. |
+| Hardcore | Local challenge settings and build limits. Check for the mirror in the selected snapshot. |
 
 Use **F10 → Claret** for [settings](menu-rules.md). Registration and sizing belong to Core. For display values use the target Core's `modules/Theme.lua` and [visual rules](ui-style.md).
 

@@ -7,7 +7,7 @@
 The portable pattern is to test logic with the smallest fake engine edge, then check the effects that only the game can establish. The runner below is **Claret's example**, not required tooling for your mod.
 
 - In a Claret clone, install locked dependencies with `npm ci --prefix Tests --ignore-scripts`, then run `node Tests/check-core.cjs --target repo --quiet` to test `mods/` without FAF. Use `--target live` to check installed working mods in the sibling `../mods/` instead.
-- `--only <substring>` runs a subset and fails if nothing matches. For a valid selection, the static checks still run first.
+- `--only <substring>` filters filenames and fails if no runnable file remains, including a selection containing only skips. For a runnable selection the static checks still cover every selected mod.
 - **Auto-discovery**: regular `Tests/*.lua` files run except `*-helper.lua`. Count passed, failed and skipped **files** separately. If a release mirror is optional, skip its tests explicitly when absent. Never return success from an unexecuted test.
 - Phase 1 parses every mod Lua file with Lua 5.1 grammar. Phase 2 runs each test in **Fengari** (Lua 5.3 with a `math.mod` shim).
 - The baseline is "all green". The count grows; never record a fixed number as a target.
@@ -18,26 +18,45 @@ The portable pattern is to test logic with the smallest fake engine edge, then c
 |---|---|
 | `#` operator | forbidden in production Lua — LuaPlus reads it as a comment marker and the module fails to load |
 | `continue` | forbidden as an identifier |
-| Localization | selected EN/RU key sets and literal references are checked; the check does not validate every runtime-generated key |
-| Architecture | `ClaretCore` must not `import('/mods/ClaretHotbuild...')` |
-| Version identity | `Version` in `Main.lua` = `ReUI` in `mod_info.lua` = README heading |
+| Module exports | a file ending in a top-level `return` needs a visible global export; this does not prove that the *requested* symbol exists |
+| Varargs | selected mod trees and integration files have additional checks beyond the Lua 5.1 parser |
+| Localization | selected EN/RU keys and literal references are checked; a pass does not cover every namespace, generated key or translation |
+| Architecture | Core must not import Hotbuild; neither Core nor Hotbuild may import Claret UI |
+| Version identity | `Version` in `Main.lua` = version part of `ReUI` in `mod_info.lua` = README heading. The integer Vault version is a separate value. |
 
 ## Anatomy of a test
 
+This is a **Fengari test**, not production Lua. It loads a real Claret module into its own environment, captures a callback, disables the feature and invokes that old callback after a restart. A test that checks only the first start would miss a stale subscription.
+
 ```lua
-local modules = {}
-local env = setmetatable({ ... engine stubs ... }, { __index = _G })
-env.import = function(path)
-    if modules[path] then return modules[path] end
-    local module = setmetatable({}, { __index = env })
-    assert(loadfile('..' .. path, 't', module))()
-    modules[path] = module -- FAF import exposes the module environment, not the chunk's return value.
-    return modules[path]
-end
-assert(loadfile('../mods/ClaretHotbuild/modules/Thing.lua', 't', env))()
--- arrange, act, assert with messages
-print('PASS: what this file proves')
+local env = setmetatable({
+    table = setmetatable({getn = function(list) return #list end}, {__index = table}),
+}, {__index = _G})
+local chunk, err = loadfile('../mods/ClaretCore/modules/Lifecycle.lua', 't', env)
+assert(chunk, err)
+chunk()
+local callback, calls, failure = nil, 0, nil
+local controller = env.Create(function(scope)
+    callback = scope:Guard(function() calls = calls + 1 end)
+end, function(message) failure = message end)
+assert(controller:SetEnabled(true), 'first start')
+local old = callback
+old()
+assert(calls == 1, 'callback works while active')
+assert(controller:SetEnabled(false), 'disable')
+assert(controller:SetEnabled(true), 'restart')
+old()
+assert(calls == 1, 'old scope stays closed after restart')
+callback()
+assert(calls == 2, 'new scope receives events')
+controller:Destroy()
+assert(not failure, failure)
+print('PASS: stale callback ignored after restart')
 ```
+
+In another project, substitute the module path and entry point. For modules that import dependencies, cache an environment per path and return that environment, **not** `chunk()`'s return value. The Claret runner maps the exact `../mods/` prefix to `mods/` in repo mode.
+
+The `#list` shim above works for a dense list in **the test VM only**. It does not model [Lua 5.0 recorded lengths](luaplus.md#recorded-table-lengths). For a list that changes size, test remove-last → empty → refill and a second cleanup using a size-aware fixture.
 
 - Every assertion carries a message describing the expected behaviour. A bare `assert(x)` is not acceptable in new tests.
 - End with exactly one `print('PASS: ...')` describing coverage.
@@ -64,7 +83,7 @@ Do not stub away the behaviour under test. If a test needs `pcall` to hide an er
 ## What to assert
 
 1. User-visible result first (applied key, saved record, shown label), internal state second.
-2. Data preservation: raw invalid records keep order, ids and unknown fields; FAF actions and key assignments of quarantined presets survive.
+2. Data preservation: raw invalid records keep order, IDs and unknown fields; FAF actions and key assignments of quarantined presets survive. Check [accepted records](pitfalls.md#preset-round-trip) separately.
 3. Atomicity: a failed save leaves profile and engine maps unchanged.
 4. No accidental side effects: unassigned presets register no native action; untouched maps stay untouched.
 

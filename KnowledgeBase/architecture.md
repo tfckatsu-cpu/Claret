@@ -13,7 +13,7 @@ Claret case study, 2026-12-12. Verify exact UIDs in the target `mod_info.lua` an
 | Hotbuild | Construction presets, multifunction actions and keyboard pairs |
 | QoL | Assist, selection policies and Ctrl-Move |
 | Cinema | Camera routes and independent shortcuts |
-| Hardcore | Challenge settings and construction limits (working build) |
+| Hardcore | Challenge settings and construction limits |
 
 Core depends on ReUI, never on a feature mod. Feature mods depend on Core and their ReUI components. Optional integrations must tolerate an absent provider. Only registered modules appear in the launcher.
 
@@ -25,23 +25,38 @@ Claret checks that `Version` in `Main.lua`, the `ReUI` value in `mod_info.lua`, 
 2. `Main.lua` declares `ReUI.Require{...}`, defines `Main(isReplay)`.
 3. `Main` imports modules, registers localization tables, installs hooks, registers features and settings sections.
 4. Core initialises the keybind and registers the F10 entry inside `ReUI.Core.OnPreCreateUI`, so both exist when the interface appears; the menu object itself is created earlier.
-5. Features start when their option is true, receive a `scope`, and are torn down when disabled or when the session ends.
+5. In `OnPostCreateUI`, Core creates the registry, binds pending features and starts the menu key listener. Only **then** does it mark the UI ready. A feature's initial `start(scope)` can run before services such as `AppendTransportCargo` accept requests.
+
+The contracts below were checked on 2026-12-12 against Core 0.10.44 (`20261212-1`), `Main.lua`, `modules/{Registry,Lifecycle,Menu,ModuleRegistry,PublicLocalization}.lua` and the `core-smoke` fixture. `core` means `ReUI.ClaretCore`; `api` means `core.APIv1` after the [capability check](#new-leaf-mod).
 
 ## Feature registration
 
 ```lua
-local featureOk, featureError = ReUI.ClaretCore.RegisterFeature('example.overlay', function(scope)
+local featureOk, featureError = api.RegisterFeature('example.overlay', function(scope)
     service:Start(scope)
 end, options.enabled)
 if not featureOk then error(featureError) end
 ```
 
-- `id` is unique for the session. Use your own namespace, not `claret.*` or a built-in feature ID.
+- Use a unique feature ID. The v1 entry point reserves `claret.*`, `hotbuild`, `claretui` and `probe`. A menu module and a feature have **separate registries** and may share an ID. Registering one does not create the other.
 - `start(scope)` runs after UI creation when the feature is enabled.
-- `option` is a reactive ReUI Boolean `OptionValue`; Core subscribes for the session and unsubscribes at the end.
+- A feature option needs `Get` and `OnChanged:Add/Remove`. Core subscribes, applies the current value and unsubscribes at teardown. A menu switch also needs `Set` and `Save`.
 - Registration before UI creation is deferred; after UI creation it applies immediately.
 - Resources created in `start` must be registered on `scope`.
-- `ReUI.ClaretCore.GetFeatureState(id)` returns state and an error message on failure. States: `disabled`, `running`, `error`, `disposed`.
+- `true` from registration means **accepted**, not necessarily running. A binding failure unregisters the ID. A failed start cleans the scope and leaves a registered feature in `error`.
+
+### Diagnose a missing feature
+
+| Observation | Check next |
+|---|---|
+| `api.GetModuleState(id)` returns `nil` | Inspect the result of `RegisterModule`. A successful lookup returns `{id, title, group}`, not a run state. |
+| `api.GetFeatureState(id)` returns `'unavailable'` | The registry does not exist yet or has been torn down. Check the Core startup log for `ready; replay=` or `UI initialization failed`. |
+| `nil, message` | Unknown feature ID with a live registry. Check spelling and `feature registration failed` in the log. The older `core.GetFeatureState` can raise for an unknown ID. |
+| `'disabled'` | Check `option:Get()` and whether the same option object drives the switch and feature. |
+| `'error', message` | Look for `start failed` or `feature failed`. Check cleanup, then disable and re-enable to test a fresh scope. |
+| `'running'` but an overlay is absent | Inspect the component's own enablement and lifecycle. A parent can stay active after one component fails. |
+
+Use the canonical ID, e.g. `claret.ui`, when diagnosing an official feature. The short alias `claretui` can name a different legacy registration. `disposed` is a controller state; after normal session teardown the public lookup reports `unavailable`.
 
 ## Scope lifecycle
 
@@ -50,76 +65,98 @@ if not featureOk then error(featureError) end
 | Method | Purpose |
 |---|---|
 | `scope:Own(control)` | destroy the control on cleanup; returns it |
-| `scope:Defer(fn)` | run `fn` on cleanup (reverse order) |
-| `scope:Bind(event, fn)` | `event:Add` a guarded handler and `event:Remove` it on cleanup |
-| `scope:Guard(fn)` | wrap a callback so `pcall` failures disable the feature instead of throwing into the engine |
-| `scope:Every(control, interval, fn)` | accumulator on `control.OnFrame`; runs at most every `interval` seconds, no catch-up after a long frame; stops frame updates on cleanup |
+| `scope:Defer(callback)` | run `callback` on cleanup (reverse order) |
+| `scope:Bind(event, callback)` | `event:Add` a guarded handler and `event:Remove` it on cleanup |
+| `scope:Guard(callback)` | forward only `(sender, value)` and discard the return value; ignore calls after cleanup |
+| `scope:Every(control, interval, callback)` | replace `OnFrame` on an exclusively owned control; positive interval in seconds, no catch-up after a long frame; stop updates on cleanup |
 
 Rules:
-- Never keep a reference to a scope after cleanup; assert `not self.closed` in `Defer`.
+- Register cleanup as soon as a resource is acquired. Core closes the scope before running cleanups in reverse order. A failing cleanup is reported and the rest still run.
+- Do not wrap a return-sensitive input handler or a four-argument selection callback directly in `Guard` or `Bind`. The caller would lose the result or the last two arguments. Preserve the full contract at the boundary.
 - `Every` exists for throttled work, not polling. Prefer events (`OnChanged`, selection feed, key press, open).
 - A failing guarded callback closes its owning scope. Give independent components separate lifecycles when a single failure should not disable sibling overlays. Claret UI 0.2.139 uses this pattern (`Tests/claret-ui-isolation.lua`, 2026-12-12).
 
 ## Settings section contract
 
-In Core 0.10.44, extensions can register through API v1. Check the capability before reading the API table. Earlier `RegisterSettingsSection` registrations still work as extensions. The caller supplies `options`, `UiSection` and the page implementation.
+For a new extension, use `api.RegisterModule`. `RegisterSettingsSection` follows the legacy path. The following fragment assumes `api`, the localized title and `UiSection.Create` are already available.
 
 ```lua
-local core = ReUI.ClaretCore
-local has = rawget(core, 'HasCapability')
-if type(has) ~= 'function' or not has('module_registry_v1') then return end
-local ok, err = core.APIv1.RegisterModule {
+local ok, err = api.RegisterModule {
     id = 'example.overlay',
     title = 'Example overlay',
     titleKey = 'example_overlay.title',
-    toggles = {{label = '...', description = '...', option = options.someBool}},
-    actions = {{label = 'Open', open = function(parent) return window end}},
     inline = function(parent, layout) return UiSection.Create(parent, layout, options) end,
 }
 if not ok then WARN(tostring(err)) end
 ```
 
-- Registration creates no UI. Duplicate IDs, `core` and `claret.*` are rejected. Late registration during the session updates the launcher without remounting the current editor.
-- `inline(parent, layout)` returns a control with optional `CanLeave(intent, continuation)`:
-  - return `true` → allow immediately;
-  - return `nil` → decision deferred, call `continuation(true|false)` later;
-  - `continuation(false)` must cancel without destroying anything.
-  - `intent` is `'close'` or `'section'`.
-- `layout.scale` is the shared scale; use it for every dimension.
-- `layout.setWidth(innerWidth)` — inline content width; Core adds 48 logical units of panel insets.
-- `layout.setSize(innerWidth, innerHeight)` — inline-only page; Core adds 48 horizontally and 124 vertically.
-- `layout.setSize(w, h, {split = n, left = ..., right = ...})` — master-detail columns; the empty part of the bounding rectangle passes pointer input through to the game.
-- `editor:OnResize(innerWidth, innerHeight)` — called by Core when the panel resizes.
-- Build remembered pages in `AfterParentShow`, **never inside `inline(...)`**: building an embedded editor while the panel is hidden leaves size-only Maui controls with a circular `Left`/`Top` chain (circular lazy-evaluation error in the game log).
-- `toggles` rows are fully clickable, save immediately and show "saved" for 1.5 s. Simple lists are virtualized; embedded editors handle their own scrolling.
+- `id` and `title` must be nonempty strings, even with `titleKey`. Duplicate IDs, `core`, `claret.*` and extension ordering fields (`priority`, `order`, `rank`) are rejected.
+- `toggles`, `selectors` and `actions` are dense lists. Each selector value needs an `id`; an action needs `open`. Use `inline` for a custom editor. See [editor callbacks and geometry](menu.md#sections).
+- `api.ListModules()` returns snapshots. Core orders itself first, then official modules, then extensions by folded display title and ID. `api.SubscribeModules(owner, callback)` replaces the previous callback for that owner. Read the initial list yourself, read it again on notification and call `api.UnsubscribeModules(owner)` on cleanup.
 
 ## Localization
 
 ```lua
-local Localization = ReUI.ClaretCore.Localization
-local ok, err = Localization.Register('claretui', tables)  -- tables = { en = {...}, ru = {...} }
-Localization.Text('claretui.section.title')
+local ok, err = api.Localization.Register('example_overlay', {
+    en = { title = 'Example overlay' },
+    ru = { title = 'Пример оверлея' },
+})
+if not ok then error(err) end
+local title = api.Localization.Text('example_overlay.title')
 ```
 
-- The service lives in Core; every mod registers its own table under its own prefix.
-- Keys must exist in **both** `en` and `ru` with identical key sets; the runner checks selected namespaces only.
-- The interface language follows the game by default; override in F10 → Claret → Core → Interface language. A change applies to open Claret windows without restart (one-frame defer).
+- Register the namespace once. Use a lowercase letter followed by lowercase letters, digits, `_` or `-`. Built-in names such as `core` and `claretui` are reserved. Pass **unprefixed** keys to v1; it copies the strings and adds the namespace. Never register the same table twice as you combine examples.
+- `api.Localization.Text` tries the active language, then English, then `nil`. It does not format arguments. Keep EN/RU keys in sync yourself: the API requires both tables but does not check parity.
+- The legacy `core.Localization` stores full keys as supplied and returns the key itself when missing. Its dictionary is separate. A v1 module's `titleKey` uses v1 strings; built-in toggle and selector `labelKey` lookups still use the legacy dictionary. For custom localized content use an inline editor and refresh it on language change.
+- On first use Core resolves an unset or `auto` preference from the game language and tries to save `en` or `ru`. Thereafter the saved choice wins. Changing the Claret preference takes effect after a one-frame defer.
 - Game names come from blueprints/`LOC`, never from Claret tables. Never `rawget(_G, 'ReUI')`.
 - Logs stay English.
 
 ## Cross-mod services in Core
 
-| API | Purpose |
+Use `core = ReUI.ClaretCore` to check availability, then `api = core.APIv1`. Call these functions with **dots** and [scope methods](#scope-lifecycle) with **colons**. The signatures use the parameter names from the source so changes in argument order are visible.
+
+### Extension API v1
+
+`api.Version` is `1`. For an optional integration, check the capability you need: `module_registry_v1`, `settings_sections`, `features`, `localization_v1`, `theme_tokens` or `module_events`. The [minimal extension](#new-leaf-mod) checks two before it registers anything.
+
+| Call | Result or action |
 |---|---|
-| `RegisterFeature(id, start, option)` | feature with lifecycle |
-| `RegisterSettingsSection(definition)` | F10 → Claret section |
-| `Localization.Register/Text/SetLanguage/GetLanguage` | strings |
-| `IsMenuOpen()` | a Claret panel is open |
-| `IsKeyCaptureActive()` | settings are capturing a combination |
-| `UseSelectionHud(scope, refresh)` | subscribe to Core's selection feed; one owner at a time |
-| `AppendTransportCargo(selection)` | add one loaded mobile unit to FAF's selective-unload list; does not issue the unload |
-| `CreateStrategicRing(visionOnly)` | ring group for the object under the cursor; stock eraser removes it |
-| Theme (`Theme.Colors`, `Theme.Metrics`, `Theme.Fonts`, `RoundedPanel`, `SettingsSwitch`) | visual tokens and components |
+| `api.HasCapability(name)` | Boolean. Unknown names return `false`. |
+| `api.RegisterFeature(id, start, option)` | `true` when accepted, otherwise `false, message`. Check the run state separately. |
+| `api.GetFeatureState(id)` | State and optional diagnostic. See [missing features](#diagnose-a-missing-feature) for the distinction between `nil` and `unavailable`. |
+| `api.RegisterModule(definition)` | Register a launcher page. Returns `true` or `false, message`. |
+| `api.RegisterSettingsSection(definition)` | Legacy section registration. Use `RegisterModule` for new extensions. |
+| `api.GetModuleState(id)` | Fresh `{id, title, group}` snapshot or `nil`. |
+| `api.ListModules()` | Fresh snapshots in launcher order. Use the ID, not a row number, to remember a choice. |
+| `api.SubscribeModules(owner, callback)` | Boolean. Replaces that owner's listener. The callback receives **no arguments**. |
+| `api.UnsubscribeModules(owner)` | Remove that owner's module listener. |
+| `api.Localization.Register(namespace, tables)` | Register relative EN/RU keys once. Returns `true` or `false, message`. |
+| `api.Localization.Text(key)` | Look up a qualified key. Returns a translated string, English fallback or `nil`. |
+| `api.Localization.GetLanguage()` | Active Claret language code. |
+| `api.Localization.Subscribe(owner, callback)` | Boolean. Replaces that owner's language listener. The callback receives the new language code. |
+| `api.Localization.Unsubscribe(owner)` | Remove that owner's language listener. |
+| `api.GetTheme()` | Fresh copies of scalar `Colors`, `Metrics` and `Fonts`. `RoundedPanel` and `SettingsSwitch` are internal helpers in `modules/Theme.lua`. |
+| `api.IsMenuOpen()` | Whether the Claret window is open. |
+| `api.IsKeyCaptureActive()` | Whether the editor is capturing a shortcut. Check before handling a key. |
+
+### Core entry points
+
+These are direct functions on `core`. The last three have no v1 counterpart. Conditional integrations and the separate [legacy dictionary](#localization) are outside this list.
+
+| Call | When to use it |
+|---|---|
+| `core.GetAPIVersion()` | Read the API generation, not the mod version. |
+| `core.HasCapability(name)` | Check before looking up `APIv1` on older Core builds. |
+| `core.RegisterModule(definition)` | Same module registration as v1. |
+| `core.RegisterSettingsSection(definition)` | Register an older settings section. |
+| `core.RegisterFeature(id, start, option)` | Legacy path accepts historical short IDs that v1 reserves. |
+| `core.GetFeatureState(id)` | Legacy lookup can raise on an unknown ID. Prefer v1 for diagnostics. |
+| `core.IsMenuOpen()` | Check menu visibility without a v1 reference. |
+| `core.IsKeyCaptureActive()` | Check shortcut capture without a v1 reference. |
+| `core.UseSelectionHud(scope, refresh)` | Claim the exclusive HUD, refresh immediately and on selection changes, release on scope cleanup. |
+| `core.AppendTransportCargo(selection)` | Stage a passenger for selective unload. Check the first result for success; the direct path need not return a unit or index. |
+| `core.CreateStrategicRing(includeVision)` | `true` draws only a structure's vision range. `false` selects other supported ranges. Returns `false, message` if none match (`modules/StrategicRings.lua`). |
 
 ## Data ownership
 
@@ -132,22 +169,61 @@ Localization.Text('claretui.section.title')
 
 ### New leaf mod
 
+This minimal Claret extension logs when its switch starts and stops a feature. Use the `ExampleOverlay` [manifest](engine.md#mod-loading-and-ui-lifecycle) and [Options.lua](cheatsheet.md#mod-skeleton). The single fixed label is for this diagnostic example; use the [localization contract](#localization) for a translated page.
+
 ```lua
 -- Main.lua
 Version = '0.1.0'
-local BuildStamp = 'YYYYMMDD-1'
-LOG('[Claret][build] x='..Version..' stamp='..BuildStamp)
-ReUI.Require { 'ClaretCore >= 0.10.27', 'ReUI.Core >= 1.7.0', 'ReUI.UI >= 1.0.0', 'ReUI.Options >= 1.2.0', enabled = true, version = 3816 }
+ReUI.Require { 'ClaretCore >= 0.10.44', 'ReUI.Options >= 1.2.0', enabled = true, version = 3816 }
 
 function Main(isReplay)
-    local Localization = ReUI.ClaretCore.Localization
-    local stringsOk, stringsError = Localization.Register('x', import('/mods/X/modules/LocalizationStrings.lua').Strings)
-    if not stringsOk then error(stringsError) end
-    local options = ReUI.Options.Mods['X']
-    local ok, err = ReUI.ClaretCore.RegisterFeature('x', function(scope)
-        import('/mods/X/modules/Runtime.lua').Create(isReplay, options):Start(scope)
-    end, options.enabled)
+    local core = ReUI.ClaretCore
+    local has = rawget(core, 'HasCapability')
+    if type(has) ~= 'function' or not has('module_registry_v1') or not has('features') then
+        WARN('[ExampleOverlay] Claret API v1 is unavailable')
+        return
+    end
+    local api = core.APIv1
+    local enabled = ReUI.Options.Mods['ExampleOverlay'].enabled
+    local id = 'example.overlay'
+    local ok, err = api.RegisterModule {
+        id = id, title = 'Example overlay',
+        toggles = {{label = 'Log feature activity', option = enabled}},
+    }
     if not ok then error(err) end
+    ok, err = api.RegisterFeature(id, function(scope)
+        scope:Defer(function() LOG('[ExampleOverlay] stopped') end)
+        LOG('[ExampleOverlay] started; replay=' .. tostring(isReplay))
+    end, enabled)
+    if not ok then error(err) end
+end
+```
+
+With the default off, the menu entry exists but the feature is disabled. Switching on → off → on should log two starts and one stop before session teardown. In the Claret repository, `Tests/fixtures/ClaretExampleExtension/Main.lua` shows a separate localized inline page.
+
+### Keep a module list current
+
+Call this helper from `start(scope)` with a function that redraws your list. Neither subscription delivers an initial snapshot. Use a distinct owner per list and attach cleanup immediately, so even a failed second subscription releases the first.
+
+Module registration refreshes the launcher before notifying listeners. Language listeners run in no guaranteed order, so wait one frame for the menu to sort translated titles. Guard the **delayed** redraw too: the feature may have stopped in that frame.
+
+```lua
+local function WatchModules(api, scope, render)
+    local owner = {}
+    local refresh = scope:Guard(function()
+        render(api.ListModules(), api.Localization.GetLanguage())
+    end)
+    assert(api.SubscribeModules(owner, refresh), 'module subscription failed')
+    scope:Defer(function() api.UnsubscribeModules(owner) end)
+    local function languageChanged()
+        ForkThread(function()
+            WaitFrames(1)
+            refresh()
+        end)
+    end
+    assert(api.Localization.Subscribe(owner, languageChanged), 'language subscription failed')
+    scope:Defer(function() api.Localization.Unsubscribe(owner) end)
+    refresh()
 end
 ```
 

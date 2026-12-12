@@ -27,7 +27,7 @@ Start with the [FAF manifest](engine.md#mod-loading-and-ui-lifecycle). For a Cla
 
 ```lua
 -- Options.lua
-ReUI.Options.Mods['X'] = { enabled = ReUI.Options.OptionValue(true) }
+ReUI.Options.Mods['ExampleOverlay'] = { enabled = ReUI.Options.OptionValue(false) }
 function Main() end
 ```
 
@@ -37,16 +37,9 @@ function Main() end
 
 ## Feature and section registration
 
-```lua
-ReUI.ClaretCore.RegisterFeature(id, function(scope) ... end, option)   -- returns ok, err
-ReUI.ClaretCore.RegisterSettingsSection { id = 'x', title = 'X', titleKey = '...', descriptionKey = '...',
-    inline = function(parent, layout) return editor end }             -- returns ok, err
-```
-
-- `scope`: `Own(control)`, `Defer(fn)`, `Bind(event, fn)`, `Guard(fn)`, `Every(control, seconds, fn)`.
-- `inline` may return `CanLeave(intent, continuation)`; cancel calls `continuation(false)` and destroys nothing.
-- Build remembered pages in `AfterParentShow`, not inside `inline`.
-- → `architecture.md` § Feature registration, Settings section contract, Scope lifecycle
+- Check capabilities before reading `ReUI.ClaretCore.APIv1`. `RegisterModule` adds a menu entry; `RegisterFeature` binds a lifecycle to an option. Check **both** results. [Diagnose a missing feature](architecture.md#diagnose-a-missing-feature).
+- [Scope](architecture.md#scope-lifecycle): `Own(control)`, `Defer(fn)`, `Bind(event, fn)`, `Guard(fn)`, `Every(control, seconds, fn)`. Guarded callbacks receive just two arguments and return nothing.
+- [Editor callbacks](menu.md#sections): `editor.CanLeave(intent, continuation)` uses a dot; `editor:AfterParentShow()` uses a colon. Build remembered pages on first show, not inside `inline`.
 
 ## Scale, geometry, depth
 
@@ -104,7 +97,7 @@ ReUI.ClaretCore.RegisterSettingsSection { id = 'x', title = 'X', titleKey = '...
 
 ## Localization and text
 
-- `ReUI.ClaretCore.Localization.Text(key)`; every key in both `en` and `ru`; identical key sets.
+- For extensions use `APIv1.Localization.Register(namespace, tables)` with local keys and `Text('namespace.key')` with a qualified key. Keep `en` and `ru` in sync. [Legacy strings use a different dictionary](architecture.md#localization).
 - Game names from blueprints/`LOC`; pass the full blueprint, not a category table.
 - Never `rawget(_G, 'ReUI')`. Logs in English.
 - State never by colour alone. Long UTF-8 labels truncated safely with a full-text tooltip.
@@ -119,7 +112,7 @@ node Tests/check-core.cjs --target repo --quiet      # release mirrors, no FAF i
 node Tests/check-core.cjs --target live --only <name> # focused on working mods
 ```
 
-- Static checks: `#`, `continue`, localization parity, Core must not import Hotbuild, version identity.
+- [Static checks](testing.md#static-checks-fail-before-any-test-runs) cover syntax, selected exports and localization references, import boundaries and version identity.
 - Tests auto-discover `Tests/*.lua`; `-helper.lua` files are skipped.
 - See [testing](testing.md) and [release](release.md) for what the checks prove and how Claret finishes a release.
 

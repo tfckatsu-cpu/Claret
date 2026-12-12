@@ -1,6 +1,40 @@
 # Pitfalls, past bugs, open gaps
 
-> **Answers:** known traps, past bugs and their fixes, unverified claims, deferred code. **Read when:** something should work but does not, or code looks unused or broken. **Next:** the owner doc named in the row for the fix itself.
+> **Answers:** log messages, known traps, past bugs and their fixes, unverified claims, deferred code. **Read when:** something should work but does not, or code looks unused or broken. **Next:** the owner doc named in the row for the fix itself.
+
+## Find a failure by log text
+
+Start with the loaded build and the **first related error** in the same session. Keep the module path, feature ID, text after the colon and the first stack frame in your code. A later missing symbol can be the result of an earlier load failure. Redact personal paths before sharing a [short log excerpt](testing.md#in-game-checks).
+
+### FAF and LuaPlus
+
+These are diagnostic leads, not unique causes. For example, an empty module and a missing export can produce the same error.
+
+| Fragment or symptom | First check | How to distinguish causes |
+|---|---|---|
+| `access to nonexistent global variable "Create"` or a missing `Start` | Follow the import path back to the provider. | Look for a syntax error **before** the caller fails. If the file loaded, check that it [exports a module global](luaplus.md#module-system) rather than returning a table or assigning a local to itself. |
+| `access to nonexistent global variable` naming an optional service | Check the receiver and loaded version. | For an optional export on an existing module table, use `rawget(module, 'name')`. A missing required import or an absent module table must be handled earlier. |
+| A nil ID after removing and adding items | Inspect the last removal and first insertion. | Replay remove-last → refill → iterate. If index 1 exists but `table.getn` still reads zero, check for [mixed list operations](luaplus.md#recorded-table-lengths). |
+
+### Claret messages
+
+Search for the literal fragment, without the changing version or error suffix. These are **source paths**, not a list of failures observed in one match. Checked 2026-12-12: Core 0.10.44, UI 0.2.139 and QoL 0.1.8 (`20261212-1`), Hotbuild 0.10.90 (`20261212-2`). Paths below are relative to the named mod.
+
+| Log fragment | What failed | Next check |
+|---|---|---|
+| `Core API v1 is unavailable` | QoL `Main.lua` could not confirm `module_registry_v1`. | Verify the loaded Core and its [capability check](architecture.md#new-leaf-mod) before debugging QoL controls. |
+| `UI initialization failed:` | Core `Main.lua` caught a failure during UI startup and started teardown. | Read the attached error first. The registry may already be gone when you query it. |
+| `welcome window failed:` | Core could not show the welcome window. | Look for `ready; replay=` afterwards. This warning alone does not mean the menu failed. |
+| `feature registration failed:` | Core could not register or bind a pending feature. | Check the ID and option subscription. The failed entry is removed; a late registration instead reports failure to its caller. |
+| `start failed:` | Core `modules/Lifecycle.lua` caught a failure during startup. | Inspect `start(scope)` and callbacks it invokes immediately. The feature can remain registered in [state `error`](architecture.md#diagnose-a-missing-feature). |
+| `feature failed:` | An active controller failed after startup. | Find the feature ID and the event that fired. With a `[ClaretUI]` prefix, inspect that child in UI `modules/Runtime.lua` even if `claret.ui` is still running. |
+| `cleanup failed:` | A cleanup raised while the scope was closing. | Read nearby startup or callback errors too: cleanup can be logged **before** the original failure. Check [reverse cleanup order](architecture.md#scope-lifecycle) and double destruction. |
+| `Module event failed:` | A Core menu registration listener raised. | The callback receives no arguments. [Read a fresh snapshot](architecture.md#keep-a-module-list-current) instead of indexing its first argument. |
+| `Leave check failed:` | Core `modules/Menu.lua` caught an exception in the editor's leave check. | Verify `editor.CanLeave(intent, continueCallback)` without `self`. A normal refusal to leave does not produce this warning. |
+| `Inline resize failed:` or `Page language refresh failed:` | An inline editor callback raised. | Compare the [editor signatures](menu.md#sections): resize receives `self`, language refresh does not. |
+| `Selection context failed:` | Hotbuild `modules/Runtime.lua` could not build the selection context. | Inspect `Adapter:Context` and the error suffix. This happens after dispatch begins; a missing assignment follows a [different path](hotbuild.md#diagnose-a-missing-shortcut). |
+| `Selection lock disabled for this match:` | Hotbuild `Main.lua` stopped the lock after an error. | Check the exception and view setup. An absent QoL filter or detected Delis v6 instead takes an early return without this warning. |
+| `Selection lock filter unavailable:` or `Builder selection unavailable:` | QoL `Main.lua` failed to load one optional provider. | Identify which provider failed. The lock needs the filter; the builder policy is a separate export. |
 
 ## Engine traps
 
@@ -36,11 +70,21 @@
 
 ## Data and compatibility
 
-- Downgrade below the pair migration: presets created on 0.10.38+ carry no `key`/`grid.context`, older builds dispatch from those fields, so bindings may be invisible. Not fixable retroactively.
-- Quarantined records stay in the profile until the user fixes them; there is no deletion/recovery UI (deferred). The editor reports count and first reason.
-- Contexts saved by v1–3 are read and exported as v3; an unknown future version is read-only for that profile only.
-- Preset `key`/`grid.context` are historical metadata: preserved, never updated, never used for new behaviour.
-- Unknown version in one profile must not block the others.
+An empty legacy `key` does not mean that a preset is unused. Check the [keyboard assignments and both FAF layers](hotbuild.md#diagnose-a-missing-shortcut) before considering a repair or downgrade.
+
+### Preset round-trip
+
+**Symptom:** saving one record drops metadata from a different one. A validator can accept a record, then rebuild it from only the fields it understands. Tests that cover only rejected records miss this failure.
+
+Reproduced on 2026-12-12 with Hotbuild 0.10.90 build `20261212-1` and the in-memory stubs from `Tests/hotbuild-profile-corruption.lua`:
+
+1. Create a version 1 profile with two valid presets and a third with a malformed grid. Add distinct sentinel fields to the profile root, the first preset, its first entry and the malformed preset.
+2. Rename only the second preset using `Runtime:Commit`. Reload the saved table from the stub, not from the normalized model.
+3. The first three sentinels disappear. The quarantined preset retains its sentinel. `Model.lua` reconstructs accepted bindings and entries, while `Export` reuses raw quarantined records. This is a mock result, not evidence that a specific user's profile contained these fields.
+
+**Fix in working build `20261212-2`:** `Model.lua` copies unknown fields separately on load and restores them only on export. Within each preset, entries are matched by kind and normalized ID. A blueprint ID is lowercased; an action ID keeps its case. List position is not an identity.
+
+The matching test suite adds case A2 to `Tests/hotbuild-profile-corruption.lua`. The `20261212-1` suite lacks that case. Check grid metadata, nested tables, reload, reordering and both outcomes of a deletion: a failed save must retain the metadata, while a later addition after a successful deletion must not inherit it.
 
 ## Deferred code (do not delete, do not wire)
 

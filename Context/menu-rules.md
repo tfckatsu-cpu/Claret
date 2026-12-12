@@ -5,6 +5,7 @@ For appearance see [visual rules](ui-style.md); for input and lifecycle see [imp
 ## Shell and registration
 
 - All settings live in **F10 → Claret**. Extensions check `HasCapability('module_registry_v1')` before using `APIv1.RegisterModule`. Existing `RegisterSettingsSection` calls remain supported. Do not use `Builder.AddOptions` tabs.
+- Core 0.10.44: `RegisterModule` adds navigation, not a feature. Check `GetModuleState` and `GetFeatureState` independently. `ModuleRegistry:Title` uses v1 localization for extensions, but `Menu.lua` resolves simple row keys through legacy `Localization.Text`. See [API diagnostics](../KnowledgeBase/architecture.md#diagnose-a-missing-feature) and [localization](../KnowledgeBase/architecture.md#localization).
 - The menu is a launcher panel plus a separate settings panel. Geometry and scale are in `Context/ui-style.md` and `Theme.Metrics`. The Hotbuild keyboard fits its controls and dialogs. Claret UI fits its navigation and selected settings.
 - Do not dim the map or intercept mouse input outside the menu panels. Close the menu via a button or Escape, with draft protection.
 
@@ -61,14 +62,15 @@ For appearance see [visual rules](ui-style.md); for input and lifecycle see [imp
 
 - Use the target Core's `Theme.Metrics`. Panel drag header width-72 × 72; binding name field 656×36; picker search 300×36.
 - Dragging a panel shifts its depth by ±1000. Every overlay, dialog and tooltip must use live depth closures (see ui-rules.md), never a frozen number.
-- `inline(parent, layout)` receives `layout.scale` and may return an editor with `CanLeave`. Build remembered pages in the first `AfterParentShow`, never inside `inline`: creating a hidden embedded editor can leave size-only MAUI controls with a circular Left/Top chain. Do not use the unused `accessory` hook.
+- `inline(parent, layout)` must return an editor. `Menu.lua` calls `editor.CanLeave(intent, continuation)` and `editor.OnLanguageChanged()` without `self`, but `editor:AfterParentShow()` and `editor:OnResize(w, h)` with it. See [callback contracts](../KnowledgeBase/menu.md#sections).
+- Build remembered pages in the first `AfterParentShow`, never inside `inline`: creating a hidden embedded editor can leave size-only MAUI controls with a circular Left/Top chain. Do not use the unused `accessory` hook.
 
 ## Master-detail sections (0.10.18, 2026-11-19)
 
 - `layout.setWidth(innerWidth)` takes the inline content width. Core adds 48 logical units for the panel insets. Both width and height changes go through `SetPanelSize` so the shell, close button, drag header and scroll viewport follow the resize.
 - Core calls the optional `editor:OnResize(innerWidth, innerHeight)` for an installed editor when it resizes the panel. An editor can also anchor its controls directly to the host bounds. Use `AfterParentShow` to request the initial size once the host is shown.
 - Core 0.10.19 adds `layout.setSize(innerWidth, innerHeight)` for an inline-only page. Core adds 48 units horizontally and 124 vertically, and resizes the inline host with the panel.
-- Core 0.10.20 accepts an optional third argument to `layout.setSize`: `{ split, left, right }`. The split is relative to the inline content origin. The two heights set where each body ends under the common header. The empty portion of the bounding rectangle passes pointer input through to the game.
+- Core 0.10.20 added an optional third argument to `layout.setSize`: `{split = x, left = leftHeight, right = rightHeight}`. Use named fields. The split is relative to the inline content origin. The two heights set where each body ends under the common header. The empty portion of the bounding rectangle passes pointer input through to the game.
 - Claret UI 0.2.7 uses a 224-unit navigation column and a 384-unit detail column separated by 16 units. Each column ends below its content. Each setting declares its control height. Clicking the selected group again collapses the detail column.
 - Claret UI keeps every feature visible in the main navigation under four non-interactive, localized headings: Panels, Map, Indicators, and Communication. Mex, Upgrades, Engineers, and Idle units each open directly under Indicators; ACU Health remains under Panels.
 - Core 0.10.21 draws each expanded column with the shared rounded frame and shadow. Decorative controls pass pointer input through.
