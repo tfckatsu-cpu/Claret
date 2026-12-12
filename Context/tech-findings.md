@@ -1,10 +1,11 @@
 # Technical Findings: Initial Pass
 
-Review date: 2026-11-10. Local mod versions are in `mod-inventory.md`. Official documentation below describes the published website, not a snapshot of FAF 3840. Engine facts verified against FAF3840 on 2026-11-18 are marked **verified**.
+Initial review: 2026-11-10. Evidence is scoped to the build and date in each section. For the target build read `lua/version.lua` inside `lua.nx2` (read-only); the filename survives updates. Website documentation is not a build snapshot.
 
 ## LuaPlus dialect (verified 2026-11-18)
 
 - **`#` is not a length operator.** The official syntax page treats it as a comment marker, and a real crash confirmed it: `ContextModel.lua` with `result[#result+1]` failed to load, the module table stayed empty, and `Runtime.Create` died with `access to nonexistent global variable "Create"`. Use `table.getn` / `table.insert`. The test runner rejects `#` statically.
+- **Do not mix table-library sizing with direct appends or removals.** In [Lua 5.0.3 `ltablib.c`](https://www.lua.org/source/5.0/ltablib.c.html), `table.insert` and `table.remove` update recorded sizes, while `table.getn` reads them. Removing the last entry records zero: a direct write to slot 1 does not restore the length. Use the library for both operations, replace an existing slot directly, or maintain an explicit count for swap-removal. To empty a private cleanup stack, detach the old table and start a fresh one. In FAF 3841, Claret UI build `20261210-8` read a nil ID after pruning its upgrade roster (`game-28249312-1796934041397620500-7.log:4020`, confirmed 2026-12-11). Local recorded-size tests also reproduce the former Core cleanup, Hardcore quota and Cinema waypoint failures (2026-12-12).
 - `continue` is banned by the project and the runner, even though the syntax page lists it; do not rely on it.
 - No `goto`, no `//`; Lua 5.0-style `math.mod`.
 - Upvalue limit per function: **32** (enforced by the KeyboardEditor test; Fengari adds `_ENV`, which does not exist in LuaPlus).
@@ -40,16 +41,22 @@ Source on available library differences: the [official documentation](https://fa
 | Enemy information is available only on hover | Unknown in this absolute form | Need to check API, Sync, and visibility rules; do not generalize data about own units to enemies |
 | Allied information requires an exe patch | Unknown | Capabilities depend on data type and engine version; Mouse/TeamMouse transmit some information themselves |
 | Icons cannot be changed after loading | Unknown | Distinguish strategic icons, UI button images, and 3D unit textures; this claim has not been verified |
-| nil is safe, the upvalue limit is 32, and GetFrame(1) crashes | Unknown for FAF 3840 | A friend's report does not replace documentation/source for the specific engine or verification |
+| nil is safe and GetFrame(1) crashes | Unknown for FAF 3840 | A report does not replace verification on the target engine |
 
 ## Shared-Scan Recommendations
 
 A shared cache is justified only for the same data scope and acceptable staleness. Track consumers, stop scanning when none need it, reset on army change, bound per-frame work, and remove dead objects. Measure list retrieval separately from each consumer's work. Do not combine network cursors, hovered unit, and the full list of own units into one frequent poll.
 
-## Further Research
-
-Review the FAF 3840 loader and hooks, Prefs/menu/Sync/keymapper, order-issuance API, intelligence restrictions, icons, and compatibility history. Game source is not available in the supplied folder; online review began with official documentation. Do not consider these topics resolved.
+## Timing and callbacks
 
 - FAF UI Lua (FAF3840, checked 2026-11-13): `GetSystemTimeSeconds()` is available for timing; `GetSystemTimeSecondsOnlyForProfileUse` does not exist in UI context (strict-globals error); `os` is unavailable. In Claret modules, `rawget(_G, ...)` may not see engine globals — use normal access guarded by `pcall`. Performance probes: `ClaretHotbuild/modules/OpenPerf.lua`, gated by `probeEnabled`.
 - `SimCallback` reaches the simulation: `RingWithFabricators` and `RingWithStorages` are implemented in `lua/SimCallbacks.lua` (verified 2026-11-18). A `ui_only` mod may call them; the earlier "missing sim callbacks" finding was wrong.
-- Profile data lives under `UIModsOptions` (ReUI options) and the mod keys (`ClaretHotbuild`, `ClaretHotbuildContexts`, `ClaretHotbuildKeyboard`); FAF key tables are `UserKeyMap`, `UserKeyDebugKeyMap`, `UserKeyActions`, `keyDescriptions`.
+
+## Profiles and key maps
+
+Checked 2026-12-12 against FAF 3840 (`d0f37b8a`) and installed FAF 3841 (`f643861f`) at the same source locations:
+
+- [lua/user/prefs.lua:89–114](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/user/prefs.lua#L89-L114): read with `Prefs.GetFromCurrentProfile(fieldName)` and write a **single field** with `Prefs.SetToCurrentProfile(fieldName, data)`. The reader builds a path; the writer indexes the literal field name. Global `SetPreference` takes a preference path and is not the profile setter.
+- [lua/keymap/keymapper.lua:53–103](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/keymap/keymapper.lua#L53-L103): saved layers are `UserKeyMap` and `UserDebugKeyMap`. `UserKeyActions` holds user actions. `keyDescriptions` is an imported table from `lua/keymap/keydescriptions.lua`, not a profile field.
+- [GetKeyMappingDetails](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/keymap/keymapper.lua#L263-L279) takes no arguments. Index its result by chord for `id`, `name`, `category`, `key` and `action`. It omits unresolved actions. Use the saved maps when checking ownership.
+- See the [Hotbuild data model](hotbuild-rules.md#current-data-model) for migration and quarantine. ReUI options use `UIModsOptions` in the reviewed builds; check the target library before changing storage.

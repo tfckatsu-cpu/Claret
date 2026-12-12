@@ -10,6 +10,10 @@ This is the workflow for **changing Claret**. If you are building a different FA
 4. Inspect the relevant entry point and keep the change in scope. Preserve saved data and binding IDs.
 5. Run focused tests, then verify rendering, input, or real command behavior in FAF where relevant. Report which tree and build were tested, what the local run proved, and what remains unverified.
 
+## Finish or resume
+
+Run [documentation checks](Context/testing.md#documentation-checks) after changes to guidance, skills or commands. In OpenCode, use `/checkpoint` when done, `/handoff` for unfinished work and `/resume` to continue that explicit brief. These are prompt templates, not automatic session hooks. If unavailable, follow their [checkpoint](.opencode/commands/checkpoint.md), [handoff](.opencode/commands/handoff.md) or [resume](.opencode/commands/resume.md) instructions directly. A fresh clone needs no private status.
+
 ## Examples from the project
 
 | Task | Local result | In-game evidence |

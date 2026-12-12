@@ -2,7 +2,7 @@
 
 > **Answers:** context priority, pair data model, dispatch rules, template ids, timing windows, saved-data policy. **Read when:** a key does nothing or orders the wrong unit, a template disappears, a saved binding is missing, profiles are damaged. **Next:** `engine.md` for the orders API; `testing.md` for fixtures.
 
-Mod: `ClaretHotbuild` (UID `claret-hotbuild-001`, requires Core >= 0.10.15). Always active: no toggle, a saved `enabled=false` is ignored (a private constant-true option keeps Core's binding API). Three pages: **Keyboard**, **Hotbuild**, **Contexts** — there is no repeat page.
+Case study: Claret Hotbuild 0.10.90, checked 2026-12-12. For a different build read its `mod_info.lua` for the UID and `Main.lua` for the minimum Core version. Always active: no toggle, a saved `enabled=false` is ignored. The pages are **Keyboard**, **Hotbuild**, **Multifunction**.
 
 ## Data model
 
@@ -12,7 +12,7 @@ Mod: `ClaretHotbuild` (UID `claret-hotbuild-001`, requires Core >= 0.10.15). Alw
 | `ClaretHotbuildContexts` | context bindings | 1–3, exported as 3 |
 | `ClaretHotbuild` | presets | 1 |
 
-- FAF key maps (`UserKeyMap`, `UserKeyDebugKeyMap`, `UserKeyActions`, `keyDescriptions`) are the engine **mirror**, rebuilt from pairs.
+- The [FAF key maps](engine.md#profiles-and-preferences) determine what a physical key invokes. A saved pair does not authorize reclaiming a key reassigned in FAF. Check both saved layers, preserve unrelated occupants and confirm any replacement against the occupant shown.
 - Preset `key` and `grid.context` are historical metadata: preserved, never updated, used only as a fallback when the keyboard profile cannot be read. New bindings do not write them. Duplicate legacy `key` values are allowed (`Model:Put` does not reject them).
 - Malformed records are quarantined **per record**: raw data preserved, valid records keep working, an unknown version blocks only its own profile, editors show a localized damaged-record summary. No deletion/recovery UI yet.
 - A downgrade below the pair migration may not see bindings created on 0.10.38+.
@@ -43,10 +43,10 @@ Single choke point: `Adapter:CanBuild` in `ClaretHotbuild/modules/Adapter.lua`. 
 - Construction tiles show one physical key. Plain assignments take priority and modifier combinations use the corresponding theme color. The label metadata retains all matching chords.
 - The build-cycle preview shows T1–T3 at the bottom center of each icon and fades in or out over 150 ms.
 
-- Per-chord pairs are authoritative for dispatch, the keyboard editor and compatibility checks. FAF maps are rebuilt from them on change.
+- A pair owns its slots. Update the affected action IDs only, preserving unrelated assignments in both FAF layers.
 - Assignment happens **only** on the Keyboard page: separate "Build" and "Actions" slots; content editors show usage read-only.
-- Double-press: configured per key, consumed after one execution, window **0.5 s**, never mixes unit types. When a standalone action is paired with a building preset, an eligible builder gets priority if it can perform the preset entry; otherwise the action runs.
-- Quick repeat: one-shot, window **1.5 s**, never re-arms. The window, its setting and the gear were removed in 0.10.38; per-row `quickRepeat` remains legacy saved data and still executes. Invalid windows (NaN, infinity, <= 0) are rejected.
+- `ContextRepeat.lua` distinguishes built-in `double` continuations (**0.5 s**) from a keyboard pair's second action (**1.5 s**, same selection). Both are one-shot. An eligible builder takes priority over a standalone action paired with a building preset.
+- Composite dispatch preserves the legacy `quickRepeat` field but ignores it. The repeat settings and gear were removed in 0.10.38. See `Runtime.lua`, `ContextModel.lua` and `Tests/hotbuild-context-runtime.lua`.
 - Right-clicking a key clears any visible Claret, FAF or other-mod assignment for the displayed combination; saved sets, action definitions and other combinations remain.
 - Set deletion requires confirmation and clears it from keys without deleting other slots.
 - Sequential engineer selection requires a mobile engineer (`ENGINEER` + `MOBILE`); command units are excluded.

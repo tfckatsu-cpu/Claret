@@ -8,19 +8,31 @@ With Node.js and npm, run from the project root:
 
 ```shell
 npm ci --prefix Tests --ignore-scripts
+node Tests/check-docs.cjs
 node Tests/check-core.cjs --target repo --quiet
 ```
 
-`--target repo` checks the five release mirrors under `mods/` using tests from the same checkout. It does not need FAF, sibling mods or `.tools/`. For a baseline, use tests and mirrors from the same committed snapshot; an in-progress checkout can have newer tests than its mirrors.
+`--target repo` checks the release mirrors under `mods/` using tests from the same checkout. When the optional `ClaretHardcore` mirror is absent, the runner reports its test as skipped and excludes it from the pass count. It does not need FAF, sibling mods or `.tools/`. For a baseline, use tests and mirrors from the same committed snapshot; an in-progress checkout can have newer tests than its mirrors.
 
 ## Run against installed working mods
 
-After the same dependency install, run `node Tests/check-core.cjs --target live --quiet`. `live` is the default for existing local workflows and requires all five working mod folders under the sibling `../mods/`. A missing target is an error, not a fallback. The additional live-mode mirror check bans changelog filenames; it does not parse or run mirror code.
+After the same dependency install, run `node Tests/check-core.cjs --target live --quiet`. `live` is the default and requires all six working mod folders under the sibling `../mods/`, including `ClaretHardcore`. A missing target is an error. The additional live-mode mirror check bans changelog filenames; it does not parse or run mirror code.
+
+## Documentation checks
+
+After dependency setup, run `node Tests/check-docs.cjs` from the checkout root. The default `--target repo` checks only this checkout. `--target live` instead checks the working manifests and, when present, the private status. Neither command starts FAF or writes files.
+
+- Checks the guide and maintainer indexes, relative inline Markdown links and heading anchors, project command templates and skill references. Public guide links must stay inside `KnowledgeBase/`. The large action inventories are existence-only; external URLs are not fetched.
+- Flags private paths in public prose, damaged control characters and known incorrect FAF keymap spellings. Checks direct Lua fixture references and installed runner dependencies. It cannot resolve computed paths, test skill activation or prove that a dependency is committed. Run on the exact candidate checkout before publication.
+- Compares the chosen tree's README, `Main.lua`, `mod_info.lua`, UIDs and literal Claret requirements. Only the local `Рабочие версии:` line is compared with live identities. Do not update dated examples to follow an unrelated build.
+- Local status: under 5,000 characters, three standing sections and at most one [handoff](../.opencode/commands/handoff.md). The last field gives one concrete next step. Without a pending task omit the handoff entirely. In a clone without local notes `status not checked` is expected.
+
+An error gives the file and line (line 1 for file-wide checks) and a nonzero exit. These checks complement the Lua suite; neither a valid link nor a matching manifest proves the described behaviour.
 
 ## Runner
 
-- Add `--only <substring>` to either command for a focused run; an unmatched filter is an error. Static checks still cover all five mods in the selected tree.
-- Auto-discovery: regular `Tests/*.lua` files run except `*-helper.lua`. The summary counts **files**, not scenarios or assertions. `--quiet` suppresses per-file success output, not the target, build IDs, or totals.
+- Add `--only <substring>` to a `check-core.cjs` command for a focused run. No match or only skipped files is an error. Static checks still cover all mods in the selected tree for a runnable selection.
+- Auto-discovery: regular `Tests/*.lua` files run except `*-helper.lua`. The summary separates passed, failed and skipped **files**, not scenarios or assertions. `--quiet` suppresses per-file success output, not skips, the target, build IDs, or totals.
 - The runner parses the selected tree with Lua 5.1 grammar and executes selected tests in Fengari (Lua 5.3 with `math.mod` shimmed). Test fixtures keep their legacy `../mods/` paths in `loadfile` and `dofile`; in repo mode the harness redirects that prefix to `mods/`. Test-helper paths are unchanged.
 - Dependencies are locked in `Tests/package-lock.json` and loaded from `Tests/node_modules/`. Do not use a working-mod pass as evidence for a Git snapshot or vice versa.
 
@@ -74,3 +86,5 @@ print('PASS: what this file proves')
 ## Limits
 
 Fengari is not LuaPlus and Maui is mocked. Tests prove logic and data handling, not rendering, input routing or engine orders. In-game checks stay necessary; record version, scenario, result and limitation.
+
+For lists updated over time, exercise removal (including the last entry) and then add an entry again. Set `table = dofile('Tests/lua50-sizes-helper.lua')()` in the module's test environment to model [recorded table sizes](tech-findings.md#luaplus-dialect-verified-2026-11-18) without replacing the test runner's table library. Core cleanup, Cinema waypoints, Hardcore quotas, upgrade arrows and assist markers use this model. Compare build stamps and look for the first sampling error before treating a difference between sessions as multiplayer-specific.

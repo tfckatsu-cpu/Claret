@@ -8,7 +8,7 @@ The portable pattern is to test logic with the smallest fake engine edge, then c
 
 - In a Claret clone, install locked dependencies with `npm ci --prefix Tests --ignore-scripts`, then run `node Tests/check-core.cjs --target repo --quiet` to test `mods/` without FAF. Use `--target live` to check installed working mods in the sibling `../mods/` instead.
 - `--only <substring>` runs a subset and fails if nothing matches. For a valid selection, the static checks still run first.
-- **Auto-discovery**: regular `Tests/*.lua` files run except `*-helper.lua`. The summary reports the target, build IDs, and counts of test **files**, not assertions.
+- **Auto-discovery**: regular `Tests/*.lua` files run except `*-helper.lua`. Count passed, failed and skipped **files** separately. If a release mirror is optional, skip its tests explicitly when absent. Never return success from an unexecuted test.
 - Phase 1 parses every mod Lua file with Lua 5.1 grammar. Phase 2 runs each test in **Fengari** (Lua 5.3 with a `math.mod` shim).
 - The baseline is "all green". The count grows; never record a fixed number as a target.
 
@@ -84,7 +84,7 @@ Stubs prove nothing about rendering, input, focus or orders. When a real check i
 
 - One scenario at a time; note version, map/scenario, UI scale, observed result, limitation.
 - In a disposable local test match, use F10 → Restart game when you have permission to restart. Do not disturb live or networked games.
-- Read a small fragment from the end of `game.log` and redact personal paths before sharing it. Claret's local checkout can also use its optional `.tools/faf-log.cjs` helper.
+- Read a small fragment from the end of `game.log` and redact personal paths before sharing it.
 - `ClaretHotbuild/modules/OpenPerf.lua`, gated by `probeEnabled`, logs the hotbuild open path for timing work.
 - Performance measurements are run by the user (`performance.md`), not inferred from a single session.
 

@@ -1,43 +1,67 @@
 # Claret menu, settings, and keybind rules
 
-- Read `Context/ui-style.md` first. Reference image: `Context/claret-ui-reference.png`.
-- All settings live in **F10 → Claret**, registered via `RegisterSettingsSection`; do not use `Builder.AddOptions` tabs. Implementation: Core `modules/Menu.lua`; example: Hotbuild `Main.lua`; contract: Core README.
+For appearance see [visual rules](ui-style.md); for input and lifecycle see [implementation](ui-rules.md). Examples below use the working builds checked 2026-12-12. Verify the target Core README and `modules/Menu.lua` before changing the contract.
+
+## Shell and registration
+
+- All settings live in **F10 → Claret**. Extensions check `HasCapability('module_registry_v1')` before using `APIv1.RegisterModule`. Existing `RegisterSettingsSection` calls remain supported. Do not use `Builder.AddOptions` tabs.
 - The menu is a launcher panel plus a separate settings panel. Geometry and scale are in `Context/ui-style.md` and `Theme.Metrics`. The Hotbuild keyboard fits its controls and dialogs. Claret UI fits its navigation and selected settings.
 - Do not dim the map or intercept mouse input outside the menu panels. Close the menu via a button or Escape, with draft protection.
-- The welcome window appears when the game starts until the user enables “Do not show again”; the checkbox can be toggled before closing. The choice is saved through a ReUI option in Core. The window can also be restored using “Hide welcome on startup” in F10 → Claret. It does not take keyboard focus or dim the map; its transparent outer area closes it on `ButtonPress` and passes the event to the parent. Escape uses the FAF handler stack. Keep the copy current and concise; show Nunito setup and Game.prefs recovery in separate compact cards. Always show the Nunito setup section, even when both files are installed. Describe clearing Game.prefs only as a recommendation and explain which settings it resets.
+
+## Welcome window
+
+- The welcome window appears until the user enables “Do not show again”. Core saves the choice in a ReUI option. Clear “Hide welcome on startup” in F10 → Claret to restore it. The window does not take keyboard focus or dim the map; its transparent outer area closes it on `ButtonPress` and passes the event to the parent. Escape uses the FAF handler stack. Always show Nunito setup, even with both files installed. Keep Game.prefs recovery separate, optional and explicit about which settings it resets.
 - Since Core 0.10.40 the welcome window uses a screen-fitted rounded panel. The header pairs the Claret wordmark and welcome text with a DPG card containing GitHub and Discord buttons. A single row shows the menu shortcut and language selector. Setup cards sit above a footer with the shared dismissal switch and Close button.
 - The welcome link buttons use FAF's confirmed `OpenURL` dialog with the welcome window as its parent and follow the game's HTTP opener convention. A right-click copies the HTTPS address to the clipboard.
-- Hotbuild is always active, with no feature toggle. It is embedded in a menu section via `inline(parent, layout)`; use the supplied `layout.scale`.
-- `CanLeave(intent)` lets an editor request confirmation when closing or switching sections with an unsaved draft.
+
+## Official modules and extensions
+
 - The launcher contains Core and registered modules only; Core owns the official module order (Hotbuild, UI, QoL, Cinema, Hardcore). The separately divided extension group follows, sorted by localized title and stable ID. The official order does not create placeholders. Legacy `RegisterSettingsSection` registrations remain functional as extensions, including older official mod builds. See the Core README for API v1 and the internal-integration trust boundary.
-- Claret QoL 0.1.3 build 20261128-5 registers as official module `claret.qol`, before Cinema and the extension divider; its feature and localization IDs remain unchanged. Its four compact setting cards request a fitted panel after the host is shown. Its independently scoped switches cover instant assist, Ctrl-Move, startup factory placement and a nominal FPS clamp. Instant assist has a documented UI-to-simulation race. Disabling the FPS limit resets the clamp to zero, including other mods' writes, as requested by the user. The updated registration has not been checked in FAF.
-- QoL build 20261129-13 adds a fifth, default-off mixed-engineer assist switch. Its behavior, queue-clearing effect and verification limits are documented in the QoL README.
-- The open module is remembered by ID within the match. A missing remembered ID falls back to the launcher; late registrations update the launcher without recreating the current editor. Registered module presence is independent of individual feature-option state, so users can re-enable disabled features.
+
+## QoL
+
+- `claret.qol` requests a fitted panel after the host is shown. Keep its feature and localization IDs stable. See the target QoL README for the instant assist race, queue effects of mixed-engineer assist (default off), Ctrl-Move and startup placement. Disabling the FPS limit resets the clamp to zero, including other mods' writes.
+- QoL groups the existing settings under General. Smart Selection nests factory and engineer exemptions under the assist filter. When an exemption is on, that category is exempt from the filter. **Show assist** is another branch: it gates the shared 50–200% live size slider and independent target/helper switches. The slider saves on release or track click. Disabled children retain their saved values. Builders and land/air/naval have one shared chord picker with no builder master switch. Show all Shift-based choices and `none`; a chord already owned by another active action is unavailable. Do not rewrite saved choices on mount or register these modifiers as binds. Filtering uses the active Hotbuild selection service; see [Hotbuild selection rules](hotbuild-rules.md).
+- QoL mounts only the active detail page. On navigation or collapse, destroy the outgoing subtree and its subscriptions instead of hiding it; in FAF, hidden descendants have remained visible. A cleared validation warning is also destroyed, not hidden.
+
+## Launcher, drafts and closing
+
+- On first open show the launcher. Settings close returns to the launcher; launcher close closes everything. Remember the open module by ID within the match. A missing remembered ID falls back to the launcher; late registrations update it without recreating the editor. Module presence is independent of feature switches, so users can re-enable disabled features. Headers allow independent dragging; retain positions within the match.
+- Before closing or switching, call `CanLeave(intent, continuation)` if present. A cancellation must preserve the editor and draft. Use the existing Escape stack.
 - Launcher title lookup and native width measurement are best-effort: on invalid titles or measurement errors the shell uses the registered title/ID and a bounded UTF-8-safe abbreviation; when shortened, the full title appears in a tooltip. Core 0.10.41 build 20261128-75 failed to open in FAF3841 at `GetStringAdvance` with “string expected but got nil”; the exact source of the error is not established.
 - Build 20261128-76 opened but showed selected `?` rows with no module ID in FAF3841. The launcher now builds a fresh, counted snapshot from valid unique registry entries and logs rejected records; this is containment, not a confirmed explanation of the malformed rows. On 2026-11-28 the user reported that the updated menu works well in FAF; individual scenarios were not reported separately. Local tests also cover selection, scrolling and localized order changes, including during close.
 - Separate windows connect through actions; respect `RequestClose()`/`OnDestroy` and restore focus.
 - A shell-initiated transition first requests an action window to close. It continues immediately only when that request synchronously destroys the child and returns successfully. If the child confirms asynchronously, the shell stays open and the user repeats the intended transition after the child closes; no stale transition is replayed. A missing or failing `RequestClose` leaves a live child in place. Forced session teardown destroys the action child before popping the shell Escape handler.
 - Simple settings save immediately through the existing OptionValue and profile; there is no “Apply” button.
+
+## Hardcore
+
+- Read saved preferences and the starting player roster when a match opens. Switches apply and save immediately, and are editable only if one human player started the match. AI and observers do not count as players. See the working `ClaretHardcore/README.md` and `modules/Session.lua`.
+
+## Scale, focus and key capture
+
 - Core's settings size offers 100%, 125%, and 150%. The original fitted size is 125%. The launcher and its settings sections use the saved value on reopen and fit the available screen. The option is local to the settings shell and its embedded pages.
 - Launcher and section panels never capture keyboard focus: game hotkeys remain available. They do not handle Tab/Shift+Tab or Enter/Space navigation. FAF’s Escape stack closes the menu, with nested dialogs and active key capture handled first.
 - Key-assignment capture temporarily takes keyboard focus and releases it on save, cancellation, or teardown. Text fields take focus only while focused. The Hotbuild keyboard reads physical Ctrl, Shift, and Alt while the page is visible, including when the pointer is over the map, without keyboard focus or consuming game input; on-screen modifier controls remain available.
 - Menu bind: stable ID `ClaretCore_OpenMenu`, category Claret; default Ctrl-Alt-C is assigned once, only if free.
-- The only source of the assignment is the standard UserKeyMap/UserDebugKeyMap; change or remove it via the menu, with no second OptionValue.
+- The [FAF key maps](tech-findings.md#profiles-and-key-maps) own the assignment. Change or remove it via the menu; no second OptionValue.
 - Keyboard capture is temporary; reject conflicts with other binds; never reset the global key map.
-- User decision (2026-11-13): Hotbuild key assignments belong only on the keyboard page, with separate “Build” and “Actions” slots; content editors show usage as read-only. The old composite-bind selector and confirmation were removed from presets; historical data is preserved.
 
-## Current shell (verified 0.10.38, 2026-11-18)
-- Hotbuild has three pages: Keyboard, Hotbuild, Contexts. There is no repeat page.
-- Cinema registers its own Keyboard page with modifier layers and a collapsible NumPad. Its picker groups stock camera, presentation, game and replay, and visual debug actions, plus Cinema controls. Pause and speed are assignable in matches and replays. Search spans all groups. Only Cinema's assignments are editable. The entry/exit chord must be free in the ordinary layout and is reserved in Cinema. The current Claret menu shortcut remains available in both modes.
-- Cinema's shooting drawer is separate from settings. The white movie-camera button opens or folds it. Cinema opens on the compact **Drawer button** tab; the second tab contains the keyboard and expands the window to fit it. Three aligned settings rows choose the screen edge, lock the button's vertical position (locked by default), and adjust the button's size without resizing the drawer. The entire lock row is clickable. The size slider shares the drawer's track and thumb and displays the percentage on the right. It ranges from 50% to 200% in 10-point steps, shows the pending value during a drag, and applies and saves it on release or a track click. Unlock to drag along the selected edge; placement settings are stored in the profile. The drawer opens inward, creates its content on first open and fits its height to the active tab. Folding does not cancel a run; the Stop button or leaving Cinema key mode cancels a pending preview restore. The revised settings layout and docking changes are not yet verified in FAF.
-- Cinema's keyboard has separate Move To, Pan and Spin picker tabs for capture-start and play actions, plus capture-end and jump actions for Move To. The shared stop action appears on all three tabs. Configured chords appear on the corresponding drawer buttons with full details on hover; shortcuts work only in Cinema mode and use existing session-local poses and settings.
-- A fresh Cinema profile initializes Move To to Ctrl-Q/W for capture start/end, Ctrl-A/S for jumping to start/end, and Ctrl-Z for play once. Existing or legacy Cinema preferences are not filled in again; explicitly cleared assignments do not regain defaults.
-- Cinema Move To uses frame-driven `SnapTo` with smoothstep easing, independently of the native easing toggle, without changing free-camera mode. Stop holds the last requested pose; a completed preview requests the target and restores the previous pose on the following UI frame. The user confirmed ordinary flight in FAF for Cinema 0.1.10 on 2026-11-27; separate Stop/preview results, paused sessions and engine constraints outside free camera remain unverified.
-- Geometry: compact Core section 552×408; standard panel 1128×1110; panel drag header width-72 × 72; binding name field 656×36; picker search 300×36; navigation row 40.
+## Hotbuild
+
+- Pages: Keyboard, Hotbuild, Multifunction. No repeat page, gear or enable switch. Assign **Build** and **Actions** on Keyboard only. See [paired keys](hotbuild-rules.md#paired-keys-and-continuations) for conflicts and legacy data.
+
+## Cinema
+
+- Cinema opens on **Shortcuts**, a searchable, paged list by command rather than a keyboard grid. Ordinary Hotbuild chords can be reused for Cinema actions, even while Cinema is on; writes affect only Cinema preferences. Turn Cinema off to rebind the shared mode switch. The Claret menu chord remains reserved in both layouts. The editor uses temporary MAUI keyboard focus and the existing shell Escape handler; losing focus or leaving the page cancels capture.
+- **Drawer button** retains side, lock, and 50–200% size settings. Since Cinema 0.1.14 the drawer opens on **Flight**. Follow-unit, debug cheat menu, unit copy/paste, manual HUD, Stop, and free camera are shortcuts only. Folding the drawer does not stop playback.
+- Cinema 0.1.16 (`modules/Director.lua`): **Flight** adds optional points C–H to A/B. Play snapshots the route. Total duration is time per leg multiplied by leg count; easing applies once across the route. Stop holds the current view and cancels preview return. See the target README for defaults and staging chord migration. The 0.1.12 mirror covers A/B only. FAF 3841 reproduced the blank 0.1.13 window on Russian label truncation; 0.1.14 avoids the LuaPlus `repeat`-local scope issue. Recheck in game.
+
+## Embedded sections
+
+- Use the target Core's `Theme.Metrics`. Panel drag header width-72 × 72; binding name field 656×36; picker search 300×36.
 - Dragging a panel shifts its depth by ±1000. Every overlay, dialog and tooltip must use live depth closures (see ui-rules.md), never a frozen number.
-- Sections register through ReUI.ClaretCore.RegisterSettingsSection; inline(parent, layout) receives layout.scale and may return CanLeave(intent, continuation). A remembered page is created on the first AfterParentShow, never inside inline(...): building an embedded editor while the panel is hidden leaves size-only Maui controls with a circular Left/Top chain (circular dependency in lazy evaluation in the game log). Do not use the unused ccessory hook.
-- Key capture is temporary; Escape goes through the FAF stack; panels never take game keyboard focus and never install global key handlers.
-- The quick-repeat settings window and its gear were removed in 0.10.38; there is no menu path for them.
+- `inline(parent, layout)` receives `layout.scale` and may return an editor with `CanLeave`. Build remembered pages in the first `AfterParentShow`, never inside `inline`: creating a hidden embedded editor can leave size-only MAUI controls with a circular Left/Top chain. Do not use the unused `accessory` hook.
 
 ## Master-detail sections (0.10.18, 2026-11-19)
 
@@ -46,4 +70,5 @@
 - Core 0.10.19 adds `layout.setSize(innerWidth, innerHeight)` for an inline-only page. Core adds 48 units horizontally and 124 vertically, and resizes the inline host with the panel.
 - Core 0.10.20 accepts an optional third argument to `layout.setSize`: `{ split, left, right }`. The split is relative to the inline content origin. The two heights set where each body ends under the common header. The empty portion of the bounding rectangle passes pointer input through to the game.
 - Claret UI 0.2.7 uses a 224-unit navigation column and a 384-unit detail column separated by 16 units. Each column ends below its content. Each setting declares its control height. Clicking the selected group again collapses the detail column.
+- Claret UI keeps every feature visible in the main navigation under four non-interactive, localized headings: Panels, Map, Indicators, and Communication. Mex, Upgrades, Engineers, and Idle units each open directly under Indicators; ACU Health remains under Panels.
 - Core 0.10.21 draws each expanded column with the shared rounded frame and shadow. Decorative controls pass pointer input through.

@@ -5,11 +5,12 @@ Current gaps that are accepted, deferred or unverified. Update this page when a 
 ## Verification gaps
 
 - Tests run in Fengari with mocked Maui and engine: they prove logic and data handling, never rendering, input routing or engine orders.
-- In-game checks done so far: S1 defaults, S2 quarantine, S4 repeat/editor fixes, S3 metadata. Still unverified: the build-147 Shift intercept, the cargo indicator sequence, builds 127/126/135/134/132, UI scale at extremes, dialog depth after a panel raise, and the duplicate-legacy-key edge case in a real profile.
-- Performance has not been measured for Claret at all; `performance-hotspots.md` lists candidates and the method.
+- Earlier S1–S4 and numbered prototype checks are historical. Recheck the target build for scale extremes, raised-panel depth, cargo indicators and duplicate legacy keys. On 2026-12-12 the user confirmed assist stars, links and bindings generally in FAF 3841 (QoL 0.1.8 and Hotbuild 0.10.90, `20261212-1`); individual combinations and display modes were not confirmed.
+- Fixture operation counts do not measure frame time. See [performance checks](performance-hotspots.md) for the method.
 
 ## Data and compatibility
 
+- The storage/fabricator search and callback use FAF's boolean selection-ignore setter. If invoked inside an existing ignore transaction, they can clear its flag on exit; FAF 3841 exposes no reliable getter for that local flag, and the installed ReUI 1.4.1 getter does not read it. Nested third-party invocation and its player-visible effect are not verified. Core's ownership-aware selection-ignore adapter is not installed; enabling it globally requires a separate integration decision.
 - Downgrade: presets created after the pair migration carry no `key`/`grid.context`, and older Claret builds dispatch from those fields. A downgrade may not see bindings created on 0.10.38+.
 - Quarantined records stay in the profile until the user fixes or removes them. There is no deletion/recovery UI yet (deferred); the editor only reports the count and the first reason.
 - Contexts saved by versions 1–3 are read and exported as version 3; an unknown future version is read-only for that profile only.

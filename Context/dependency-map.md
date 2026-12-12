@@ -1,13 +1,21 @@
 # Dependencies
 
-Review date: 2026-11-10; Claret edges added 2026-11-18. This is not claimed to be a complete survey.
+Claret working tree checked 2026-12-12 (`../mods/Claret*/Main.lua` and `mod_info.lua`). For a release check the selected tree again, including its exact UIDs.
 
 ## Claret edges (current)
 
-- ClaretHotbuild -> ClaretCore: Localization, RegisterFeature, RegisterSettingsSection, IsMenuOpen, IsKeyCaptureActive, AppendTransportCargo, CreateStrategicRing; Hotbuild also hooks ClaretCore/modules/MenuKey.lua#Open.
-- ClaretCore -> ReUI (Core, UI, Options); ClaretHotbuild -> ReUI (Core, UI, Options).
-- Rule: Core never imports Hotbuild; the test runner checks this statically.
-- Stored data: ClaretHotbuild (presets v1), ClaretHotbuildContexts (v1–3), ClaretHotbuildKeyboard (v1–2, pairs) plus FAF UserKeyMap, UserKeyDebugKeyMap, UserKeyActions, keyDescriptions as the engine mirror.
+| Working mod | Direct ReUI requirements in `Main.lua` | Claret dependency |
+|---|---|---|
+| ClaretCore | Core, Core.Events, UI, Options | No feature mod |
+| ClaretHotbuild | Core, UI, Options | Core; optional QoL selection policy |
+| ClaretUI | Core, UI, Options | Core |
+| ClaretQoL | UI, Options, Units | Core; optional Hotbuild selection service |
+| ClaretCinema | UI | Core by version **and** manifest UID |
+| ClaretHardcore | Core, UI, Options | Core by version **and** manifest UID |
+
+`Main.lua` declares minimum versions, while `requires` in `mod_info.lua` names exact UIDs. An updated Core UID requires checking both Cinema and Hardcore even when their minimum versions still match. Run `claret-release-dependencies` on the intended tree.
+
+Core never imports feature mods. Hotbuild uses Core's localization, menu, feature registry, key capture, cargo and ring services. For optional integrations see [selection ownership](hotbuild-rules.md#selection-lock-and-qol); for saved data see [profiles](tech-findings.md#profiles-and-key-maps) and [Hotbuild](hotbuild-rules.md#current-data-model).
 
 ## Historical third-party survey (2026-11-10)
 

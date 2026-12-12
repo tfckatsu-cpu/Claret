@@ -13,4 +13,4 @@
 
 Claret tests working mods in the sibling `../mods/` directory. The repository's `mods/` directory holds release mirrors. The team confirms the working build in FAF before copying only the approved paths into the mirrors. The tool checks for conflicts and verifies file hashes; it never copies a mirror back to the original. A green local run does not establish that the Git snapshot has the same contents.
 
-This is a Claret workflow, not an FAF requirement. For current Claret commands and approvals, use the [maintainer release checklist](../Context/release-checklist.md) in the repository.
+This is a Claret workflow, not an FAF requirement. For Claret commands and approvals, follow `Context/release-checklist.md` in its repository. For other mods, follow the target project's release policy.

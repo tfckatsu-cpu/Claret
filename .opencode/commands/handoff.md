@@ -1,17 +1,20 @@
 ---
-description: Prepare an unfinished task for continuation in a new session
+description: Save one unfinished Claret task with a single next action
 ---
 
-Prepare a compact handoff for the next session. Do not change mod code or tracked docs. Optional focus: $ARGUMENTS
+Optional focus: $ARGUMENTS. Read the local `Stage/stage-1-status.md` and verify the relevant files and build. Use Russian. Edit only this ignored status file. Do not create a Stage folder in a clean clone; give the brief in chat if local notes are unavailable.
 
-1. Read `Stage/stage-1-status.md` and only the specific stage file named by the current task, if any. Do not open the full research archive.
-2. Add or rewrite the `## Передача сессии (handoff)` section inside `Stage/stage-1-status.md`. Keep the whole file under ~5000 characters. Use Russian, plain Markdown, no code dumps.
-3. Include exactly these short items:
-   - Цель и требования
-   - Прогресс и изменённые файлы (только пути)
-   - Подтверждённые выводы и решения
-   - Не повторять (неудачные подходы)
-   - Ожидающие проверки и открытые вопросы
-   - Следующее действие (один конкретный шаг)
-4. Keep the handoff local and git-ignored: only `Stage/stage-1-status.md`. Do not create new documents or folders.
-5. Report that the section was written and its size in characters.
+This is the canonical handoff format. Include exactly one section with these six bullets in order, one line per bullet. Replace every placeholder with evidence or `нет`; the objective and action must be concrete.
+
+```text
+## Передача сессии (handoff)
+
+- Цель и требования: <one unfinished user task and its constraints>
+- Прогресс и изменённые файлы: <progress; changed paths or none>
+- Подтверждённые выводы и решения: <build, evidence and decisions>
+- Не повторять: <failed approaches and restrictions>
+- Ожидающие проверки и открытые вопросы: <remaining checks or blockers>
+- Следующее действие: <one concrete step to take next>
+```
+
+Replace the previous section, never append a second one. Preserve unrelated pending work under the appropriate status headings. Do not treat other open questions as instructions. Keep the whole status under 5,000 characters. Run `node Tests/check-docs.cjs --target live` from the project root and report the size and result, including any inability to verify.

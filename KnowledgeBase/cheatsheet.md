@@ -23,31 +23,15 @@ local M = import('/mods/Mod/modules/M.lua')   -- not require
 
 ## Mod skeleton
 
-```lua
--- Main.lua
-Version = '0.1.0'
-local BuildStamp = 'YYYYMMDD-1'
-ReUI.Require { 'ClaretCore >= 0.10.27', 'ReUI.Core >= 1.7.0', 'ReUI.UI >= 1.0.0', 'ReUI.Options >= 1.2.0', enabled = true, version = 3816 }
-
-function Main(isReplay)
-    local Localization = ReUI.ClaretCore.Localization
-    local ok, err = Localization.Register('modid', import('/mods/Mod/modules/LocalizationStrings.lua').Strings)
-    if not ok then error(err) end
-    local options = ReUI.Options.Mods['Mod']
-    local featureOk, featureError = ReUI.ClaretCore.RegisterFeature('modid', function(scope)
-        import('/mods/Mod/modules/Runtime.lua').Create(isReplay, options):Start(scope)
-    end, options.enabled)
-    if not featureOk then error(featureError) end
-end
-```
+Start with the [FAF manifest](engine.md#mod-loading-and-ui-lifecycle). For a Claret extension, see the [Main.lua example](architecture.md#new-leaf-mod) and declare matching options in `Options.lua`:
 
 ```lua
 -- Options.lua
-ReUI.Options.Mods['Mod'] = { enabled = ReUI.Options.OptionValue(true) }
+ReUI.Options.Mods['X'] = { enabled = ReUI.Options.OptionValue(true) }
 function Main() end
 ```
 
-- `mod_info.lua`: `uid`, integer `version` (+1 per release), `ui_only = true`, `ReUI = 'Mod=<Version>'`.
+- `mod_info.lua`: unique `uid`, integer `version`, `ui_only = true`; ReUI mods also declare `ReUI = 'Mod=<Version>'`.
 - Claret keeps `Main.lua Version`, `mod_info.lua ReUI`, and the README heading aligned. A `BuildStamp` in the startup log distinguishes local builds that share a version.
 - → `architecture.md`
 
@@ -84,27 +68,27 @@ ReUI.ClaretCore.RegisterSettingsSection { id = 'x', title = 'X', titleKey = '...
 | `border` | `ff343638` | `muted` | `ff929394` |
 | `danger` | `fff06b7a` | `warning` | `fff0b64d` |
 
-- Metrics: panel 1128×1110, compact Core 552×408, launcher 248 wide, padding 24, gap 16, rows 40, buttons 36, radius 8.
+- Read logical sizes from the target build's `Theme.Metrics`. See [the visual examples](ui-visual.md) for versioned dimensions.
 - Type: title 22, heading 18, body 16, button 15, secondary 14, label 13, caption 12, glyph 20.
 - Binary settings always `Theme.SettingsSwitch`; panels `Theme.RoundedPanel` (returns `Resize(w, h)`).
 - → `ui-visual.md`
 
 ## Menu
 
-- All Claret settings: **F10 → Claret**, registered through `RegisterSettingsSection`; no ReUI Options tabs.
-- Launcher 248 wide + standard panel; sections up to 1128×1110; compact Core 552×408.
+- Claret settings: **F10 → Claret**. See [module registration](architecture.md#settings-section-contract) for API v1 and legacy sections.
+- The launcher and settings panel move independently; fit each section to its content.
 - Menu key: action id `ClaretCore_OpenMenu`, default Ctrl+Alt+C assigned once if free; saved in the FAF key profile, never in a second option.
 - Escape goes through the FAF stack (innermost first). Panels never take game keyboard focus; no global key handlers.
 - → `menu.md`
 
 ## Hotbuild
 
-- Profile keys: `ClaretHotbuildKeyboard` (pairs, source of truth), `ClaretHotbuildContexts` (v1–3), `ClaretHotbuild` (presets v1). FAF key maps are the mirror.
+- Profile keys: `ClaretHotbuildKeyboard` (pairs), `ClaretHotbuildContexts` (v1–3), `ClaretHotbuild` (presets v1). Check the actual FAF occupant before replacing a key.
 - Context order: units → empty → ACU/SACU/engineer → factory → silos → transport/mex/scout/other; "under cursor" first.
 - Single dispatch choke point: `Adapter:CanBuild`; never issue build orders outside `Model:Execute -> Adapter:Build`.
 - Placement: blueprint in `EntityCategoryGetUnitList(GetUnitCommandData({unit})[3])` **and** unit `COMMAND`/`SUBCOMMANDER`/`ENGINEER`.
 - Factory queues only `record.kind ~= 'STRUCTURE'`; `EXTERNALFACTORY` goes to `GetCreator()`.
-- Double press 0.5 s, one-shot; quick repeat 1.5 s, one-shot, legacy data.
+- Built-in `double` continuation: 0.5 s. Keyboard pair: 1.5 s. Composite rows ignore legacy `quickRepeat`.
 - Template ids: `claret_template_<hash>` (composition/order/geometry), `claret_unit_template_<hash>` (members/order/counts). Never substitute another template.
 - Malformed records are quarantined per record, never deleted.
 - → `hotbuild.md`
@@ -115,7 +99,7 @@ ReUI.ClaretCore.RegisterSettingsSection { id = 'x', title = 'X', titleKey = '...
 - `IssueBlueprintCommandToUnits` is a Lua helper with a hidden selection transaction — prefer `IssueBlueprintCommand`.
 - Building placement is build **command mode** (`name = blueprintId`), not an order.
 - After a factory order: `construction.RefreshUI`.
-- Profiles: `Prefs.GetFromCurrentProfile(path)`, `SavePreferences()`; never write on open.
+- [Profile fields](engine.md#profiles-and-preferences): `Prefs.GetFromCurrentProfile`, `Prefs.SetToCurrentProfile`, `SavePreferences()`; never write on open.
 - → `engine.md`
 
 ## Localization and text

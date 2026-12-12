@@ -19,10 +19,10 @@ Short records. Evidence lives in the linked documents; do not duplicate detail h
 | ADR-011 | 2026-11-18 | Tests auto-discover, enforce static rules, must be green. | 14 red tests hid a broken module load; a hand-kept list lost three files. | `#`/`continue`/boundary/version checks; failures are stale expectations or real defects. |
 | ADR-012 | 2026-11-18 | Knowledge base in English; chat in Russian; Stage notes in Russian. | One language for agents and docs; the user reads Russian. | `Context/`, `Skills/`, READMEs, this folder in English; Stage and historical CHANGELOG Russian. |
 | ADR-013 | 2026-11-19 | A separate child mod `ClaretUI` owns game-interface overlays; it fills the `ui` placeholder section Core reserves. | Core's scope grew past the menu; overlays need their own toggle set and release rhythm. | Supersedes ADR-001's "no separate Claret UI mod". ClaretUI depends on Core and ReUI, is a leaf, stays `ui_only`. |
-| ADR-014 | 2026-11-19 | Historical: adapt the initial set of Claret UI features from reference mods. | The project owner approved the approach to reduce migration effort and behaviour drift. | This records past provenance, not a licence for reuse. See the [maintainer ADR log](../Context/decisions.md) and [licence audit](../Context/license-audit.md) for scope and current rules. |
+| ADR-014 | 2026-11-19 | Historical: adapt the initial set of Claret UI features from reference mods. | The project owner approved the approach to reduce migration effort and behaviour drift. | This records past provenance, not a licence for reuse. See [reference mods](reference-mods.md) for the evidence and its limits. |
 
 ## Standing consequences
 
 - Public surface changes (a new Core API, a new profile key, a changed registration contract) require an ADR entry plus a knowledge-base update in the same task.
 - Reversing an ADR is a new ADR that names the superseded one; do not silently edit history.
-- ADR-014 is the later owner decision: for ports of existing mods it wins over the earlier "write code from scratch" rule. New code is still written from scratch, and other mods are studied as reference only.
+- For any new reuse, verify permission for the specific code or asset and intended distribution. If rights are unclear, study the behaviour and implement it independently.

@@ -2,12 +2,12 @@
 
 Practical reference for people building client-side UI mods (`ui_only`) for Forged Alliance Forever, and for the assistants helping them. Read it on GitHub or copy the folder into your project and point your assistant to the relevant pages. You do not need to install Claret to use the guide.
 
-Technical baseline: November 2026. Examples draw on FAF 3840/3841 and multiple ReUI versions; use the version stated in the topic, not the date of this landing page, to judge applicability. Claret-specific APIs and workflows are case studies, not game requirements. For changes to Claret itself, start with the [maintainer reference](../Context/README.md).
+Examples draw on FAF 3840/3841 and multiple ReUI versions. Check the version in the relevant section. Claret-specific APIs and workflows are case studies, not game requirements. For changes to Claret itself, start with `AGENTS.md` in its repository.
 
 ## Answer path
 
-1. **[Cheat sheet](cheatsheet.md)** — LuaPlus gotchas, layout and lifecycle rules, and Claret examples.
-2. **Router** — pick exactly one file and the named section. Two files only when the task crosses areas.
+1. **Routine lookup?** Use the [cheat sheet](cheatsheet.md) for syntax, layout and lifecycle reminders.
+2. **Specific problem?** Go straight to the router below. Read the relevant section of one topic, two only for a cross-area change.
 3. **Target build** — verify the API or hook against the FAF and ReUI builds you actually run. When no source or in-game evidence is available, mark the claim as unverified.
 
 Do not read the folder sequentially. Skip the optional data unless a task needs a specific lookup.
@@ -16,7 +16,7 @@ Do not read the folder sequentially. Skip the optional data unless a task needs 
 
 Give the assistant the affected file or entry point, a reproduction scenario, your FAF build and ReUI version (if used), and a short redacted log extract when relevant. Start with one topic, not the whole repository. For example:
 
-> I'm building a FAF client-side UI mod on FAF [build] and ReUI [version or none]. After [steps], I expect [result] but see [actual result]. Start with the guide's cheat sheet and the relevant topic. Locate the real entry point, keep the change in scope, and tell me what the tests prove versus what still needs an in-game check.
+> I'm building a FAF client-side UI mod on FAF [build] and ReUI [version or none]. After [steps], I expect [result] but see [actual result]. Start with the relevant section in the guide. Locate the real entry point, keep the change in scope, and tell me what the tests prove versus what still needs an in-game check.
 
 ## Standalone use
 
@@ -30,7 +30,8 @@ Give the assistant the affected file or entry point, a reproduction scenario, yo
 |---|---|
 | Routine work: syntax, registration, scale and depth, test commands | [Cheat sheet](cheatsheet.md) |
 | Module fails to load, `access to nonexistent global variable`, `#`, `continue`, `goto`, upvalue limit, `pcall` cost, `import` returns nothing | [LuaPlus](luaplus.md) — module system, banned syntax, limits |
-| Engine calls for orders, blueprints, categories, selection, profiles, key mapper, templates, timing | [Engine APIs](engine.md) — orders, key mapper, blueprints |
+| Engine calls for orders, blueprints, categories, selection, templates, timing | [Engine APIs](engine.md) |
+| Reading or writing profile fields, finding a key's owner | [Profiles](engine.md#profiles-and-preferences) · [Key mapper](engine.md#key-mapper) |
 | A key assignment vanishes or the key map rebuilds | [Engine APIs](engine.md) — key mapper · [Hotbuild](hotbuild.md) — data model |
 | ReUI API is unverified, hook does not chain, option does not save | [ReUI](reui.md) — loader, hooks, options |
 | Add a feature or settings section, assign ownership, clean up on disable | [Claret architecture case study](architecture.md) — registration and lifecycle |
@@ -93,7 +94,7 @@ If a section answers the question, stop reading. Do not load whole files to "get
 |---|---|
 | `cheatsheet.md` | the 80% facts, paste-friendly |
 | `luaplus.md` | language and module system |
-| `engine.md` | FAF 3840 runtime APIs |
+| `engine.md` | FAF 3840 runtime APIs and selected 3841 checks |
 | `reui.md` | ReUI library |
 | `architecture.md` | mod split, registry, contracts, skeletons |
 | `ui-code.md` | implementation patterns |
