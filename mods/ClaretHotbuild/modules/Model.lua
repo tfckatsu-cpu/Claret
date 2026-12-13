@@ -138,6 +138,10 @@ local function CopyBinding(binding)
     return result
 end
 
+local function EntryKey(entry)
+    return entry.kind .. ':' .. entry.id
+end
+
 local function Validate(binding)
     if type(binding) ~= 'table' or not Identifier(binding.id) then
         return nil, 'Binding ID is invalid'
@@ -154,12 +158,12 @@ local function Validate(binding)
     for _, entry in ipairs(binding.entries) do
         if type(entry) ~= 'table' or (entry.kind ~= 'blueprint' and entry.kind ~= 'action')
             or not Identifier(entry.id) then return nil, 'Invalid binding entry' end
-        local id = entry.id
-        if entry.kind == 'blueprint' then id = string.lower(id) end
-        local entryKey = entry.kind .. ':' .. id
-        if seen[entryKey] then return nil, 'Duplicate entry: ' .. id end
+        local item = { kind = entry.kind, id = entry.id }
+        if item.kind == 'blueprint' then item.id = string.lower(item.id) end
+        local entryKey = EntryKey(item)
+        if seen[entryKey] then return nil, 'Duplicate entry: ' .. item.id end
         seen[entryKey] = true
-        table.insert(result.entries, { kind = entry.kind, id = id })
+        table.insert(result.entries, item)
     end
     if binding.grid ~= nil then
         local allowed = {}
@@ -169,6 +173,76 @@ local function Validate(binding)
         result.grid = grid
     end
     return result
+end
+
+-- Keep opaque profile data separate from the records used for editing and dispatch.
+local function CopyValue(value, seen)
+    if type(value) ~= 'table' then return value end
+    seen = seen or {}
+    if seen[value] then return seen[value] end
+    local copy = {}
+    seen[value] = copy
+    for key, child in pairs(value) do copy[key] = CopyValue(child, seen) end
+    return copy
+end
+
+local function ExtraFields(source, known)
+    if not source then return nil end
+    local fields
+    for key, value in pairs(source) do
+        if known[key] == nil then
+            fields = fields or {}
+            fields[key] = CopyValue(value)
+        end
+    end
+    return fields
+end
+
+local function RestoreFields(target, fields)
+    if not fields then return end
+    for key, value in pairs(fields) do
+        if target[key] == nil then target[key] = CopyValue(value) end
+    end
+end
+
+-- Validation preserves entry order but normalizes blueprint IDs. Use those IDs
+-- from here on: the editor can rebuild and reorder the entire entry list.
+local function LoadFields(record, source)
+    local binding = record.binding
+    record.fields = ExtraFields(source, binding)
+    record.gridFields = ExtraFields(source.grid, binding.grid)
+    for i, item in ipairs(binding.entries) do
+        local fields = ExtraFields(source.entries[i], item)
+        if fields then
+            record.itemFields = record.itemFields or {}
+            record.itemFields[EntryKey(item)] = fields
+        end
+    end
+end
+
+local function ReplaceBinding(record, binding)
+    if not binding.grid then record.gridFields = nil end
+    if record.itemFields then
+        local retained = {}
+        for _, item in ipairs(binding.entries) do
+            local key = EntryKey(item)
+            retained[key] = record.itemFields[key]
+        end
+        record.itemFields = retained
+    end
+    record.binding = binding
+end
+
+local function ExportBinding(record)
+    local copy = CopyBinding(record.binding)
+    RestoreFields(copy, record.fields)
+    RestoreFields(copy.grid, record.gridFields)
+    if record.itemFields then
+        for _, item in ipairs(copy.entries) do
+            RestoreFields(item, record.itemFields[EntryKey(item)])
+        end
+    end
+    return copy
 end
 
 local function Descriptor(action)
@@ -181,6 +255,7 @@ function Create(saved)
     local bindings = {}
     local byId = {}
     local entries = {}
+    local profileFields
     local quarantine = {}
     local actions = {}
     local warnings = {}
@@ -211,7 +286,7 @@ function Create(saved)
                 if other == existing then bindings[i] = validated; break end
             end
             for _, entry in ipairs(entries) do
-                if entry.binding == existing then entry.binding = validated; break end
+                if entry.binding == existing then ReplaceBinding(entry, validated); break end
             end
         else
             table.insert(bindings, validated)
@@ -234,18 +309,18 @@ function Create(saved)
         return true
     end
 
-    -- Valid records first in their loaded order, then raw quarantined records
-    -- exactly as they were read: no field, ID or ordering is lost.
+    -- Keep quarantined records in place among the accepted presets.
     function model:Export()
-        local result = {}
+        local result = { version = 1, bindings = {} }
+        RestoreFields(result, profileFields)
         for _, entry in ipairs(entries) do
             if entry.binding then
-                table.insert(result, CopyBinding(entry.binding))
+                table.insert(result.bindings, ExportBinding(entry))
             else
-                table.insert(result, entry.raw)
+                table.insert(result.bindings, entry.raw)
             end
         end
-        return { version = 1, bindings = result }
+        return result
     end
 
     function model:CanWrite()
@@ -355,6 +430,7 @@ function Create(saved)
             shapeError = 'Saved Hotbuild data has an unsupported or invalid format; saved assignments are kept unchanged'
             table.insert(warnings, shapeError)
         else
+            profileFields = ExtraFields(saved, { version = true, bindings = true })
             local seen = {}
             for i, binding in ipairs(saved.bindings) do
                 local id = type(binding) == 'table' and type(binding.id) == 'string' and binding.id or nil
@@ -365,7 +441,9 @@ function Create(saved)
                     reason = 'Duplicate saved binding ID: ' .. id
                 else
                     local ok, err = model:Put(binding)
-                    if ok then seen[id] = true
+                    if ok then
+                        seen[id] = true
+                        LoadFields(entries[table.getn(entries)], binding)
                     else reason = 'Saved binding ' .. tostring(i) .. ' ignored: ' .. tostring(err) end
                 end
                 if reason then

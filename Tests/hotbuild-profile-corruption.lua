@@ -210,6 +210,72 @@ assert(savedPresets.bindings[2].id == 'bad1' and savedPresets.bindings[2].name =
     'A: the malformed record is preserved verbatim in its original position')
 a:Destroy()
 
+-- A2. A readable v1 profile can contain data this build does not understand.
+-- Saving a neighbour, then editing the preset itself, must not strip that data.
+do
+    savedPresets = validPreset()
+    savedPresets.futureProfile = { label = 'profile' }
+    local first = savedPresets.bindings[1]
+    first.futurePreset = false
+    first.grid.futureGrid = { zoom = 3 }
+    first.entries[1].id = 'UEA0101'
+    first.entries[1].futureEntry = 'scout'
+    first.entries[2] = { kind = 'action', id = 'claret.order.move', futureEntry = 'move' }
+    local second = validPreset().bindings[1]
+    second.id, second.key = 'ok2', 'W'
+    savedPresets.bindings[2] = second
+    savedKeyboard, savedContexts = nil, nil
+    freshWorld()
+    local service = startService()
+    local other = service.model:Get('ok2')
+    other.name = 'Renamed neighbour'
+    assert(service:Commit(other), 'A2: neighbouring preset can be edited')
+    local saved = savedPresets.bindings[1]
+    assert(savedPresets.futureProfile and savedPresets.futureProfile.label == 'profile'
+        and saved.futurePreset == false and saved.grid.futureGrid.zoom == 3
+        and saved.entries[1].futureEntry == 'scout' and saved.entries[2].futureEntry == 'move',
+        'A2: saving a neighbour preserves profile, preset, grid and entry metadata')
+    assert(savedPresets.bindings[2].name == other.name and savedPresets.bindings[2].entries[1].futureEntry == nil,
+        'A2: another preset using the same blueprint does not inherit metadata')
+
+    local snapshot = service.model:Export()
+    snapshot.futureProfile.label = 'changed'
+    snapshot.bindings[1].grid.futureGrid.zoom = 9
+    local intact = service.model:Export()
+    assert(intact.futureProfile.label == 'profile' and intact.bindings[1].grid.futureGrid.zoom == 3,
+        'A2: exported nested metadata is detached from the live model')
+    service:Destroy()
+    service = startService()
+    local draft = service.model:Get('ok1')
+    assert(draft.futurePreset == nil and draft.grid.futureGrid == nil and draft.entries[1].futureEntry == nil,
+        'A2: unknown data stays out of runtime and editor records')
+    draft.entries[1], draft.entries[2] = draft.entries[2], draft.entries[1]
+    draft.name = 'Reordered'
+    assert(service:Commit(draft), 'A2: edit the preset with metadata')
+    saved = savedPresets.bindings[1]
+    assert(saved.name == 'Reordered' and saved.futurePreset == false and saved.grid.futureGrid.zoom == 3
+        and savedPresets.futureProfile.label == 'profile' and saved.entries[2].id == 'uea0101'
+        and saved.entries[1].futureEntry == 'move' and saved.entries[2].futureEntry == 'scout',
+        'A2: metadata follows the entry rather than its old index')
+
+    local removed = table.remove(draft.entries, 1)
+    local save = environment.SavePreferences
+    environment.SavePreferences = function() error('simulated save failure') end
+    local committed, message = service:Commit(draft)
+    environment.SavePreferences = save
+    assert(not committed and string.find(message, 'simulated save failure')
+        and savedPresets.bindings[1].entries[1].futureEntry == 'move'
+        and service.model:Export().bindings[1].entries[1].futureEntry == 'move',
+        'A2: failed removal preserves metadata in the profile and live model')
+    assert(service:Commit(draft), 'A2: remove an entry')
+    table.insert(draft.entries, removed)
+    assert(service:Commit(draft), 'A2: re-add the removed action')
+    assert(savedPresets.bindings[1].entries[1].futureEntry == 'scout'
+        and savedPresets.bindings[1].entries[2].futureEntry == nil,
+        'A2: a removed entry does not leave metadata for a later addition')
+    service:Destroy()
+end
+
 -- B. One malformed keyboard record: valid pairs apply, the bad chord is skipped,
 -- the preset profile still saves, and a keyboard write keeps the raw record.
 savedPresets = validPreset()
