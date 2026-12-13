@@ -8,6 +8,11 @@ The sessions below ran FAF 3841 (`f643861f`) and ReUI 1.4.1. The date is when th
 
 | Checked | Mod and version | BuildStamp | Scenario | Result and evidence | What remains unknown |
 |---|---|---|---|---|---|
+| 2026-12-13 | QoL 0.1.14 | `20261213-9` | Hover over Direction with Aircraft, then with Ships. | **Observed · Player.** Both settings showed the corresponding animated example. Session L confirms the build. | Other languages and UI scales. |
+| 2026-12-13 | QoL 0.1.13 | `20261213-8` | Hover over Mouse wheel for a full loop. | **Observed · Player.** The player confirmed the wheel preview was visible but reported missing Direction footage. Session K confirms the build. | The active leftward preference was not logged. This build only provided Direction footage for Aircraft. |
+| 2026-12-13 | QoL 0.1.12 + Hotbuild 0.10.91 | `20261213-7` / `20261213-1` | Try both wheel directions while dragging a mixed box. | **Observed · Player.** The player accepted the new controls and icons. Their recording shows the aircraft and ship badges and separate air, naval and land results. Session J confirms the builds. | Exact input counts at the stops are not visible in the recording. |
+| 2026-12-13 | QoL 0.1.11 + Hotbuild 0.10.91 | `20261213-6` / `20261213-1` | Set Direction → Right to left → Ships and box a mixed land and naval group from both sides. | **Observed · Player.** Leftward drags selected ships and rightward drags selected land units. Session I confirms the builds. | A box without ships and persistence after a restart. |
+| 2026-12-13 | QoL 0.1.10 | `20261213-5` | Hover over Direction for a full loop, then leave the card. | **Observed · Player.** The cards were readable, both drag directions played with changing captions and the popup closed on exit. Session H confirms the build. | Other languages and UI scales. |
 | 2026-12-13 | QoL 0.1.9 + Hotbuild 0.10.91 | `20261213-4` / `20261213-1` | Alternate drag directions over the same mixed group. | **Observed · Player.** Every left-to-right box selected land and every right-to-left box selected air. Session G confirms the builds. | Near-vertical drags and split view. |
 | 2026-12-13 | QoL 0.1.9 + Hotbuild 0.10.91 | `20261213-4` / `20261213-1` | In Wheel mode, drag three boxes: no scroll, one step up, no scroll. | **Observed · Player.** Land → air → land. The cursor icon appeared when scrolling. Session G confirms the builds. | Naval selection and reverse cycling on this build. |
 | 2026-12-13 | QoL 0.1.9 + Hotbuild 0.10.91 | `20261213-3` / `20261213-1` | Alternate drag directions without scrolling. | **Failed · Log F.** Three right-to-left boxes kept all 52 units instead of 12 aircraft. All seven mixed boxes reported zero horizontal cursor movement, but projected positions showed the direction. | The log does not establish why the cursor query stayed at the press. |
@@ -30,6 +35,11 @@ These are source locations for the observations, not files needed by a clean che
 | D | `offline-1796973857511264400-1.log` | 9067–9124 | Interface result reported by the player |
 | F | `offline-1797127523931696000-7.log` | 18749, 18760 | 20573–20605 (press positions, projected offsets and settled counts) |
 | G | `offline-1797127523931696000-7.log` | 20752, 20763 | Player confirmed both the Direction series and Wheel reset after restart |
+| H | `offline-1797148025901082200-1.log` | 9, 2798, 2859–2870 | Direction preview and dismissal reported by the player after restart |
+| I | `offline-1797148025901082200-1.log` | 4969, 4980 | 5061 (option loaded); the player confirmed selection in both directions |
+| J | `offline-1797148025901082200-1.log` | 6956, 6967 | Player recording `main_x64_Cmr5EvtFxv.gif`, frames 21–28, 59–60 and 74–75 (zero-based) |
+| K | `offline-1797148025901082200-1.log` | 8955, 8966 | Wheel preview and missing Direction example reported by the player |
+| L | `offline-1797148025901082200-1.log` | 10926, 10937 | Both Direction examples confirmed by the player |
 
 ## Next checks
 

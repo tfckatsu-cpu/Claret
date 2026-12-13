@@ -48,12 +48,3 @@ function Resolve(engineerId, factoryId, shift, ctrl, alt)
     if mask == factory then return 'factory' end
     return nil
 end
-
-function ResolveDomain(land, air, naval, shift, ctrl, alt)
-    local mask = HeldMask(shift, ctrl, alt)
-    if not mask then return nil end
-    land, air, naval = masks[Normalize(land)] == mask, masks[Normalize(air)] == mask, masks[Normalize(naval)] == mask
-    if land and not (air or naval) then return 'land' end
-    if air and not (land or naval) then return 'air' end
-    if naval and not (land or air) then return 'naval' end
-end

@@ -1,12 +1,8 @@
 -- Match-local input for Hotbuild's existing selection transaction. Native
 -- drags can hide motion and release from WorldView. A wheel event carries
 -- a fresh mouse position, but the normal cursor query can stay at the press.
-local domains = {'land', 'air', 'naval'}
-local icons = {
-    land = 'land1_directfire',
-    air = 'fighter1_antiair',
-    naval = 'ship1_generic',
-}
+-- The first three tiles of box-wheel.png run from the lower stop to the upper.
+local domains = {[-1]='naval', [0]='land', [1]='air'}
 local function Domain(unit)
     if not unit:IsInCategory('MOBILE') then return end
     if unit:IsInCategory('ENGINEER') and not unit:IsInCategory('COMMAND')
@@ -42,6 +38,13 @@ local function Moved(dx, dy)
     return math.abs(dx) >= 12 or math.abs(dy) >= 12
 end
 
+local function IconPosition(cursor, low, high, size)
+    local gap = math.floor(size / 2)
+    local pos = cursor + gap
+    if pos + size > high then pos = cursor - gap - size end
+    return math.floor(math.max(low, math.min(high - size, pos)))
+end
+
 -- In a native box the enclosed units lie on the dragged side of the press.
 -- Use the farthest horizontal point to tolerate an icon straddling the edge.
 local function ProjectBox(view, units, gesture)
@@ -63,7 +66,8 @@ local function ProjectBox(view, units, gesture)
     if moved then return farthest end
 end
 
-function Create(owner, option, blocked)
+function Create(owner, options, blocked)
+    local option, left = options.selectionBoxMethod, options.selectionBoxLeft
     local world = import('/lua/ui/game/worldview.lua')
     local game = import('/lua/ui/game/gamemain.lua')
     local commands = import('/lua/ui/game/commandmode.lua')
@@ -87,23 +91,28 @@ function Create(owner, option, blocked)
     end
 
     local function MoveIcon(x, y)
-        local offset = icon.Width()
-        icon.Left:Set(math.floor(math.max(view.Left(), math.min(view.Right() - offset, x + offset))))
-        icon.Top:Set(math.floor(math.max(view.Top(), math.min(view.Bottom() - offset, y + offset))))
+        local size = icon.Width()
+        icon.Left:Set(IconPosition(x, view.Left(), view.Right(), size))
+        icon.Top:Set(IconPosition(y, view.Top(), view.Bottom(), size))
     end
 
-    local function ShowIcon(domain, x, y)
-        if not icon then
+    local function ShowIcon(x, y)
+        local created = not icon
+        if created then
             icon = import('/lua/maui/bitmap.lua').Bitmap(driver)
             icon:DisableHitTest()
             icon.Depth:Set(function() return view.Depth() + 100 end)
         end
-        icon:SetTexture('/textures/ui/common/game/strategicicons/icon_' .. icons[domain] .. '_rest.dds', 0)
-        local pixels = import('/lua/maui/layouthelpers.lua').GetPixelScaleFactor()
-        local size = math.max(1, math.floor(24 * pixels))
-        icon.Width:Set(size)
-        icon.Height:Set(size)
+        if not drag.scrolled then
+            local pixels = import('/lua/maui/layouthelpers.lua').GetPixelScaleFactor()
+            local size = math.max(1, math.floor(32 * pixels))
+            icon.Width:Set(size)
+            icon.Height:Set(size)
+        end
         MoveIcon(x, y)
+        if created then icon:SetTexture('/mods/ClaretQoL/textures/box-wheel.png', 0) end
+        local u = (drag.step + 1) / 4
+        icon:SetUV(u, 0, u + 0.25, 1)
         icon:Show()
     end
 
@@ -117,7 +126,8 @@ function Create(owner, option, blocked)
         local pos = GetMouseScreenPos()
         drag = {method=method, army=GetFocusArmy(), x=event.MouseX, y=event.MouseY,
             screenX=pos and Coordinate(pos[1]) and pos[1] or event.MouseX,
-            screenY=pos and Coordinate(pos[2]) and pos[2] or event.MouseY, steps=0, domain='land'}
+            screenY=pos and Coordinate(pos[2]) and pos[2] or event.MouseY, travel=0, step=0}
+        if method == 'direction' then drag.left = left:Get() end
         driver:SetNeedsFrameUpdate(true)
     end
 
@@ -130,12 +140,17 @@ function Create(owner, option, blocked)
         local delta = event.WheelDelta
         local steps = Coordinate(delta) and delta > 0 and event.WheelRotation / delta
             or (event.WheelRotation > 0 and 1 or -1)
-        drag.steps = drag.steps + steps
-        local whole = drag.steps < 0 and math.ceil(drag.steps) or math.floor(drag.steps)
-        drag.domain = domains[1 + math.mod(3 + math.mod(whole, 3), 3)]
+        -- Clamp the input itself: extra rotation at either stop must not build
+        -- up a backlog. High-resolution wheels still need one full detent.
+        drag.travel = math.max(-1, math.min(1, drag.travel + steps))
+        local changed = math.abs(drag.travel - drag.step) >= 1
+        if changed then
+            drag.step = drag.travel < 0 and math.ceil(drag.travel) or math.floor(drag.travel)
+        end
+        if changed or not drag.scrolled then ShowIcon(event.MouseX, event.MouseY)
+        else MoveIcon(event.MouseX, event.MouseY) end
         drag.scrolled = true
         drag.released = nil
-        ShowIcon(drag.domain, event.MouseX, event.MouseY)
         return true
     end
 
@@ -155,7 +170,10 @@ function Create(owner, option, blocked)
         drag.released = nil
         if drag.scrolled then
             local pos = GetMouseScreenPos()
-            if pos and Coordinate(pos[1]) and Coordinate(pos[2]) then MoveIcon(pos[1], pos[2]) end
+            if pos and Coordinate(pos[1]) and Coordinate(pos[2])
+                and (pos[1] ~= drag.screenX or pos[2] ~= drag.screenY) then
+                MoveIcon(pos[1], pos[2])
+            end
         end
     end
 
@@ -179,20 +197,27 @@ function Create(owner, option, blocked)
 
     local function Apply(units, gesture)
         if not Available() or option:Get() ~= gesture.method then return end
-        local domain = gesture.domain
+        local domain = domains[gesture.step]
         if not gesture.scrolled then
             local dx = gesture.dx or ProjectBox(view, units, gesture)
             if not dx then return end
-            if gesture.method == 'direction' and dx < 0 then domain = 'air' end
+            if gesture.method == 'direction' and dx < 0 then
+                if left:Get() ~= gesture.left then return end
+                domain = gesture.left == 'naval' and 'naval' or 'air'
+            end
         end
         return Filter(units, domain)
     end
 
+    local function ClearDirection()
+        if drag and drag.method == 'direction' then Clear() end
+    end
     local function Detach()
         if not alive then return end
         alive, drag = false, nil
         if not IsDestroyed(view) and view.HandleEvent == wrapper then view.HandleEvent = previous end
         option.OnChanged:Remove(Clear)
+        left.OnChanged:Remove(ClearDirection)
     end
     local function Destroy()
         if not IsDestroyed(driver) then driver:Destroy() else Detach() end
@@ -230,6 +255,7 @@ function Create(owner, option, blocked)
         return handled
     end
     option.OnChanged:Add(Clear)
+    left.OnChanged:Add(ClearDirection)
     view.HandleEvent = wrapper
     return {Take=Take, Apply=Apply, Destroy=Destroy}
 end

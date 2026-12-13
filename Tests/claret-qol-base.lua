@@ -345,7 +345,7 @@ rebuilt = assert(label(dictionary.ru.mixed_test_help, help)).parent
 smart:HandleEvent({Type='ButtonPress'})
 assert(rebuilt.destroyed and firstDetail.destroyed and generalPage.destroyed and roster.destroyed and help.destroyed,
     'switching pages recursively destroys general controls and open popup')
- assert(width == 624 and height == 968 and split.left == 88 and split.right == 968,
+assert(width == 624 and height == 984 and split.left == 88 and split.right == 984,
     'Smart Selection fits its settings detail and split hit area')
 local smartDetail = assert(detail(page))
 local smartContent = assert(child(smartDetail, 0, 36))

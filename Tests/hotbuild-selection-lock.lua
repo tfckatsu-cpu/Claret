@@ -443,13 +443,27 @@ local option = {value='off', OnChanged={
     Remove=function(_, fn) assert(fn==listener); listener=nil end,
 }}
 function option:Get() return self.value end
+local leftListener
+local left = {value='air', Get=option.Get, OnChanged={
+    Add=function(_, fn) leftListener=fn end,
+    Remove=function(_, fn) assert(fn==leftListener); leftListener=nil end,
+}}
+local options = {selectionBoxMethod=option,selectionBoxLeft=left}
 local function metric()
     return setmetatable({Set=function(self, v) self.v=v end}, {__call=function(self) return self.v end})
 end
 local driver = {DisableHitTest=function() end, SetNeedsFrameUpdate=function(self,v) self.awake=v end}
 function driver:Destroy() self.destroyed=true; self:OnDestroy() end
 local icon = {Width=metric(),Height=metric(),Left=metric(),Top=metric(),Depth=metric(),
-    DisableHitTest=function(self) self.passive=true end, SetTexture=function(self,t) self.texture=t end,
+    DisableHitTest=function(self) self.passive=true end,
+    SetTexture=function(self,t,border)
+        assert(self.Width() and self.Height() and self.Left() and self.Top() and border==0)
+        self.texture=t
+    end,
+    SetUV=function(self,x,y,r,bottom)
+        assert(y==0 and bottom==1 and r==x+0.25)
+        self.badge=assert(({[0]='naval',[0.25]='land',[0.5]='air'})[x])
+    end,
     Show=function(self) self.visible=true end, Hide=function(self) self.visible=false end}
 local function previous() return false end
 local view = {HandleEvent=previous,IsHidden=function() return false end,IsInputLocked=function() return false end,
@@ -470,7 +484,7 @@ local box = setmetatable({
 assert(loadfile('../mods/ClaretQoL/modules/SelectionBox.lua', 't', box))()
 cfg.Owner, cfg.CanBuildSelection = {}, function() return true end
 cfg.Builder = {Capture=function() end, IsCurrent=function() return true end, Apply=function() end,
-    AttachBox=function(owner) return box.Create(owner, option, function() return busy end) end}
+    AttachBox=function(owner) return box.Create(owner, options, function() return busy end) end}
 lock = mod.Create(cfg)
 for _, u in ipairs({a,b,c,off}) do
     function u:IsInCategory(key) return key=='MOBILE' or key==self.domain end
@@ -502,17 +516,37 @@ assert(not Wheel(120) and not driver.awake)
 Begin('wheel',100,103)
 assert(not Wheel(120), 'stationary press leaves zoom alone')
 x=350
-assert(Wheel(120) and icon.passive and icon.visible and icon.Width()==30 and icon.texture:find('fighter'))
+assert(Wheel(120) and icon.passive and icon.visible and icon.Width()==40 and icon.Height()==40)
+assert(icon.texture=='/mods/ClaretQoL/textures/box-wheel.png' and icon.badge=='air')
+local lastX=icon.Left()
+x=100
+driver:OnFrame()
+assert(icon.Left()==lastX, 'a stale screen position must not pull the badge back to the press')
+x,y=795,598
+driver:OnFrame()
+assert(icon.Left()+icon.Width()<x and icon.Top()+icon.Height()<y, 'badge clears the cursor at the far corner')
+x,y=350,100
+assert(Wheel(120) and Wheel(480) and icon.badge=='air', 'extra upward ticks neither wrap nor reach zoom')
 down=false
 driver:OnFrame()
 assert(not icon.visible, 'release hides cursor even if the notification arrives later that frame')
 EndBox(all,{b,off})
 assert(not icon.visible and not Wheel(120))
 Begin('wheel',100,300)
-assert(Wheel(240) and icon.texture:find('ship'))
+assert(Wheel(-120) and icon.badge=='naval', 'one step down from land selects ships')
+assert(Wheel(-120) and Wheel(-480) and icon.badge=='naval', 'the lower stop also consumes excess input')
 EndBox(all,{c})
 Begin('wheel',100,300)
-assert(Wheel(240) and Wheel(-120))
+assert(Wheel(360) and Wheel(120) and Wheel(-120) and icon.badge=='land', 'one step back from the upper stop')
+EndBox(all,{a})
+Begin('wheel',100,300)
+assert(Wheel(-360) and Wheel(-120) and Wheel(120) and icon.badge=='land', 'one step back from the lower stop')
+EndBox(all,{a})
+Begin('wheel',100,300)
+assert(Wheel(60) and icon.badge=='land' and Wheel(60) and icon.badge=='air')
+assert(Wheel(-60) and icon.badge=='air' and Wheel(-60) and icon.badge=='land',
+    'high-resolution reverse input must complete a full step')
+assert(Wheel(-120) and icon.badge=='naval' and Wheel(240) and icon.badge=='air')
 EndBox(all,{b,off})
 Begin('wheel',100,300)
 EndBox(all,{a})
@@ -540,6 +574,26 @@ for _, start in ipairs({982,1770,983,1763,1759,1063,1687}) do
     Begin('direction',start,start)
     EndBox(all,start < 1180 and {a} or {b,off})
 end
+left.value='naval'
+leftListener()
+Begin('direction',1770,1770)
+EndBox(all,{c})
+Begin('direction',350,100)
+EndBox({b,c,off},{c})
+Begin('direction',100,350)
+EndBox(all,{a})
+Begin('direction',350,100)
+EndBox({a,b,off},{a})
+Begin('wheel',100,350)
+assert(Wheel(120))
+EndBox(all,{b,off})
+Begin('direction',350,100)
+down=false
+Choose(all)
+left.value='air'
+leftListener()
+RunJob()
+assert(selected==all, 'a pending drag cannot apply a changed left priority')
 Begin('wheel',1770,1770)
 EndBox(all,{a})
 function view:Project() return {x=351,y=102} end
@@ -575,5 +629,5 @@ lock:Toggle()
 Begin('wheel',100,300)
 EndBox(all,{c})
 lock:Destroy()
-assert(view.HandleEvent==previous and not listener and driver.destroyed)
+assert(view.HandleEvent==previous and not listener and not leftListener and driver.destroyed)
 print('PASS: selection locks, mixed boxes, stock coexistence, and explicit double-click')

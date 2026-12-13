@@ -115,7 +115,7 @@ unknownFactory.IsInCategory = function(_, category)
     if category == 'FACTORY' then return nil end
     return false
 end
-local landUnit, airUnit, navalUnit = unit({LAND=true}), unit({AIR=true}), unit({NAVAL=true})
+local landUnit, airUnit = unit({LAND=true}), unit({AIR=true})
 local selection = {oldGuard, guardTank, guardEngineer, guardFactory, externalFactory, hybrid, unknownFactory, landUnit}
 local additions = {guardTank, guardEngineer, guardFactory, externalFactory, hybrid, unknownFactory, landUnit}
 local function check(actual, ...)
@@ -155,35 +155,21 @@ check(binding.Apply({guardTank, guardEngineer}, {}, {guardTank, guardEngineer}, 
     guardTank, guardEngineer)
 
 skip.value = false
-local mixedDomains = {oldGuard, landUnit, airUnit, navalUnit}
-local newDomains = {landUnit, airUnit, navalUnit}
-for _, scenario in ipairs({
-    {false, true, 'land', landUnit}, {true, false, 'air', airUnit}, {true, true, 'naval', navalUnit},
-}) do
+for _, scenario in ipairs({{false, true}, {true, false}, {true, true}}) do
     keys = {[16]=true, [17]=scenario[1], [18]=scenario[2]}
-    local domain = assert(binding.Capture())
-    assert(domain.domain == scenario[3] and not domain.builder, 'domain chord works independently of Builder')
-    check(binding.Apply(mixedDomains, {oldGuard}, newDomains, domain), oldGuard, scenario[4])
-    check(binding.Apply({guardEngineer, landUnit}, {}, {guardEngineer, landUnit}, domain), guardEngineer, landUnit)
-    factories.value, engineers.value = not factories.value, not engineers.value
-    assert(binding.IsCurrent(domain), 'disabled assist child choices do not invalidate a domain capture')
+    assert(not binding.Capture(), 'retired domain chords cannot silently filter a selection')
 end
-keys = {[16]=true, [18]=true}
-air.value = 'shift_alt'
-assert(not binding.Capture(), 'an ambiguous domain chord is inert')
-keys = {[16]=true, [17]=true, [18]=true}
-assert(assert(binding.Capture()).domain == 'naval', 'duplicate domain chord leaves other domains usable')
-air.value = 'shift_ctrl'
+assert(land.value == 'shift_alt' and air.value == 'shift_ctrl' and naval.value == 'shift_ctrl_alt')
 keys = {[16]=true, [18]=true}
 enabled, engineerChord, skip.value = true, 'shift_alt', true
 engineers.value, factories.value = true, true
 local combined = assert(binding.Capture())
-assert(combined.mode == 'engineer' and combined.domain == 'land' and not combined.skipAssisting,
-    'assigned categories can share a Shift chord without skipping assisting units')
+assert(combined.mode == 'engineer' and not combined.domain and not combined.skipAssisting,
+    'the builder chord is independent of retired settings and bypasses assist filtering')
 keys[16] = nil
-local landEngineer = unit({ENGINEER=true, LAND=true})
-check(binding.Apply({oldGuard, airUnit, guardEngineer, landEngineer}, {oldGuard},
-    {airUnit, guardEngineer, landEngineer}, combined), oldGuard, guardEngineer, landEngineer)
+local airEngineer = unit({ENGINEER=true, AIR=true})
+check(binding.Apply({oldGuard, airUnit, guardEngineer, airEngineer}, {oldGuard},
+    {airUnit, guardEngineer, airEngineer}, combined), oldGuard, guardEngineer, airEngineer)
 
 local view = {CursorOverWorld=true, IsInputLocked=function() return false end}
 modules['/lua/ui/game/worldview.lua'] = {viewLeft=view}
@@ -231,4 +217,4 @@ assert(view:HandleEvent(double) and not clickPolicy.Capture().assistClick,
 handled, hovered = nil, landUnit
 view:HandleEvent(double)
 assert(not clickPolicy.Capture().assistClick, 'double-click on an idle unit uses the ordinary assist filter')
-print('PASS: builder, assist click and filters, and domain selection policies')
+print('PASS: builder and assist policies, with legacy domain shortcuts inactive')

@@ -1,5 +1,5 @@
-Version = '0.1.9'
-local BuildStamp = '20261213-4'
+Version = '0.1.14'
+local BuildStamp = '20261213-9'
 LOG('[Claret][build] qol=' .. Version .. ' stamp=' .. BuildStamp)
 
 ReUI.Require {
@@ -197,7 +197,7 @@ function Main(isReplay)
             -- Only a running selection host can claim the wheel.
             if options.selectionBoxMethod then
                 provider.AttachBox = function(owner)
-                    return import('/mods/ClaretQoL/modules/SelectionBox.lua').Create(owner, options.selectionBoxMethod,
+                    return import('/mods/ClaretQoL/modules/SelectionBox.lua').Create(owner, options,
                         function() return core.IsMenuOpen() or core.IsKeyCaptureActive() end)
                 end
             end

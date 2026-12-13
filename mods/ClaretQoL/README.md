@@ -1,4 +1,4 @@
-# Claret QoL 0.1.9
+# Claret QoL 0.1.14
 
 Client-only Claret module requiring Claret Core 0.10.41 and ReUI. Its settings
 page is registered through Core API v1 and currently appears among extensions.
@@ -19,23 +19,34 @@ qualify. It does not run in replays, with the detected Delis selection mod, or
 when another hook bypasses the stock selection path. The correction is
 deferred; it does not delay orders.
 
-**Box selection method** requires an active Claret Hotbuild 0.10.91 or later.
-It defaults to **Off**. In the main view, drag with the left mouse button
-without modifiers. For a mixed box, **Land first** prefers land, then naval,
-then air. **Direction** uses that order left to right and prefers air right
-to left. **Wheel** starts each box with land priority. While dragging, scroll
-up once for air or twice for naval, or scroll down to cycle in reverse.
-A strategic icon follows the cursor after scrolling. Release the mouse button
-to restore camera zoom. Missing domains fall back to the first available
-domain. A new box can drop units from the previous selection; Shift and
-category shortcuts still operate on additions only.
+**Box selection method** defaults to **Standard**, which keeps unit types
+together. Hover over a card for details.
+The three filters require an active Claret Hotbuild 0.10.91 or later.
+In the main view, drag with the left mouse button without modifiers.
+For a mixed box, **Land first** prefers land, then naval,
+then air. **Direction** uses that order when dragging to the right. Under
+**Right to left**, pick **Aircraft** (default) or **Ships** to give that type
+priority when dragging to the left. If it is absent, the usual land-first
+order applies. Hover over **Direction** to see a group selected from both
+sides. The example changes with the **Aircraft** or **Ships** setting.
 
-The same Smart Selection page also offers two independent, opt-in filters:
+**Mouse wheel** starts each box with land priority. While dragging, scroll
+up one step for aircraft or down one step for ships. Scrolling further in
+the same direction keeps that priority. Scroll back one step for land units.
+An icon beside the cursor shows your choice. Release the left mouse button
+to restore camera zoom. If the chosen type is absent, land-first order applies.
+Hover over **Mouse wheel** to see all three choices on the same group.
+
+A new box can drop units from the previous selection. The engineer
+and factory shortcuts only filter additions. Old land, air and naval shortcuts
+remain in the profile for older versions but are inactive and reserve no keys.
+
+The same Smart Selection page also offers an optional assist filter:
 
 - **Skip units on assist** drops new additions with a reported Guard target.
   Double-click an assisting unit to select other units of the same type on
   screen that are also on assist, even if they guard different targets.
-  Hold **Shift** to include units on assist. Assigned category shortcuts still
+  Hold **Shift** to include units on assist. Assigned builder shortcuts still
   apply when their exact combination is held.
   **Exclude factories** and **Exclude engineers** exempt those categories from
   the filter when switched on. Both exemptions default to on, are locked while
@@ -95,10 +106,8 @@ The same Smart Selection page also offers two independent, opt-in filters:
   to select the hovered group using normal game selection. There is no
   default binding. This action rechecks active Guard targets before selecting
   and does not issue orders. It requires **Show links on hover**.
-- **Land / Air / Naval** assign exact modifier combinations to the respective FAF
-  unit categories. Unassigned domains are off.
 
-Select an action row to edit it in the shared chord picker. Only Shift-based
+Select **Engineers** or **Factories** to edit the shortcut. Only Shift-based
 combinations are offered: FAF must include the units in its broad selection
 before Claret can filter them. An assigned combination is unavailable for any
 other action. The help badge beside the shortcuts heading explains the picker.
@@ -108,7 +117,7 @@ non-Shift chords are inactive until replaced; the editor does not rewrite them.
 These filters use the same Hotbuild service and only prune new additions.
 When FAF removes low-priority units from a selection, the assist filter uses
 the original additions and removes helpers from the units FAF kept. It can
-remove every new addition if other units remain selected. Category filters
+remove every new addition if other units remain selected. Builder filters
 still require a match among the new additions.
 
 Mixed engineer assist is off by default. It finds the highest-tier selected

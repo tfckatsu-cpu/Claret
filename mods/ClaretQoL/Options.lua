@@ -25,6 +25,8 @@ ReUI.Options.Mods['ClaretQoL'] = {
     selectionSkipAssistFactories = ReUI.Options.OptionValue(true),
     selectionFilterAssistFactories = ReUI.Options.OptionValue(false),
     selectionBoxMethod = ReUI.Options.OptionValue('off'),
+    selectionBoxLeft = ReUI.Options.OptionValue('air'),
+    -- Retained for older profiles. Box methods replace the three domain chords.
     selectionLandModifier = ReUI.Options.OptionValue('none'),
     selectionAirModifier = ReUI.Options.OptionValue('none'),
     selectionNavalModifier = ReUI.Options.OptionValue('none'),
