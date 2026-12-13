@@ -31,14 +31,16 @@ local function CopyRoster(list)
     return copy, members, count
 end
 
-local function BuilderSubset(source, result, old, added)
+-- Replacement boxes may narrow the whole roster. Additive policies always
+-- supply both membership sets to protect previously selected units.
+local function OrderedSubset(source, result, old, added)
     if source == result then return nil end
     local copy, _, count = CopyRoster(result)
     if not count or count == 0 or count >= table.getn(source) then return nil end
     local i = 1
     for _, unit in ipairs(source) do
         if rawequal(unit, copy[i]) then i = i + 1
-        elseif old[unit] or not added[unit] then return nil end
+        elseif old and (old[unit] or not added[unit]) then return nil end
     end
     if i == count + 1 then return copy end
 end
@@ -55,6 +57,12 @@ function Create(config)
         or type(config.CanBuildSelection) ~= 'function' then builder = nil end
     local current
     local service = {}
+    local box
+    if builder and config.Owner and type(rawget(builder, 'AttachBox')) == 'function' then
+        local ok, controller = pcall(builder.AttachBox, config.Owner)
+        if ok then box = controller
+        else WARN('[ClaretHotbuild] Box selection unavailable: ' .. tostring(controller)) end
+    end
 
     local function Valid(unit, army)
         if not unit or IsDestroyed(unit) or unit:IsDead()
@@ -140,8 +148,27 @@ function Create(config)
             or GetFocusArmy() ~= data.army then return nil end
         local input = CopyRoster(source)
         if not input then return nil end
-        return BuilderSubset(source, apply(input, data.before, data.delta, data.context),
+        return OrderedSubset(source, apply(input, data.before, data.delta, data.context),
             data.prior, data.additions)
+    end
+
+    local function CaptureBox(frame)
+        local gesture = box.Take()
+        if gesture and frame and not frame.restoring and not correcting and not frame.bypassLock
+            and config.CanBuildSelection() then
+            frame.box = gesture
+            frame.boxArmy = GetFocusArmy()
+        end
+    end
+
+    local function ApplyBox(frame, source)
+        if not box or frame.builderEpoch ~= builderEpoch or frame.boxArmy ~= GetFocusArmy()
+            or not config.CanBuildSelection() then return end
+        local input = CopyRoster(source)
+        if input then
+            local result = box.Apply(input, frame.box)
+            return OrderedSubset(source, result)
+        end
     end
 
     local function Finish(frame)
@@ -157,9 +184,10 @@ function Create(config)
         end
         local lockPending = hasLocks and not frame.restoring and count >= 2 and not not Mixed(candidate)
         local builderPending = frame.builder and frame.builderEpoch == builderEpoch and frame.stockChecked and count >= 2
+        local boxPending = frame.box and frame.builderEpoch == builderEpoch and frame.stockChecked and count >= 2
         -- Builder-only work must not hide a selection change from quick repeat.
         if not lockPending then config.Notify(candidate) end
-        if not lockPending and not builderPending then return end
+        if not lockPending and not builderPending and not boxPending then return end
         local snapshot = {}
         for i, unit in ipairs(candidate) do snapshot[i] = unit end
         Schedule(function()
@@ -179,6 +207,10 @@ function Create(config)
                 -- An optional policy or UI guard failure must not disable the lock.
                 local ok, built = pcall(ApplyBuilder, frame, filtered or live, builder.Apply)
                 if ok and built then filtered = built end
+            end
+            if boxPending then
+                local ok, narrowed = pcall(ApplyBox, frame, filtered or live)
+                if ok and narrowed then filtered = narrowed end
             end
             if not filtered then
                 if lockPending then config.Notify(live) end
@@ -221,6 +253,12 @@ function Create(config)
                 local ok, result = pcall(ApplyBuilder, frame, filtered, applyAssist)
                 if ok and result then filtered = result end
             end
+            if changed == true and frame.box and type(filtered) == 'table' then
+                -- FAF owns this write; a later callback cannot recover the drag.
+                if service:HasLocks() then filtered = Mixed(filtered) or filtered end
+                local ok, narrowed = pcall(ApplyBox, frame, filtered)
+                if ok and narrowed then filtered = narrowed end
+            end
         end
         return filtered, changed
     end
@@ -245,6 +283,7 @@ function Create(config)
                 pcall(CaptureBuilder, frame, old, added)
             end
         end
+        if box then pcall(CaptureBox, frame) end
         current = frame
         local ok, result = pcall(original, old, candidate, added, removed)
         current = previous
@@ -298,6 +337,11 @@ function Create(config)
     function service:Destroy()
         alive = false
         locks = {}
+        if box then
+            local previous = box
+            box = nil
+            previous.Destroy()
+        end
     end
 
     return service
