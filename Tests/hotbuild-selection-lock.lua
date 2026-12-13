@@ -448,7 +448,12 @@ local left = {value='air', Get=option.Get, OnChanged={
     Add=function(_, fn) leftListener=fn end,
     Remove=function(_, fn) assert(fn==leftListener); leftListener=nil end,
 }}
-local options = {selectionBoxMethod=option,selectionBoxLeft=left}
+local priorityListener
+local priority = {value='legacy', Get=option.Get, OnChanged={
+    Add=function(_, fn) priorityListener=fn end,
+    Remove=function(_, fn) assert(fn==priorityListener); priorityListener=nil end,
+}}
+local options = {selectionBoxMethod=option,selectionBoxLeft=left,selectionBoxLandFirst=priority}
 local function metric()
     return setmetatable({Set=function(self, v) self.v=v end}, {__call=function(self) return self.v end})
 end
@@ -462,7 +467,7 @@ local icon = {Width=metric(),Height=metric(),Left=metric(),Top=metric(),Depth=me
     end,
     SetUV=function(self,x,y,r,bottom)
         assert(y==0 and bottom==1 and r==x+0.25)
-        self.badge=assert(({[0]='naval',[0.25]='land',[0.5]='air'})[x])
+        self.badge=assert(({[0]='naval',[0.25]='land',[0.5]='air',[0.75]='all'})[x])
     end,
     Show=function(self) self.visible=true end, Hide=function(self) self.visible=false end}
 local function previous() return false end
@@ -511,6 +516,14 @@ local function EndBox(roster, expected)
     assert(#writes==count+1 and not next(jobs) and not driver.awake)
 end
 local all={a,b,c,off}
+local function KeepBox(roster)
+    down=false
+    local count=#writes
+    Choose(roster)
+    if next(jobs) then RunJob() end
+    assert(selected==roster and #writes==count and not next(jobs) and not driver.awake,
+        'preserve the complete selection without issuing a correction')
+end
 Begin('off',100,300)
 assert(not Wheel(120) and not driver.awake)
 Begin('wheel',100,103)
@@ -557,6 +570,56 @@ Begin('direction',100,350)
 EndBox({b,c},{c})
 Begin('priority',350,100)
 EndBox(all,{a})
+priority.value=false
+priorityListener()
+Begin('priority',100,350)
+KeepBox(all)
+Begin('off',100,350)
+KeepBox(all)
+Begin('wheel',100,350)
+KeepBox(all)
+Begin('wheel',100,350)
+assert(Wheel(120) and icon.badge=='air' and Wheel(-120) and icon.badge=='all')
+KeepBox(all)
+Begin('wheel',100,350)
+assert(Wheel(-120) and icon.badge=='naval')
+EndBox(all,{c})
+Begin('wheel',100,350)
+assert(Wheel(120))
+KeepBox({a,c})
+Begin('direction',100,350)
+KeepBox(all)
+Begin('direction',350,100)
+EndBox(all,{b,off})
+left.value='naval'
+Begin('direction',350,100)
+EndBox(all,{c})
+Begin('direction',350,100)
+KeepBox({a,b})
+left.value='air'
+Begin('wheel',100,350)
+assert(Wheel(120))
+priority.value=true
+priorityListener()
+assert(not driver.awake and not icon.visible, 'changing priority cancels a drag')
+KeepBox(all)
+Begin('off',100,350)
+assert(not Wheel(120), 'standard with priority leaves zoom alone')
+EndBox(all,{a})
+Begin('off',100,350)
+EndBox({b,c},{c})
+Begin('wheel',100,350)
+assert(Wheel(120))
+EndBox({a,c},{a})
+Begin('direction',100,350)
+down=false
+Choose(all)
+priority.value=false
+priorityListener()
+RunJob()
+assert(selected==all, 'a pending correction cannot use stale land priority')
+priority.value=true
+priorityListener()
 -- FAF 3841 can keep GetMouseScreenPos at the press for the entire drag.
 -- Intermediate events must not consume the gesture or modify the preview.
 for _, example in ipairs({{'wheel',350,{a}}, {'direction',350,{b,off}}, {'direction',0,{a}}}) do
@@ -629,5 +692,5 @@ lock:Toggle()
 Begin('wheel',100,300)
 EndBox(all,{c})
 lock:Destroy()
-assert(view.HandleEvent==previous and not listener and not leftListener and driver.destroyed)
+assert(view.HandleEvent==previous and not listener and not leftListener and not priorityListener and driver.destroyed)
 print('PASS: selection locks, mixed boxes, stock coexistence, and explicit double-click')

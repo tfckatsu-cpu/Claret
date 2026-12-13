@@ -8,6 +8,8 @@ The sessions below ran FAF 3841 (`f643861f`) and ReUI 1.4.1. The date is when th
 
 | Checked | Mod and version | BuildStamp | Scenario | Result and evidence | What remains unknown |
 |---|---|---|---|---|---|
+| 2026-12-13 | QoL 0.1.16 | `20261213-11` | Turn off land priority and hover over all three methods. | **Observed · Player.** Standard showed the whole group, Mouse wheel showed all types, aircraft and ships, and Direction showed all types to the right and the chosen type to the left. Session N confirms the build. | Other languages and UI scales. |
+| 2026-12-13 | QoL 0.1.15 | `20261213-10` | Scroll up and back one step over a mixed group with land priority off, then on. | **Observed · Player.** Mouse wheel stayed selected. The center badge and selection returned to all types with priority off and land with it on. Session M confirms the build. | Persistence after restart and missing types. |
 | 2026-12-13 | QoL 0.1.14 | `20261213-9` | Hover over Direction with Aircraft, then with Ships. | **Observed · Player.** Both settings showed the corresponding animated example. Session L confirms the build. | Other languages and UI scales. |
 | 2026-12-13 | QoL 0.1.13 | `20261213-8` | Hover over Mouse wheel for a full loop. | **Observed · Player.** The player confirmed the wheel preview was visible but reported missing Direction footage. Session K confirms the build. | The active leftward preference was not logged. This build only provided Direction footage for Aircraft. |
 | 2026-12-13 | QoL 0.1.12 + Hotbuild 0.10.91 | `20261213-7` / `20261213-1` | Try both wheel directions while dragging a mixed box. | **Observed · Player.** The player accepted the new controls and icons. Their recording shows the aircraft and ship badges and separate air, naval and land results. Session J confirms the builds. | Exact input counts at the stops are not visible in the recording. |
@@ -40,6 +42,8 @@ These are source locations for the observations, not files needed by a clean che
 | J | `offline-1797148025901082200-1.log` | 6956, 6967 | Player recording `main_x64_Cmr5EvtFxv.gif`, frames 21–28, 59–60 and 74–75 (zero-based) |
 | K | `offline-1797148025901082200-1.log` | 8955, 8966 | Wheel preview and missing Direction example reported by the player |
 | L | `offline-1797148025901082200-1.log` | 10926, 10937 | Both Direction examples confirmed by the player |
+| M | `offline-1797148025901082200-1.log` | 13107, 13118 | 13187: land priority option loaded; wheel results confirmed by the player |
+| N | `offline-1797148025901082200-1.log` | 15127, 15138 | 15207: land priority option loaded; the player confirmed the new previews |
 
 ## Next checks
 

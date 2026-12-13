@@ -21,7 +21,7 @@ Core never imports feature mods. Hotbuild uses Core's localization, menu, featur
 
 ## Optional features and conflicts
 
-Check the **active roster for the session**, not the installed folders. Passing the loader checks above does not guarantee that a particular input handler was installed. The rules below come from QoL `Main.lua`, `modules/SmartSelectionPolicy.lua` and `modules/SelectionBox.lua` (`20261213-9`) and Hotbuild `Main.lua`, `modules/SelectionLock.lua` and `modules/ContextActions.lua` (`20261213-1`), checked 2026-12-13. They describe Claret's decisions, not a compatibility test of a third-party build.
+Check the **active roster for the session**, not the installed folders. Passing the loader checks above does not guarantee that a particular input handler was installed. The rules below come from QoL `Main.lua`, `modules/SmartSelectionPolicy.lua` and `modules/SelectionBox.lua` (`20261213-11`) and Hotbuild `Main.lua`, `modules/SelectionLock.lua` and `modules/ContextActions.lua` (`20261213-1`), checked 2026-12-13. They describe Claret's decisions, not a compatibility test of a third-party build.
 
 | Situation | What Claret does | Where to verify |
 |---|---|---|

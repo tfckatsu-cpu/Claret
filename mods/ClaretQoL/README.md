@@ -1,4 +1,4 @@
-# Claret QoL 0.1.14
+# Claret QoL 0.1.16
 
 Client-only Claret module requiring Claret Core 0.10.41 and ReUI. Its settings
 page is registered through Core API v1 and currently appears among extensions.
@@ -19,23 +19,25 @@ qualify. It does not run in replays, with the detected Delis selection mod, or
 when another hook bypasses the stock selection path. The correction is
 deferred; it does not delay orders.
 
-**Box selection method** defaults to **Standard**, which keeps unit types
-together. Hover over a card for details.
-The three filters require an active Claret Hotbuild 0.10.91 or later.
-In the main view, drag with the left mouse button without modifiers.
-For a mixed box, **Land first** prefers land, then naval,
-then air. **Direction** uses that order when dragging to the right. Under
-**Right to left**, pick **Aircraft** (default) or **Ships** to give that type
-priority when dragging to the left. If it is absent, the usual land-first
-order applies. Hover over **Direction** to see a group selected from both
-sides. The example changes with the **Aircraft** or **Ships** setting.
+**Box selection method** defaults to **Standard**. The box filters require
+an active Claret Hotbuild 0.10.91 or later. Drag with the left mouse button
+in the main view without modifiers. Hover over any method for an animated
+example that reflects the current priority setting.
 
-**Mouse wheel** starts each box with land priority. While dragging, scroll
-up one step for aircraft or down one step for ships. Scrolling further in
-the same direction keeps that priority. Scroll back one step for land units.
-An icon beside the cursor shows your choice. Release the left mouse button
-to restore camera zoom. If the chosen type is absent, land-first order applies.
-Hover over **Mouse wheel** to see all three choices on the same group.
+**Prioritize land units** works with all three methods. Off keeps unit types
+together. On selects land units first, ships if there are no land units, or
+aircraft if neither is present. This setting also applies if a requested
+type is missing. A new profile starts with it off. Older profiles keep
+their previous behavior, including **Land first** as **Standard** with
+priority enabled.
+
+- **Standard** applies the switch in either direction.
+- **Mouse wheel** starts each box with the switch setting. Scroll up one step
+  for aircraft or down one step for ships. Further scrolling in the same
+  direction keeps that choice. Scroll back one step to return to the starting
+  selection. The cursor badge shows your choice. Release the mouse button to zoom.
+- **Direction** applies the switch when dragging right. When dragging left,
+  **Right to left** gives priority to **Aircraft** (default) or **Ships**.
 
 A new box can drop units from the previous selection. The engineer
 and factory shortcuts only filter additions. Old land, air and naval shortcuts

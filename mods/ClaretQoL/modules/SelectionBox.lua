@@ -1,8 +1,22 @@
 -- Match-local input for Hotbuild's existing selection transaction. Native
 -- drags can hide motion and release from WorldView. A wheel event carries
 -- a fresh mouse position, but the normal cursor query can stay at the press.
--- The first three tiles of box-wheel.png run from the lower stop to the upper.
-local domains = {[-1]='naval', [0]='land', [1]='air'}
+local domains = {[-1]='naval', [1]='air'}
+
+-- Older profiles encoded land priority in the method itself.
+function Method(options)
+    local method = options.selectionBoxMethod:Get()
+    if method == 'priority' then return 'off' end
+    return method
+end
+
+function LandFirst(options)
+    local value = options.selectionBoxLandFirst:Get()
+    if value ~= 'legacy' then return value == true end
+    local method = options.selectionBoxMethod:Get()
+    return method == 'priority' or method == 'wheel' or method == 'direction'
+end
+
 local function Domain(unit)
     if not unit:IsInCategory('MOBILE') then return end
     if unit:IsInCategory('ENGINEER') and not unit:IsInCategory('COMMAND')
@@ -12,13 +26,18 @@ local function Domain(unit)
     if unit:IsInCategory('AIR') then return 'air' end
 end
 
-local function Filter(units, preferred)
+local function Filter(units, preferred, landFirst)
+    if not preferred and not landFirst then return end
     local byUnit, present = {}, {}
     for i, unit in ipairs(units) do
         local domain = Domain(unit)
         if domain then byUnit[i], present[domain] = domain, true end
     end
-    local target = present[preferred] and preferred or present.land and 'land' or present.naval and 'naval' or 'air'
+    local target = preferred
+    if not target or not present[target] then
+        if not landFirst then return end
+        target = present.land and 'land' or present.naval and 'naval' or 'air'
+    end
     local result = {}
     for i, unit in ipairs(units) do
         if not byUnit[i] or byUnit[i] == target then table.insert(result, unit) end
@@ -111,7 +130,9 @@ function Create(owner, options, blocked)
         end
         MoveIcon(x, y)
         if created then icon:SetTexture('/mods/ClaretQoL/textures/box-wheel.png', 0) end
-        local u = (drag.step + 1) / 4
+        -- The fourth tile represents an unfiltered box at the center stop.
+        local tile = drag.step == 0 and not drag.landFirst and 3 or drag.step + 1
+        local u = tile / 4
         icon:SetUV(u, 0, u + 0.25, 1)
         icon:Show()
     end
@@ -119,12 +140,12 @@ function Create(owner, options, blocked)
     local function Start(event)
         if drag then Clear() end
         if event.Type ~= 'ButtonPress' or not PlainLeft(event.Modifiers) then return end
-        local method = option:Get()
-        if method ~= 'priority' and method ~= 'wheel' and method ~= 'direction' then return end
+        local method, landFirst = Method(options), LandFirst(options)
+        if method ~= 'wheel' and method ~= 'direction' and not (method == 'off' and landFirst) then return end
         if not Available() or view:IsInputLocked() or GetInputCapture()
             or not Coordinate(event.MouseX) or not Coordinate(event.MouseY) then return end
         local pos = GetMouseScreenPos()
-        drag = {method=method, army=GetFocusArmy(), x=event.MouseX, y=event.MouseY,
+        drag = {method=method, landFirst=landFirst, army=GetFocusArmy(), x=event.MouseX, y=event.MouseY,
             screenX=pos and Coordinate(pos[1]) and pos[1] or event.MouseX,
             screenY=pos and Coordinate(pos[2]) and pos[2] or event.MouseY, travel=0, step=0}
         if method == 'direction' then drag.left = left:Get() end
@@ -186,6 +207,7 @@ function Create(owner, options, blocked)
         Clear()
         if not Available() or current.army ~= GetFocusArmy()
             or IsKeyDown(16) or IsKeyDown(17) or IsKeyDown(18) then return end
+        if current.method == 'wheel' and current.step == 0 and not current.landFirst then return end
         if current.scrolled then return current end
         local pos = GetMouseScreenPos()
         if pos and Coordinate(pos[1]) and Coordinate(pos[2]) then
@@ -196,7 +218,7 @@ function Create(owner, options, blocked)
     end
 
     local function Apply(units, gesture)
-        if not Available() or option:Get() ~= gesture.method then return end
+        if not Available() or Method(options) ~= gesture.method or LandFirst(options) ~= gesture.landFirst then return end
         local domain = domains[gesture.step]
         if not gesture.scrolled then
             local dx = gesture.dx or ProjectBox(view, units, gesture)
@@ -206,7 +228,7 @@ function Create(owner, options, blocked)
                 domain = gesture.left == 'naval' and 'naval' or 'air'
             end
         end
-        return Filter(units, domain)
+        return Filter(units, domain, gesture.landFirst)
     end
 
     local function ClearDirection()
@@ -217,6 +239,7 @@ function Create(owner, options, blocked)
         alive, drag = false, nil
         if not IsDestroyed(view) and view.HandleEvent == wrapper then view.HandleEvent = previous end
         option.OnChanged:Remove(Clear)
+        options.selectionBoxLandFirst.OnChanged:Remove(Clear)
         left.OnChanged:Remove(ClearDirection)
     end
     local function Destroy()
@@ -255,6 +278,7 @@ function Create(owner, options, blocked)
         return handled
     end
     option.OnChanged:Add(Clear)
+    options.selectionBoxLandFirst.OnChanged:Add(Clear)
     left.OnChanged:Add(ClearDirection)
     view.HandleEvent = wrapper
     return {Take=Take, Apply=Apply, Destroy=Destroy}

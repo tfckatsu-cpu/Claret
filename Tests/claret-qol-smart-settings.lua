@@ -72,7 +72,8 @@ end
 local env = setmetatable({}, {__index=_G})
 local hasDemo = true
 env.DiskGetFileInfo = function(path)
-    return hasDemo and (path:find('box-direction.png',1,true) or path:find('box-wheel-demo.png',1,true))
+    return hasDemo and (path:find('box-direction.png',1,true) or path:find('box-wheel-demo.png',1,true)
+        or path:find('box-all-demo.png',1,true))
 end
 local tokens = {Metrics={secondaryText=14, text=16, helpLineGap=4}, Fonts={body='font', heading='bold'}, Colors={
     text='text', warning='warning', muted='muted', surface='surface', accentText='accentText',
@@ -139,6 +140,10 @@ env.import = function(path)
                  methodHelp = spec
                  return {Close=function() end, Refresh=function() end}
              end
+             if row.y == 664 then
+                 row.help = spec
+                 return {Close=function() end, Refresh=function() end}
+             end
              if row.y == 416 then
                  economySpec = spec
                  row.hasHelp = true
@@ -156,7 +161,7 @@ env.import = function(path)
          end or nil}
     end
     if path == '/mods/ClaretQoL/modules/SelectionModifiers.lua' or path == '/mods/ClaretQoL/modules/AssistStarScale.lua'
-        or path == '/mods/ClaretQoL/modules/SelectionMethodCards.lua' then
+        or path == '/mods/ClaretQoL/modules/SelectionMethodCards.lua' or path == '/mods/ClaretQoL/modules/SelectionBox.lua' then
         if path:find('AssistStarScale', 1, true) and scaleModule then return scaleModule end
         local m=setmetatable({}, {__index=env})
         assert(loadfile('..' .. path, 't', m), 'load nested module ' .. path)()
@@ -183,8 +188,9 @@ local legacyFactories = option(true)
 local land, air, naval = option('shift'), option('shift_ctrl'), option('shift_alt')
 local method = option(defaults.selectionBoxMethod)
 local left = option(defaults.selectionBoxLeft)
+local landFirst = option(defaults.selectionBoxLandFirst)
 local all = {enabled, skip, engineers, factories, engineer, factory, engineerChoice, factoryChoice,
-    land, air, naval, stars, starScale, targets, helpers, links, alwaysLinks, economy, hideFar, method, left}
+    land, air, naval, stars, starScale, targets, helpers, links, alwaysLinks, economy, hideFar, method, left, landFirst}
 local host = control()
 local settings = {
     builderEnabled=enabled, builderEngineerModifier=engineer, builderFactoryModifier=factory,
@@ -196,7 +202,7 @@ local settings = {
     selectionAssistEconomy=economy, selectionAssistHideFar=hideFar,
     selectionSkipAssistFactories=legacyFactories, selectionFilterAssistFactories=factories,
     selectionLandModifier=land, selectionAirModifier=air, selectionNavalModifier=naval,
-    selectionBoxMethod=method, selectionBoxLeft=left,
+    selectionBoxMethod=method, selectionBoxLeft=left, selectionBoxLandFirst=landFirst,
 }
 local root = env.Create(host, {scale=0.75}, api, settings)
 local rows, grid = {}, {}
@@ -204,8 +210,8 @@ local economyToggle, farToggle
 local methods, leftChoices = {}, {}
 for _, c in ipairs(controls) do
     if c.parent == root and c.HandleEvent then
-        if c.y == 536 or c.y == 624 then
-            assert(c.Width()==188 and c.Height()==80 and c.x + c.Width() <= 384)
+        if c.y == 536 or c.y == 580 then
+            assert(c.Width()==(c.y==536 and 384 or 188) and c.Height()==(c.y==536 and 40 or 80) and c.x + c.Width() <= 384)
             methods[c.y .. ':' .. c.x] = c
         elseif c.y == 712 then
             assert(c.Height()==32 and c.x + c.Width() <= 384)
@@ -226,7 +232,7 @@ local targetToggle, helperToggle = rows[240], rows[284]
 local linksToggle, alwaysToggle = rows[328], rows[372]
 local engineerRow, factoryRow = rows[776], rows[820]
 assert(parent and factoryToggle and engineerToggle and starToggle and engineerRow and factoryRow)
-for y in pairs(rows) do assert(y < 500 or y == 776 or y == 820, 'only two builder rows remain') end
+for y in pairs(rows) do assert(y < 500 or y == 664 or y == 776 or y == 820, 'priority switch and only two builder rows') end
 assert(not next(land.listeners) and not next(air.listeners) and not next(naval.listeners))
 assert(targetToggle and helperToggle and targetToggle.x == 32 and helperToggle.x == 32,
     'the role switches are nested under assist display')
@@ -446,21 +452,30 @@ assert(factoryChoice.value == 'none' and flushes == before, 'failed Set restores
 buttons.shift_ctrl:HandleEvent({Type='ButtonPress'})
 assert(factoryChoice.value == 'shift_ctrl' and not liveWarning(), 'successful save clears error')
 assert(method.value == 'off' and method.saves == 0 and methodHelp.text() == localization.Strings.ru.selection_method)
-local standard, priority, wheel, direction = methods['536:0'], methods['536:196'], methods['624:0'], methods['624:196']
+local standard, priority, wheel, direction = methods['536:0'], rows[664], methods['580:0'], methods['580:196']
 local aircraft, ships = leftChoices[172], leftChoices[280]
+assert(priority.help.text()==localization.Strings.ru.selection_method_priority and not priority.painted
+    and not priority.disabled and landFirst.saves==0, 'standard starts unfiltered with a separate switch')
+method.failSave=true
+wheel:HandleEvent({Type='ButtonPress'})
+assert(method.saved=='off' and landFirst.value=='legacy' and landFirst.saved=='legacy' and liveWarning(),
+    'a failed first edit restores both the method and inheritance')
 wheel:HandleEvent({Type='ButtonPress'})
 wheel:HandleEvent({Type='ButtonRelease'})
-assert(method.saved == 'wheel' and wheel.children[1].color == 'selected')
+assert(method.saved=='wheel' and wheel.children[1].color=='selected' and landFirst.saved==false and not priority.painted)
+priority:HandleEvent({Type='ButtonPress'})
+priority:HandleEvent({Type='ButtonRelease'})
+assert(method.saved=='wheel' and landFirst.saved==true and priority.painted, 'priority does not replace Wheel')
 ships:HandleEvent({Type='ButtonPress'})
 assert(left.value=='air' and left.saves==0, 'left priority defaults to air and is disabled for Wheel')
 direction:HandleEvent({Type='ButtonPress'})
 assert(method.saved == 'direction' and factoryChoice.saved == 'shift_ctrl' and engineerChoice.saved == 'shift')
 assert(land.saves + air.saves + naval.saves == 0 and air.saved == 'shift_ctrl' and naval.saved == 'shift_alt')
-method.failSave = true
+landFirst.failSave = true
 priority:HandleEvent({Type='ButtonPress'})
-assert(method.saved == 'direction' and liveWarning(), 'method save failure rolls back')
+assert(method.saved=='direction' and landFirst.saved==true and priority.painted and liveWarning(), 'priority save rolls back')
 standard:HandleEvent({Type='ButtonPress'})
-assert(method.saved == 'off' and not liveWarning())
+assert(method.saved=='off' and priority.painted and not liveWarning(), 'priority survives switching to Standard')
 local function popup()
     local panel, image, copy, badge
     for _, c in ipairs(root.children) do
@@ -478,13 +493,15 @@ local function popup()
     return panel, image, copy, badge
 end
 before = flushes
-for _, card in ipairs({standard, priority}) do
+do
+    local card = standard
     card:HandleEvent({Type='MouseEnter'})
     card:OnFrame(0.1)
     assert(card.awake and not popup(), 'passing over a card does not flash help')
     card:OnFrame(0.2)
     local panel, image, copy = popup()
-    assert(panel and not image and #copy>20 and not card.awake, 'text help has no animation cost')
+    assert(panel and image and copy:find('Сначала наземные юниты',1,true) and card.awake,
+        'standard preview shows the land-first result')
     card:HandleEvent({Type='MouseExit'})
     assert(panel.destroyed)
 end
@@ -560,6 +577,27 @@ aircraft:HandleEvent({Type='ButtonPress'})
 local _, aircraftImage, aircraftText=popup()
 assert(left.saved=='air' and navalPanel.destroyed and direction.awake and aircraftImage.texture==image.texture
     and aircraftText:find('Right to left: aircraft',1,true), 'switching back restores the matching aircraft pass')
+priority:HandleEvent({Type='ButtonPress'})
+local _, allImage, allHelp = popup()
+assert(method.saved=='direction' and landFirst.saved==false and not priority.painted
+    and allHelp:find('Drag right to select all',1,true) and allImage.texture:find('box-all-demo.png',1,true)
+    and allHelp:find('Right to left: aircraft',1,true))
+ships:HandleEvent({Type='ButtonPress'})
+assert(select(3,popup()):find('Right to left: ships',1,true))
+direction:OnFrame(1.5)
+assert(select(3,popup()):find('Left to right: all unit types',1,true))
+wheel:HandleEvent({Type='MouseEnter'})
+wheel:OnFrame(0.3)
+local _, neutralImage, allWheel, neutralBadge = popup()
+assert(allWheel:find('No scrolling: all unit types',1,true) and neutralBadge.uv[1]==0.75
+    and neutralImage.texture==allImage.texture, 'priority off shows all types with the neutral badge')
+wheel:OnFrame(2.5)
+assert(neutralBadge.uv[1]==0.5 and select(3,popup()):find('Scroll up: aircraft',1,true))
+wheel:OnFrame(2.5)
+assert(neutralBadge.uv[1]==0 and select(3,popup()):find('Scroll down: ships',1,true))
+standard:HandleEvent({Type='MouseEnter'})
+standard:OnFrame(0.3)
+assert(select(3,popup()):find('All unit types together',1,true) and select(2,popup()).texture==allImage.texture)
 root.CloseHelp()
 local refreshed = helpRefreshes
 local retained
@@ -574,6 +612,27 @@ helpEnabled=false
 local oldCore = env.Create(control(), {scale=1}, api, settings)
 assert(oldCore and helpRefreshes == refreshed, 'settings still mount with older Core lacking help')
 oldCore:Destroy()
+for _, oldMethod in ipairs({'priority','wheel','direction'}) do
+    method.value, method.saved = oldMethod, oldMethod
+    landFirst.value, landFirst.saved = 'legacy', 'legacy'
+    local savedCount = flushes
+    local page = env.Create(control(), {scale=1}, api, settings)
+    local toggle, normal, scroll
+    for _, c in ipairs(page.children) do
+        if c.y==664 then toggle=c end
+        if c.y==536 then normal=c end
+        if c.y==580 and c.x==0 then scroll=c end
+    end
+    assert(toggle.painted and flushes==savedCount, 'legacy filters retain land priority without writing on mount')
+    if oldMethod=='priority' then
+        assert(normal.children[1].color=='selected', 'old standalone priority maps to Standard')
+        scroll:HandleEvent({Type='ButtonPress'})
+    else
+        normal:HandleEvent({Type='ButtonPress'})
+    end
+    assert(landFirst.saved==true and toggle.painted, 'editing the method keeps inherited priority')
+    page:Destroy()
+end
 engineerChoice:Set('legacy')
 factoryChoice:Set('legacy')
 engineer:Set('invalid')

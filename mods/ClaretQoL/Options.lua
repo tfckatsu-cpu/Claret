@@ -25,6 +25,8 @@ ReUI.Options.Mods['ClaretQoL'] = {
     selectionSkipAssistFactories = ReUI.Options.OptionValue(true),
     selectionFilterAssistFactories = ReUI.Options.OptionValue(false),
     selectionBoxMethod = ReUI.Options.OptionValue('off'),
+    -- Inherit the old method's default until the player edits either control.
+    selectionBoxLandFirst = ReUI.Options.OptionValue('legacy'),
     selectionBoxLeft = ReUI.Options.OptionValue('air'),
     -- Retained for older profiles. Box methods replace the three domain chords.
     selectionLandModifier = ReUI.Options.OptionValue('none'),

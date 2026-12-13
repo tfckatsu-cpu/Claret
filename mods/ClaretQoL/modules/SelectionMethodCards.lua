@@ -1,6 +1,9 @@
 local assets = '/mods/ClaretQoL/textures/'
-local methods = {'off', 'priority', 'wheel', 'direction'}
-local width, height = 188, 80
+local methods = {
+    {id='off', tile=0, x=0, y=536, width=384, height=40},
+    {id='wheel', tile=2, x=0, y=580, width=188, height=80},
+    {id='direction', tile=3, x=196, y=580, width=188, height=80},
+}
 local delay = 0.22
 
 local airGroup = {
@@ -9,7 +12,19 @@ local airGroup = {
 local mixedGroup = {
     file=assets .. 'box-wheel-demo.png', columns=6, tileW=320, tileH=300, width=320, height=300,
 }
+local allTypes = {
+    file=assets .. 'box-all-demo.png', columns=6, tileW=336, tileH=252, width=336, height=252, fps=8,
+}
+local dragRightAll = {first=24, result=31, caption='selection_demo_right_all'}
 local previews = {
+    off = {
+        atlas=mixedGroup, seconds=3,
+        passes={{first=0, result=11, caption='selection_demo_standard_land'}},
+    },
+    off_all = {
+        atlas=allTypes, seconds=3,
+        passes={{first=0, result=7, caption='selection_demo_standard_all'}},
+    },
     direction = {
         atlas=airGroup, seconds=3,
         passes={
@@ -25,6 +40,14 @@ local previews = {
             {first=24, hold=33, result=35, caption='selection_demo_naval'},
         },
     },
+    direction_all = {
+        atlas=allTypes, seconds=3,
+        passes={dragRightAll, {first=32, result=39, caption='selection_demo_air'}},
+    },
+    direction_naval_all = {
+        atlas=allTypes, seconds=3,
+        passes={dragRightAll, {first=40, result=47, caption='selection_demo_naval'}},
+    },
     wheel = {
         atlas=mixedGroup, seconds=2.5,
         passes={
@@ -33,18 +56,26 @@ local previews = {
             {first=24, result=35, caption='selection_demo_wheel_naval', badge=0},
         },
     },
+    wheel_all = {
+        atlas=allTypes, seconds=2.5,
+        passes={
+            {first=0, result=7, caption='selection_demo_wheel_all', badge=3},
+            {first=8, result=15, caption='selection_demo_wheel_air', badge=2},
+            {first=16, result=23, caption='selection_demo_wheel_naval', badge=0},
+        },
+    },
 }
 
 local function Preview(demo, image, caption, badge, localized)
     local atlas = demo.atlas
     image:SetTexture(atlas.file, 0)
-    local passes = table.getn(demo.passes)
+    local passes, fps = table.getn(demo.passes), atlas.fps or 12
     local last, phase
     return function(elapsed)
         local pass = demo.passes[1 + math.mod(math.floor(elapsed / demo.seconds), passes)]
         local time = math.mod(elapsed, demo.seconds)
         local frame = time >= 1.6 and pass.result
-            or math.min(pass.hold or pass.result - 1, pass.first + math.floor(time * 12))
+            or math.min(pass.hold or pass.result - 1, pass.first + math.floor(time * fps))
         if frame == last then return end
         last = frame
         local x = math.mod(frame, atlas.columns) * atlas.tileW
@@ -64,6 +95,8 @@ end
 
 function Create(root, layout, textScale, localized, options, save)
     local option = options.selectionBoxMethod
+    local box = import('/mods/ClaretQoL/modules/SelectionBox.lua')
+    local landFirst = box.LandFirst(options)
     local useShips = options.selectionBoxLeft:Get() == 'naval'
     local Group = import('/lua/maui/group.lua').Group
     local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
@@ -93,7 +126,8 @@ function Create(root, layout, textScale, localized, options, save)
 
     local function open(item)
         local ships = item.id == 'direction' and useShips
-        local demo = previews[ships and 'direction_naval' or item.id]
+        local variant = item.id .. (ships and '_naval' or '') .. (landFirst and '' or '_all')
+        local demo = previews[variant]
         local atlas = demo and demo.atlas
         if atlas and not DiskGetFileInfo(atlas.file) then atlas = nil end
         local panel = Bitmap(root)
@@ -103,7 +137,8 @@ function Create(root, layout, textScale, localized, options, save)
         local title = label(panel, 12, 10, M.text, F.heading, C.text)
         title:SetText(localized(item.key))
         local first = label(panel, 12, 36, M.secondaryText, F.body, C.text)
-        local lines = WrapText(localized(item.key .. (ships and '_naval_help' or '_help')), layout:ScaleNumber(360),
+        local help = 'selection_method_' .. variant .. '_help'
+        local lines = WrapText(localized(help), layout:ScaleNumber(360),
             function(s) return first:GetStringAdvance(s) end)
         local y = 36
         for i, line in ipairs(lines) do
@@ -111,7 +146,7 @@ function Create(root, layout, textScale, localized, options, save)
             body:SetText(line)
             y = y + M.secondaryText + M.helpLineGap
         end
-        -- Anchor the entire popup above the section, clear of all four choices.
+        -- Anchor the entire popup above the section, clear of the controls.
         local h = y + 12 + (atlas and atlas.height + 36 or 0)
         layout(panel):AtLeftTopIn(root, 0, 504 - h):Width(384):Height(h)
         Theme.RoundedPanel(panel, layout, 384, h, C.canvas, C.border, true)
@@ -131,7 +166,7 @@ function Create(root, layout, textScale, localized, options, save)
     end
 
     local function paint(item)
-        local selected = option:Get() == item.id
+        local selected = box.Method(options) == item.id
         item.fill:SetSolidColor(item.pressed and C.pressed or selected and C.selected
             or item == hovered and C.hover or C.surface)
         item.outline(selected and C.selectedBorder or item == hovered and C.muted or C.border)
@@ -140,7 +175,7 @@ function Create(root, layout, textScale, localized, options, save)
         item.title:SetColor(selected and C.accentText or C.text)
         local color = (selected or item == hovered) and C.text or C.muted
         item.first:SetColor(color)
-        item.second:SetColor(color)
+        if item.second then item.second:SetColor(color) end
     end
 
     local function close()
@@ -155,9 +190,14 @@ function Create(root, layout, textScale, localized, options, save)
     local function refresh()
         for _, item in ipairs(items) do
             item.title:SetText(localized(item.key))
-            item.first:SetText(localized(item.key .. '_line1'))
-            local ships = item.id == 'direction' and useShips
-            item.second:SetText(localized(item.key .. (ships and '_naval' or '_line2')))
+            if item.id == 'off' then
+                item.first:SetText(localized(landFirst and 'selection_method_priority_line1' or 'selection_method_off_line1'))
+            else
+                local all = item.id == 'direction' and not landFirst
+                local ships = item.id == 'direction' and useShips
+                item.first:SetText(localized(item.key .. (all and '_all' or '_line1')))
+                item.second:SetText(localized(item.key .. (ships and '_naval' or '_line2')))
+            end
         end
         if popup then
             popup:Destroy()
@@ -168,26 +208,30 @@ function Create(root, layout, textScale, localized, options, save)
         end
     end
 
-    for index, id in ipairs(methods) do
+    for _, spec in ipairs(methods) do
+        local id, width, height = spec.id, spec.width, spec.height
         local group = Group(root)
         group.Depth:Set(function() return root.Depth() + 1 end)
-        layout(group):AtLeftTopIn(root, math.mod(index - 1, 2) * 196,
-            536 + math.floor((index - 1) / 2) * 88):Width(width):Height(height)
+        layout(group):AtLeftTopIn(root, spec.x, spec.y):Width(width):Height(height)
         local fill = Bitmap(group)
         fill:DisableHitTest()
         fill.Depth:Set(function() return group.Depth() end)
         layout(fill):Fill(group)
         local icon = picture(group, 12, 10, 20, 20)
         icon:SetTexture(assets .. 'box-methods.png', 0)
-        icon:SetUV((index - 1) / 4, 0, index / 4, 1)
+        icon:SetUV(spec.tile / 4, 0, (spec.tile + 1) / 4, 1)
         local item = {
             id=id, key='selection_method_' .. id, group=group, fill=fill,
             outline=Theme.Outline(fill, layout, width, height, C.border, 2),
             title=label(group, 40, 10, M.text, F.heading, C.text),
-            marker=label(group, 164, 10, M.text, F.body, C.muted),
-            first=label(group, 12, 36, M.secondaryText, F.body, C.muted),
-            second=label(group, 12, 54, M.secondaryText, F.body, C.muted),
+            marker=label(group, width - 24, 10, M.text, F.body, C.muted),
         }
+        if id == 'off' then
+            item.first = label(group, 148, 11, M.secondaryText, F.body, C.muted)
+        else
+            item.first = label(group, 12, 36, M.secondaryText, F.body, C.muted)
+            item.second = label(group, 12, 54, M.secondaryText, F.body, C.muted)
+        end
         table.insert(items, item)
         local previousFrame = group.OnFrame
         group.OnFrame = function(self, delta)
@@ -208,7 +252,7 @@ function Create(root, layout, textScale, localized, options, save)
                 item.pressed = false
             elseif event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right) then
                 item.pressed = true
-                save(option, item.id)
+                if box.Method(options) ~= item.id then save(option, item.id) end
             elseif event.Type == 'ButtonRelease' then
                 item.pressed = false
             else
@@ -220,9 +264,9 @@ function Create(root, layout, textScale, localized, options, save)
     end
     refresh()
     local function paintAll()
-        local ships = options.selectionBoxLeft:Get() == 'naval'
-        if ships ~= useShips then
-            useShips = ships
+        local ships, priority = options.selectionBoxLeft:Get() == 'naval', box.LandFirst(options)
+        if ships ~= useShips or priority ~= landFirst then
+            useShips, landFirst = ships, priority
             refresh()
         end
         for _, item in ipairs(items) do paint(item) end

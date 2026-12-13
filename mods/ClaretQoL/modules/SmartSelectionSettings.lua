@@ -8,6 +8,8 @@ function Create(parent, layout, api, options)
     local UI = import('/lua/ui/uiutil.lua')
     local pixel = import('/lua/maui/layouthelpers.lua').GetPixelScaleFactor()
     local Theme = import('/mods/ClaretCore/modules/Theme.lua')
+    local box = import('/mods/ClaretQoL/modules/SelectionBox.lua')
+    local priority = options.selectionBoxLandFirst
     local modifiers = import('/mods/ClaretQoL/modules/SelectionModifiers.lua')
     local scale = import('/mods/ClaretQoL/modules/AssistStarScale.lua')
     local starScale = scale.Read
@@ -141,6 +143,14 @@ function Create(parent, layout, api, options)
             text=function() return localized('selection_method'), localized('selection_method_help') end,
         })
     end
+    local priorityRow = switchRow(664, 'selection_method_priority', priority)
+    local priorityHelp
+    if makeHelp then
+        priorityHelp = makeHelp(priorityRow, layouter, layout.scale / pixel, {
+            x=224, y=8, popupX=0, popupY=44, popupWidth=384,
+            text=function() return localized('selection_method_priority'), localized('selection_method_priority_help') end,
+        })
+    end
     local leftLabel = text(root, 'selection_left', 0, 719)
     text(root, 'selection_chords', 0, 752, tokens.Colors.muted)
     local help
@@ -188,13 +198,17 @@ function Create(parent, layout, api, options)
         return (not item.parentOption or item.parentOption:Get() == true)
             and (not item.ancestor or item.ancestor:Get() == true)
     end
+    local function switchValue(option)
+        if option == priority then return box.LandFirst(options) end
+        return option:Get() == true
+    end
     local function paintSwitch(item)
         local available = switchAvailable(item)
         if not available then item.hover, item.pressed = false, false end
         item.label:SetColor(available and tokens.Colors.text or tokens.Colors.disabledText)
         item.background:SetSolidColor(not available and tokens.Colors.canvas
             or item.pressed and tokens.Colors.pressed or item.hover and tokens.Colors.hover or tokens.Colors.surface)
-        local on = item.option:Get() == true
+        local on = switchValue(item.option)
         if item.inverted then on = not on end
         item.paint(on, not available)
     end
@@ -266,10 +280,18 @@ function Create(parent, layout, api, options)
     local function save(option, target)
         local previous = option:Get()
         if previous == target then return end
+        -- Freeze the inherited setting before a method change can alter it.
+        -- Persist both together and restore both if the write fails.
+        local inherited = option == options.selectionBoxMethod and priority:Get() == 'legacy'
         local touched, attempted = false, false
         local ok, err = pcall(function()
-            touched = true; option:Set(target)
-            attempted = true; option:Save(); SavePreferences()
+            touched = true
+            if inherited then priority:Set(box.LandFirst(options)) end
+            option:Set(target)
+            attempted = true
+            if inherited then priority:Save() end
+            option:Save()
+            SavePreferences()
         end)
         failed = not ok
         if not ok then
@@ -282,7 +304,14 @@ function Create(parent, layout, api, options)
                     restored = readOk and current == previous
                 end
             end
-            if restored and attempted then restored = pcall(function() option:Save(); SavePreferences() end) end
+            if inherited then restored = pcall(function() priority:Set('legacy') end) and restored end
+            if restored and attempted then
+                restored = pcall(function()
+                    if inherited then priority:Save() end
+                    option:Save()
+                    SavePreferences()
+                end)
+            end
             if not restored then WARN('[ClaretQoL] Could not restore selection setting') end
         end
         refresh()
@@ -334,7 +363,7 @@ function Create(parent, layout, api, options)
             elseif event.Type == 'ButtonRelease' then entry.pressed = false
             elseif event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right) then
                 entry.pressed = true
-                save(entry.option, entry.option:Get() ~= true)
+                save(entry.option, not switchValue(entry.option))
                 return true
             end
             paintSwitch(entry)
@@ -419,6 +448,7 @@ function Create(parent, layout, api, options)
     root.CloseHelp = function()
         methodCards.Close()
         if methodHelp then methodHelp.Close() end
+        if priorityHelp then priorityHelp.Close() end
         if help then help.Close() end
         if performanceWarning then performanceWarning.Close() end
         if economyInfo then economyInfo.Close() end
@@ -434,6 +464,7 @@ function Create(parent, layout, api, options)
         methodCards.Refresh()
         refresh()
         if methodHelp then methodHelp.Refresh() end
+        if priorityHelp then priorityHelp.Refresh() end
         if help then help.Refresh() end
         if performanceWarning then performanceWarning.Refresh() end
         if economyInfo then economyInfo.Refresh() end
