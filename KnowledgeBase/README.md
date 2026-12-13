@@ -32,15 +32,18 @@ Give the assistant the affected file or entry point, a reproduction scenario, yo
 | Module fails to load, `access to nonexistent global variable`, `#`, `continue`, `goto`, upvalue limit, `pcall` cost, `import` returns nothing | [LuaPlus](luaplus.md) — module system, banned syntax, limits |
 | Engine calls for orders, blueprints, categories, selection, templates, timing | [Engine APIs](engine.md) |
 | Reading or writing profile fields, finding a key's owner | [Profiles](engine.md#profiles-and-preferences) · [Key mapper](engine.md#key-mapper) |
-| A key assignment vanishes or the key map rebuilds | [Engine APIs](engine.md) — key mapper · [Hotbuild](hotbuild.md) — data model |
+| A key assignment vanishes or the key map rebuilds | [Diagnose a missing shortcut](hotbuild.md#diagnose-a-missing-shortcut) · [FAF key mapper](engine.md#key-mapper) |
 | ReUI API is unverified, hook does not chain, option does not save | [ReUI](reui.md) — loader, hooks, options |
-| Add a feature or settings section, assign ownership, clean up on disable | [Claret architecture case study](architecture.md) — registration and lifecycle |
+| Build a Claret extension, add a switch, release resources | [Minimal example](architecture.md#new-leaf-mod) · [Scope lifecycle](architecture.md#scope-lifecycle) |
+| Choose a Core call or subscribe to changes | [API v1](architecture.md#extension-api-v1) · [Direct Core calls](architecture.md#core-entry-points) · [Live module list](architecture.md#keep-a-module-list-current) |
+| Section visible but feature missing, disabled or failing | [State lookup](architecture.md#diagnose-a-missing-feature) · [Menu callbacks](menu.md#sections) |
+| Title translates but labels show raw keys, or the wrong language persists | [Public and legacy dictionaries](architecture.md#localization) |
 | Layout shifts, scale applied twice, positions reset after a match | [UI implementation](ui-code.md) — coordinates and scale |
 | Clicks fall through, a control leaks, dialog hides behind a panel, tooltip sticks | [UI implementation](ui-code.md) — depth, controls, dialogs |
 | Colour, font, spacing, component state, panel surface, textures | [Visual patterns](ui-visual.md) |
 | Menu won't open or close, section missing, key capture, Escape, drag, drafts | [Claret menu case study](menu.md) |
 | Hotbuild key does nothing, orders the wrong unit, or uses the wrong context; templates or double press | [Hotbuild](hotbuild.md) — dispatch, keyboard, templates |
-| Saved profile is damaged or has an unknown version | [Hotbuild](hotbuild.md) — data model · [Engine APIs](engine.md) — profiles |
+| Saved profile is damaged or has an unknown version | [Quarantine](hotbuild.md#quarantine-and-format-changes) · [Round-trip test](pitfalls.md#preset-round-trip) |
 | Test fails, need a fixture, or how to check in game | [Testing](testing.md) |
 | Shipping: version identity, in-game evidence, Vault, or Claret's mirrors | [Release](release.md) |
 | What a reference mod does, its licence, UID, dependencies, and sources | [Reference mods](reference-mods.md) |
@@ -56,7 +59,7 @@ Give the assistant the affected file or entry point, a reproduction scenario, yo
 | Routine question | `cheatsheet.md` only |
 | One area | Router row + the named sections, ≤ 300 lines |
 | Cross-area change (UI + Hotbuild, feature + release) | Two docs, max four sections |
-| Debugging an unfamiliar failure | `pitfalls.md` § Engine traps · owner doc for the fix |
+| Debugging an unfamiliar failure | [FAF and LuaPlus](pitfalls.md#faf-and-luaplus) · [Claret log messages](pitfalls.md#claret-messages) · [Engine traps](pitfalls.md#engine-traps) |
 
 If a section answers the question, stop reading. Do not load whole files to "get context".
 
@@ -72,7 +75,7 @@ If a section answers the question, stop reading. Do not load whole files to "get
 3. Historical notes — rationale only, never a current specification.
 
 - In-game observations and engine source checks apply to the build that was checked. Do not treat other claims as in-game evidence.
-- Unverified community claims and pending checks are collected in `pitfalls.md`; never promote them to rules silently.
+- Verify [community claims](pitfalls.md#community-claims-still-unverified) before treating them as rules.
 - Stubs, Lua parsing and unit tests do not prove rendering, input or orders.
 
 ## Answer rules

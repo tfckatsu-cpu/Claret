@@ -5,6 +5,7 @@ For appearance see [visual rules](ui-style.md); for input and lifecycle see [imp
 ## Shell and registration
 
 - All settings live in **F10 → Claret**. Extensions check `HasCapability('module_registry_v1')` before using `APIv1.RegisterModule`. Existing `RegisterSettingsSection` calls remain supported. Do not use `Builder.AddOptions` tabs.
+- Core 0.10.44: `RegisterModule` adds navigation, not a feature. Check `GetModuleState` and `GetFeatureState` independently. `ModuleRegistry:Title` uses v1 localization for extensions, but `Menu.lua` resolves simple row keys through legacy `Localization.Text`. See [API diagnostics](../KnowledgeBase/architecture.md#diagnose-a-missing-feature) and [localization](../KnowledgeBase/architecture.md#localization).
 - The menu is a launcher panel plus a separate settings panel. Geometry and scale are in `Context/ui-style.md` and `Theme.Metrics`. The Hotbuild keyboard fits its controls and dialogs. Claret UI fits its navigation and selected settings.
 - Do not dim the map or intercept mouse input outside the menu panels. Close the menu via a button or Escape, with draft protection.
 
@@ -55,20 +56,22 @@ For appearance see [visual rules](ui-style.md); for input and lifecycle see [imp
 
 - Cinema opens on **Shortcuts**, a searchable, paged list by command rather than a keyboard grid. Ordinary Hotbuild chords can be reused for Cinema actions, even while Cinema is on; writes affect only Cinema preferences. Turn Cinema off to rebind the shared mode switch. The Claret menu chord remains reserved in both layouts. The editor uses temporary MAUI keyboard focus and the existing shell Escape handler; losing focus or leaving the page cancels capture.
 - **Drawer button** retains side, lock, and 50–200% size settings. Since Cinema 0.1.14 the drawer opens on **Flight**. Follow-unit, debug cheat menu, unit copy/paste, manual HUD, Stop, and free camera are shortcuts only. Folding the drawer does not stop playback.
-- Cinema 0.1.16 (`modules/Director.lua`): **Flight** adds optional points C–H to A/B. Play snapshots the route. Total duration is time per leg multiplied by leg count; easing applies once across the route. Stop holds the current view and cancels preview return. See the target README for defaults and staging chord migration. The 0.1.12 mirror covers A/B only. FAF 3841 reproduced the blank 0.1.13 window on Russian label truncation; 0.1.14 avoids the LuaPlus `repeat`-local scope issue. Recheck in game.
+- Cinema 0.1.16 (`modules/Director.lua`): **Flight** adds optional points C–H to A/B. Play snapshots the route. Total duration is time per leg multiplied by leg count; easing applies once across the route. Stop holds the current view and cancels preview return. See the target README for defaults and staging chord migration. FAF 3841 reproduced the blank 0.1.13 window on Russian label truncation; 0.1.14 avoids the LuaPlus `repeat`-local scope issue. Recheck in game.
+- For visual debug shortcuts check Cinema `modules/NativeActions.lua` for the allowlist and session restrictions. In the 2026-11-27 FAF archive check, `lua/keymap/keymapper.lua:194–217` merged `debugKeyActions.lua` into `GetKeyActions()` without enabling debug. Finding a definition does not prove the engine accepts it. The reviewed `debugKeyActions.lua` lists FPS and network stats at 40–45, frame stats and wireframe at 148–153, skeletons and bone names at 176–181 and collision at 208–209.
 
 ## Embedded sections
 
 - Use the target Core's `Theme.Metrics`. Panel drag header width-72 × 72; binding name field 656×36; picker search 300×36.
 - Dragging a panel shifts its depth by ±1000. Every overlay, dialog and tooltip must use live depth closures (see ui-rules.md), never a frozen number.
-- `inline(parent, layout)` receives `layout.scale` and may return an editor with `CanLeave`. Build remembered pages in the first `AfterParentShow`, never inside `inline`: creating a hidden embedded editor can leave size-only MAUI controls with a circular Left/Top chain. Do not use the unused `accessory` hook.
+- `inline(parent, layout)` must return an editor. `Menu.lua` calls `editor.CanLeave(intent, continuation)` and `editor.OnLanguageChanged()` without `self`, but `editor:AfterParentShow()` and `editor:OnResize(w, h)` with it. See [callback contracts](../KnowledgeBase/menu.md#sections).
+- Build remembered pages in the first `AfterParentShow`, never inside `inline`: creating a hidden embedded editor can leave size-only MAUI controls with a circular Left/Top chain. Do not use the unused `accessory` hook.
 
 ## Master-detail sections (0.10.18, 2026-11-19)
 
 - `layout.setWidth(innerWidth)` takes the inline content width. Core adds 48 logical units for the panel insets. Both width and height changes go through `SetPanelSize` so the shell, close button, drag header and scroll viewport follow the resize.
 - Core calls the optional `editor:OnResize(innerWidth, innerHeight)` for an installed editor when it resizes the panel. An editor can also anchor its controls directly to the host bounds. Use `AfterParentShow` to request the initial size once the host is shown.
 - Core 0.10.19 adds `layout.setSize(innerWidth, innerHeight)` for an inline-only page. Core adds 48 units horizontally and 124 vertically, and resizes the inline host with the panel.
-- Core 0.10.20 accepts an optional third argument to `layout.setSize`: `{ split, left, right }`. The split is relative to the inline content origin. The two heights set where each body ends under the common header. The empty portion of the bounding rectangle passes pointer input through to the game.
+- Core 0.10.20 added an optional third argument to `layout.setSize`: `{split = x, left = leftHeight, right = rightHeight}`. Use named fields. The split is relative to the inline content origin. The two heights set where each body ends under the common header. The empty portion of the bounding rectangle passes pointer input through to the game.
 - Claret UI 0.2.7 uses a 224-unit navigation column and a 384-unit detail column separated by 16 units. Each column ends below its content. Each setting declares its control height. Clicking the selected group again collapses the detail column.
 - Claret UI keeps every feature visible in the main navigation under four non-interactive, localized headings: Panels, Map, Indicators, and Communication. Mex, Upgrades, Engineers, and Idle units each open directly under Indicators; ACU Health remains under Panels.
 - Core 0.10.21 draws each expanded column with the shared rounded frame and shadow. Decorative controls pass pointer input through.

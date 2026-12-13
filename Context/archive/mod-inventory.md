@@ -1,10 +1,7 @@
-# Mod Inventory
+# Reference mod inventory, 2026-11-10
 
-Historical Claret snapshot (2026-11-19; for the current overview see `quick-reference.md`): **Claret Core 0.10.16**, mod version 35, build 20261119-48, UID claret-core-001 (in game, awaiting confirmation; committed mirror is 0.10.15 / mod 34 / build 20261119-47); **Claret Hotbuild 0.10.41**, mod version 77, build 20261119-151, UID claret-hotbuild-001. Both ui_only=true, both require ReUI; Hotbuild requires Core >= 0.10.15.
+The installed-copy column describes the November comparison. For Claret itself see the [component overview](../quick-reference.md).
 
-The table below is a historical survey of *reference* mods, not Claret; its copy comparisons describe that date, not the current installation.
-
-Date: 2026-11-10. Confirmed facts from file inspection; feature research has not yet been done.
 Sources: `sources/MainMods/<folder>/mod_info.lua`, `sources/<folder>/mod_info.lua`, and corresponding folders in `../mods`.
 These source-copy paths are historical provenance labels, not a local lookup dependency. For current inspection use `../mods/<folder>/mod_info.lua` or the exact upstream release or revision when available, checking its version.
 Versions and UIDs come from manifests. Installed copies were compared using full file lists and SHA-256. Bytecode was identified by the ESC Lua header; other binary formats are not ruled out.
@@ -57,5 +54,4 @@ Versions and UIDs come from manifests. Installed copies were compared using full
 
 Unknown: behavioral equivalence across versions, asset licenses, compatibility, and in-game performance.
 
-Clarification (2026-11-10): Mouse differs only in the auxiliary file `.git/refs/codex/turn-diffs/checkpoints`; no game-file differences were found. Exclude `.git` metadata directories from future comparisons.
-
+Mouse differed only in Git metadata. No game files differed.

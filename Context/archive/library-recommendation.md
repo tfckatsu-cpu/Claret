@@ -1,6 +1,6 @@
 # Claret foundation choice: recommendation after studying ReUI
 
-Review date: 2026-11-10. Status: recommendation for the user's decision; architecture has not yet been approved. Based on reading the supplied ReUI 1.4.0, not FPS measurements. Details and source files: `reui-notes.md`, section “Detailed review.”
+Historical proposal, 2026-11-10. Based on the [ReUI 1.4.0 source review](reui-review.md), without FPS measurements. See [decisions](../decisions.md) and [current dependencies](../dependency-map.md) for the architecture adopted since then.
 
 **Recommendation: start with ReUI as the external foundation for UI and settings, and limit Claret Core to managing features, their resources, and workload. Do not write a full ReUI replacement now.** This updates the earlier preliminary recommendation to build a custom library: detailed review did not show a need to recreate existing settings, layout, and event systems for a presumed speed benefit.
 
@@ -25,4 +25,4 @@ Review date: 2026-11-10. Status: recommendation for the user's decision; archite
 
 **Pinned fork:** gives version control, but shifts update maintenance to Claret and conflicts with the current rule to write code from scratch. A difference between the LINQ.lua header and root MIT notice was also observed; clarify license scope before copying. A fork is not recommended at this stage.
 
-**Checks before the final choice:** ReUI by itself; one representative Claret feature on ReUI; disable/re-enable, army changes, match end, UI scaling, and co-loading with the mods in use. Compare using `performance-hotspots.md`. This research does not require updating installed ReUI or creating a new game mod now.
+**Proposed comparison:** ReUI by itself; one representative Claret feature on ReUI; disable/re-enable, army changes, match end, UI scaling, and co-loading with the mods in use. See the [measurement method](../performance-hotspots.md).

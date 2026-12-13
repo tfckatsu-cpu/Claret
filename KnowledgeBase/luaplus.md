@@ -31,11 +31,10 @@ Source: [Lua 5.0.3 table library](https://www.lua.org/source/5.0/ltablib.c.html)
 - Therefore a module must export through module globals:
 
 ```lua
--- correct
+-- Foo.lua: export a factory through the module environment
 function Create(deps)
-    ...
+    return { refresh = deps.refresh }
 end
-Start = function(scope) ... end
 ```
 
 ```lua

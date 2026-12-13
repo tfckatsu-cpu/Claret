@@ -4,14 +4,15 @@ Current gaps that are accepted, deferred or unverified. Update this page when a 
 
 ## Verification gaps
 
-- Tests run in Fengari with mocked Maui and engine: they prove logic and data handling, never rendering, input routing or engine orders.
-- Earlier S1–S4 and numbered prototype checks are historical. Recheck the target build for scale extremes, raised-panel depth, cargo indicators and duplicate legacy keys. On 2026-12-12 the user confirmed assist stars, links and bindings generally in FAF 3841 (QoL 0.1.8 and Hotbuild 0.10.90, `20261212-1`); individual combinations and display modes were not confirmed.
+- Compare [FAF observations by build](faf-checks.md#recorded-observations) with the [next checks](faf-checks.md#next-checks). Earlier S1–S4 and numbered prototype checks are historical.
+- Regression cases from 2026-11-21: Hotbuild preview after closing, tile seams, unit rows, duplicate legacy keys and Shift handling; UI input below short columns, EN/RU, scale extremes, raised-panel depth, cargo indicators, ACU Health scale persistence, both alert thresholds and their release, zero shield and dragging. Check the target build before reporting a defect.
 - Fixture operation counts do not measure frame time. See [performance checks](performance-hotspots.md) for the method.
 
 ## Data and compatibility
 
 - The storage/fabricator search and callback use FAF's boolean selection-ignore setter. If invoked inside an existing ignore transaction, they can clear its flag on exit; FAF 3841 exposes no reliable getter for that local flag, and the installed ReUI 1.4.1 getter does not read it. Nested third-party invocation and its player-visible effect are not verified. Core's ownership-aware selection-ignore adapter is not installed; enabling it globally requires a separate integration decision.
-- Downgrade: presets created after the pair migration carry no `key`/`grid.context`, and older Claret builds dispatch from those fields. A downgrade may not see bindings created on 0.10.38+.
+- **Preset round-trip:** Hotbuild 0.10.90 `20261212-1` (`addc2d4`) can lose unknown v1 fields when another preset is edited. Working build `20261212-2` preserves them on export. It cannot restore fields already discarded by an earlier save. [Fixture and build scope](../KnowledgeBase/pitfalls.md#preset-round-trip).
+- Downgrade: new presets start with `key = ''`. Older builds relying on preset-local keys and `grid.context` may not see newer keyboard assignments.
 - Quarantined records stay in the profile until the user fixes or removes them. There is no deletion/recovery UI yet (deferred); the editor only reports the count and the first reason.
 - Contexts saved by versions 1–3 are read and exported as version 3; an unknown future version is read-only for that profile only.
 - Preset `key`/`grid.context` are historical metadata: preserved but never updated. Do not use them for new behaviour.

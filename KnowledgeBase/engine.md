@@ -77,10 +77,9 @@ ReUI = 'ExampleOverlay=0.1.0'      -- module version ReUI uses for dependency ch
 ## Profiles and preferences
 
 - Read with `Prefs.GetFromCurrentProfile(fieldName)`. Write a single profile field with `Prefs.SetToCurrentProfile(fieldName, value)`, then persist the change with `SavePreferences()`. The reader builds a path; the writer indexes the literal field name. For nested data, update the parent field without losing siblings. Global `SetPreference` takes an absolute preference path.
-- ReUI option values live under `UIModsOptions`; Claret mod keys: `ClaretHotbuild` (presets v1), `ClaretHotbuildContexts` (v1–3), `ClaretHotbuildKeyboard` (v1–2, pairs).
+- ReUI option values live under `UIModsOptions`. Mods can also own separate top-level fields, e.g. [Hotbuild's sets, keyboard and display preference](hotbuild.md#data-model).
 - `UserKeyMap` and `UserDebugKeyMap` are separate saved layers; `UserKeyActions` holds user actions. `keyDescriptions` is imported from `lua/keymap/keydescriptions.lua`, not stored in the profile.
-- Reading a profile must never write it. Saving is explicit, atomic in intent (candidate + rollback), and only when a value actually changed.
-- Malformed records are quarantined per record: raw data preserved, valid records keep working, unknown version blocks only its own profile.
+- Keep ordinary reads free of writes. Treat a startup migration as a separate operation: validate the candidate, capture every affected field and handle a failed save. FAF does not implement a mod's schema, rollback or quarantine for it. See [Hotbuild's handling of format changes](hotbuild.md#quarantine-and-format-changes).
 
 ## Key mapper
 

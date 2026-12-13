@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const checkLinks = require('./check-doc-links.cjs');
+const checkDocApi = require('./check-doc-api.cjs');
 process.chdir(path.resolve(__dirname, '..'));
 
 const args = process.argv.slice(2);
@@ -15,7 +16,6 @@ const live = args[1] === 'live';
 const root = live ? '../mods' : 'mods';
 const statusPath = 'Stage/stage-1-status.md';
 const commands = '.opencode/commands';
-const large = new Set(['native-key-actions.md', 'faf-actions-inventory.md']);
 let errors = 0;
 function report(file, line, message) {
   console.error(`${file}:${line}: ${message}`);
@@ -37,14 +37,14 @@ function entries(dir) {
 }
 
 const files = ['AGENTS.md', 'README.md', 'DEVELOPING.md'];
-for (const dir of ['KnowledgeBase', 'Context']) {
+for (const dir of ['KnowledgeBase', 'Context', 'Context/archive']) {
   const index = read(`${dir}/README.md`);
   for (const entry of entries(dir)) {
     if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
     if (entry.name !== 'README.md' && !index.includes(entry.name)) {
       report(`${dir}/README.md`, 1, `No route to ${entry.name}`);
     }
-    if (!large.has(entry.name)) files.push(`${dir}/${entry.name}`);
+    if (entry.name !== 'native-key-actions.md') files.push(`${dir}/${entry.name}`);
   }
 }
 
@@ -85,7 +85,24 @@ for (const file of files) {
     }
   }
 }
-const links = checkLinks(files, report);
+// Parse only tagged examples, never execute guide code or imported game modules.
+// The dependency check below also diagnoses a missing local install.
+const luaParser = fs.existsSync('Tests/node_modules/luaparse/package.json')
+  ? require('./node_modules/luaparse') : null;
+const api = luaParser && checkDocApi(root, luaParser, read, report);
+let luaExamples = 0;
+const links = checkLinks(files, report, (file, fenceLine, code) => {
+  if (!luaParser) return;
+  luaExamples++;
+  try {
+    luaParser.parse(code, {
+      luaVersion: '5.1', locations: true,
+      onCreateNode: node => api?.checkCall(file, fenceLine, node),
+    });
+  } catch (error) {
+    report(file, fenceLine + (error.line || 1), `Invalid Lua example: ${error.message}`);
+  }
+}, api?.checkRows);
 
 // Check local fixtures, including dependencies of tests skipped on the release tree.
 for (const entry of entries('Tests')) {
@@ -151,6 +168,8 @@ if (versions && (versions.length !== 1 || records.length !== mods.length)) {
 }
 const uids = new Set();
 const requirements = [];
+const providers = new Map();
+const minimums = [];
 for (const name of mods) {
   const mod = `Claret${name}`;
   const dir = `${root}/${mod}`;
@@ -158,7 +177,8 @@ for (const name of mods) {
   const manifest = read(file);
   const uid = manifest.match(/^uid\s*=\s*['"]([^'"]+)['"]/m)?.[1];
   const reui = manifest.match(/^ReUI\s*=\s*['"]([^'"]+)['"]/m)?.[1];
-  const version = read(`${dir}/Main.lua`).match(/^Version\s*=\s*['"](\d+\.\d+\.\d+)['"]/m)?.[1];
+  const main = read(`${dir}/Main.lua`);
+  const version = main.match(/^Version\s*=\s*['"](\d+\.\d+\.\d+)['"]/m)?.[1];
   const heading = read(`${dir}/README.md`).match(/^# .*?(\d+\.\d+\.\d+)/m)?.[1];
   if (!uid || uids.has(uid)) report(file, 1, `Missing or duplicate UID: ${uid}`);
   uids.add(uid);
@@ -167,6 +187,29 @@ for (const name of mods) {
   }
   const requires = manifest.match(/^requires\s*=\s*\{([^}]*)\}/m)?.[1] ?? '';
   for (const [, dep] of requires.matchAll(/['"](claret-[^'"]+)['"]/g)) requirements.push([file, dep]);
+  providers.set(mod, version);
+  if (luaParser) {
+    try {
+      const { body } = luaParser.parse(main, { luaVersion: '5.1', locations: true });
+      const fields = body.flatMap(({ expression: call }) => {
+        const callee = call?.base;
+        if (callee?.base?.name !== 'ReUI' || callee.indexer !== '.' || callee.identifier.name !== 'Require') return [];
+        const table = call.type === 'TableCallExpression' ? call.arguments : call.arguments[0];
+        return table?.fields ?? [];
+      });
+      let needsCore = false;
+      for (const field of fields) {
+        if (field.type !== 'TableValue') continue;
+        const match = field.value.raw?.match(/^['"]\s*(Claret\w+)\s*>=\s*(\d+\.\d+\.\d+)\s*['"]$/);
+        if (!match) continue;
+        if (match[1] === 'ClaretCore') needsCore = true;
+        minimums.push([`${dir}/Main.lua`, field.loc.start.line, match[1], match[2]]);
+      }
+      if (name !== 'Core' && !needsCore) report(`${dir}/Main.lua`, 1, 'Expected ClaretCore >= x.y.z in ReUI.Require');
+    } catch (error) {
+      report(`${dir}/Main.lua`, error.line || 1, error.message);
+    }
+  }
   if (versions && !records.includes(`${name} ${version} (\`${uid}\`)`)) {
     report(statusPath, 1, `Expected ${name} ${version} (${uid}) in Рабочие версии`);
   }
@@ -174,7 +217,13 @@ for (const name of mods) {
 for (const [file, uid] of requirements) {
   if (!uids.has(uid)) report(file, 1, `Unknown Claret dependency: ${uid}`);
 }
+for (const [file, line, mod, minimum] of minimums) {
+  const version = providers.get(mod);
+  if (!version || version.localeCompare(minimum, 'en', { numeric: true }) < 0) {
+    report(file, line, `Requires ${mod} >= ${minimum}; selected tree has ${version ?? 'no provider'}`);
+  }
+}
 
-console.log(`Docs (${live ? 'live' : 'repo'}): ${files.length} files, ${links} links, ${skills.size} skills, ${mods.length} mods, ` +
+console.log(`Docs (${live ? 'live' : 'repo'}): ${files.length} files, ${links} links, ${luaExamples} Lua examples, ${api?.size ?? 0} Core signatures, ${skills.size} skills, ${mods.length} mods, ` +
   `status ${status === null ? 'not checked' : `${status.length} chars`}, ${errors} errors`);
 if (errors) process.exitCode = 1;
