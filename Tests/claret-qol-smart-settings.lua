@@ -34,6 +34,7 @@ local enabled, engineer, factory = option(false), option('shift_alt'), option('s
 local engineerChoice, factoryChoice = option('legacy'), option('legacy')
 local controls, texts = {}, {}
 local helpEnabled, helpSpec, helpCloses, helpRefreshes = true, nil, 0, 0
+local methodHelp
 local economySpec, economyCloses, economyRefreshes = nil, 0, 0
 local warningSpec, warningCloses, warningRefreshes = nil, 0, 0
 local scaleModule
@@ -113,6 +114,10 @@ env.import = function(path)
         return {Outline=function() return function() end end, SettingsSwitch=function(parent)
             return function(value, disabled) parent.painted=value; parent.disabled=disabled end
          end, InfoBadge=helpEnabled and function(row, _, _, spec)
+             if spec.x == 200 then
+                 methodHelp = spec
+                 return {Close=function() end, Refresh=function() end}
+             end
              if row.y == 416 then
                  economySpec = spec
                  row.hasHelp = true
@@ -157,8 +162,9 @@ local links, alwaysLinks = option(defaults.selectionAssistLinks), option(default
 local economy, hideFar = option(defaults.selectionAssistEconomy), option(defaults.selectionAssistHideFar)
 local legacyFactories = option(true)
 local land, air, naval = option('none'), option('none'), option('none')
+local method = option(defaults.selectionBoxMethod)
 local all = {enabled, skip, engineers, factories, engineer, factory, engineerChoice, factoryChoice,
-    land, air, naval, stars, starScale, targets, helpers, links, alwaysLinks, economy, hideFar}
+    land, air, naval, stars, starScale, targets, helpers, links, alwaysLinks, economy, hideFar, method}
 local host = control()
 local settings = {
     builderEnabled=enabled, builderEngineerModifier=engineer, builderFactoryModifier=factory,
@@ -170,14 +176,17 @@ local settings = {
     selectionAssistEconomy=economy, selectionAssistHideFar=hideFar,
     selectionSkipAssistFactories=legacyFactories, selectionFilterAssistFactories=factories,
     selectionLandModifier=land, selectionAirModifier=air, selectionNavalModifier=naval,
+    selectionBoxMethod=method,
 }
 local root = env.Create(host, {scale=0.75}, api, settings)
 local rows, grid = {}, {}
 local economyToggle, farToggle
-local chordOffset = 88
+local chordOffset, methods = 160, {}
 for _, c in ipairs(controls) do
     if c.parent == root and c.HandleEvent then
-        if c.y >= 680 + chordOffset then
+        if c.y == 544 then
+            methods[c.x] = c
+        elseif c.y >= 680 + chordOffset then
             grid[(c.y - chordOffset) .. ':' .. c.x] = c
         elseif c.y > 460 then
             rows[c.y - chordOffset] = c
@@ -414,6 +423,17 @@ buttons.shift_ctrl:HandleEvent({Type='ButtonPress'})
 assert(air.value == 'none' and flushes == before, 'failed Set restores without flushing')
 buttons.shift_ctrl:HandleEvent({Type='ButtonPress'})
 assert(air.value == 'shift_ctrl' and not liveWarning(), 'successful save clears error')
+assert(method.value == 'off' and method.saves == 0 and methodHelp.text() == localization.Strings.ru.selection_method)
+methods[164]:HandleEvent({Type='ButtonPress'})
+methods[164]:HandleEvent({Type='ButtonRelease'})
+assert(method.saved == 'wheel' and methods[164].children[1].color == 'selected')
+methods[256]:HandleEvent({Type='ButtonPress'})
+assert(method.saved == 'direction' and air.saved == 'shift_ctrl' and land.saved == 'shift')
+method.failSave = true
+methods[64]:HandleEvent({Type='ButtonPress'})
+assert(method.saved == 'direction' and liveWarning(), 'method save failure rolls back')
+methods[0]:HandleEvent({Type='ButtonPress'})
+assert(method.saved == 'off' and not liveWarning())
 local retained
 for fn in pairs(enabled.listeners) do retained=fn end
 host:Destroy()

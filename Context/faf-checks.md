@@ -8,6 +8,9 @@ The sessions below ran FAF 3841 (`f643861f`) and ReUI 1.4.1. The date is when th
 
 | Checked | Mod and version | BuildStamp | Scenario | Result and evidence | What remains unknown |
 |---|---|---|---|---|---|
+| 2026-12-13 | QoL 0.1.9 + Hotbuild 0.10.91 | `20261213-4` / `20261213-1` | Alternate drag directions over the same mixed group. | **Observed · Player.** Every left-to-right box selected land and every right-to-left box selected air. Session G confirms the builds. | Near-vertical drags and split view. |
+| 2026-12-13 | QoL 0.1.9 + Hotbuild 0.10.91 | `20261213-4` / `20261213-1` | In Wheel mode, drag three boxes: no scroll, one step up, no scroll. | **Observed · Player.** Land → air → land. The cursor icon appeared when scrolling. Session G confirms the builds. | Naval selection and reverse cycling on this build. |
+| 2026-12-13 | QoL 0.1.9 + Hotbuild 0.10.91 | `20261213-3` / `20261213-1` | Alternate drag directions without scrolling. | **Failed · Log F.** Three right-to-left boxes kept all 52 units instead of 12 aircraft. All seven mixed boxes reported zero horizontal cursor movement, but projected positions showed the direction. | The log does not establish why the cursor query stayed at the press. |
 | 2026-12-12 | QoL 0.1.8 | `20261212-1` | Display assist stars and links | **Observed · Player.** Both were visible. Session A confirms the build. | Individual display modes, helper counts, camera movement and FPS. |
 | 2026-12-12 | Hotbuild 0.10.90 | `20261212-1` | Use Claret bindings | **Partial · Player.** Bindings worked generally. Session A confirms the build. | Exact chords, capture, double presses and preset persistence on `20261212-2`. |
 | 2026-12-12 | Hardcore 0.1.15 | `20261212-4` | Queue several T1 structures together | **Observed · Log A.** Orders at 122.2 s, completions at 148.1 and 278.2 s; `builtT1` advanced from 0 to 1 to 2. | No separate order issued after the first completion. The counter alone does not prove what the overlay showed. |
@@ -25,6 +28,8 @@ These are source locations for the observations, not files needed by a clean che
 | B | `offline-1797027772316467400-9.log` | 10725–10782 | 12560–12568 (quota) |
 | C | `game-28249312-1796934041397620500-7.log` | 2163–2208 | 4020–4022 (sampling error) |
 | D | `offline-1796973857511264400-1.log` | 9067–9124 | Interface result reported by the player |
+| F | `offline-1797127523931696000-7.log` | 18749, 18760 | 20573–20605 (press positions, projected offsets and settled counts) |
+| G | `offline-1797127523931696000-7.log` | 20752, 20763 | Player confirmed both the Direction series and Wheel reset after restart |
 
 ## Next checks
 

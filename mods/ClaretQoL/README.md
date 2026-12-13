@@ -1,4 +1,4 @@
-# Claret QoL 0.1.8
+# Claret QoL 0.1.9
 
 Client-only Claret module requiring Claret Core 0.10.41 and ReUI. Its settings
 page is registered through Core API v1 and currently appears among extensions.
@@ -18,6 +18,17 @@ event provenance, so other unignored selections with the same modifiers may
 qualify. It does not run in replays, with the detected Delis selection mod, or
 when another hook bypasses the stock selection path. The correction is
 deferred; it does not delay orders.
+
+**Box selection method** requires an active Claret Hotbuild 0.10.91 or later.
+It defaults to **Off**. In the main view, drag with the left mouse button
+without modifiers. For a mixed box, **Land first** prefers land, then naval,
+then air. **Direction** uses that order left to right and prefers air right
+to left. **Wheel** starts each box with land priority. While dragging, scroll
+up once for air or twice for naval, or scroll down to cycle in reverse.
+A strategic icon follows the cursor after scrolling. Release the mouse button
+to restore camera zoom. Missing domains fall back to the first available
+domain. A new box can drop units from the previous selection; Shift and
+category shortcuts still operate on additions only.
 
 The same Smart Selection page also offers two independent, opt-in filters:
 

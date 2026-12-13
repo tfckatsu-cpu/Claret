@@ -21,7 +21,7 @@ Core never imports feature mods. Hotbuild uses Core's localization, menu, featur
 
 ## Optional features and conflicts
 
-Check the **active roster for the session**, not the installed folders. Passing the loader checks above does not guarantee that a particular input handler was installed. The rules below come from QoL `Main.lua` (`20261212-1`) and Hotbuild `Main.lua`, `modules/SelectionLock.lua` and `modules/ContextActions.lua` (`20261212-2`), checked 2026-12-12. They describe Claret's decisions, not a compatibility test of a third-party build.
+Check the **active roster for the session**, not the installed folders. Passing the loader checks above does not guarantee that a particular input handler was installed. The rules below come from QoL `Main.lua` and `modules/SelectionBox.lua` (`20261213-4`) and Hotbuild `Main.lua`, `modules/SelectionLock.lua` and `modules/ContextActions.lua` (`20261213-1`), checked 2026-12-13. They describe Claret's decisions, not a compatibility test of a third-party build.
 
 | Situation | What Claret does | Where to verify |
 |---|---|---|
@@ -33,5 +33,6 @@ Check the **active roster for the session**, not the installed folders. Passing 
 | One Hotbuild detected | QoL accepts canonical Hotbuild UIDs 105–107 directly. Other canonical IDs require raw `CtrlSelectionContract = 1` and a raw `Execute` function in `ContextActions.lua`. A bad name/UID pair or a failed probe blocks Ctrl. | [Release contract](release-checklist.md#faf-mod-vault-updates) · `Tests/claret-qol-ownership.lua` |
 | Delis UID `delis-better-selection-control-v6` | Hotbuild stops lock setup before checking QoL. This check is for that exact UID, not every mod with a similar name. | `SelectionLock.DelisActive`; `Tests/hotbuild-selection-lock.lua` |
 | QoL absent or `SelectionLockFilterV1` missing | Hotbuild leaves lock assignments intact but cannot activate the lock. `BuilderSelectionV1` alone is insufficient. | [Selection lock and QoL](hotbuild-rules.md#selection-lock-and-qol) · [provider warnings](../KnowledgeBase/pitfalls.md#claret-messages) |
+| Selection host inactive or no `AttachBox` | Domain gestures are inactive; wheel input stays with the game. Existing category chords do not require the gesture extension. | `Tests/hotbuild-selection-lock.lua` |
 
 For a missing Ctrl or Instant Assist handler, first check whether the feature was registered at all. In a live registry `nil, message` differs from `disabled` ([state lookup](../KnowledgeBase/architecture.md#diagnose-a-missing-feature)). For Hotbuild lock, also check `isReplay == false`, an active service, a positive focus army and the `IsIgnoredSelection` function. `Selection handoff active` confirms the handoff was committed; the generic Hotbuild `ready` line does not.

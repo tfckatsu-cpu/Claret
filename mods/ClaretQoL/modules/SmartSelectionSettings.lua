@@ -133,7 +133,15 @@ function Create(parent, layout, api, options)
     connector(24, 392, 9, 1)
     connector(24, 436, 9, 1)
     connector(24, 480, 9, 1)
-    local chordOffset = 88
+    local chordOffset = 160
+    text(root, 'selection_method', 0, 516, tokens.Colors.muted)
+    local methodHelp
+    if makeHelp then
+        methodHelp = makeHelp(root, layouter, layout.scale / pixel, {
+            x=200, y=510, popupX=8, popupY=540, popupWidth=368, popupBottom=924,
+            text=function() return localized('selection_method'), localized('selection_method_help') end,
+        })
+    end
     text(root, 'selection_chords', 0, 428 + chordOffset, tokens.Colors.muted)
     local help
     if makeHelp then
@@ -210,6 +218,9 @@ function Create(parent, layout, api, options)
         if not available and pressX then cancelScaleDrag() end
         if not pressX or canceled then slider:SetValue(value) end
     end
+    local function blockedChoice(item)
+        return not item.method and owned(item.id)
+    end
     local function refresh()
         if closed then return end
         for _, item in ipairs(labels) do item.control:SetText(localized(item.key)) end
@@ -231,9 +242,9 @@ function Create(parent, layout, api, options)
         end
         local current = modifiers.Normalize(actions[active].read())
         for _, item in ipairs(buttons) do
-            local blocked = owned(item.id)
-            local selected = item.id == current
-            item.label:SetText(localized('chord_' .. item.id))
+            local blocked = blockedChoice(item)
+            local selected = item.id == (item.method and options.selectionBoxMethod:Get() or current)
+            item.label:SetText(localized((item.method and 'selection_method_' or 'chord_') .. item.id))
             item.label:SetColor(blocked and tokens.Colors.disabledText or tokens.Colors.text)
             if blocked then item.hover, item.pressed = false, false end
             item.background:SetSolidColor(item.pressed and tokens.Colors.pressed
@@ -345,25 +356,23 @@ function Create(parent, layout, api, options)
             return false
         end
     end
-    for index, id in ipairs(choices) do
-        local chord = id
+    local function choice(id, x, y, width, height, method)
         local group = Group(root)
         group.Depth:Set(function() return root.Depth() + 1 end)
-        layouter(group):AtLeftTopIn(root, math.mod(index - 1, 3) * 130,
-            680 + chordOffset + math.floor((index - 1) / 3) * 32):Width(124):Height(28)
+        layouter(group):AtLeftTopIn(root, x, y):Width(width):Height(height)
         local background = Bitmap(group)
         background:DisableHitTest()
         background.Depth:Set(function() return group.Depth() end)
         layouter(background):Fill(group)
-        local outline = Theme.Outline(background, layouter, 124, 28, tokens.Colors.border)
+        local outline = Theme.Outline(background, layouter, width, height, tokens.Colors.border)
         local label = UI.CreateText(group, '', tokens.Metrics.secondaryText * layout.scale / pixel, tokens.Fonts.body)
         label:DisableHitTest()
         label.Depth:Set(function() return group.Depth() + 1 end)
         layouter(label):AtCenterIn(group)
-        local item = {id=chord, group=group, background=background, outline=outline, label=label}
+        local item = {id=id, method=method, group=group, background=background, outline=outline, label=label}
         table.insert(buttons, item)
         group.HandleEvent = function(self, event)
-            if owned(chord) then
+            if blockedChoice(item) then
                 return event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right)
             end
             if event.Type == 'MouseEnter' then item.hover = true
@@ -371,15 +380,23 @@ function Create(parent, layout, api, options)
             elseif event.Type == 'ButtonRelease' then item.pressed = false
             elseif event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right) then
                 item.pressed = true
-                local action = actions[active]
-                if needsSave(chord) then save(action.option, chord) else refresh() end
+                if method then save(options.selectionBoxMethod, id)
+                elseif needsSave(id) then save(actions[active].option, id)
+                else refresh() end
                 return true
             end
             refresh()
             return false
         end
     end
-    local watched = {}
+    choice('off', 0, 544, 60, 32, true)
+    choice('priority', 64, 544, 96, 32, true)
+    choice('wheel', 164, 544, 88, 32, true)
+    choice('direction', 256, 544, 128, 32, true)
+    for index, id in ipairs(choices) do
+        choice(id, math.mod(index - 1, 3) * 130, 680 + chordOffset + math.floor((index - 1) / 3) * 32, 124, 28)
+    end
+    local watched = {options.selectionBoxMethod}
     for _, item in ipairs(switches) do table.insert(watched, item.option) end
     for _, item in ipairs(actions) do table.insert(watched, item.option) end
     table.insert(watched, options.builderEnabled)
@@ -398,6 +415,7 @@ function Create(parent, layout, api, options)
         if previousDestroy then previousDestroy(self) end
     end
     root.CloseHelp = function()
+        if methodHelp then methodHelp.Close() end
         if help then help.Close() end
         if performanceWarning then performanceWarning.Close() end
         if economyInfo then economyInfo.Close() end
@@ -406,6 +424,7 @@ function Create(parent, layout, api, options)
     end
     root.OnLanguageChanged = function()
         refresh()
+        if methodHelp then methodHelp.Refresh() end
         if help then help.Refresh() end
         if performanceWarning then performanceWarning.Refresh() end
         if economyInfo then economyInfo.Refresh() end

@@ -1,5 +1,5 @@
-Version = '0.1.8'
-local BuildStamp = '20261212-1'
+Version = '0.1.9'
+local BuildStamp = '20261213-4'
 LOG('[Claret][build] qol=' .. Version .. ' stamp=' .. BuildStamp)
 
 ReUI.Require {
@@ -191,9 +191,17 @@ function Main(isReplay)
                 if installed then takeAssistClick = readClick
                 else WARN('[ClaretQoL] Assist double-click unavailable: ' .. tostring(readClick)) end
             end
-            return policy.CreateBuilder(
+            local provider = policy.CreateBuilder(
                 function() return ReUI.Options.Mods.ClaretQoL end,
                 function(code) return IsKeyDown(code) end, takeAssistClick)
+            -- Only a running selection host can claim the wheel.
+            if options.selectionBoxMethod then
+                provider.AttachBox = function(owner)
+                    return import('/mods/ClaretQoL/modules/SelectionBox.lua').Create(owner, options.selectionBoxMethod,
+                        function() return core.IsMenuOpen() or core.IsKeyCaptureActive() end)
+                end
+            end
+            return provider
         end)
         if ok then builder = provider
         else WARN('[ClaretQoL] Builder selection unavailable: ' .. tostring(provider)) end

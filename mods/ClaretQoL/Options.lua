@@ -24,6 +24,7 @@ ReUI.Options.Mods['ClaretQoL'] = {
     -- even without user interaction; the new factory choice defaults to exempt.
     selectionSkipAssistFactories = ReUI.Options.OptionValue(true),
     selectionFilterAssistFactories = ReUI.Options.OptionValue(false),
+    selectionBoxMethod = ReUI.Options.OptionValue('off'),
     selectionLandModifier = ReUI.Options.OptionValue('none'),
     selectionAirModifier = ReUI.Options.OptionValue('none'),
     selectionNavalModifier = ReUI.Options.OptionValue('none'),
