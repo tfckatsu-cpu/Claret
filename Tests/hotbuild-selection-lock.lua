@@ -435,4 +435,262 @@ Choose(delayed, ObservedStock, {}, {off})
 assert(captures == 1 and applies == 1 and table.getn(writes) == 1,
     'late removal-only callback cannot reapply builder')
 
-print('PASS: selection lock registry, guarded correction, stock coexistence, and explicit double-click')
+-- A real QoL gesture passes through the same asynchronous host as locks.
+Reset()
+local x, y, down, busy, listener = 100, 100, false, false
+local option = {value='off', OnChanged={
+    Add=function(_, fn) listener=fn end,
+    Remove=function(_, fn) assert(fn==listener); listener=nil end,
+}}
+function option:Get() return self.value end
+local leftListener
+local left = {value='air', Get=option.Get, OnChanged={
+    Add=function(_, fn) leftListener=fn end,
+    Remove=function(_, fn) assert(fn==leftListener); leftListener=nil end,
+}}
+local priorityListener
+local priority = {value='legacy', Get=option.Get, OnChanged={
+    Add=function(_, fn) priorityListener=fn end,
+    Remove=function(_, fn) assert(fn==priorityListener); priorityListener=nil end,
+}}
+local options = {selectionBoxMethod=option,selectionBoxLeft=left,selectionBoxLandFirst=priority}
+local function metric()
+    return setmetatable({Set=function(self, v) self.v=v end}, {__call=function(self) return self.v end})
+end
+local driver = {DisableHitTest=function() end, SetNeedsFrameUpdate=function(self,v) self.awake=v end}
+function driver:Destroy() self.destroyed=true; self:OnDestroy() end
+local icon = {Width=metric(),Height=metric(),Left=metric(),Top=metric(),Depth=metric(),
+    DisableHitTest=function(self) self.passive=true end,
+    SetTexture=function(self,t,border)
+        assert(self.Width() and self.Height() and self.Left() and self.Top() and border==0)
+        self.texture=t
+    end,
+    SetUV=function(self,x,y,r,bottom)
+        assert(y==0 and bottom==1 and r==x+0.25)
+        self.badge=assert(({[0]='naval',[0.25]='land',[0.5]='air',[0.75]='all'})[x])
+    end,
+    Show=function(self) self.visible=true end, Hide=function(self) self.visible=false end}
+local function previous() return false end
+local view = {HandleEvent=previous,IsHidden=function() return false end,IsInputLocked=function() return false end,
+    Left=function() return 0 end,Top=function() return 0 end,Right=function() return 800 end,Bottom=function() return 600 end}
+local modules = {
+    ['/lua/ui/game/worldview.lua']={viewLeft=view}, ['/lua/ui/game/gamemain.lua']={},
+    ['/lua/ui/game/commandmode.lua']={GetCommandMode=function() return {mode} end},
+    ['/lua/maui/group.lua']={Group=function() return driver end},
+    ['/lua/maui/bitmap.lua']={Bitmap=function() return icon end},
+    ['/lua/maui/layouthelpers.lua']={GetPixelScaleFactor=function() return 1.25 end},
+}
+local box = setmetatable({
+    import=function(path) return assert(modules[path], path) end,
+    GetMouseScreenPos=function() return {x,y} end, GetInputCapture=function() return false end,
+    IsKeyDown=function(key) return key==1 and down or key==16 and shiftHeld end,
+    WARN=function(err) error(err) end,
+}, {__index=mod})
+assert(loadfile('../mods/ClaretQoL/modules/SelectionBox.lua', 't', box))()
+cfg.Owner, cfg.CanBuildSelection = {}, function() return true end
+cfg.Builder = {Capture=function() end, IsCurrent=function() return true end, Apply=function() end,
+    AttachBox=function(owner) return box.Create(owner, options, function() return busy end) end}
+lock = mod.Create(cfg)
+for _, u in ipairs({a,b,c,off}) do
+    function u:IsInCategory(key) return key=='MOBILE' or key==self.domain end
+    function u:GetInterpolatedPosition() return self:GetPosition() end
+end
+function view:Project(position) return {x=position[1],y=position[3]} end
+a.domain,b.domain,c.domain,off.domain = 'LAND','AIR','NAVAL','AIR'
+local function Begin(method, start, finish)
+    option.value=method
+    x, down = start, true
+    view:HandleEvent({Type='ButtonPress',MouseX=x,MouseY=y,Modifiers={Left=true,Shift=shiftHeld}})
+    x = finish
+end
+local function Wheel(amount)
+    return view:HandleEvent({Type='WheelRotation',WheelRotation=amount,WheelDelta=120,
+        MouseX=x,MouseY=y,Modifiers={Left=down,Shift=shiftHeld}})
+end
+local function EndBox(roster, expected)
+    down=false -- native drag, no WorldView ButtonRelease
+    local count = #writes
+    Choose(roster)
+    RunJob()
+    Sequence(selected, expected, 'a box may replace overlapping selection members')
+    assert(#writes==count+1 and not next(jobs) and not driver.awake)
+end
+local all={a,b,c,off}
+local function KeepBox(roster)
+    down=false
+    local count=#writes
+    Choose(roster)
+    if next(jobs) then RunJob() end
+    assert(selected==roster and #writes==count and not next(jobs) and not driver.awake,
+        'preserve the complete selection without issuing a correction')
+end
+Begin('off',100,300)
+assert(not Wheel(120) and not driver.awake)
+Begin('wheel',100,103)
+assert(not Wheel(120), 'stationary press leaves zoom alone')
+x=350
+assert(Wheel(120) and icon.passive and icon.visible and icon.Width()==40 and icon.Height()==40)
+assert(icon.texture=='/mods/ClaretQoL/textures/box-wheel.png' and icon.badge=='air')
+local lastX=icon.Left()
+x=100
+driver:OnFrame()
+assert(icon.Left()==lastX, 'a stale screen position must not pull the badge back to the press')
+x,y=795,598
+driver:OnFrame()
+assert(icon.Left()+icon.Width()<x and icon.Top()+icon.Height()<y, 'badge clears the cursor at the far corner')
+x,y=350,100
+assert(Wheel(120) and Wheel(480) and icon.badge=='air', 'extra upward ticks neither wrap nor reach zoom')
+down=false
+driver:OnFrame()
+assert(not icon.visible, 'release hides cursor even if the notification arrives later that frame')
+EndBox(all,{b,off})
+assert(not icon.visible and not Wheel(120))
+Begin('wheel',100,300)
+assert(Wheel(-120) and icon.badge=='naval', 'one step down from land selects ships')
+assert(Wheel(-120) and Wheel(-480) and icon.badge=='naval', 'the lower stop also consumes excess input')
+EndBox(all,{c})
+Begin('wheel',100,300)
+assert(Wheel(360) and Wheel(120) and Wheel(-120) and icon.badge=='land', 'one step back from the upper stop')
+EndBox(all,{a})
+Begin('wheel',100,300)
+assert(Wheel(-360) and Wheel(-120) and Wheel(120) and icon.badge=='land', 'one step back from the lower stop')
+EndBox(all,{a})
+Begin('wheel',100,300)
+assert(Wheel(60) and icon.badge=='land' and Wheel(60) and icon.badge=='air')
+assert(Wheel(-60) and icon.badge=='air' and Wheel(-60) and icon.badge=='land',
+    'high-resolution reverse input must complete a full step')
+assert(Wheel(-120) and icon.badge=='naval' and Wheel(240) and icon.badge=='air')
+EndBox(all,{b,off})
+Begin('wheel',100,300)
+EndBox(all,{a})
+Begin('direction',350,100)
+assert(not Wheel(120), 'direction mode keeps wheel zoom')
+EndBox(all,{b,off})
+Begin('direction',100,350)
+EndBox({b,c},{c})
+Begin('priority',350,100)
+EndBox(all,{a})
+priority.value=false
+priorityListener()
+Begin('priority',100,350)
+KeepBox(all)
+Begin('off',100,350)
+KeepBox(all)
+Begin('wheel',100,350)
+KeepBox(all)
+Begin('wheel',100,350)
+assert(Wheel(120) and icon.badge=='air' and Wheel(-120) and icon.badge=='all')
+KeepBox(all)
+Begin('wheel',100,350)
+assert(Wheel(-120) and icon.badge=='naval')
+EndBox(all,{c})
+Begin('wheel',100,350)
+assert(Wheel(120))
+KeepBox({a,c})
+Begin('direction',100,350)
+KeepBox(all)
+Begin('direction',350,100)
+EndBox(all,{b,off})
+left.value='naval'
+Begin('direction',350,100)
+EndBox(all,{c})
+Begin('direction',350,100)
+KeepBox({a,b})
+left.value='air'
+Begin('wheel',100,350)
+assert(Wheel(120))
+priority.value=true
+priorityListener()
+assert(not driver.awake and not icon.visible, 'changing priority cancels a drag')
+KeepBox(all)
+Begin('off',100,350)
+assert(not Wheel(120), 'standard with priority leaves zoom alone')
+EndBox(all,{a})
+Begin('off',100,350)
+EndBox({b,c},{c})
+Begin('wheel',100,350)
+assert(Wheel(120))
+EndBox({a,c},{a})
+Begin('direction',100,350)
+down=false
+Choose(all)
+priority.value=false
+priorityListener()
+RunJob()
+assert(selected==all, 'a pending correction cannot use stale land priority')
+priority.value=true
+priorityListener()
+-- FAF 3841 can keep GetMouseScreenPos at the press for the entire drag.
+-- Intermediate events must not consume the gesture or modify the preview.
+for _, example in ipairs({{'wheel',350,{a}}, {'direction',350,{b,off}}, {'direction',0,{a}}}) do
+    Begin(example[1],example[2],example[2])
+    Choose({a,b})
+    Choose(all)
+    assert(driver.awake and not next(jobs), 'preview selection survives until release')
+    EndBox(all,example[3])
+end
+-- The same frozen cursor can also produce just the final callback. Replay
+-- alternating press positions from the failing match, without previews.
+local originalProject = view.Project
+function view:Project(position) return {x=1180 + position[1]*2,y=100} end
+for _, start in ipairs({982,1770,983,1763,1759,1063,1687}) do
+    Begin('direction',start,start)
+    EndBox(all,start < 1180 and {a} or {b,off})
+end
+left.value='naval'
+leftListener()
+Begin('direction',1770,1770)
+EndBox(all,{c})
+Begin('direction',350,100)
+EndBox({b,c,off},{c})
+Begin('direction',100,350)
+EndBox(all,{a})
+Begin('direction',350,100)
+EndBox({a,b,off},{a})
+Begin('wheel',100,350)
+assert(Wheel(120))
+EndBox(all,{b,off})
+Begin('direction',350,100)
+down=false
+Choose(all)
+left.value='air'
+leftListener()
+RunJob()
+assert(selected==all, 'a pending drag cannot apply a changed left priority')
+Begin('wheel',1770,1770)
+EndBox(all,{a})
+function view:Project() return {x=351,y=102} end
+Begin('direction',350,350)
+down=false
+Choose(all)
+RunJob()
+assert(selected==all, 'a stationary click on nearby icons does not establish a box')
+view.Project = originalProject
+Begin('wheel',100,300)
+assert(Wheel(120))
+listener()
+down=false
+Choose(all)
+assert(not next(jobs) and not icon.visible, 'changed method cancels pending input')
+shiftHeld=true
+Begin('wheel',100,300)
+assert(not Wheel(120) and not driver.awake)
+shiftHeld=false
+busy=true
+Begin('wheel',100,300)
+assert(not Wheel(120) and not driver.awake)
+busy=false
+Begin('direction',350,100)
+down=false
+Choose(all,function(_, roster)
+    local result = lock:ObserveFilter(function() return {a,b,c},true end,roster)
+    Sequence(result,{b},'stock survivors are narrowed without another write')
+end)
+assert(not next(jobs))
+selected={a}
+lock:Toggle()
+Begin('wheel',100,300)
+EndBox(all,{c})
+lock:Destroy()
+assert(view.HandleEvent==previous and not listener and not leftListener and not priorityListener and driver.destroyed)
+print('PASS: selection locks, mixed boxes, stock coexistence, and explicit double-click')

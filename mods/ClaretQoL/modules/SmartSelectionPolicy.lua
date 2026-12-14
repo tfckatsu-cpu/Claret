@@ -95,12 +95,10 @@ function CreateBuilder(getOptions, isKeyDown, takeAssistClick)
             assists = assists,
             assistEngineers = assists and Value(options.selectionSkipAssistEngineers) == true,
             assistFactories = assists and Value(options.selectionFilterAssistFactories) == true,
-            land = modifiers.Normalize(Value(options.selectionLandModifier)) or 'none',
-            air = modifiers.Normalize(Value(options.selectionAirModifier)) or 'none',
-            naval = modifiers.Normalize(Value(options.selectionNavalModifier)) or 'none',
         }
     end
-    local function ApplyFilters(units, old, added, context, domain)
+    local function ApplyAssist(units, old, added, context)
+        if not context.skipAssisting then return units end
         local click = context.assistClick
         if click then
             local result = ApplyAssistClick(units, old, click)
@@ -112,7 +110,6 @@ function CreateBuilder(getOptions, isKeyDown, takeAssistClick)
             skipAssisting = context.skipAssisting,
             skipAssistingEngineers = context.settings.assistEngineers,
             skipAssistingFactories = context.settings.assistFactories,
-            domain = domain,
         })
     end
     return {
@@ -122,18 +119,12 @@ function CreateBuilder(getOptions, isKeyDown, takeAssistClick)
             if not settings then return nil end
             local context
             -- Same native key codes as FAF WorldView.
-            local hasChord = settings.builder or settings.land ~= 'none' or settings.air ~= 'none' or settings.naval ~= 'none'
-            local shift = (settings.assists or hasChord) and not not isKeyDown(16)
-            if hasChord and shift then
+            local shift = (settings.assists or settings.builder) and not not isKeyDown(16)
+            if settings.builder and shift then
                 local ctrl, alt = not not isKeyDown(17), not not isKeyDown(18)
                 context = CaptureBuilder(settings.builder, settings.engineer, settings.factory, shift, ctrl, alt)
-                local domain = modifiers.ResolveDomain(settings.land, settings.air, settings.naval, shift, ctrl, alt)
-                if domain then
-                    context = context or {}
-                    context.domain = domain
-                end
             end
-            -- Shift bypasses assist filtering, not an explicitly assigned category chord.
+            -- Shift bypasses assist filtering, not an assigned builder chord.
             local skipAssisting = settings.assists and not shift
             if context or skipAssisting then
                 context = context or {}
@@ -153,13 +144,9 @@ function CreateBuilder(getOptions, isKeyDown, takeAssistClick)
         end,
         Apply = function(units, old, added, context)
             local selected = ApplyBuilder(units, old, added, context)
-            if not context.domain and not context.skipAssisting then return selected end
-            return ApplyFilters(selected, old, added, context, context.domain)
+            return ApplyAssist(selected, old, added, context)
         end,
-        ApplyAssist = function(units, old, added, context)
-            if not context.skipAssisting then return units end
-            return ApplyFilters(units, old, added, context)
-        end,
+        ApplyAssist = ApplyAssist,
     }
 end
 

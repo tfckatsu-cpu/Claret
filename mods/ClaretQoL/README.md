@@ -1,4 +1,4 @@
-# Claret QoL 0.1.8
+# Claret QoL 0.1.16
 
 Client-only Claret module requiring Claret Core 0.10.41 and ReUI. Its settings
 page is registered through Core API v1 and currently appears among extensions.
@@ -19,12 +19,36 @@ qualify. It does not run in replays, with the detected Delis selection mod, or
 when another hook bypasses the stock selection path. The correction is
 deferred; it does not delay orders.
 
-The same Smart Selection page also offers two independent, opt-in filters:
+**Box selection method** defaults to **Standard**. The box filters require
+an active Claret Hotbuild 0.10.91 or later. Drag with the left mouse button
+in the main view without modifiers. Hover over any method for an animated
+example that reflects the current priority setting.
+
+**Prioritize land units** works with all three methods. Off keeps unit types
+together. On selects land units first, ships if there are no land units, or
+aircraft if neither is present. This setting also applies if a requested
+type is missing. A new profile starts with it off. Older profiles keep
+their previous behavior, including **Land first** as **Standard** with
+priority enabled.
+
+- **Standard** applies the switch in either direction.
+- **Mouse wheel** starts each box with the switch setting. Scroll up one step
+  for aircraft or down one step for ships. Further scrolling in the same
+  direction keeps that choice. Scroll back one step to return to the starting
+  selection. The cursor badge shows your choice. Release the mouse button to zoom.
+- **Direction** applies the switch when dragging right. When dragging left,
+  **Right to left** gives priority to **Aircraft** (default) or **Ships**.
+
+A new box can drop units from the previous selection. The engineer
+and factory shortcuts only filter additions. Old land, air and naval shortcuts
+remain in the profile for older versions but are inactive and reserve no keys.
+
+The same Smart Selection page also offers an optional assist filter:
 
 - **Skip units on assist** drops new additions with a reported Guard target.
   Double-click an assisting unit to select other units of the same type on
   screen that are also on assist, even if they guard different targets.
-  Hold **Shift** to include units on assist. Assigned category shortcuts still
+  Hold **Shift** to include units on assist. Assigned builder shortcuts still
   apply when their exact combination is held.
   **Exclude factories** and **Exclude engineers** exempt those categories from
   the filter when switched on. Both exemptions default to on, are locked while
@@ -84,10 +108,8 @@ The same Smart Selection page also offers two independent, opt-in filters:
   to select the hovered group using normal game selection. There is no
   default binding. This action rechecks active Guard targets before selecting
   and does not issue orders. It requires **Show links on hover**.
-- **Land / Air / Naval** assign exact modifier combinations to the respective FAF
-  unit categories. Unassigned domains are off.
 
-Select an action row to edit it in the shared chord picker. Only Shift-based
+Select **Engineers** or **Factories** to edit the shortcut. Only Shift-based
 combinations are offered: FAF must include the units in its broad selection
 before Claret can filter them. An assigned combination is unavailable for any
 other action. The help badge beside the shortcuts heading explains the picker.
@@ -97,7 +119,7 @@ non-Shift chords are inactive until replaced; the editor does not rewrite them.
 These filters use the same Hotbuild service and only prune new additions.
 When FAF removes low-priority units from a selection, the assist filter uses
 the original additions and removes helpers from the units FAF kept. It can
-remove every new addition if other units remain selected. Category filters
+remove every new addition if other units remain selected. Builder filters
 still require a match among the new additions.
 
 Mixed engineer assist is off by default. It finds the highest-tier selected

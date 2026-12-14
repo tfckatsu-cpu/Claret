@@ -1,4 +1,4 @@
-# Claret Hotbuild 0.10.90
+# Claret Hotbuild 0.10.91
 
 Ctrl-Move rearming has moved to Claret QoL; Hotbuild alone no longer enables it.
 
@@ -29,6 +29,8 @@ Bindings are stored per chord in `ClaretHotbuildKeyboard` (`chord -> preset / co
 Selection lock requires Claret QoL. It keeps locked units out of mixed selections while allowing them to be selected separately. Hold **Shift** while selecting to include locked units without unlocking them. In **Keyboard → Claret exclusive → Unit selection**, assign separate keys to toggle the selected units and the owned unit under the cursor; neither action has a default key. Press the same key again to unlock. A gold padlock marks locked units, and locks are cleared at the end of the match. The cursor action applies to the left world view; the lock is unavailable in replays or when Delis Better Selection Control v6 is active. Selection correction is deferred, so a locked unit in a transient mixed selection can still receive a command before correction.
 
 With a compatible Claret UI build active, set the padlock position in **UI → Indicators → Marker layout**. The padlock fades in when a unit is locked and fades out when it is unlocked. Moving it does not change how selection lock works.
+
+Claret QoL 0.1.9 adds an optional **Box selection method** under **QoL → Smart Selection**. Hotbuild applies the requested domain to the whole unmodified box after locks and assist filtering. The wheel or drag direction affects only that box. Shift selections and assigned shortcuts retain their existing behavior.
 
 In normal mode, a multifunction binding applies to the current selection according to its selected context. Absolute mode uses only the **Nothing selected** row, regardless of the current selection. Assign a multifunction binding in the **Actions** slot on the **Keyboard** page.
 

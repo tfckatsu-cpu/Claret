@@ -1,6 +1,6 @@
-Version = '0.10.90'
+Version = '0.10.91'
 -- Bump for every Hotbuild code change so the loaded build is identifiable.
-local BuildStamp = '20261212-2'
+local BuildStamp = '20261213-1'
 LOG('[Claret][build] hotbuild='..Version..' stamp='..BuildStamp)
 
 ReUI.Require {
@@ -281,6 +281,7 @@ function Main(isReplay)
                 selectionLock = Lock.Create({
                     FilterMixed = filter,
                     Builder = builder,
+                    Owner = owner,
                     IsShiftHeld = function() return IsKeyDown(16) end,
                     CanBuildSelection = function()
                         return not gameMain.gameUIHidden and not GetInputCapture()

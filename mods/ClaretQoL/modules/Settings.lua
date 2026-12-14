@@ -360,7 +360,7 @@ end
 
 local detailSizes = {
     general = generalSize,
-    smart_selection = { width = 384, height = 896, top = 36 },
+    smart_selection = { width = 384, height = 984, top = 36 },
 }
 
 function Create(parent, layout, api, options, available, reason, ctrlAvailable, ctrlReason)

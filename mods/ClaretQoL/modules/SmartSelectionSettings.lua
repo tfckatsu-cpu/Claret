@@ -8,6 +8,8 @@ function Create(parent, layout, api, options)
     local UI = import('/lua/ui/uiutil.lua')
     local pixel = import('/lua/maui/layouthelpers.lua').GetPixelScaleFactor()
     local Theme = import('/mods/ClaretCore/modules/Theme.lua')
+    local box = import('/mods/ClaretQoL/modules/SelectionBox.lua')
+    local priority = options.selectionBoxLandFirst
     local modifiers = import('/mods/ClaretQoL/modules/SelectionModifiers.lua')
     local scale = import('/mods/ClaretQoL/modules/AssistStarScale.lua')
     local starScale = scale.Read
@@ -133,34 +135,44 @@ function Create(parent, layout, api, options)
     connector(24, 392, 9, 1)
     connector(24, 436, 9, 1)
     connector(24, 480, 9, 1)
-    local chordOffset = 88
-    text(root, 'selection_chords', 0, 428 + chordOffset, tokens.Colors.muted)
+    text(root, 'selection_method', 0, 510, tokens.Colors.muted)
+    local methodHelp
+    if makeHelp then
+        methodHelp = makeHelp(root, layouter, layout.scale / pixel, {
+            x=200, y=506, popupX=8, popupY=536, popupWidth=368, popupBottom=940,
+            text=function() return localized('selection_method'), localized('selection_method_help') end,
+        })
+    end
+    local priorityRow = switchRow(664, 'selection_method_priority', priority)
+    local priorityHelp
+    if makeHelp then
+        priorityHelp = makeHelp(priorityRow, layouter, layout.scale / pixel, {
+            x=224, y=8, popupX=0, popupY=44, popupWidth=384,
+            text=function() return localized('selection_method_priority'), localized('selection_method_priority_help') end,
+        })
+    end
+    local leftLabel = text(root, 'selection_left', 0, 719)
+    text(root, 'selection_chords', 0, 752, tokens.Colors.muted)
     local help
     if makeHelp then
         help = makeHelp(root, layouter, layout.scale / pixel, {
-            x=180, y=422 + chordOffset, popupX=8, popupY=450 + chordOffset,
-            popupWidth=368, popupBottom=764 + chordOffset,
+            x=180, y=748, popupX=8, popupY=776, popupWidth=368, popupBottom=940,
             text=function() return localized('selection_chords'), localized('selection_chords_help') end,
         })
     end
     local function actionRow(y, key, option, legacy)
-        local group, background, outline = card(y + chordOffset, 0)
+        local group, background, outline = card(y, 0)
         text(group, key, 16, 11)
         local marker = text(group, nil, 4, 11, tokens.Colors.accentText)
         local value = text(group, nil, 172, 11)
         local function read()
-            local raw = option:Get()
-            if legacy then return modifiers.BuilderChoice(options.builderEnabled:Get(), legacy:Get(), raw) end
-            return raw
+            return modifiers.BuilderChoice(options.builderEnabled:Get(), legacy:Get(), option:Get())
         end
         table.insert(actions, {group=group, background=background, outline=outline,
             option=option, value=value, marker=marker, read=read})
     end
-    actionRow(456, 'builder_engineer', options.builderEngineerChoice, options.builderEngineerModifier)
-    actionRow(500, 'builder_factory', options.builderFactoryChoice, options.builderFactoryModifier)
-    actionRow(544, 'selection_land', options.selectionLandModifier)
-    actionRow(588, 'selection_air', options.selectionAirModifier)
-    actionRow(632, 'selection_naval', options.selectionNavalModifier)
+    actionRow(776, 'builder_engineer', options.builderEngineerChoice, options.builderEngineerModifier)
+    actionRow(820, 'builder_factory', options.builderFactoryChoice, options.builderFactoryModifier)
     local warning
     local function owned(id)
         if id == 'none' then return false end
@@ -169,9 +181,13 @@ function Create(parent, layout, api, options)
         end
         return false
     end
+    local function blockedChoice(item)
+        if item.left then return options.selectionBoxMethod:Get() ~= 'direction' end
+        return owned(item.id)
+    end
     local function needsSave(chord)
         if actions[active].read() ~= chord then return true end
-        if active > 2 or chord == 'none' then return false end
+        if chord == 'none' then return false end
         -- Re-selecting a valid inherited chord can make it usable when a
         -- malformed legacy sibling still blocks the original pair.
         local _, edited = actions[active].read()
@@ -182,13 +198,17 @@ function Create(parent, layout, api, options)
         return (not item.parentOption or item.parentOption:Get() == true)
             and (not item.ancestor or item.ancestor:Get() == true)
     end
+    local function switchValue(option)
+        if option == priority then return box.LandFirst(options) end
+        return option:Get() == true
+    end
     local function paintSwitch(item)
         local available = switchAvailable(item)
         if not available then item.hover, item.pressed = false, false end
         item.label:SetColor(available and tokens.Colors.text or tokens.Colors.disabledText)
         item.background:SetSolidColor(not available and tokens.Colors.canvas
             or item.pressed and tokens.Colors.pressed or item.hover and tokens.Colors.hover or tokens.Colors.surface)
-        local on = item.option:Get() == true
+        local on = switchValue(item.option)
         if item.inverted then on = not on end
         item.paint(on, not available)
     end
@@ -210,8 +230,10 @@ function Create(parent, layout, api, options)
         if not available and pressX then cancelScaleDrag() end
         if not pressX or canceled then slider:SetValue(value) end
     end
+    local methodCards
     local function refresh()
         if closed then return end
+        methodCards.Paint()
         for _, item in ipairs(labels) do item.control:SetText(localized(item.key)) end
         for _, item in ipairs(switches) do paintSwitch(item) end
         paintScale()
@@ -230,12 +252,16 @@ function Create(parent, layout, api, options)
             end
         end
         local current = modifiers.Normalize(actions[active].read())
+        local left = options.selectionBoxLeft:Get() == 'naval' and 'naval' or 'air'
+        leftLabel:SetColor(options.selectionBoxMethod:Get() == 'direction' and tokens.Colors.text or tokens.Colors.disabledText)
         for _, item in ipairs(buttons) do
-            local blocked = owned(item.id)
-            local selected = item.id == current
-            item.label:SetText(localized('chord_' .. item.id))
+            local blocked = blockedChoice(item)
+            local selected = item.id == (item.left and left or current)
+            local caption = localized((item.left and 'selection_left_' or 'chord_') .. item.id)
+            if item.left then caption = (selected and '●  ' or '○  ') .. caption end
+            item.label:SetText(caption)
             item.label:SetColor(blocked and tokens.Colors.disabledText or tokens.Colors.text)
-            if blocked then item.hover, item.pressed = false, false end
+            if blocked then item.hover, item.pressed, selected = false, false, false end
             item.background:SetSolidColor(item.pressed and tokens.Colors.pressed
                 or item.hover and tokens.Colors.hover or selected and tokens.Colors.selected or tokens.Colors.surface)
             item.outline(selected and tokens.Colors.selectedBorder or tokens.Colors.border)
@@ -243,7 +269,7 @@ function Create(parent, layout, api, options)
         local key = failed and 'builder_save_failed' or invalid and 'builder_invalid'
             or conflict and 'selection_conflict'
         if key then
-            if not warning then warning = text(root, nil, 0, 748 + chordOffset, tokens.Colors.warning) end
+            if not warning then warning = text(root, nil, 0, 928, tokens.Colors.warning) end
             warning:SetText(localized(key))
         elseif warning then
             local previous = warning
@@ -254,10 +280,18 @@ function Create(parent, layout, api, options)
     local function save(option, target)
         local previous = option:Get()
         if previous == target then return end
+        -- Freeze the inherited setting before a method change can alter it.
+        -- Persist both together and restore both if the write fails.
+        local inherited = option == options.selectionBoxMethod and priority:Get() == 'legacy'
         local touched, attempted = false, false
         local ok, err = pcall(function()
-            touched = true; option:Set(target)
-            attempted = true; option:Save(); SavePreferences()
+            touched = true
+            if inherited then priority:Set(box.LandFirst(options)) end
+            option:Set(target)
+            attempted = true
+            if inherited then priority:Save() end
+            option:Save()
+            SavePreferences()
         end)
         failed = not ok
         if not ok then
@@ -270,7 +304,14 @@ function Create(parent, layout, api, options)
                     restored = readOk and current == previous
                 end
             end
-            if restored and attempted then restored = pcall(function() option:Save(); SavePreferences() end) end
+            if inherited then restored = pcall(function() priority:Set('legacy') end) and restored end
+            if restored and attempted then
+                restored = pcall(function()
+                    if inherited then priority:Save() end
+                    option:Save()
+                    SavePreferences()
+                end)
+            end
             if not restored then WARN('[ClaretQoL] Could not restore selection setting') end
         end
         refresh()
@@ -322,7 +363,7 @@ function Create(parent, layout, api, options)
             elseif event.Type == 'ButtonRelease' then entry.pressed = false
             elseif event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right) then
                 entry.pressed = true
-                save(entry.option, entry.option:Get() ~= true)
+                save(entry.option, not switchValue(entry.option))
                 return true
             end
             paintSwitch(entry)
@@ -345,25 +386,26 @@ function Create(parent, layout, api, options)
             return false
         end
     end
-    for index, id in ipairs(choices) do
-        local chord = id
+    methodCards = import('/mods/ClaretQoL/modules/SelectionMethodCards.lua').Create(
+        root, layouter, layout.scale / pixel, localized, options, save)
+    local function choice(id, x, y, left)
+        local width, height = left and 104 or 124, left and 32 or 28
         local group = Group(root)
         group.Depth:Set(function() return root.Depth() + 1 end)
-        layouter(group):AtLeftTopIn(root, math.mod(index - 1, 3) * 130,
-            680 + chordOffset + math.floor((index - 1) / 3) * 32):Width(124):Height(28)
+        layouter(group):AtLeftTopIn(root, x, y):Width(width):Height(height)
         local background = Bitmap(group)
         background:DisableHitTest()
         background.Depth:Set(function() return group.Depth() end)
         layouter(background):Fill(group)
-        local outline = Theme.Outline(background, layouter, 124, 28, tokens.Colors.border)
+        local outline = Theme.Outline(background, layouter, width, height, tokens.Colors.border, 2)
         local label = UI.CreateText(group, '', tokens.Metrics.secondaryText * layout.scale / pixel, tokens.Fonts.body)
         label:DisableHitTest()
         label.Depth:Set(function() return group.Depth() + 1 end)
         layouter(label):AtCenterIn(group)
-        local item = {id=chord, group=group, background=background, outline=outline, label=label}
+        local item = {id=id, left=left, group=group, background=background, outline=outline, label=label}
         table.insert(buttons, item)
         group.HandleEvent = function(self, event)
-            if owned(chord) then
+            if blockedChoice(item) then
                 return event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right)
             end
             if event.Type == 'MouseEnter' then item.hover = true
@@ -371,15 +413,21 @@ function Create(parent, layout, api, options)
             elseif event.Type == 'ButtonRelease' then item.pressed = false
             elseif event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right) then
                 item.pressed = true
-                local action = actions[active]
-                if needsSave(chord) then save(action.option, chord) else refresh() end
+                if left then save(options.selectionBoxLeft, id)
+                elseif needsSave(id) then save(actions[active].option, id)
+                else refresh() end
                 return true
             end
             refresh()
             return false
         end
     end
-    local watched = {}
+    choice('air', 172, 712, true)
+    choice('naval', 280, 712, true)
+    for index, id in ipairs(choices) do
+        choice(id, math.mod(index - 1, 3) * 130, 864 + math.floor((index - 1) / 3) * 32)
+    end
+    local watched = {options.selectionBoxMethod, options.selectionBoxLeft}
     for _, item in ipairs(switches) do table.insert(watched, item.option) end
     for _, item in ipairs(actions) do table.insert(watched, item.option) end
     table.insert(watched, options.builderEnabled)
@@ -398,14 +446,25 @@ function Create(parent, layout, api, options)
         if previousDestroy then previousDestroy(self) end
     end
     root.CloseHelp = function()
+        methodCards.Close()
+        if methodHelp then methodHelp.Close() end
+        if priorityHelp then priorityHelp.Close() end
         if help then help.Close() end
         if performanceWarning then performanceWarning.Close() end
         if economyInfo then economyInfo.Close() end
         cancelScaleDrag()
         paintScale()
     end
+    local previousHide = root.OnHide
+    root.OnHide = function(self, hidden)
+        if hidden then methodCards.Close() end
+        if previousHide then return previousHide(self, hidden) end
+    end
     root.OnLanguageChanged = function()
+        methodCards.Refresh()
         refresh()
+        if methodHelp then methodHelp.Refresh() end
+        if priorityHelp then priorityHelp.Refresh() end
         if help then help.Refresh() end
         if performanceWarning then performanceWarning.Refresh() end
         if economyInfo then economyInfo.Refresh() end

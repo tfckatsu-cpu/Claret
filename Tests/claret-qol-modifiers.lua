@@ -48,5 +48,4 @@ assert(env.Resolve('shift', 'none', true, true, false) == nil, 'extra ctrl preve
 assert(env.Resolve('none', 'none', false, false, false) == nil, 'none does not match bare click')
 assert(env.Resolve('shift', 'none', true, nil, false) == nil, 'unknown physical state fails closed')
 assert(not env.Resolve('alt', 'ctrl', false, false, true), 'legacy Alt alone cannot activate')
-assert(not env.ResolveDomain('none', 'alt', 'ctrl_alt', false, true, true), 'domains require Shift too')
 print('PASS: modifier IDs, exhaustive exact masks, conflicts and disabled choices')
