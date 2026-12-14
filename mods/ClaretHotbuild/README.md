@@ -1,4 +1,4 @@
-# Claret Hotbuild 0.10.95
+# Claret Hotbuild 0.10.97
 
 Ctrl-Move rearming has moved to Claret QoL; Hotbuild alone no longer enables it.
 
@@ -34,7 +34,7 @@ Bindings are stored per chord in `ClaretHotbuildKeyboard` (`chord -> preset / co
 
 ## Multifunction bindings and unit selection
 
-Selection lock requires Claret QoL. It keeps locked units out of mixed selections while allowing them to be selected separately. Hold **Shift** while selecting to include locked units without unlocking them. In **Keyboard → Claret exclusive → Unit selection**, assign separate keys to toggle the selected units and the owned unit under the cursor; neither action has a default key. Press the same key again to unlock. A gold padlock marks locked units, and locks are cleared at the end of the match. The cursor action applies to the left world view; the lock is unavailable in replays or when Delis Better Selection Control v6 is active. Selection correction is deferred, so a locked unit in a transient mixed selection can still receive a command before correction.
+Selection lock requires Claret QoL. It keeps locked units out of mixed selections while allowing them to be selected separately. Hold **Shift** while selecting to include locked units without unlocking them. In **Keyboard → Claret → Exclusives → Unit selection**, assign separate keys to toggle the selected units and the owned unit under the cursor; neither action has a default key. Press the same key again to unlock. A gold padlock marks locked units, and locks are cleared at the end of the match. The cursor action applies to the left world view; the lock is unavailable in replays or when Delis Better Selection Control v6 is active. Selection correction is deferred, so a locked unit in a transient mixed selection can still receive a command before correction.
 
 With a compatible Claret UI build active, set the padlock position in **UI → Indicators → Marker layout**. The padlock fades in when a unit is locked and fades out when it is unlocked. Moving it does not change how selection lock works.
 
@@ -70,13 +70,15 @@ Building cycle menu: when a builder presses a binding, a panel shows available b
 
 Open **F10 → Claret → Hotbuild → Keyboard**. Click a key to assign a Claret preset, a multifunction binding, a standalone action or a native FAF command. A multifunction binding runs directly: a normal binding keeps its behavior based on the selection context, while an absolute binding uses only the empty-selection action regardless of the current selection. Actions from the empty-selection context work regardless of the current selection. All T1–T3 land, air and naval factories can each be selected directly across the map. The same three actions are offered in the Empty selection context. For eligible standalone actions, the editor offers a double-tap action for the same unit type.
 
-For the game's own commands, click a key, then open **FAF bindings** or **Technical** beside the search field. Each window has its own search and expandable categories. Search by command name, ID, category or current shortcut. Hover over a command to see its ID and assigned keys. **Back** or Esc returns to the Claret list.
+The header shows the selected shortcut and its **Build** and **Actions** slots. Hover over a shortened name to see it in full. A clear button appears only when you can remove that assignment.
+
+Choose **Claret** for **Actions**, **Exclusives**, **Multifunction** or **Hotbuild presets**. For the game's commands, choose **FAF → Standard** or **FAF → Technical**. Each list remembers its search, scroll position and expanded categories while the picker is open. Search FAF commands by name, ID, category or current shortcut. Hover over a command to see its ID and assigned keys.
 
 A native FAF command uses the whole shortcut. Review any existing assignments before replacing them. Other shortcuts for the same command stay assigned. Pick the native Shift variant separately when needed.
 
 The **Ctrl**, **Shift**, and **Alt** toggles show assignments for the selected combination. For Claret choices, the **+ Shift** button assigns both the chosen chord and its Shift variant. Confirm each occupied chord before either assignment is saved.
 
-With **Key colors** on, the fill shows what a shortcut does. FAF unit selection and orders are green actions, like their Claret counterparts. Control groups, camera, interface, communication, game controls and system shortcuts have separate colors. Burgundy and the **FAF** legend entry appear only for unclassified shortcuts. A red outline marks an assignment outside Claret Hotbuild. Hover over the key to see the action.
+With **Key colors** on, the legend shows only colors used by visible keys. It updates when you change assignments, switch modifiers or expand or collapse NumPad. FAF unit selection and orders are green actions, like their Claret counterparts. Burgundy (**FAF**) marks unclassified shortcuts. A red outline marks an assignment outside Claret Hotbuild. Hover over the key to see the action.
 
 The keyboard catalogue offers **Create strategic rings** and **Create vision ring**. They draw the radii of the object under the cursor; a second press expands a shield or blast radius into a sphere and then a sector. Rings are removed with FAF stock drawing eraser: hold Alt and drag RMB along the outline. Radii of one object are removed together.
 
