@@ -273,10 +273,14 @@ function Create(saved)
         return CopyBinding(byId[id])
     end
 
+    function model:CanAdd()
+        return table.getn(bindings) < MAX_BINDINGS
+    end
+
     function model:Put(binding)
         local validated, err = Validate(binding)
         if not validated then return nil, err end
-        if not byId[validated.id] and table.getn(bindings) >= MAX_BINDINGS then
+        if not byId[validated.id] and not self:CanAdd() then
             return nil, 'Too many bindings (maximum 64)'
         end
         -- Legacy `key` values are metadata; bindings are owned by keyboard pairs.

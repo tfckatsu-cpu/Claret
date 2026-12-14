@@ -50,7 +50,7 @@ For appearance see [visual rules](ui-style.md); for input and lifecycle see [imp
 - Core's settings size offers 100%, 125%, and 150%. The original fitted size is 125%. The launcher and its settings sections use the saved value on reopen and fit the available screen. The option is local to the settings shell and its embedded pages.
 - Launcher and section panels never capture keyboard focus: game hotkeys remain available. They do not handle Tab/Shift+Tab or Enter/Space navigation. FAF’s Escape stack closes the menu, with nested dialogs and active key capture handled first.
 - Key-assignment capture temporarily takes keyboard focus and releases it on save, cancellation, or teardown. Text fields take focus only while focused. The Hotbuild keyboard reads physical Ctrl, Shift, and Alt while the page is visible, including when the pointer is over the map, without keyboard focus or consuming game input; on-screen modifier controls remain available.
-- Menu bind: stable ID `ClaretCore_OpenMenu`, category Claret; default Ctrl-Alt-C is assigned once, only if free.
+- Menu bind: stable ID `ClaretCore_OpenMenu`, category Claret. Core assigns Ctrl-Alt-C automatically once, only if free. The player can also restore it through the confirmed [Hotbuild layout](hotbuild-rules.md#keyboard-grid-and-localization).
 - The [FAF key maps](tech-findings.md#profiles-and-key-maps) own the assignment. Change or remove it via the menu; no second OptionValue.
 - Keyboard capture is temporary; reject conflicts with other binds; never reset the global key map.
 

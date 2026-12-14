@@ -7,7 +7,7 @@ Checked 2026-12-12 in `../mods/Claret*/Main.lua` and `mod_info.lua`. Use the [se
 | Mod | Direct ReUI components | Minimum ClaretCore | Pins Core UID |
 |---|---|---|---|
 | ClaretCore | Core, Core.Events, UI, Options | — | — |
-| ClaretHotbuild | Core, UI, Options | 0.10.44 | No |
+| ClaretHotbuild | Core, UI, Options | 0.10.45 | No |
 | ClaretUI | Core, UI, Options | 0.10.42 | No |
 | ClaretQoL | UI, Options, Units | 0.10.41 | No |
 | ClaretCinema | UI | 0.10.43 | Yes |

@@ -395,4 +395,117 @@ local fEdited = f.model:Get('ok1'); fEdited.name = 'Renamed'
 assert(f:Commit(fEdited), 'F: preset saving works when only the context profile is unknown')
 f:Destroy()
 
+-- A layout edit spans three Claret/FAF profile areas. Use a synthetic map:
+-- no dependency on an installed game, player profile or blueprint archive.
+do
+    local layout={defaultKeyMap={Esc='stop',F10='menu',['Ctrl-1']='group'},debugKeyMap={['Alt-F2']='debug'}}
+    local groups={}
+    local letters='WERTYUSDFGHJKLXCVBNM'
+    for i,group in ipairs({'Builders','Sensors','Shields','TMD','XP','Mobilearty','Mass','MassFab','Pgen',
+        'Templates','EngyStation','MML','MobileShield','FieldEngy','Defense','AA','Torpedo','Arties','TML','Upgrades'}) do
+        layout.defaultKeyMap[letters:sub(i,i)]=group:lower()
+        groups[group]={'generic'}
+    end
+    groups.Builders={'Factories','Engineers','Gates'}
+    groups.Factories={'uef2','uef1','aeon2','aeon1'}
+    groups.Engineers={'worker'}
+    groups.Gates={'sacu'}
+    groups.XP={'Experimental','worker'}
+    groups.Experimental={'mobile'}
+    groups.Templates={'_templates','worker'}
+    groups.Upgrades={'_upgrade','worker'}
+    groups.Mass={'missing','generic'}
+    local records={}
+    for _,id in ipairs({'generic','uef2','uef1','aeon2','aeon1','worker','sacu','mobile'}) do
+        records[id]={id=id,kind='STRUCTURE',faction=id:find('aeon') and 'AEON' or 'UEF',tech='T1'}
+    end
+    records.mobile.kind,records.mobile.tech='LAND','EXPERIMENTAL'
+    records.worker.kind='LAND'
+    records.sacu.kind='SACU'
+    local original=environment.import
+    environment.import=function(path)
+        if path=='/lua/keymap/hotbuildKeyMap.lua' then return layout end
+        if path=='/lua/keymap/unitkeygroups.lua' then return {unitkeygroups=groups} end
+        return original(path)
+    end
+    local function open()
+        local service=startService()
+        function service:Catalog() return {Get=function(_,id) return records[id] end} end
+        return service
+    end
+    freshWorld()
+    savedPresets,savedKeyboard,savedContexts=validPreset(),nil,nil
+    savedPresets.bindings[1].metadata='keep'
+    userKeyMap.W,userKeyMap.F10,userKeyMap.Space='zoom','old_menu','untouched'
+    userKeyActions.ClaretCore_OpenMenu={action='open_menu',category='Claret'}
+    userKeyMap['Ctrl-Alt-C']='occupied'
+    userDebugKeyMap['Alt-F2'],userDebugKeyMap.Space='other_debug','untouched_debug'
+    local service=open()
+    local keyboard=service.keyboardBindings
+    local plan=assert(keyboard:PreviewFaf())
+    assert(plan.added==20 and plan.skipped[1]=='missing' and #savedPresets.bindings==1 and not savedKeyboard)
+    local menuRow
+    for _,row in ipairs(plan.rows) do if row.chord=='Ctrl-Alt-C' then menuRow=row end end
+    assert(menuRow and menuRow.previous=='occupied' and menuRow.name=='ClaretCore_OpenMenu'
+        and userKeyMap['Ctrl-Alt-C']=='occupied','preview shows the menu conflict without replacing it')
+    userKeyMap.W='changed'
+    assert(not plan:Apply() and userKeyMap.W=='changed' and not savedKeyboard,'stale confirmation')
+    plan=assert(keyboard:PreviewFaf())
+    local saves=0
+    environment.SavePreferences=function()
+        saves=saves+1
+        if saves==1 then error('simulated batch write failure') end
+    end
+    assert(not plan:Apply())
+    assert(not savedKeyboard and #savedPresets.bindings==1 and #service.model:List()==1)
+    assert(userKeyMap.W=='changed' and userKeyMap.F10=='old_menu' and userDebugKeyMap['Alt-F2']=='other_debug')
+    assert(userKeyMap['Ctrl-Alt-C']=='occupied','failed layout saves also restore the previous menu chord')
+    assert(not engine.W and not keyboard:GetPair('W') and not userKeyActions['ClaretHotkeyPair_'..enc('W')])
+    saves=10
+    assert(plan:Apply())
+    assert(saves==11 and #savedPresets.bindings==21 and savedPresets.bindings[1].metadata=='keep')
+    local w=keyboard:GetPair('W').preset
+    local factory=service.model:Get(w)
+    assert(factory.grid.buildings[1].AEON=='aeon2' and factory.grid.buildings[2].UEF=='uef1')
+    assert(factory.grid.units.LAND.UEF.T1=='worker' and factory.grid.units.GATE.UEF=='sacu')
+    assert(service.model:Get(keyboard:GetPair('Y').preset).grid.buildings[1].UEF=='mobile')
+    assert(keyboard:GetPair('Shift-W').preset==w and keyboard:GetPair('Alt-W').preset==w)
+    assert(keyboard:GetPair('G').action=='build_templates' and keyboard:GetPair('M').action=='faf_upgrade_selected')
+    assert(engine.W.action:find('ExecuteKeyboardPair') and userKeyMap.F10=='menu' and userKeyMap['Ctrl-1']=='group')
+    assert(userKeyMap['Ctrl-Alt-C']=='ClaretCore_OpenMenu' and engine['Ctrl-Alt-C'].action=='open_menu'
+        and not keyboard:GetPair('Ctrl-Alt-C'),'Core owns the restored shortcut in the profile and engine')
+    assert(userKeyMap.Space=='untouched' and userDebugKeyMap.Space=='untouched_debug')
+    assert(not userKeyMap['Alt-F2'] and userDebugKeyMap['Alt-F2']=='debug')
+    service:Destroy()
+    service=open()
+    keyboard=service.keyboardBindings
+    local repeated=assert(keyboard:PreviewFaf())
+    assert(repeated.added==0 and #repeated.rows==0 and keyboard:GetPair('W').preset==w)
+    userKeyMap['Ctrl-Alt-C']=nil
+    local menuOnly=assert(keyboard:PreviewFaf())
+    assert(menuOnly.added==0 and #menuOnly.rows==1 and menuOnly.rows[1].chord=='Ctrl-Alt-C'
+        and menuOnly:Apply() and userKeyMap['Ctrl-Alt-C']=='ClaretCore_OpenMenu',
+        'reapplying an installed layout can restore just the missing menu shortcut')
+    factory.name='My factories'
+    assert(service:Commit(factory))
+    assert(assert(keyboard:PreviewFaf()).added==0,'renamed presets are reused')
+    factory.entries,factory.grid={},nil
+    assert(service:Commit(factory))
+    local restore=assert(keyboard:PreviewFaf())
+    assert(restore.added==1 and restore:Apply() and keyboard:GetPair('W').preset~=w)
+    assert(service.model:Get(w).name=='My factories' and #service.model:Get(w).entries==0)
+    service:Destroy()
+    savedKeyboard.assignments.W={unexpected='opaque'}
+    service=open()
+    assert(not service.keyboardBindings:PreviewFaf() and savedKeyboard.assignments.W.unexpected=='opaque')
+    service:Destroy()
+    savedKeyboard=nil
+    savedPresets={version=1,bindings={}}
+    for i=1,45 do savedPresets.bindings[i]={id='id'..i,name='Test',key='',entries={}} end
+    freshWorld()
+    service=open()
+    assert(not service.keyboardBindings:PreviewFaf() and #savedPresets.bindings==45 and not savedKeyboard)
+    service:Destroy()
+end
+
 print('PASS: malformed Hotbuild records are quarantined, preserved and never executed; independent profiles keep working')

@@ -1,4 +1,4 @@
-# Claret Hotbuild 0.10.91
+# Claret Hotbuild 0.10.95
 
 Ctrl-Move rearming has moved to Claret QoL; Hotbuild alone no longer enables it.
 
@@ -10,13 +10,21 @@ Selecting the ACU moves the camera to it. The **Select ACU** key can be configur
 
 0.10.14: refined the depth of the modal keyboard assignment list and restoration of hover states. These fixes require in-game verification.
 
-Enable ReUI, Claret Core 0.10.44 or newer, and Claret Hotbuild 0.10.90, then start a new match. Hotbuild is always active; there is no menu toggle. A previously saved disable option is ignored; the profile and bindings are saved. Open the main menu with F10 → Claret → Hotbuild. Claret tabs have been removed from ReUI Options.
+Enable ReUI, Claret Core 0.10.45 or newer, and Claret Hotbuild 0.10.95, then start a new match. Hotbuild is always active; there is no menu toggle. A previously saved disable option is ignored; the profile and bindings are saved. Open the main menu with F10 → Claret → Hotbuild. Claret tabs have been removed from ReUI Options.
 
 Hotbuild uses the shared Claret language setting. The interface follows the game language by default; choose **English** or **Russian** under F10 → Claret → Core → **Interface language** to override it. The setting is saved and applies to open Claret windows immediately.
 
 Create a binding, give it a name, and add buildings or units from the catalog. Filters help find items; the list on the right defines the order checked from top to bottom. Press **Save** next to **New Hotbuild**. Assign a key on Claret's **Keyboard** page.
 
 When a builder is selected, the binding starts placement of a suitable building. When a factory is selected, it queues one suitable unit. Binding contents are stored in the ClaretHotbuild profile; key assignments are saved in FAF's profile key settings.
+
+## FAF Hotbuild layout
+
+On **Keyboard**, choose **FAF Hotbuild layout**. Review the current and new assignments, then choose **Apply layout**. This includes the game's camera, group, menu and debug shortcuts, plus **Ctrl+Alt+C** to open Claret. Keys outside the layout keep their assignments. Cancel or press Esc to leave the preview.
+
+The **Hotbuild** tab opens on the first of 20 editable presets. For example, W places factories or orders a T1 engineer, and S places mass extractors or orders a T2 engineer. G also opens building templates and M upgrades selected structures. Shift and Alt combinations are separate Claret assignments. Claret's normal cycling and queue rules apply: Shift still orders one unit.
+
+Applying the layout again reuses matching presets, including renamed ones. If you have edited a preset's contents, Claret keeps your version and creates a separate copy for the original layout. Each new preset counts toward the limit of 64.
 
 ## Saved data
 
@@ -60,13 +68,17 @@ Building cycle menu: when a builder presses a binding, a panel shows available b
 
 ## Keyboard page — 0.10.14
 
-Open **F10 → Claret → Hotbuild → Keyboard**. Press a key on the layout, then choose one of three assignment types: a saved Hotbuild preset, a saved multifunction binding, or a standalone action from the context catalog. A multifunction binding runs directly: a normal binding keeps its behavior based on the selection context, while an absolute binding uses only the empty-selection action regardless of the current selection. Actions from the empty-selection context work regardless of the current selection. All T1–T3 land, air and naval factories can each be selected directly across the map. The same three actions are offered in the Empty selection context. For eligible standalone actions, the editor offers a double-tap action for the same unit type.
+Open **F10 → Claret → Hotbuild → Keyboard**. Click a key to assign a Claret preset, a multifunction binding, a standalone action or a native FAF command. A multifunction binding runs directly: a normal binding keeps its behavior based on the selection context, while an absolute binding uses only the empty-selection action regardless of the current selection. Actions from the empty-selection context work regardless of the current selection. All T1–T3 land, air and naval factories can each be selected directly across the map. The same three actions are offered in the Empty selection context. For eligible standalone actions, the editor offers a double-tap action for the same unit type.
 
-The **Ctrl**, **Shift**, and **Alt** toggles set the modifiers for the next assignment. The **+ Shift** button assigns both the chosen chord and its Shift variant. Confirm each occupied chord before either assignment is saved. The key displays assignments for all modifier combinations at once. The page legend maps colors to combinations: no modifiers, Ctrl, Shift, Ctrl+Shift, Alt, Ctrl+Alt, Shift+Alt, and Ctrl+Shift+Alt. A single assignment colors the key for its combination; multiple assignments appear as colored indicators. The key tooltip lists combinations and actions, including assignments from other mods and old assignments.
+For the game's own commands, click a key, then open **FAF bindings** or **Technical** beside the search field. Each window has its own search and expandable categories. Search by command name, ID, category or current shortcut. Hover over a command to see its ID and assigned keys. **Back** or Esc returns to the Claret list.
+
+A native FAF command uses the whole shortcut. Review any existing assignments before replacing them. Other shortcuts for the same command stay assigned. Pick the native Shift variant separately when needed.
+
+The **Ctrl**, **Shift**, and **Alt** toggles show assignments for the selected combination. For Claret choices, the **+ Shift** button assigns both the chosen chord and its Shift variant. Confirm each occupied chord before either assignment is saved.
+
+With **Key colors** on, the fill shows what a shortcut does. FAF unit selection and orders are green actions, like their Claret counterparts. Control groups, camera, interface, communication, game controls and system shortcuts have separate colors. Burgundy and the **FAF** legend entry appear only for unclassified shortcuts. A red outline marks an assignment outside Claret Hotbuild. Hover over the key to see the action.
 
 The keyboard catalogue offers **Create strategic rings** and **Create vision ring**. They draw the radii of the object under the cursor; a second press expands a shield or blast radius into a sphere and then a sector. Rings are removed with FAF stock drawing eraser: hold Alt and drag RMB along the outline. Radii of one object are removed together.
-
-Every variant in the assignment dialog has a **+ Shift** button. It assigns the same variant to the selected chord and to the chord with Shift added. If one of the chords is occupied, the editor asks to confirm the replacement.
 
 Right-click a key to remove the displayed Claret, FAF, and other-mod assignments for the current modifier combination. Hold Ctrl, Shift, or Alt to use that combination. Saved sets and other combinations remain. Assignments are saved immediately in the FAF profile key map. If a combination is occupied, the editor asks before replacing the assignment it shows. If the assignment changes while the dialog is open, confirm the new one separately.
 

@@ -187,8 +187,15 @@ function Create(runtime)
         local _,byChord=KeyboardMaps.Index(SavedMaps(),Mapper.NormalizeKeyBinding)
         return byChord[chord] or {}
     end
+    function service:IsFafAction(id)
+        return import('/mods/ClaretHotbuild/modules/FafActions.lua').Resolve(id)
+    end
+    function service:GetFafChoices(technical)
+        return import('/mods/ClaretHotbuild/modules/FafActions.lua').Choices(technical,AllMaps(),Mapper,T)
+    end
     local function Candidate(ref)
         if type(ref)~='table' or type(ref.kind)~='string' or type(ref.id)~='string' then return false end
+        if ref.kind=='native' then return service:IsFafAction(ref.id) end
         if ref.kind=='preset' then return runtime.model:Get(ref.id)~=nil end
         if ref.kind=='composite' then return ref.legacy==true or runtime.contextModel:Get(ref.id)~=nil end
         if ref.kind=='action' then local action=ContextActions.Get(ref.id); return action~=nil and not action.obsolete end
@@ -201,8 +208,10 @@ function Create(runtime)
             end
         end
         local generated=type(Mapper.GenerateHotbuildModifiers)=='function' and (Mapper.GenerateHotbuildModifiers() or {}) or {}
-        for key in pairs(generated) do
-            if Mapper.NormalizeKeyBinding(key)==chord then return 'Hotbuild modifier' end
+        for key,definition in pairs(generated) do
+            if Mapper.NormalizeKeyBinding(key)==chord then
+                return 'Hotbuild modifier',type(definition)=='table' and definition.action or nil
+            end
         end
     end
     local function PairIsMapped(chord,actions,ids)
@@ -475,6 +484,38 @@ function Create(runtime)
         end
         return result
     end
+    -- Native FAF actions occupy the whole chord. Confirm even a Claret-owned
+    -- pair, and invalidate the prompt if either of its slots has changed.
+    local function ValidateNative(ref,chord,pair)
+        local maps=AllMaps()
+        local _,byChord=KeyboardMaps.Index(maps,Mapper.NormalizeKeyBinding)
+        local ids=byChord[chord] or {}
+        local occupant=next(ids)
+        if occupant and next(ids,occupant) then return false,T('hotbuild.keyboard_bindings.s028') end
+        if not pair and occupant==ref.id then return true,nil,{unchanged=true} end
+        local generated,command
+        if not occupant then generated,command=ForeignAt(chord,ref.id) end
+        if not occupant and not pair and not generated then return true end
+        local token='native:'..Enc(chord)..':'..Enc(ref.id)..':'..Enc(occupant or generated or '')..':'..Enc(command or '')
+        local label
+        if occupant then
+            local own=OwnIds(maps)[occupant]
+            label=own and Label(own) or Mapper.GetActionName(occupant) or occupant
+        elseif generated then
+            label=T('hotbuild.keyboard_bindings.s019')
+        end
+        if pair then
+            for _,field in ipairs({'preset','composite','action','doubleFirst','doubleSecond'}) do
+                token=token..':'..Enc(pair[field] or '')
+            end
+            if not PairIsMapped(chord,ids) then
+                return false,label and (T('hotbuild.keyboard_bindings.s020')..label..'?')
+                    or T('hotbuild.keyboard_bindings.s021'),{kind='conflict',id=token}
+            end
+            if pair.doubleSecond then label=label..' · '..Label({kind='action',id=pair.doubleSecond}) end
+        end
+        return false,T('hotbuild.keyboard.native.replace'),{kind='conflict',id=token,previous=label}
+    end
     function service:Validate(ref,key,mods)
         if pairError then return false,pairError end
         if not Candidate(ref) then return false,T('hotbuild.keyboard_bindings.s015') end
@@ -485,6 +526,7 @@ function Create(runtime)
         if not chord or chord=='' then return false,T('hotbuild.keyboard_bindings.s017') end
         if quarantinedChords[chord] then return false,T('hotbuild.keyboard_bindings.damaged') end
         local pair=pairsByKey[chord]
+        if ref.kind=='native' then return ValidateNative(ref,chord,pair) end
         if ref.kind=='action' and ref.id=='claret_selection_lock_hover' and pair then
             return false,T('hotbuild.selection_lock.standalone')
         end
@@ -567,11 +609,14 @@ function Create(runtime)
         end
         return true
     end
-    local function Snapshot(includeForeign,perf)
+    local function Snapshot(includeForeign,perf,withCategories)
         local snapshotStart=perf and perf:Now()
         local result,seen,labels={},{},{}
         if perf then perf.totals.own_ids=0; perf.totals.labels=0 end
         local maps=AllMaps()
+        -- Only the keyboard page needs FAF categories. Resolve them once
+        -- for the page snapshot, never on hover or modifier changes.
+        local definitions=withCategories and type(rawget(Mapper,'GetKeyActions'))=='function' and Mapper.GetKeyActions() or {}
         local ownStart=perf and perf:Now()
         local ids=OwnIds()
         if perf then perf:Add('own_ids',ownStart) end
@@ -621,8 +666,15 @@ function Create(runtime)
                     local normalized=Mapper.NormalizeKeyBinding(key)
                     local parsed=Mapper.NormalizeKey(normalized)
                     local token=normalized..'|'..tostring(id)
-                    local actionName=type(Mapper.GetActionName)=='function' and Mapper.GetActionName(id) or nil
-                    if not seen[token] then seen[token]=true; table.insert(result,{key=parsed.key,modifiers={ctrl=parsed.Ctrl==true,alt=parsed.Alt==true,shift=parsed.Shift==true},ref={kind='foreign',id=id},label=actionName or tostring(id),foreign=true,tooltip=actionName or tostring(id)}) end
+                    if not seen[token] then
+                        seen[token]=true
+                        local actionName=type(Mapper.GetActionName)=='function' and Mapper.GetActionName(id) or nil
+                        local definition=definitions[id]
+                        local category=type(definition)=='table' and definition.category or nil
+                        table.insert(result,{key=parsed.key,modifiers={ctrl=parsed.Ctrl==true,alt=parsed.Alt==true,shift=parsed.Shift==true},
+                            ref={kind='foreign',id=id,category=category},label=actionName or tostring(id),
+                            foreign=true,tooltip=actionName or tostring(id)})
+                    end
                 end
             end
         end
@@ -632,7 +684,7 @@ function Create(runtime)
         end
         return result
     end
-    function service:GetAssignments(perf) return Snapshot(true,perf) end
+    function service:GetAssignments(perf,withCategories) return Snapshot(true,perf,withCategories) end
     function service:KeysFor(ref)
         local result,seen={},{}
         for _,assignment in ipairs(Snapshot(false)) do
@@ -676,22 +728,40 @@ function Create(runtime)
         end
         return choices
     end
-    -- Single-key edits and set deletion share one rollback boundary. A stale
-    -- saved pair can change without granting permission to rebind its key.
-    local function CommitMaps(proposed,changes,cleanupIds)
-        if not next(changes) then return true end
+    -- Single-key edits, set deletion and the complete FAF layout share one
+    -- rollback boundary. New presets must be visible when labels refresh.
+    local function CommitMaps(proposed,changes,cleanupIds,additions)
+        if not next(changes) and not (additions and next(additions)) then return true end
         for chord in pairs(changes) do
             if quarantinedChords[chord] then return false,T('hotbuild.keyboard_bindings.damaged') end
         end
         local beforePairs=pairsByKey
+        local beforeManaged=CopyMap(managed)
+        local beforePresets=additions and Prefs.GetFromCurrentProfile('ClaretHotbuild')
+        local added={}
         local beforeProfile=Prefs.GetFromCurrentProfile(profileName)
         local beforeUser=Prefs.GetFromCurrentProfile('UserKeyMap')
         local beforeDebug=Prefs.GetFromCurrentProfile('UserDebugKeyMap')
         local beforeActions=CopyMap(Prefs.GetFromCurrentProfile('UserKeyActions'))
         local beforeDescriptions=CopyMap(descriptions)
         local maps={CopyMap(beforeUser or CurrentMap()),CopyMap(beforeDebug or DebugMap())}
+        if not beforeUser then
+            -- GetCurrentKeyMap includes the default debug shortcuts. Keep
+            -- them in their own layer on a player's first saved layout.
+            for key,id in pairs(maps[2]) do
+                if maps[1][key]==id then maps[1][key]=nil end
+            end
+        end
         local good,err=pcall(function()
             local touched=KeyboardMaps.Edit(maps,changes,cleanupIds,Mapper.NormalizeKeyBinding)
+            if additions and next(additions) then
+                for _,binding in ipairs(additions) do
+                    assert(not runtime.model:Get(binding.id))
+                    assert(runtime.model:Put(binding))
+                    table.insert(added,binding.id)
+                end
+                Prefs.SetToCurrentProfile('ClaretHotbuild',runtime.model:Export())
+            end
             pairsByKey=proposed
             Prefs.SetToCurrentProfile(profileName,Profile(proposed))
             for chord,edit in pairs(changes) do
@@ -710,22 +780,114 @@ function Create(runtime)
                 Prefs.SetToCurrentProfile('UserKeyActions',actions)
             end
             if touched then KeyboardMaps.Save(Prefs,Mapper,maps) end
+            -- Refresh registers the new batch's pair definitions. Save only
+            -- after they resolve in the engine, alongside the preset data.
+            local refreshed,refreshError=service:Refresh(changes); if refreshed==false then error(refreshError or 'refresh failed') end
             SavePreferences()
-            local refreshed,refreshError=service:Refresh(); if refreshed==false then error(refreshError or 'refresh failed') end
         end)
         if not good then
             pairsByKey=beforePairs
-            Prefs.SetToCurrentProfile(profileName,beforeProfile)
-            Prefs.SetToCurrentProfile('UserKeyMap',beforeUser)
-            Prefs.SetToCurrentProfile('UserDebugKeyMap',beforeDebug)
-            Prefs.SetToCurrentProfile('UserKeyActions',beforeActions)
+            managed=beforeManaged
+            for _,id in ipairs(added) do runtime.model:Delete(id) end
+            local restored=true
+            local function Restore(key,value)
+                if not pcall(Prefs.SetToCurrentProfile,key,value) then restored=false end
+            end
+            if next(added) then Restore('ClaretHotbuild',beforePresets) end
+            Restore(profileName,beforeProfile)
+            Restore('UserKeyMap',beforeUser)
+            Restore('UserDebugKeyMap',beforeDebug)
+            Restore('UserKeyActions',beforeActions)
             for id in pairs(descriptions) do descriptions[id]=nil end
             for id,value in pairs(beforeDescriptions or {}) do descriptions[id]=value end
-            pcall(SavePreferences)
-            pcall(function() service:Refresh() end)
+            local refreshed,result=pcall(service.Refresh,service)
+            local saved=pcall(SavePreferences)
+            if additions and (not restored or not refreshed or result==false or not saved) then
+                return false,T('hotbuild.faf.restore_error')
+            end
             return false,T('hotbuild.keyboard_bindings.s032')..tostring(err)
         end
         return true
+    end
+    local function FafPlan()
+        if pairError then return nil,pairError end
+        if not runtime.model:CanWrite() or next(runtime.model:GetQuarantine()) or next(pairWarnings) then
+            return nil,T('hotbuild.faf.damaged')
+        end
+        local preset=import('/mods/ClaretHotbuild/modules/FafPreset.lua')
+        local saved=Prefs.GetFromCurrentProfile(profileName)
+        if (saved and (saved.version~=1 and saved.version~=2 or type(saved.assignments)~='table'))
+            or not preset.Same(saved and saved.assignments or {},pairsByKey) then
+            return nil,T('hotbuild.faf.changed')
+        end
+        local stored=Prefs.GetFromCurrentProfile('ClaretHotbuild')
+        if stored then
+            local model=import('/mods/ClaretHotbuild/modules/Model.lua').Create(stored)
+            if not model:CanWrite() or not preset.Same(model:Export(),runtime.model:Export()) then
+                return nil,T('hotbuild.faf.changed')
+            end
+        end
+        local plan,reason=preset.Build(runtime,Mapper.NormalizeKeyBinding,pairsByKey)
+        if not plan then return nil,T(reason) end
+        local maps=AllMaps()
+        local ids=OwnIds(maps)
+        local _,byChord=KeyboardMaps.Index(maps,Mapper.NormalizeKeyBinding)
+        local proposed=CopyPairs(pairsByKey)
+        local changes,rows={},{}
+        for chord,target in pairs(plan.targets) do
+            local before=byChord[chord] or {}
+            local id=target.pair and PairId(chord) or target.id
+            local oldPair=pairsByKey[chord]
+            local same=before[id]
+            if same then
+                for other in pairs(before) do if other~=id then same=false end end
+            end
+            if not same or (target.pair and not preset.Same(oldPair,target.pair)) then
+                local labels={}
+                for old in pairs(before) do
+                    table.insert(labels,ids[old] and Label(ids[old]) or Mapper.GetActionName(old) or old)
+                end
+                if oldPair and not before[PairId(chord)] then
+                    table.insert(labels,Label({kind='pair',id=chord}))
+                end
+                if oldPair and oldPair.doubleSecond then
+                    table.insert(labels,Label({kind='action',id=oldPair.doubleSecond}))
+                end
+                table.sort(labels)
+                local name=target.name or Mapper.GetActionName(id) or id
+                if target.pair and target.pair.action then
+                    name=name..' · '..Label({kind='action',id=target.pair.action})
+                end
+                table.insert(rows,{chord=chord,previous=table.concat(labels,' / '),name=name})
+                proposed[chord]=target.pair
+                changes[chord]={replace=true,id=id,debug=target.debug,previousIds=before,previousPair=oldPair}
+            end
+        end
+        table.sort(rows,function(a,b)
+            if (a.previous=='')~=(b.previous=='') then return a.previous~='' end
+            return a.chord<b.chord
+        end)
+        plan.changes,plan.rows,plan.proposed=changes,rows,proposed
+        return plan
+    end
+    function service:PreviewFaf()
+        local ok,plan,message=pcall(FafPlan)
+        if not ok then return nil,T('hotbuild.faf.unavailable') end
+        if not plan then return nil,message end
+        local preset=import('/mods/ClaretHotbuild/modules/FafPreset.lua')
+        local preview={rows=plan.rows,added=table.getn(plan.additions),skipped=plan.skipped}
+        function preview:Apply()
+            -- A confirmation covers exactly the occupants and presets shown.
+            local ready,current=pcall(FafPlan)
+            if not ready or not current or not preset.Same(current,plan) then
+                return false,T('hotbuild.faf.changed')
+            end
+            local saved,err=CommitMaps(current.proposed,current.changes,{},current.additions)
+            if not saved then return false,err end
+            service.firstInstalled=current.first
+            return true,T('hotbuild.faf.done')
+        end
+        return preview
     end
     local function DeleteSlot(kind,id)
         if pairError then return false,pairError end
@@ -789,6 +951,14 @@ function Create(runtime)
         if not ok and (not details or details.kind~='conflict' or details.id~=confirmedConflict) then return false,msg end
         local chord=Chord(key,mods)
         local proposed=CopyPairs(pairsByKey)
+        if ref.kind=='native' then
+            if ok and confirmedConflict then return false,T('hotbuild.keyboard_bindings.s037') end
+            if details and details.unchanged then return true end
+            local valid,technical=self:IsFafAction(ref.id)
+            if not valid then return false,T('hotbuild.keyboard_bindings.s015') end
+            proposed[chord]=nil
+            return CommitMaps(proposed,{[chord]={replace=true,id=ref.id,debug=technical,native=true}},{})
+        end
         local replaceStale=details and details.stale
         if replaceStale then
             proposed[chord]=nil
@@ -833,6 +1003,13 @@ function Create(runtime)
         local chord=Chord(key,mods)
         local proposed=CopyPairs(pairsByKey)
         local pair=proposed[chord]
+        if ref.kind=='native' then
+            local _,byChord=KeyboardMaps.Index(AllMaps(),Mapper.NormalizeKeyBinding)
+            if pair or not self:IsFafAction(ref.id) or not (byChord[chord] and byChord[chord][ref.id]) then
+                return false,T('hotbuild.keyboard_bindings.s037')
+            end
+            return CommitMaps(proposed,{[chord]={previous=ref.id}},{})
+        end
         local mapped=MappedActions(chord)
         if pair then
             if ref.kind=='action' and pair.doubleFirst==ref.id and not pair.action then
@@ -854,7 +1031,7 @@ function Create(runtime)
         if not mapped[id] then return false,T('hotbuild.keyboard_bindings.s039') end
         return CommitMaps(proposed,{[chord]={previous=id}},{})
     end
-    function service:Refresh()
+    function service:Refresh(changes)
         local maps=SavedMaps()
         local ids=OwnIds(maps)
         local assigned,byChord=KeyboardMaps.Index(maps,Mapper.NormalizeKeyBinding)
@@ -863,6 +1040,11 @@ function Create(runtime)
         end
         local mappings=Mapper.GetKeyMappings(true)
         local current=CurrentMap()
+        for key,edit in pairs(changes or {}) do
+            if edit.native and (current[key]~=edit.id or not mappings[key]) then
+                return false,T('hotbuild.keyboard_bindings.s015')
+            end
+        end
         -- Preserve saved action IDs while passing the actual physical chord to
         -- the runtime. Multiple keys may refer to the same legacy action ID.
         for key,id in pairs(current) do

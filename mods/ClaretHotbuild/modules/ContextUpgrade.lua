@@ -196,7 +196,15 @@ function Available(action, context)
     if type(context) ~= 'table' or context.isReplay or type(context.focusArmy) ~= 'number'
         or context.focusArmy < 1 or context.focusArmy ~= GetFocusArmy() then return false end
     local selection = context.selection or {}
-    if action == 'upgrade_structure_under_cursor' then
+    if action == 'faf_upgrade_selected' then
+        if not context.keyboardAction or not CurrentSelectionIs(selection) then return false end
+        local eligible = false
+        for _, unit in ipairs(selection) do
+            if not LiveOwned(unit, context.focusArmy) or not unit:IsInCategory('STRUCTURE') then return false end
+            if not eligible and NativeUpgradeAvailable(unit) then eligible = true end
+        end
+        return eligible
+    elseif action == 'upgrade_structure_under_cursor' then
         return CanUpgradeNativeCursor(context)
     elseif action == 'upgrade_structure_pause' then
         return CanUpgradeUnderCursor(context)
@@ -258,7 +266,15 @@ end
 
 function Execute(action, context)
     if not Available(action, context) then return false end
-    if action == 'upgrade_structure_under_cursor' then
+    if action == 'faf_upgrade_selected' then
+        -- FAF temporarily selects each structure. Restore the full selection
+        -- even when the native routine fails partway through the group.
+        local upgrade = import('/lua/keymap/hotbuild.lua').buildActionUpgrade
+        if not CurrentSelectionIs(context.selection) then return false end
+        local ok, result = pcall(upgrade)
+        if not CurrentSelectionIs(context.selection) then SelectUnits(context.selection) end
+        return ok and result == true
+    elseif action == 'upgrade_structure_under_cursor' then
         return UpgradeRollover(context, false, true)
     elseif action == 'upgrade_structure_pause' then
         return UpgradeRollover(context, true)
