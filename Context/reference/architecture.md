@@ -171,7 +171,7 @@ These are direct functions on `core`. The last three have no v1 counterpart. Con
 
 ### New leaf mod
 
-This minimal Claret extension logs when its switch starts and stops a feature. Use the `ExampleOverlay` [manifest](../../KnowledgeBase/engine.md#mod-loading-and-ui-lifecycle) and [Options.lua](../../KnowledgeBase/reui.md#options). The single fixed label is for this diagnostic example; use the [localization contract](#localization) for a translated page.
+This minimal Claret extension logs when its switch starts and stops a feature. Start with the [native manifest skeleton](../../KnowledgeBase/engine.md#mod-loading-and-ui-lifecycle), add `ReUI = 'ExampleOverlay=0.1.0'` as described in the [ReUI loader reference](../../KnowledgeBase/reui.md#loader), then use the matching [Options.lua](../../KnowledgeBase/reui.md#options). The single fixed label is for this diagnostic example; use the [localization contract](#localization) for a translated page.
 
 ```lua
 -- Main.lua

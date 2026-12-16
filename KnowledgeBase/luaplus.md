@@ -4,18 +4,20 @@
 
 FAF runs UI Lua on **LuaPlus 5.01**, not stock Lua 5.1. A file that compiles with lua5.1/LuaJIT can still fail to load in game. The failure is usually silent at the module level and surfaces elsewhere.
 
-## Portable syntax
+## Syntax to avoid in FAF UI mods
+
+Choose syntax that works in the target FAF build and in the tools you use. Game dialect extensions, unsupported constructs, and individual project bans are different things.
 
 | Construct | Why | Use instead |
 |---|---|---|
-| `#t` | LuaPlus treats `#` as a comment marker; the rest of the line is lost, the module table stays empty | `table.getn(t)`, `table.insert`, `table.remove` |
-| `continue` | Reserved by the project; the runner rejects it as an identifier | restructure with `if`/`elseif` |
-| `goto` / labels | Not supported by the project | helper function or flag |
+| `#t` | LuaPlus treats `#` as a comment marker, not a length operator; the rest of the line is ignored, which can break module loading | `table.getn(t)`, `table.insert`, `table.remove` |
+| `continue` | Stock FAF uses it as a loop statement; standard Lua parsers may reject it. Do not use it as an identifier. | restructure with `if`/`elseif` |
+| `goto` / labels | Not part of the Lua 5.0 baseline; do not assume Lua 5.2 syntax is available in FAF. | helper function or flag |
 | `//` integer division | Not Lua 5.0 | `math.floor(a / b)` |
 | Varargs in expression position: `f(x, ...)`, `return ...`, `{...}` | Aborts the module load in LuaPlus; the module table stays empty | fixed parameters, or build a table explicitly |
 | `!=`, `&&`, `||` | Game-source dialect extensions; not portable to a Lua 5.1 parser | `~=`, `and`, `or` |
 
-Bitwise operators and `^` as XOR exist in LuaPlus per the official syntax page but are avoided: tooling and the runner do not model them. `math.pow` for powers.
+LuaPlus dialect documentation describes bitwise operators and `^` as XOR. Avoid those spellings when code also has to pass stock Lua tooling; do not assume `^` means exponentiation in the target dialect. Use `math.pow` for powers.
 
 ## Recorded table lengths
 
@@ -75,6 +77,6 @@ Maui classes (`Bitmap`, `Group`, classes built with `ClassUI`) are **callable ta
 
 ## Why a normal Lua compiler proves nothing
 
-- The runner parses production files with Lua 5.1 grammar and executes tests in Fengari (Lua 5.3 with a `math.mod` shim). Passing both does not prove LuaPlus acceptance of syntax it does not model (varargs position, callable tables, strict module tables).
+- A stock Lua parser or an emulator can catch some errors, but neither proves how FAF loads a module. Check dialect syntax and engine behavior separately, including varargs handling, callable tables, and strict module exports.
 - Identify the target archive by `lua/version.lua`, not by filename. Check the matching UI source and reproduce engine-specific failures in that build.
 - A real FAF session remains the only proof for rendering, input routing and order execution.

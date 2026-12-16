@@ -56,7 +56,7 @@ Priority: land/air/navy units → empty selection → ACU/SACU/engineer → fact
 
 Single choke point: `Adapter:CanBuild` in `ClaretHotbuild/modules/Adapter.lua`. Preset entries, context entries and keyboard pairs all go through `Model:Execute -> Adapter:Build`; a new caller must not issue build/factory orders directly.
 
-- **Placement**: a unit receives a structure or template order only if the blueprint id is in `EntityCategoryGetUnitList(GetUnitCommandData({unit})[3])` **and** the unit is `COMMAND` / `SUBCOMMANDER` / `ENGINEER`. Non-builders (extractors, combat units) are rejected before any command mode starts. The rule matches the original ReUI.Hotbuild catalog check but is reimplemented here; 104 units carry the categories and cover every structure placer.
+- **Placement**: a unit receives a structure or template order only if the blueprint id is in the engine's buildable list **and** the unit is `COMMAND` / `SUBCOMMANDER` / `ENGINEER`. Read the third return with `local _, _, category = GetUnitCommandData({unit})`, then pass `category` to `EntityCategoryGetUnitList`. Non-builders (extractors, combat units) are rejected before any command mode starts. The rule matches the original ReUI.Hotbuild catalog check but is reimplemented here; 104 units carry the categories and cover every structure placer.
 - **Factory**: a factory queues an item only when `record.kind ~= 'STRUCTURE'`; support factories are `STRUCTURE`, so a factory selection can never queue them as units. SACU keeps its own kind and stays producible.
 - **Attached factories** (`EXTERNALFACTORY`: carriers, air staging, Fatboy): order goes to `GetCreator()`; the attachment must be finished (`GetFractionComplete() == 1`), the creator alive and in category `FACTORY`.
 - **Mixed selections**: `Model:Execute` keeps only the factory subset (temporary `SelectUnits` transaction restored on both paths), so an engineer next to a factory never receives the queue order.
@@ -94,7 +94,7 @@ Single choke point: `Adapter:CanBuild` in `ClaretHotbuild/modules/Adapter.lua`. 
 
 - Source: FAF profile `build_templates_factory` via `lua/ui/templates_factory.lua` (`GetTemplates`); records `{name, icon, templateData = {{id, count}, ...}}`. Creation/renaming stays in the game; Claret never writes this profile.
 - Id `claret_unit_template_<hash>` from member ids, order and counts.
-- Availability: every entry must be in the factory's engine list `EntityCategoryGetUnitList(GetUnitCommandData({unit})[3])`; an entry may follow a factory upgrade in the same queue (mirrors FAF letting a T1 factory queue a T2 template). Replays, observers and non-factory selections never queue.
+- Availability: every entry must be in the factory's engine list (`local _, _, category = GetUnitCommandData({unit})`, then `EntityCategoryGetUnitList(category)`); an entry may follow a factory upgrade in the same queue (mirrors FAF letting a T1 factory queue a T2 template). Replays, observers and non-factory selections never queue.
 - Dispatch: `IssueBlueprintCommand('UNITCOMMAND_BuildFactory', id, count)` per entry through `WithFactorySelection` (shared with single-unit orders, explicit selection transaction).
 - **Faction-bound**: no cross-faction variants, no filling other factions' cells; the same composition is saved per faction.
 - Catalog chain: `Catalog -> TemplateCatalog -> UnitTemplateCatalog`; `:RefreshTemplates()` on editor/picker open and key press, no polling.

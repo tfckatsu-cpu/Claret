@@ -17,6 +17,8 @@ ReUI is an optional UI library. The observations below compare a 2026-11-20 inst
 
 ## Loader
 
+For a ReUI mod, add `ReUI = 'ExampleOverlay=0.1.0'` to the mod's `mod_info.lua`. `ExampleOverlay` is the module ID; use the same ID in `ReUI.Options.Mods` if the mod has an `Options.lua`. The ReUI module version is separate from the integer `version` in the FAF manifest and from the minimum FAF build in `ReUI.Require`. Keep the field out of a native-only manifest.
+
 - `ReUI.Require{ 'ReUI.X >= a.b.c', ..., version = <FAF build>, enabled = true }` at the top of `Main.lua`.
 - Parses `major.minor.revision` and compares with `>=`, `<=`, `>`, `<`, `=`, `==`.
 - Detects a module loaded twice (possible cycle), records errors, checks dependency status. A `Main` error marks the module failed; dependent `Main` code does not run. Mod-type dependencies are matched by UID among active mods.
