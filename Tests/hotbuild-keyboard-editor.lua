@@ -77,7 +77,7 @@ local assignments={
     {key='PageUp',modifiers={ctrl=true,shift=true},label='Preset Existing',context={'Engineer','ACU'},ref={kind='preset',id='existing'}},
     {key='PageUp',modifiers={},label='Foreign binding',foreign=true,ref={kind='foreign',id='OtherAction'}},
     {key='F1',modifiers={},label='Foreign only with a deliberately long binding name that must remain fully visible in the custom tooltip' ,foreign=true,ref={kind='foreign',id='ForeignOnly'}},
-    {key='Q',modifiers={ctrl=true},label='Ctrl binding',ref={kind='action',id='action'}},
+    {key='Q',modifiers={ctrl=true},label='Выбрать все истребители',foreign=true,ref={kind='foreign',id='select_anti_air_fighters',category='selection'}},
     {key='F3',modifiers={},label='Foreign only',foreign=true,ref={kind='foreign',id='another'}},
     {key='F2',modifiers={},label='Foreign',foreign=true,ref={kind='foreign',id='other'}},
     {key='F2',modifiers={},label='Claret',ref={kind='action',id='action'}},
@@ -88,7 +88,20 @@ local assignments={
     {key='N',modifiers={},label='Building only',ref={kind='preset',id='existing'}},
     {key='T',modifiers={},label='Exclusive',ref={kind='action',id='ping_object_marker'}},
     {key='Y',modifiers={},label='Multi',ref={kind='composite',id='comp'}},
+    {key='C',modifiers={ctrl=true,alt=true},label='Open Claret',foreign=true,ref={kind='foreign',id='ClaretCore_OpenMenu',category='Claret'}},
+    {key='Num8',modifiers={},label='Camera',foreign=true,ref={kind='foreign',id='cam_free',category='camera'}},
+    {key='B',modifiers={alt=true},label='Mixed',ref={kind='preset',id='existing'},linkedRef={kind='action',id='action'}},
 }
+local nativeKeys={
+    {'P','patrol','orders','keyAction'}, {'1','set_group1','selectionControlGroups','keyGroups'},
+    {'F','cam_free','camera','keyCamera'}, {'F10','toggle_key_bindings','ui','keyInterface'},
+    {'M','ping_move','ui','keyCommunication'}, {'Pause','pause','ui','keyGame'},
+    {'F2','debug_create_unit','debug','keySystem'},
+}
+for _,item in ipairs(nativeKeys) do
+    table.insert(assignments,{key=item[1],modifiers={ctrl=true},label=item[2],foreign=true,
+        ref={kind='foreign',id=item[2],category=item[3]}})
+end
 local calls={sets={},clears={},validates={},chords={}}
 local choices={
     presets={{ref={kind='preset',id='fresh'},label='Preset Fresh'},{ref={kind='preset',id='blocked'},label='Blocked Choice'},{ref={kind='preset',id='link'},label='Link Choice'}},
@@ -107,8 +120,24 @@ local choices={
         {ref={kind='action',id='select_t3_mml'},label='Land mml'}},
 }
 local service={}
-function service:GetAssignments() return assignments end
+function service:GetAssignments(_,withCategories)
+    assert(withCategories,'the keyboard requests FAF categories with its assignments')
+    return assignments
+end
 function service:GetChoices() return choices end
+function service:IsFafAction(id) return id=='patrol' or id=='cam_free' end
+function service:GetFafChoices(technical)
+    if technical then return {
+        {heading='Отладка',level=1},
+        {label='Debug chat',ref={kind='native',id='blocked'}},
+    } end
+    local items={
+        {heading='Камера FAF',level=1},
+        {label='Free camera',ref={kind='native',id='cam_free'},description='cam_free · Ctrl-F',assigned=true},
+    }
+    for i=2,14 do items[#items+1]={heading='Category '..i,level=1} end
+    return items
+end
 function service:GetChoiceAvailability(ref)
     if self.lockUnavailable and (ref.id=='claret_selection_lock' or ref.id=='claret_selection_lock_hover') then
         return false,'Requires QoL'
@@ -155,7 +184,7 @@ function service:Clear(ref,key,mods)
         if a.key==key and (a.modifiers.ctrl==true)==(mods.ctrl==true)
             and (a.modifiers.shift==true)==(mods.shift==true) and (a.modifiers.alt==true)==(mods.alt==true) then
             if a.linkedRef==ref then a.linkedRef=nil; a.linkedLabel=nil
-            elseif a.ref==ref then table.remove(assignments,i) end
+            elseif a.ref==ref or (ref.kind=='native' and a.foreign and a.ref.id==ref.id) then table.remove(assignments,i) end
         end
     end
     return true,'Назначение снято.'
@@ -190,16 +219,12 @@ local function clickText(value)
     text.parent:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})
     return text.parent
 end
-local function clickButtonAtY(value,y)
+local function slotValue(title)
+    local label=assert(findText(title),title)
     for _,c in ipairs(controls) do
-        local node=c; local alive=true
-        while node do if node.destroyed then alive=false; break end; node=node.parent end
-        if alive and c.text==value and c.parent and c.parent.y==y and c.parent.HandleEvent then
-            c.parent:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})
-            return c.parent
-        end
+        if c.parent==label.parent and c~=label and c.text then return c.text end
     end
-    assert(false,'missing button '..value..' at y='..y)
+    error('missing slot value: '..title)
 end
 local function findKey(title)
     local label=findText(title)
@@ -218,10 +243,48 @@ assert(prefs.ClaretHotbuildKeyboardColors==true and q.color==theme.Colors.keyAct
     and findKey('T').color==theme.Colors.keyExclusive and findKey('B').color==theme.Colors.keyMixed,
     'enabled colors distinguish action, building, multifunction, exclusive and mixed')
 assert(findText('Строительный') and findText('Действие') and findText('Мульт.')
-    and findText('Эксклюзив') and findText('Смеш.') and findText('FAF'),
-    'color legend shows category labels')
+    and findText('Эксклюзив') and findText('Смеш.') and findText('FAF')
+    and not findText('Интерфейс') and not findText('Камера'),
+    'legend includes only colors on visible keys')
+for _,c in ipairs(controls) do assert(c.text~='Num7', 'numpad controls do not exist before expansion') end
+clickText('▸ NumPad')
+assert(findText('Камера'),'expanding NumPad adds its colors to the legend')
+clickText('▾ NumPad')
+assert(not findText('Камера'),'collapsing NumPad removes its unique colors')
 assert(findKey('F3').color==theme.Colors.accent and hasOutlineColor(findKey('F3'),theme.Colors.danger),
-    'foreign-only assignments have burgundy fill and warning outline')
+    'unknown assignments keep the burgundy fallback and warning outline')
+local lastLegend=findText('FAF')
+assert(lastLegend.x+lastLegend:GetStringAdvance(lastLegend.text)/0.75<=lastLegend.parent.Width(),
+    'the expanded legend fits beside the settings switch')
+clickText('Ctrl')
+assert(findText('Камера') and findText('Группы') and findText('Игра') and findText('Система')
+    and findText('Действие') and findText('Связь') and not findText('Смеш.') and not findText('Строительный'),
+    'modifier changes replace all visible legend entries')
+assert(not findText('FAF') and q.color==theme.Colors.keyAction and hasOutlineColor(q,theme.Colors.danger),
+    'native unit selection is an action, with external ownership still visible')
+q:HandleEvent({Type='MouseEnter'})
+assert(q.color==theme.Colors.keyActionHover and findText('Тип: действие')
+    and findText('Выбрать все истребители') and not findText('FAF'),
+    'Ctrl+Q shows the native fighter selection name and type instead of a generic source')
+q:HandleEvent({Type='MouseExit'})
+for _,item in ipairs(nativeKeys) do
+    local cell=findKey(item[1])
+    assert(cell.color==theme.Colors[item[4]] and hasOutlineColor(cell,theme.Colors.danger),item[2])
+    cell:HandleEvent({Type='MouseEnter'})
+    assert(cell.color==theme.Colors[item[4]..'Hover'],item[2]..' hover')
+    cell:HandleEvent({Type='MouseExit'})
+end
+clickText('Alt')
+assert(findKey('C').color==theme.Colors.keyInterface and not findText('FAF'),'Ctrl+Alt+C is an interface shortcut')
+assert(findText('Интерфейс').x==18 and not findText('Действие') and not findText('Мульт.'),
+    'a single legend entry moves to the start without gaps')
+clickText('Ctrl')
+assert(findText('Смеш.') and not findText('Действие') and not findText('Строительный'),
+    'only the final mixed fill counts, not its component colors')
+findKey('B'):HandleEvent({Type='ButtonPress',Modifiers={Right=true}})
+assert(not findText('Смеш.') and not findText('FAF'),'clearing the last shortcut empties the legend immediately')
+clickText('Alt')
+assert(findText('FAF'),'the fallback legend reappears when an unknown key is visible')
 local foreignMixed=findKey('F2')
 assert(foreignMixed.color==theme.Colors.keyAction and hasOutlineColor(foreignMixed,theme.Colors.danger),
     'foreign warning survives a later Claret assignment')
@@ -269,14 +332,32 @@ assert(mixed.color==theme.Colors.raised and calls.chords[#calls.chords].key=='F2
 local foreignOnlyKey=findKey('F3'); foreignOnlyKey:HandleEvent({Type='ButtonPress',Modifiers={Right=true}})
 assert(foreignOnlyKey.color==theme.Colors.raised and calls.chords[#calls.chords].key=='F3','right-click clears a foreign-only assignment')
 assert(requestedHeight==570, 'collapsed keyboard requests compact panel height')
+do
+    local applied=0
+    function service:PreviewFaf()
+        local rows={}
+        for i=1,17 do rows[i]={chord='Key '..i,previous='Old '..i,name='New '..i} end
+        return {rows=rows,added=20,skipped={},Apply=function()
+            applied=applied+1
+            return true,'Applied'
+        end}
+    end
+    clickText('Раскладка FAF Hotbuild')
+    assert(requestedHeight==920 and #escapeHandlers==1 and findText('Old 1') and not findText('New 17'))
+    clickText('>')
+    assert(findText('New 17') and not findText('Old 1') and applied==0)
+    assert(escapeHandlers[1]() and #escapeHandlers==0 and applied==0 and requestedHeight==570)
+    clickText('Раскладка FAF Hotbuild')
+    clickText('Применить')
+    assert(applied==1 and #escapeHandlers==0 and requestedHeight==570 and findText('Applied'))
+end
 assert(not findText('Сочетание для назначения:') and not findKey('Num7'), 'modifier bar is removed and numpad starts collapsed')
-for _,c in ipairs(controls) do assert(c.text~='Num7', 'numpad controls do not exist before expansion') end
 clickText('▸ NumPad')
 assert(findKey('Num7') and findText('▾ NumPad') and requestedHeight==850, 'numpad expands panel')
 clickText('▾ NumPad')
 assert(not findKey('Num7') and findText('▸ NumPad') and requestedHeight==570, 'numpad collapses panel again')
 clickText('▸ NumPad')
-pressKey('Num7'); assert(requestedHeight==920, 'chooser requests full height'); clickText('HotBuild пресет'); clickText('Preset Fresh')
+pressKey('Num7'); assert(requestedHeight==920, 'chooser requests full height'); clickText('Пресеты Hotbuild'); clickText('Preset Fresh')
 assert(calls.sets[#calls.sets].key=='Num7' and requestedHeight==850, 'assignment restores expanded numpad height')
 clickText('▾ NumPad'); assert(not findKey('Num7'), 'collapse destroys numpad controls')
 clickText('▸ NumPad'); assert(findKey('Num7').color==theme.Colors.accent, 'recreated numpad restores saved assignment state')
@@ -291,7 +372,7 @@ assert(findKey('F1').Width()==52 and findKey('Page Up').x+findKey('Page Up').Wid
     'larger keys and navigation fit the available width')
 assert(findKey('Page Up').x>findKey('Backspace').x and not findKey('↑') and not findKey('←')
     and not findKey('↓') and not findKey('→'), 'navigation stays separate and arrow keys are absent')
-pressKey('Esc'); clickText('HotBuild пресет'); clickText('Preset Fresh')
+pressKey('Esc'); clickText('Пресеты Hotbuild'); clickText('Preset Fresh')
 assert(calls.sets[#calls.sets].key=='Esc' and #escapeHandlers==0, 'Escape can be assigned through its on-screen key')
 calls.sets={}
 local watcher
@@ -367,11 +448,21 @@ assert(ctrlButton.color==theme.Colors.selected and hasOutlineColor(ctrlButton,th
     'modifier hover restores the selected modifier style')
 ctrlButton:HandleEvent({Type='MouseEnter'})
 pressKey('Page Up')
-assert(findText('Стройка: пусто') and findText('Действия: пусто'), 'empty chord displays both slots')
+assert(slotValue('Стройка:')=='Не назначено' and slotValue('Действия:')=='Не назначено'
+    and not findText('Снять стройку') and not findText('Снять действия'),'empty slots have no clear buttons')
 assert(#escapeHandlers==1,'opening chooser pushes a modal Escape handler')
 local modal
 for _,c in ipairs(controls) do if c.Width()==760 and c.Height()==760 and c.parent and c.parent.Width()==1080 and not c.destroyed then modal=c end end
 local overlay=modal and modal.parent
+do
+    local caps={}
+    for _,c in ipairs(controls) do
+        if c.parent and c.parent.parent==modal and c.parent.hitTestDisabled and c.centered and c.text then
+            caps[#caps+1]=c.text
+        end
+    end
+    assert(table.concat(caps,'+')=='Ctrl+Shift+Alt+Page Up','header uses visible keycaps in chord order')
+end
 assert(modal and modal.needsFrameUpdate and modal.centerOffset==-8,'chooser starts above its final position')
 modal:OnFrame(0.08); assert(modal.centerOffset<0 and modal.centerOffset>-8,'chooser moves toward its final position')
 modal:OnFrame(0.08); assert(modal.centerOffset==0 and not modal.needsFrameUpdate,'chooser finishes and stops frame updates')
@@ -392,7 +483,7 @@ assert(findText('Land experimental') and findText('Land stealth') and findText('
     'land selectors with non-domain IDs appear under land')
 clickText('▾ Выбор юнитов')
 local search
-for _,c in ipairs(controls) do if c.parent==modal and c.x==52 and c.y==150 and c.OnTextChanged then search=c end end
+for _,c in ipairs(controls) do if c.parent==modal and c.OnTextChanged then search=c end end
 assert(search,'picker search field exists')
 search:OnTextChanged('factory')
 assert(findText('Air factory map') and not findText('▸ Выбор юнитов'),'search finds actions inside collapsed categories')
@@ -402,7 +493,7 @@ assert(not findText('▸ Обстройка мексов'),'exclusive actions do
 search:OnTextChanged('Selection lock')
 assert(not findText('Selection lock'),'lock is absent from ordinary action search')
 search:OnTextChanged('')
-clickText('Эксклюзив Claret')
+clickText('Эксклюзив')
 assert(findText('▸ Обстройка мексов') and findText('▸ Пинги') and findText('▸ Радиусы'),
     'exclusive actions are grouped by purpose')
 clickText('▸ Обстройка мексов')
@@ -431,15 +522,15 @@ search:OnTextChanged('marker')
 assert(findText('Object marker'),'exclusive search includes collapsed categories')
 search:OnTextChanged('')
 assert(findText('Mex storage') and not findText('Object marker'),'clearing search restores exclusive expansion state')
-local firstTab=clickText('Мультифункциональные'); assert(findText('Composite Choice'),'composite choices are displayed')
+local firstTab=clickText('Мультибинды'); assert(findText('Composite Choice'),'composite choices are displayed')
 firstTab:HandleEvent({Type='MouseEnter'}); firstTab:HandleEvent({Type='MouseExit'})
-assert(firstTab.color==theme.Colors.accent,'selected modal tab remains selected after hover exit')
-local actionTab=clickText('Бинды'); clickText('▸ Приказы и прочее')
+assert(firstTab.color==theme.Colors.selected,'selected category remains selected after hover exit')
+local actionTab=clickText('Действия'); clickText('▸ Приказы и прочее')
 assert(findText('Select Engineer'),'opening a category displays its actions')
 actionTab:HandleEvent({Type='MouseEnter'}); actionTab:HandleEvent({Type='MouseExit'})
-assert(actionTab.color==theme.Colors.accent and firstTab.color==theme.Colors.raised,
+assert(actionTab.color==theme.Colors.selected and firstTab.color==theme.Colors.surface,
     'modal tab selection updates and survives hover transitions')
-clickText('HotBuild пресет'); assert(findText('Preset Fresh'),'preset choices are displayed')
+clickText('Пресеты Hotbuild'); assert(findText('Preset Fresh'),'preset choices are displayed')
 assert(ctrlButton.color==theme.Colors.selected,'opening the modal clears keyboard hover without clearing modifier selection')
 clickText('Link Choice')
 assert(findText('Связать назначения?') and #calls.sets==0,'link requires confirmation')
@@ -449,7 +540,7 @@ clickText('Link Choice'); clickText('Связать')
 assert(#calls.sets==1 and calls.sets[1].confirmed=='composite-occupant','confirmed link identifies its occupant')
 calls.sets={}
 pressKey('Page Up')
-clickText('HotBuild пресет')
+clickText('Пресеты Hotbuild')
 clickText('Blocked Choice')
 assert(findText('Хотите переназначить?') and #calls.sets==0 and #escapeHandlers==2,'collision requests confirmation')
 clickText('Отмена')
@@ -459,7 +550,7 @@ clickText('Переназначить')
 assert(#calls.sets==1 and calls.sets[1].confirmed=='foreign' and #escapeHandlers==0,'confirmation passes the occupant')
 calls.sets={}
 pressKey('Page Up')
-clickText('HotBuild пресет')
+clickText('Пресеты Hotbuild')
 clickText('Preset Fresh')
 assert(#calls.sets==1 and calls.sets[1].key=='PageUp','UI stores canonical PageUp rather than display label')
 assert(calls.sets[1].mods.ctrl and calls.sets[1].mods.shift and calls.sets[1].mods.alt,
@@ -473,7 +564,7 @@ for _,baseConflict in ipairs({false,true}) do
     service.shiftConflict=true
     service.baseConflict=baseConflict
     calls.sets={}
-    pressKey('Q'); clickText('Бинды'); clickText('▸ Приказы и прочее'); clickText('+ Shift')
+    pressKey('Q'); clickText('Действия'); clickText('▸ Приказы и прочее'); clickText('+ Shift')
     assert(#calls.sets==0 and #escapeHandlers==2,'+ Shift checks conflicts before saving either chord')
     clickText('Переназначить')
     if baseConflict then
@@ -489,7 +580,7 @@ for _,baseConflict in ipairs({false,true}) do
 end
 service.shiftConflict=nil
 service.baseConflict=nil
-pressKey('C'); clickText('Бинды'); clickText('▸ Приказы и прочее'); clickText('Select Engineer')
+pressKey('C'); clickText('Действия'); clickText('▸ Приказы и прочее'); clickText('Select Engineer')
 assert(findText('Двойное нажатие') and findText('Все такие юниты') and #escapeHandlers==2,
     'eligible action immediately offers the allowed second press')
 clickText('Все такие юниты')
@@ -500,48 +591,99 @@ clickText('Двойное нажатие…'); clickText('Без повтора'
 assert(not service.double,'double action can be disabled independently')
 escapeHandlers[#escapeHandlers]()
 pressKey('B')
-assert(findText('Стройка: Building') and findText('Действия: Composite'),
+assert(slotValue('Стройка:')=='Building' and slotValue('Действия:')=='Composite',
     'a preset linked in another editor is displayed in the two slots')
 local bAssignment
 for _,a in ipairs(assignments) do if a.key=='B' and not a.foreign then bAssignment=a end end
 assert(bAssignment)
 service.failClear=true
-clickButtonAtY('Снять действия',72)
-assert(findText('Стройка: Building') and findText('Действия: Composite')
+clickText('Снять действия')
+assert(slotValue('Стройка:')=='Building' and slotValue('Действия:')=='Composite'
     and findText('Симулированная ошибка очистки.') and calls.clears[#calls.clears].ref==bAssignment.linkedRef,
     'failed action-slot clear preserves its ref and displayed state and reports the error')
 service.failClear=false
 local linkedRef=bAssignment.linkedRef
-clickButtonAtY('Снять действия',72)
+clickText('Снять действия')
 assert(calls.clears[#calls.clears].ref==linkedRef and calls.clears[#calls.clears].key=='B'
-    and findText('Стройка: Building') and findText('Действия: пусто'),
+    and slotValue('Стройка:')=='Building' and slotValue('Действия:')=='Не назначено' and not findText('Снять действия'),
     'action-slot clear targets linkedRef and leaves the building slot assigned')
 local presetRef=bAssignment.ref
-clickButtonAtY('Снять стройку',48)
+clickText('Снять стройку')
 assert(calls.clears[#calls.clears].ref==presetRef and calls.clears[#calls.clears].key=='B'
-    and findText('Стройка: пусто') and findText('Действия: пусто'),
+    and slotValue('Стройка:')=='Не назначено' and slotValue('Действия:')=='Не назначено' and not findText('Снять стройку'),
     'building-slot clear targets the preset ref and refreshes the open dialog')
 escapeHandlers[#escapeHandlers]()
 pressKey('V')
-local clearsBefore=#calls.clears
-clickButtonAtY('Снять стройку',48)
-assert(#calls.clears==clearsBefore and findText('Действия: Action only'),
-    'clearing an empty building slot does not clear an action')
+assert(not findText('Снять стройку') and findText('Снять действия') and slotValue('Действия:')=='Action only',
+    'only the assigned action can be cleared')
 escapeHandlers[#escapeHandlers]()
 pressKey('N')
-clearsBefore=#calls.clears
-clickButtonAtY('Снять действия',72)
-assert(#calls.clears==clearsBefore and findText('Стройка: Building only'),
-    'clearing an empty action slot does not clear a building')
+assert(not findText('Снять действия') and findText('Снять стройку') and slotValue('Стройка:')=='Building only',
+    'only the assigned building can be cleared')
+escapeHandlers[#escapeHandlers]()
+pressKey('F1')
+do
+    local row=findText('Действия:').parent
+    local full
+    for control,tip in pairs(tooltips) do if control.parent==row then full=tip.detail() end end
+    assert(full and full:find('custom tooltip',1,true) and slotValue('Действия:'):find('…',1,true)
+        and not findText('Снять действия'),'long external bindings have a full tooltip and no misleading clear button')
+end
 escapeHandlers[#escapeHandlers]()
 pressKey('A'); local modal
 for _,c in ipairs(controls) do if c.Width()==760 and c.Height()==760 and c.parent and c.parent.Width()==1080 and not c.destroyed then modal=c end end
 assert(modal and #escapeHandlers==1)
 escapeHandlers[#escapeHandlers]()
 assert(modal.destroyed and #escapeHandlers==0,'Escape destroys modal and removes handler')
+do
+    held(17,true)
+    pressKey('P')
+    assert(slotValue('Действия:')=='patrol','a native binding is shown in the removable action slot')
+    clickText('Снять действия')
+    assert(calls.clears[#calls.clears].ref.kind=='native' and slotValue('Действия:')=='Не назначено')
+    held(17,false)
+    clickText('▸ Приказы и прочее')
+    local picker=findText('Claret').parent.parent
+    assert(findText('Действия') and not findText('Технические'))
+    clickText('FAF')
+    assert(#escapeHandlers==1 and findText('▸ Камера FAF') and not findText('▸ Отладка')
+        and not findText('Действия') and not findText('Select Engineer') and findText('Основные'),
+        'FAF replaces Claret categories inside the same picker')
+    local list=findText('▸ Камера FAF').parent.parent
+    list:ScrollPages(nil,1)
+    assert(findText('▸ Category 14') and not findText('▸ Камера FAF'),'last category is reachable')
+    clickText('Claret'); clickText('FAF')
+    assert(findText('▸ Category 14') and not findText('▸ Камера FAF'),'FAF restores its scroll position')
+    local input
+    for _,c in ipairs(controls) do if c.parent==picker and c.OnTextChanged then input=c end end
+    input:OnTextChanged('cam_free')
+    local camera=findText('Free camera')
+    assert(camera and camera.textColor==theme.Colors.muted and tooltips[camera.parent].detail()=='cam_free · Ctrl-F',
+        'search by native ID includes collapsed categories and shows existing bindings')
+    clickText('Claret')
+    assert(input:GetText()=='' and not findText('Free camera') and findText('Select Engineer'),
+        'Claret restores its own search and expanded groups')
+    clickText('FAF')
+    assert(input:GetText()=='cam_free' and findText('Free camera'),'FAF restores its search')
+    clickText('Технические')
+    assert(input:GetText()=='' and findText('▸ Отладка') and not findText('Free camera'))
+    clickText('▸ Отладка')
+    clickText('Debug chat')
+    assert(#escapeHandlers==2 and findText('Хотите переназначить?'))
+    clickText('Отмена')
+    assert(#escapeHandlers==1 and findText('Debug chat'))
+    clickText('Claret'); clickText('FAF')
+    assert(findText('Debug chat'),'FAF remembers the last category and its expansion')
+    clickText('Основные'); clickText('Free camera')
+    local saved=calls.sets[#calls.sets]
+    assert(#escapeHandlers==0 and saved.ref.id=='cam_free' and saved.key=='P' and saved.mods.ctrl,
+        'switching tabs keeps the original chord and saving closes the picker')
+end
 pressKey('A'); local finalModal
 for _,c in ipairs(controls) do if c.Width()==760 and c.Height()==760 and c.parent and c.parent.Width()==1080 and not c.destroyed then finalModal=c end end
 assert(finalModal and #escapeHandlers==1)
+clickText('FAF'); clickText('Технические'); clickText('▸ Отладка'); clickText('Debug chat')
+assert(#escapeHandlers==2)
 local tooltipBeforeDestroy=tooltipDestroys
 frame:Destroy()
 assert(finalModal.destroyed and #escapeHandlers==0 and tooltipDestroys==tooltipBeforeDestroy+1,

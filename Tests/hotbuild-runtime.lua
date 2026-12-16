@@ -23,6 +23,7 @@ local function control(parent, text)
         for _, child in ipairs(objects) do if child.parent == self then child:Destroy() end end
     end
     function c:SetText(value) self.text = value; if self.OnTextChanged then self:OnTextChanged(value) end end
+    function c:GetStringAdvance(value) return utf8.len(value) * 7 end
     function c:SetColor() end
     function c:DisableHitTest() end
     function c:SetSolidColor() end

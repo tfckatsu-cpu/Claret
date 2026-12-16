@@ -63,13 +63,36 @@ for (const dir of Object.values(modDirs)) {
   }
 }
 
-let parser, lua, lauxlib, lualib, to_luastring;
+let parser, lua, lauxlib, lualib, to_luastring, to_jsstring;
 try {
   parser = require('./node_modules/luaparse');
-  ({ lua, lauxlib, lualib, to_luastring } = require('./node_modules/fengari'));
+  ({ lua, lauxlib, lualib, to_luastring, to_jsstring } = require('./node_modules/fengari'));
 } catch (error) {
   if (error.code !== 'MODULE_NOT_FOUND') throw error;
   usageError('Test dependencies are missing. Run npm ci --prefix Tests --ignore-scripts');
+}
+// Checking live closures misses temporary functions such as pcall(function() ... end).
+// Inspect the pinned Fengari compiler's nested prototypes without running the module.
+function checkUpvalues(file, source) {
+  const L = lauxlib.luaL_newstate();
+  try {
+    const bytes = to_luastring(source);
+    if (lauxlib.luaL_loadbuffer(L, bytes, bytes.length, to_luastring(`@${file}`)) !== lua.LUA_OK) {
+      throw new Error(lua.lua_tojsstring(L, -1));
+    }
+    const pending = [lua.lua_topointer(L, -1).p];
+    while (pending.length) {
+      const fn = pending.pop();
+      // LuaPlus resolves globals without Fengari's implicit _ENV upvalue.
+      const captures = fn.upvalues.filter(u => to_jsstring(u.name.getstr()) !== '_ENV');
+      if (captures.length > 32) {
+        throw new Error(`${file}:${fn.linedefined}: ${captures.length} upvalues (FAF LuaPlus limit: 32)`);
+      }
+      pending.push(...fn.p);
+    }
+  } finally {
+    lua.lua_close(L);
+  }
 }
 let count = 0;
 function check(dir) {
@@ -77,7 +100,9 @@ function check(dir) {
     const file = path.join(dir, entry.name);
     if (entry.isDirectory()) check(file);
     else if (file.endsWith('.lua')) {
-      const ast = parser.parse(fs.readFileSync(file, 'utf8'), { luaVersion: '5.1' });
+      const source = fs.readFileSync(file, 'utf8');
+      const ast = parser.parse(source, { luaVersion: '5.1' });
+      checkUpvalues(file, source);
       // FAF's LuaPlus reserves `continue` even though stock Lua 5.1 does not.
       // Inspect identifiers in the syntax tree so strings/comments do not trigger it.
       const pending = [ast];

@@ -145,6 +145,7 @@ local definitions = {
     {id='teleport', labelKey='hotbuild.action.teleport.label', contexts={'acu'}, order='RULEUCC_Teleport'},
     {id='filter_highest_engineer_and_assist', labelKey='hotbuild.action.filter_highest_engineer_and_assist.label', contexts={'engineer'}, select='UI_Lua import("/lua/ui/game/hotkeys/filter-engineers.lua").SelectHighestEngineerAndAssist()'},
     {id='build_templates', labelKey='hotbuild.action.build_templates.label', descriptionKey='hotbuild.action.build_templates.description', contexts={'acu','sacu','engineer'}, select='UI_Lua import("/lua/keymap/hotbuild.lua").buildAction("Templates")'},
+    {id='faf_upgrade_selected', labelKey='hotbuild.action.faf_upgrade_selected.label', contexts={'factory','mex','other'}, special='context_upgrade'},
     {id='upgrade_structure', labelKey='hotbuild.action.upgrade_structure.label', contexts={'factory'}, select='UI_LUA import("/lua/ui/game/hotkeys/upgrade-structure.lua").UpgradeStructure()'},
     {id='upgrade_structure_pause', labelKey='hotbuild.action.upgrade_structure_pause.label', contexts={'factory','mex','other'}, select='UI_LUA import("/lua/ui/game/hotkeys/upgrade-structure.lua").UpgradeStructure(true)'},
     {id='create_template_factory', labelKey='hotbuild.action.create_template_factory.label', contexts={'factory'}, select='UI_Lua import("/lua/keymap/misckeyactions.lua").CreateTemplateFactory()'},
@@ -331,6 +332,7 @@ function Supports(id, context)
 end
 
 function SupportsComposite(id, context)
+    if id=='faf_upgrade_selected' then return false end
     if id=='load_transports' then return context=='transport' end
     if id=='upgrade_mex_select_next' then return context=='empty' end
     return Supports(id,context)
@@ -496,6 +498,9 @@ end
 
 function Available(action, context)
     if not action or not context or context.isReplay or context.focusArmy < 1 then return false end
+    if action.id=='faf_upgrade_selected' then
+        return import('/mods/ClaretHotbuild/modules/ContextUpgrade.lua').Available(action.id,context)
+    end
     if IsKeyboardPause(action, context) then
         return table.getn(KeyboardPauseSelection(context.selection)) > 0
     end

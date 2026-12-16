@@ -1,6 +1,6 @@
 name = 'Claret Hotbuild'
 uid = 'claret-hotbuild-113'
-version = 114
+version = 123
 description = [[
 [EN] Requires Claret Core and ReUI.
 Assign hotkeys to build presets, templates, factory queues, and unit orders. Use one key for different actions depending on the selection. With Claret QoL, lock units to keep them out of mixed selections.
@@ -15,4 +15,4 @@ selectable = true
 enabled = true
 exclusive = false
 ui_only = true
-ReUI = 'ClaretHotbuild=0.10.91'
+ReUI = 'ClaretHotbuild=0.10.100'

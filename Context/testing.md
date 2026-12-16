@@ -57,6 +57,7 @@ Start with `node Tests/check-core.cjs --target live --only core-smoke.lua` and r
 | Missing or duplicate launcher row; draft lost on cancel | Core `modules/ModuleRegistry.lua`, `Menu.lua` | `claret-module-registry.lua`, `claret-menu.lua` |
 | A callback survives a restart or one overlay takes down others | Core `modules/Lifecycle.lua`; UI `modules/Runtime.lua` | `core-lifecycle-isolation.lua`, `claret-ui-isolation.lua` |
 | Broken profile row or wrong key replaced | Hotbuild `modules/KeyboardBindings.lua`, `KeyboardMaps.lua` | `hotbuild-profile-corruption.lua`, `hotbuild-keyboard-editor.lua` |
+| Missing FAF command, technical picker or native key assignment | Hotbuild `modules/FafActions.lua`, `KeyboardEditor.lua`, `KeyboardBindings.lua` | `hotbuild-keyboard-editor.lua`, `hotbuild-context-runtime.lua` |
 | Selection changes twice or old units disappear | Core `modules/SelectionHandoff.lua`; Hotbuild `modules/SelectionLock.lua`; QoL `modules/SmartSelectionEngine.lua` | `core-selection-handoff-lock.lua`, `claret-qol-smart-pipeline.lua` |
 | Ctrl-Move starts twice or in a replay | QoL `Main.lua`, `modules/CtrlInput.lua` | `claret-qol-ownership.lua` |
 | Assist stars disappear or a structure's upgrade marker sticks | QoL `modules/AssistStars.lua`; UI `modules/features/UpgradeIndicators.lua` | `claret-qol-assist-stars.lua`, `claret-ui-upgrade-indicators.lua` |
@@ -70,6 +71,7 @@ Use the [verification gaps](known-limitations.md#verification-gaps) to choose th
 
 - `#` operator anywhere in production Lua — LuaPlus treats it as a comment marker and the module fails to load.
 - `continue` as an identifier — reserved by the project.
+- `checkUpvalues` compiles each module without running it and checks all nested function prototypes against the LuaPlus limit of 32 captured locals, excluding Fengari's implicit `_ENV`. Recheck the prototype format when updating Fengari. This catches temporary functions that disappear before UI tests can inspect their callbacks.
 - `checkModuleExports` catches a final file-level `return` without a visible global export. It does not check the name or type a caller expects.
 - In the six-mod runner, the AST vararg check covers UI, Cinema, QoL and Hardcore. Hotbuild `Main.lua` and Core `modules/ReUICargoIndicator.lua` also reject the literal `...` anywhere. Other files still need LuaPlus review.
 - Localization: EN/RU parity is checked across the **union** of Core, Hotbuild, UI and Cinema dictionaries. Literal reference scans cover Core, Hotbuild and Cinema only. This cannot prove per-file parity, QoL/Hardcore coverage or runtime key construction.

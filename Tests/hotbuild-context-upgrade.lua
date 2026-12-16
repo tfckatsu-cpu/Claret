@@ -84,6 +84,13 @@ local nativeUpgrade = { UpgradeStructure=function(pause)
  GetUpgradesOfUnit=function(unit) return unit.nativeUpgrades or {unit:GetBlueprint().General.UpgradesTo} end,
 }
 function import(path)
+    if path == '/lua/keymap/hotbuild.lua' then return {buildActionUpgrade=function()
+        local original=selected
+        SelectUnits({original[1]})
+        if failIssue then error('native upgrade failed') end
+        SelectUnits(original)
+        return true
+    end} end
     if path == '/lua/ui/game/commandmode.lua' then return commandModule end
     if path == '/lua/ui/game/gamemain.lua' then return gameMain end
     if path == '/lua/ui/game/worldview.lua' then return worldView end
@@ -98,6 +105,21 @@ local env = setmetatable({}, {__index=_G})
 assert(loadfile('../mods/ClaretHotbuild/modules/ContextUpgrade.lua','t',env))()
 local action = 'upgrade_structure_under_cursor'
 local context = {isReplay=false, focusArmy=1, selection={}, resolvedContext='cursor'}
+
+do
+    local id='faf_upgrade_selected'
+    local choice={keyboardAction=true,focusArmy=1,selection={target,mexA}}
+    selected=choice.selection
+    assert(env.Execute(id,choice))
+    failIssue=true
+    assert(not env.Execute(id,choice) and selected[2]==mexA,'failed upgrade restores the selected group')
+    failIssue=false
+    selected={mexC}; choice.selection=selected
+    assert(not env.Available(id,choice),'no structure can upgrade')
+    selected={target,enemy}; choice.selection=selected
+    assert(not env.Available(id,choice),'mixed ownership')
+    selected={}
+end
 
 -- Exact rollover picks only the rollover unit; a nearby candidate is irrelevant.
 rollover = {userUnit=target}

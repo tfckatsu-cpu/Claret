@@ -1,6 +1,6 @@
 name = "Claret Core"
 uid = "claret-core-005"
-version = 64
+version = 65
 description = [[
 [EN] Requires ReUI.
 Opens the shared Claret settings menu from F10. Set the interface language and menu shortcut in one place. Core is required by the other Claret mods.
@@ -15,4 +15,4 @@ selectable = true
 enabled = true
 exclusive = false
 ui_only = true
-ReUI = "ClaretCore=0.10.44"
+ReUI = "ClaretCore=0.10.45"

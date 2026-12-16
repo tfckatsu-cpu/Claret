@@ -442,10 +442,10 @@ preferences.UserDebugKeyMap={['Alt-Z']='ForeignDebugAction',
 -- Count OwnIds through its single model:List() call, without exposing an internal API.
 local originalList=service.model.List
 local originalContextGet=service.contextModel.Get
-local listCalls,labelCalls=0,0
-service.model.List=function(self) listCalls=listCalls+1; return originalList(self) end
+local snapshotCalls={lists=0,labels=0,definitions=0}
+service.model.List=function(self) snapshotCalls.lists=snapshotCalls.lists+1; return originalList(self) end
 service.contextModel.Get=function(self,id)
-    if id=='ctxAbsolute' then labelCalls=labelCalls+1 end
+    if id=='ctxAbsolute' then snapshotCalls.labels=snapshotCalls.labels+1 end
     return originalContextGet(self,id)
 end
 local compositeId=preferences.UserKeyMap.A
@@ -460,9 +460,13 @@ for _,map in ipairs({preferences.UserKeyMap,preferences.UserDebugKeyMap,mapper.G
         if not seen[token] then seen[token]=true; expected[#expected+1]={key=key,id=id} end
     end
 end
-local assignmentRows=service.keyboardBindings:GetAssignments()
-assert(listCalls==1,'OwnIds must run exactly once per snapshot')
-assert(labelCalls==1,'the label for an action ID is resolved once per snapshot')
+mapper.GetKeyActions=function()
+    snapshotCalls.definitions=snapshotCalls.definitions+1
+    return {DefaultAction={category='selection'},ForeignDebugAction={category='debug'}}
+end
+local assignmentRows=service.keyboardBindings:GetAssignments(nil,true)
+assert(snapshotCalls.lists==1,'OwnIds must run exactly once per snapshot')
+assert(snapshotCalls.labels==1,'the label for an action ID is resolved once per snapshot')
 assert(#assignmentRows==#expected,'duplicate tokens are omitted')
 local legacy,conflict=false,false
 for _,item in ipairs(expected) do
@@ -493,17 +497,19 @@ for _,item in ipairs(expected) do
 end
 assert(legacy and conflict,'removed legacy IDs and foreign conflicts remain visible')
 service.keyboardBindings:GetAssignments()
-assert(listCalls==2 and labelCalls==2,'each snapshot recomputes IDs and labels')
+assert(snapshotCalls.lists==2 and snapshotCalls.labels==2,'each snapshot recomputes IDs and labels')
+assert(snapshotCalls.definitions==1,'only the keyboard page reads action definitions, once for all maps')
+mapper.GetKeyActions=nil
 service.model.List=originalList
 service.contextModel.Get=originalContextGet
 preferences.UserKeyMap.B=nil
 preferences.UserDebugKeyMap.A=nil; preferences.UserDebugKeyMap.B=nil; preferences.UserDebugKeyMap.C=nil
 local sawDefault,sawForeign=false,false
 for _,row in ipairs(assignmentRows) do
-    if row.ref.kind=='foreign' and row.ref.id=='DefaultAction' then sawDefault=true end
-    if row.ref.kind=='foreign' and row.ref.id=='ForeignDebugAction' then sawForeign=true end
+    if row.ref.kind=='foreign' and row.ref.id=='DefaultAction' then sawDefault=row.ref.category=='selection' end
+    if row.ref.kind=='foreign' and row.ref.id=='ForeignDebugAction' then sawForeign=row.ref.category=='debug' end
 end
-assert(sawDefault and sawForeign,'assignment snapshot includes native defaults and debug-map conflicts')
+assert(sawDefault and sawForeign,'native and debug assignments retain their FAF action categories')
 local free,message=service.keyboardBindings:Validate({kind='composite',id='ctxAbsolute'},'D',{ctrl=true})
 assert(not free and message,'native default assignment blocks the exact chord')
 local ref={kind='composite',id='ctxAbsolute'}
@@ -554,6 +560,63 @@ local failedKey,failedMessage=service.keyboardBindings:Set({kind='composite',id=
 assert(not failedKey and failedMessage and not preferences.UserKeyMap.C,
     'engine mapping failure rolls profile assignment back')
 assert(engineKeyMap.A and not engineKeyMap.C,'engine rollback restores previous mapping and removes a partial write')
+do
+    local kb=service.keyboardBindings
+    modules['/lua/keymap/keyactions.lua']={keyActions={
+        select_anti_air_fighters={category='selection',action='fighters'},
+        ['t2_fighter/bomber']={category='hotbuildingExtra',action='build'},
+        shift_patrol={category='orders',action='shift patrol'},
+        invalid={category='orders'},
+    }}
+    modules['/lua/keymap/debugkeyactions.lua']={debugKeyActions={
+        debug_chat_window={category='chat',action='debug chat'},
+        toggle_navui={category='ai',action='debug ai'},
+    }}
+    modules['/lua/keymap/keycategories.lua']={keyCategories={selection='Select',chat='Chat'},
+        keyCategoryOrder={'orders','selection','chat','ai'}}
+    local before=saveCount
+    local ordinary=kb:GetFafChoices(false)
+    local technical=kb:GetFafChoices(true)
+    assert(#ordinary==6 and ordinary[2].ref.id=='shift_patrol' and ordinary[3].heading=='Select'
+        and ordinary[6].ref.id=='t2_fighter/bomber','all valid native IDs, including unbound keys and new categories')
+    assert(#technical==4 and technical[1].heading=='Chat' and technical[4].ref.id=='toggle_navui',
+        'technical commands are identified by their source, even in a regular category')
+    local normal,debug=ordinary[4].ref,technical[2].ref
+    local ctrl={ctrl=true}
+    assert(not kb:Set({kind='native',id='unrelated'},'F9',ctrl) and saveCount==before,
+        'opening the catalogs is read-only and user-defined actions are not stock choices')
+    assert(kb:Set(normal,'F9',ctrl) and preferences.UserKeyMap['Ctrl-F9']==normal.id
+        and engineKeyMap['Ctrl-F9'].action=='native:'..normal.id and not preferences.UserKeyActions[normal.id],
+        'stock actions keep their FAF ID without a Claret wrapper')
+    before=saveCount
+    assert(kb:Set(normal,'F9',ctrl) and saveCount==before,'the same assignment is a no-op')
+    local current=kb:GetFafChoices(false)[4]
+    assert(current.assigned and current.description:find('Ctrl-F9',1,true))
+    local ok,_,ask=kb:Validate(debug,'F9',ctrl)
+    assert(not ok and ask and not kb:Set(debug,'F9',ctrl),'native-to-native replacement needs confirmation')
+    preferences.UserKeyMap['Ctrl-F9']='updated'
+    assert(not kb:Set(debug,'F9',ctrl,ask.id) and preferences.UserKeyMap['Ctrl-F9']=='updated')
+    preferences.UserKeyMap['Ctrl-F9']=normal.id
+    failSave=true
+    assert(not kb:Set(debug,'F9',ctrl,ask.id) and not preferences.UserDebugKeyMap['Ctrl-F9']
+        and engineKeyMap['Ctrl-F9'].action=='native:'..normal.id,'failed replacement restores both layers and engine')
+    assert(kb:Set(debug,'F9',ctrl,ask.id) and not preferences.UserKeyMap['Ctrl-F9']
+        and preferences.UserDebugKeyMap['Ctrl-F9']==debug.id and engineKeyMap['Ctrl-F9'].action=='native:'..debug.id)
+    assert(not kb:Clear(normal,'F9',ctrl) and kb:Clear(debug,'F9',ctrl) and not engineKeyMap['Ctrl-F9'])
+    missingDefinitionKey='Ctrl-F9'
+    assert(not kb:Set(normal,'F9',ctrl) and not preferences.UserKeyMap['Ctrl-F9'],'an unresolved native action rolls back')
+    missingDefinitionKey=nil
+    assert(kb:Set({kind='preset',id='legacy'},'F9',ctrl))
+    local _,_,first=kb:Validate(normal,'F9',ctrl)
+    assert(first and kb:Set({kind='action',id='select_acu'},'F9',ctrl))
+    assert(not kb:Set(normal,'F9',ctrl,first.id) and kb:GetPair('Ctrl-F9').action=='select_acu',
+        'a changed slot invalidates the prompt even when the pair ID is unchanged')
+    local _,_,second=kb:Validate(normal,'F9',ctrl)
+    assert(kb:Set(normal,'F9',ctrl,second.id) and not kb:GetPair('Ctrl-F9') and service.model:Get('legacy'),
+        'replacing a whole pair keeps the underlying preset')
+    assert(kb:Set(normal,'F9',{alt=true}) and kb:Clear(normal,'F9',ctrl)
+        and preferences.UserKeyMap['Alt-F9']==normal.id and kb:Clear(normal,'F9',{alt=true}))
+end
 preferences.UserKeyMap.B='ClaretHotbuildAbsolute_6374784162736F6C757465'
 service:RefreshKeys()
 do
@@ -1236,6 +1299,8 @@ do
     }}))
     assert(service.keyboardBindings:Set({kind='preset',id='factory_asf_build'},'W',{}))
     assert(service.keyboardBindings:Set({kind='composite',id='factory_asf_action'},'W',{}))
+    assert(table.concat(service.keyboardBindings:PresetKeys().factory_asf_build,',')=='W',
+        'the overview includes the preset side of a paired key once')
     local fighter=makeUnit('MOBILE','AIR','HIGHALTAIR','ANTIAIR')
     commandModule.fighterSelection=fighter
     for _,category in ipairs({'COMMAND','SUBCOMMANDER','ENGINEER'}) do

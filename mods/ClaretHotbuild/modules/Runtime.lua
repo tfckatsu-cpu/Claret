@@ -938,6 +938,11 @@ function Create(isReplay)
 
     function service:OpenEditor(parent, layout, memory)
         if self.editor and not IsDestroyed(self.editor) then return self.editor end
+        if keyboardBindings.firstInstalled then
+            memory=memory or {}
+            memory.bindingId=keyboardBindings.firstInstalled
+            keyboardBindings.firstInstalled=nil
+        end
         continuation:Clear()
         if cycleMenu then cycleMenu:Hide() end
         keys:Stop()

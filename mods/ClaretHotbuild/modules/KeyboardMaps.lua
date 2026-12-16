@@ -37,7 +37,7 @@ function Edit(maps, changes, removedIds, normalize)
     end
     for chord, edit in pairs(changes) do
         if edit.replace and edit.id then
-            maps[1][chord] = edit.id
+            maps[edit.debug and 2 or 1][chord] = edit.id
             touched = true
         end
     end

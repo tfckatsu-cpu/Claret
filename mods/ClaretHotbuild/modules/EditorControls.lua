@@ -1,6 +1,29 @@
 local Theme = import('/mods/ClaretCore/modules/Theme.lua')
 local C = Theme.Colors
 
+-- Blend the shared hues into the dark surfaces once, not on every hover.
+local function Tint(base, hue, weight)
+    local result = 'ff'
+    for i = 3, 7, 2 do
+        local a = tonumber(string.sub(base,i,i+1),16)
+        local b = tonumber(string.sub(hue,i,i+1),16)
+        result = result .. string.format('%02x',math.floor(a+(b-a)*weight+0.5))
+    end
+    return result
+end
+
+function FactionStyles()
+    local styles = {}
+    for faction,hue in pairs({UEF=C.keyCombo1, AEON=C.health, CYBRAN=C.danger, SERAPHIM=C.hudEnergy}) do
+        styles[faction] = {
+            empty=Tint(C.surface,hue,0.08), filled=Tint(C.raised,hue,0.18),
+            hover=Tint(C.hover,hue,0.28), pressed=Tint(C.pressed,hue,0.35),
+            border=Tint(C.border,hue,0.26), edge=hue, label=Tint(C.text,hue,0.65),
+        }
+    end
+    return styles
+end
+
 function Field(parent, layout, textScale, x, y, width, maxChars, searchHint)
     local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
     local Edit = import('/lua/maui/edit.lua').Edit

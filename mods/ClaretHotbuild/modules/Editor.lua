@@ -179,9 +179,10 @@ function Create(parent, service, embedded, memory)
     local Helpers=import('/lua/maui/layouthelpers.lua')
     local Tooltip=import('/lua/ui/game/tooltip.lua')
     local Escape=import('/lua/ui/dialogs/eschandler.lua')
-    local compatibilityEscape,CloseCompatibilityDialog
+    local compatibilityEscape,CloseCompatibilityDialog,CloseOverview
     local frame=Group(parent); local oldDestroy=frame.OnDestroy
     frame.OnDestroy=function(self)
+        if CloseOverview then CloseOverview() end
         if CloseCompatibilityDialog then CloseCompatibilityDialog() end
         Tooltip.DestroyMouseoverDisplay(); oldDestroy(self)
     end
@@ -236,6 +237,17 @@ function Create(parent, service, embedded, memory)
             t:SetColor(color or C.text); t:DisableHitTest()
             L(t):AtLeftTopIn(owner,x,y); return t
         end
+        local function Fitted(label,value,width)
+            -- Maui measures the rendered font in screen pixels.
+            local available=L:ScaleNumber(width)
+            if label:GetStringAdvance(value)<=available then return value end
+            local low,high=0,string.len(value)
+            while low<high do
+                local mid=math.ceil((low+high)/2)
+                if label:GetStringAdvance(Short(value,mid))>available then high=mid-1 else low=mid end
+            end
+            return Short(value,low)
+        end
         local function Button(owner,text,x,y,w,fn,primary)
             local normal=primary and C.accent or C.raised
             local h=Theme.Metrics.buttonHeight
@@ -263,7 +275,7 @@ function Create(parent, service, embedded, memory)
                 if not enabled then self.pressed=false end
                 Paint()
             end
-            return b
+            return b,label
         end
         local catalog=service:Catalog()
         local compatibility
@@ -277,7 +289,7 @@ function Create(parent, service, embedded, memory)
         local leaveIntent=nil
         local leaveDialog,leaveOverlay,leaveContinuation
         local compatibilityDialog,compatibilityOverlay
-        local status=Text(frame,'',24,893,Theme.Metrics.caption,C.muted)
+        local status=Text(frame,'',24,900,Theme.Metrics.caption,C.muted)
         local function Status(message,error,arg1,arg2,arg3)
             if type(message)=='string' and string.sub(message,1,9)=='hotbuild.' then message=T(message,arg1,arg2,arg3) end
             status:SetColor(error and C.danger or C.muted); status:SetText(Short(message,130))
@@ -381,6 +393,7 @@ function Create(parent, service, embedded, memory)
             Tooltip.AddAutoUpdatedControlTooltip(save,function() return T('hotbuild.common.save_draft_tooltip') end,function() return T('hotbuild.common.validate_draft_tooltip') end)
         end
         local function MayLeave(intent,continuation)
+            if CloseOverview then CloseOverview() end
             if dirty then
                 if not leaveDialog then ShowLeaveDialog(intent,continuation)
                 elseif continuation then leaveContinuation=continuation end
@@ -474,8 +487,8 @@ function Create(parent, service, embedded, memory)
             end end
             return result,issue
         end
-        local name=Controls.Field(frame,L,ratio,344,88,354,64)
-        local nameWarning=Text(frame,'',344,128,Theme.Metrics.label,C.danger)
+        local name=Controls.Field(frame,L,ratio,344,80,354,64)
+        local nameWarning=Text(frame,'',440,58,Theme.Metrics.label,C.danger)
         local function InvalidName(value)
             return type(value)=='string' and string.find(value,'[^ -~]')~=nil
         end
@@ -534,11 +547,12 @@ function Create(parent, service, embedded, memory)
         end
         Panel(frame, 24, 20, 4, 24, C.accent):DisableHitTest()
         Text(frame, 'hotbuild.page.hotbuild.title', 40, 16, Theme.Metrics.title)
-        Text(frame,T('hotbuild.editor.binding'),24,67,14,C.muted)
-        Text(frame,T('hotbuild.editor.name'),344,67,Theme.Metrics.secondaryText,C.text,Theme.Fonts.heading)
-        local selectorButton=Button(frame,'',24,88,270,function() end)
+        Text(frame,T('hotbuild.editor.binding'),24,58,Theme.Metrics.secondaryText,C.text,Theme.Fonts.heading)
+        Text(frame,T('hotbuild.editor.name'),344,58,Theme.Metrics.secondaryText,C.text,Theme.Fonts.heading)
+        local selectorButton=Button(frame,'',24,80,304,function() end)
         local selectorLabel=Text(selectorButton,'',12,7,Theme.Metrics.buttonText)
-        local selectorArrow=Text(selectorButton,'▼',244,7,Theme.Metrics.label,C.muted)
+        Text(selectorButton,'▼',276,8,Theme.Metrics.label,C.muted)
+        Tooltip.AddAutoUpdatedControlTooltip(selectorButton,function() return draft and draft.name or '' end,function() return '' end)
         local listPanel, listOverlay, listTop, deleteIntent = nil, nil, 1, nil
         local visibleRows, rowHeight = 9, 38
         local function CloseList()
@@ -558,8 +572,8 @@ function Create(parent, service, embedded, memory)
                 if e.Type=='ButtonPress' then CloseList() end
                 return true
             end
-            listPanel=Group(frame); L(listPanel):AtLeftTopIn(frame,24,126):Width(372):Height(listHeight)
-            Theme.AnimateAnchored(listPanel,frame,L,24,126)
+            listPanel=Group(frame); L(listPanel):AtLeftTopIn(frame,24,120):Width(372):Height(listHeight)
+            Theme.AnimateAnchored(listPanel,frame,L,24,120)
             listPanel.Depth:Set(function() return frame.Depth()+100 end)
             local background=Panel(listPanel,0,0,372,listHeight,C.canvas); background.Depth:Set(listPanel.Depth)
             Theme.Outline(background,L,372,listHeight)
@@ -586,7 +600,7 @@ function Create(parent, service, embedded, memory)
                     slot.record=binding
                     if binding then
                         slot.select:Show(); slot.delete:Show()
-                        slot.label:SetText(Short(binding.name,50))
+                        slot.label:SetText(Fitted(slot.label,binding.name,280))
                         PaintSelect(slot,false); PaintDelete(slot)
                     else
                         slot.select:Hide(); slot.delete:Hide()
@@ -616,6 +630,7 @@ function Create(parent, service, embedded, memory)
                     end
                     return true
                 end
+                Tooltip.AddAutoUpdatedControlTooltip(slot.select,function() return slot.record and slot.record.name or '' end,function() return '' end)
                 slot.delete.HandleEvent=function(self,e)
                     local binding=slot.record
                     if not binding then return true end
@@ -679,9 +694,11 @@ function Create(parent, service, embedded, memory)
             return selectorButtonHandle(self,e)
         end
         SyncSelector=function()
-            selectorLabel:SetText(draft and Short(draft.name,25)..(dirty and '  •' or '')..(service.model:Get(draft.id) and '' or ' *') or T('hotbuild.editor.no_bindings'))
+            local suffix=(dirty and '  •' or '')..(draft and not service.model:Get(draft.id) and ' *' or '')
+            local width=252-selectorLabel:GetStringAdvance(suffix)/scale
+            selectorLabel:SetText(draft and Fitted(selectorLabel,draft.name,width)..suffix or T('hotbuild.editor.no_bindings'))
         end
-        Button(frame,T('hotbuild.editor.create_new'),720,88,156,function()
+        Button(frame,T('hotbuild.editor.create_new'),714,80,162,function()
             if not MayLeave('new') then return end
             CloseList()
             local n=1; while service.model:Get('b'..n) do n=n+1 end
@@ -692,39 +709,80 @@ function Create(parent, service, embedded, memory)
         end
         frame.CanLeave=MayLeave
         if not embedded then Button(frame,'×',1038,8,30,frame.RequestClose) end
-        Text(frame,T('hotbuild.editor.buildings'),24,136,18)
-        Text(frame,T('hotbuild.editor.build_order_hint'),165,142,14,C.muted)
-        for i,f in ipairs(factions) do
-            local faction=f
-            local texture,pixels=Theme.FactionIcon(faction,32*scale)
-            local size=pixels/scale
-            local icon=Bitmap(frame); icon:SetTexture(texture)
-            L(icon):AtLeftTopIn(frame,190+(i-1)*247-size/2,173-size/2):Width(size):Height(size)
-            Tooltip.AddAutoUpdatedControlTooltip(icon,function() return faction end,function() return '' end)
+        Text(frame,T('hotbuild.editor.buildings'),24,132,Theme.Metrics.heading,C.text,Theme.Fonts.heading)
+        Text(frame,T('hotbuild.editor.build_order_hint'),152,135,Theme.Metrics.secondaryText,C.muted)
+        local function FactionHeaders(y)
+            for col,f in ipairs(factions) do
+                local faction=f
+                local texture,pixels=Theme.FactionIcon(faction,32*scale)
+                local size=math.min(32,pixels/scale)
+                local icon=Bitmap(frame); icon:SetTexture(texture)
+                -- The lower header sits above the mask covering the fifth building row.
+                icon.Depth:Set(function() return frame.Depth()+30 end)
+                L(icon):AtLeftTopIn(frame,190+(col-1)*247-size/2,y-size/2):Width(size):Height(size)
+                Tooltip.AddAutoUpdatedControlTooltip(icon,function() return faction end,function() return '' end)
+            end
         end
+        FactionHeaders(176)
+        local styles=Controls.FactionStyles()
+        local function OpenOverview(units)
+            if CloseOverview then return end
+            local bindings=service.model:List()
+            -- Work on the model's copies. Replace the saved version of this
+            -- preset, including removals, without committing the draft.
+            if dirty and draft and not legacyIssue then
+                local index=table.getn(bindings)+1
+                for i,binding in ipairs(bindings) do
+                    if binding.id==draft.id then index=i; break end
+                end
+                local current={id=draft.id,name=draft.name,entries=Entries(grid),draft=true}
+                if index>table.getn(bindings) then table.insert(bindings,current) else bindings[index]=current end
+            end
+            local keyboard=service.keyboardBindings
+            local overview=import('/mods/ClaretHotbuild/modules/AssignmentOverview.lua')
+            CloseOverview=overview.Open({
+                frame=frame,L=L,Theme=Theme,T=T,Panel=Panel,Text=Text,Button=Button,Controls=Controls,
+                Tooltip=Tooltip,Escape=Escape,UI=UI,Bitmap=Bitmap,scale=scale,ratio=ratio,fit=Fitted,
+                styles=styles,factions=factions,catalog=catalog,fold=Fold,bindings=bindings,
+                keys=keyboard and keyboard:PresetKeys() or {},
+                onClose=function() CloseOverview=nil end,
+            },units)
+        end
+        Button(frame,T('hotbuild.overview.buildings'),892,124,164,function() OpenOverview(false) end)
         local cells,unitCells={},{}
         local visibleRows=4
         local peekHeight=14
         local viewport
         local Pick
+        local function PaintCell(cell)
+            local style=cell.style
+            local fill=cell.filled and style.filled or style.empty
+            cell.control:SetSolidColor(cell.pressed and style.pressed or cell.hovered and style.hover or fill)
+            cell.outline(cell.hovered and style.edge or cell.template and C.accentText or style.border)
+        end
+        local function CellFeedback(cell,event)
+            if event=='MouseEnter' then cell.hovered=true
+            elseif event=='MouseExit' then cell.hovered=false; cell.pressed=false
+            elseif event=='ButtonPress' then cell.pressed=true
+            elseif event=='ButtonRelease' then cell.pressed=false
+            else return end
+            PaintCell(cell)
+        end
         local function Tile(owner,x,y,kind,rowIndex,faction)
             local tile=Panel(owner,x,y,232,59,C.surface); local outline=Theme.Outline(tile,L,232,59)
             local icon=Panel(tile,8,8,42,42,C.canvas); icon:DisableHitTest()
-            local title=Text(tile,'+',0,0,32,C.muted); L(title):AtCenterIn(tile)
-            local labelArea=Group(tile); L(labelArea):AtLeftTopIn(tile,58,26):Width(166):Height(27); labelArea:DisableHitTest()
-            local label=Text(labelArea,'',0,0,15); L(label):AtCenterIn(labelArea)
-            local techArea=Group(tile); L(techArea):AtLeftTopIn(tile,58,4):Width(166):Height(23); techArea:DisableHitTest()
-            local tech=UI.CreateText(techArea,'',16*ratio,Theme.Fonts.heading); tech.Depth:Set(function() return techArea.Depth()+2 end); tech:SetColor(C.accentText); tech:DisableHitTest(); L(tech):AtCenterIn(techArea)
-            local badge=Panel(tile,153,4,70,18,C.selected); badge:DisableHitTest()
+            local title=Text(tile,'+',0,0,24,C.muted); L(title):AtCenterIn(tile)
+            local label=Text(tile,'',58,29,Theme.Metrics.buttonText)
+            local tech=Text(tile,'',58,8,Theme.Metrics.secondaryText,styles[faction].label,Theme.Fonts.heading)
+            local badge=Panel(tile,58,7,70,18,C.selected); badge:DisableHitTest()
             local badgeOutline=Theme.Outline(badge,L,70,18,C.selectedBorder)
-            local badgeText=Text(badge,T('hotbuild.editor.template'),0,0,9,C.accentText); L(badgeText):AtCenterIn(badge)
+            local badgeText=Text(badge,T('hotbuild.editor.template'),0,0,Theme.Metrics.caption,C.accentText); L(badgeText):AtCenterIn(badge)
             badge:Hide()
             local data={control=tile,icon=icon,title=title,label=label,tech=tech,badge=badge,badgeOutline=badgeOutline,
-                kind=kind,rowIndex=rowIndex,faction=faction,outline=outline}
+                kind=kind,rowIndex=rowIndex,faction=faction,outline=outline,style=styles[faction]}
             tile.HandleEvent=function(self,e)
-                if e.Type=='MouseEnter' then outline(C.selectedBorder)
-                elseif e.Type=='MouseExit' then outline(C.border)
-                elseif e.Type=='ButtonPress' then
+                CellFeedback(data,e.Type)
+                if e.Type=='ButtonPress' then
                     if not Writable() then return true end
                     local idx=data.kind=='STRUCTURE' and (buildingTop+data.rowIndex-1) or nil
                     local row=data.kind=='STRUCTURE' and grid.buildings[idx]
@@ -750,29 +808,23 @@ function Create(parent, service, embedded, memory)
             return data
         end
         local function UnitTile(owner,x,y,kind,faction)
-            local tile=Panel(owner,x,y,232,72,C.canvas)
+            local tile=Panel(owner,x,y,232,64,C.canvas)
             local slots={}
             local tiers=kind=='GATE' and {'SACU'} or visibleUnitTiers
             for index,tier in ipairs(tiers) do
                 local slotTier=tier
-                local slotX=kind=='GATE' and 78 or (index-1)*78
-                local cell=Panel(tile,slotX,0,76,72,C.surface)
-                local outline=Theme.Outline(cell,L,76,72,C.border)
-                local tierHeader=Group(cell)
-                L(tierHeader):AtLeftTopIn(cell,0,0):Width(76):Height(14)
-                local tierLabel=UI.CreateText(tierHeader,slotTier,11*ratio,Theme.Fonts.heading)
-                tierLabel.Depth:Set(function() return tierHeader.Depth()+2 end)
-                tierLabel:SetColor(C.muted); tierLabel:DisableHitTest(); L(tierLabel):AtCenterIn(tierHeader)
+                local slotX=kind=='GATE' and 79 or (index-1)*79
+                local cell=Panel(tile,slotX,0,74,64,C.surface)
+                local outline=Theme.Outline(cell,L,74,64,C.border)
+                local tierLabel=Text(cell,slotTier,0,0,Theme.Metrics.label,C.muted,Theme.Fonts.heading)
+                L(tierLabel):AtCenterIn(cell,-22)
                 local icon=Bitmap(cell); icon:DisableHitTest()
-                L(icon):AtCenterIn(cell):Width(44):Height(44)
-                local empty=Text(cell,'+',0,0,24,C.muted); L(empty):AtCenterIn(cell)
-                local data={control=cell,tier=slotTier,tierLabel=tierLabel,icon=icon,empty=empty,outline=outline}
+                L(icon):AtCenterIn(cell,8):Width(42):Height(42)
+                local empty=Text(cell,'+',0,0,24,C.muted); L(empty):AtCenterIn(cell,8)
+                local data={control=cell,tier=slotTier,tierLabel=tierLabel,icon=icon,empty=empty,outline=outline,style=styles[faction]}
                 cell.HandleEvent=function(self,e)
-                    if e.Type=='MouseEnter' then
-                        self:SetSolidColor(C.hover); outline(C.selectedBorder)
-                    elseif e.Type=='MouseExit' then
-                        self:SetSolidColor(C.surface); outline(C.border)
-                    elseif e.Type=='ButtonPress' then
+                    CellFeedback(data,e.Type)
+                    if e.Type=='ButtonPress' then
                         if not Writable() then return true end
                         if e.Modifiers and e.Modifiers.Right then
                             local row=grid.units[kind] or {}; local assigned=row[faction]
@@ -895,27 +947,27 @@ function Create(parent, service, embedded, memory)
             end
         end end
         local buildingScrollbar
-        local unitHeading=Text(frame,T('hotbuild.editor.unit_orders'),24,498,18)
+        local unitHeading=Text(frame,T('hotbuild.editor.unit_orders'),24,484,Theme.Metrics.heading,C.text,Theme.Fonts.heading)
         unitHeading.Depth:Set(function() return viewport.Depth()+30 end)
-        local unitLabels,unitFactionIcons={},{}
-        for col,faction in ipairs(factions) do
-            local texture,pixels=Theme.FactionIcon(faction,32*scale)
-            local size=pixels/scale
-            local icon=Bitmap(frame); icon:SetTexture(texture); icon:DisableHitTest()
-            L(icon):AtLeftTopIn(frame,74+(col-1)*247+(232-size)/2,532-size/2):Width(size):Height(size)
-            Tooltip.AddAutoUpdatedControlTooltip(icon,function() return faction end,function() return '' end)
-            unitFactionIcons[col]=icon
-        end
+        local allUnits=Button(frame,T('hotbuild.overview.units'),892,480,164,function() OpenOverview(true) end)
+        allUnits.Depth:Set(function() return viewport.Depth()+30 end)
+        FactionHeaders(534)
         for index,domain in ipairs(domains) do
-            local y=528+(index-1)*92
-            local heading=Group(frame); L(heading):AtLeftTopIn(frame,74,y):Width(973):Height(18)
-            local label=UI.CreateText(heading,T('hotbuild.domain_header.'..string.lower(domain)),16*ratio,Theme.Fonts.heading)
-            label.Depth:Set(function() return heading.Depth()+2 end)
-            label:SetColor(C.text); label:DisableHitTest(); L(label):AtCenterIn(heading)
-            heading:DisableHitTest(); unitLabels[domain]=heading
+            -- Each 92-unit row owns its caption band (28) and cells (64).
+            local y=524+(index-1)*92
+            local heading=Group(frame); L(heading):AtLeftTopIn(frame,74,y):Width(973):Height(28)
+            heading:DisableHitTest()
+            local caption=T('hotbuild.domain_header.'..string.lower(domain))
+            local label=Text(heading,caption,0,0,Theme.Metrics.buttonText,C.text,Theme.Fonts.heading)
+            L(label):AtCenterIn(heading)
+            local lineWidth=math.floor((973-label:GetStringAdvance(caption)/scale)/2)-12
+            for _,x in ipairs({lineWidth-40,973-lineWidth}) do
+                local line=Panel(heading,x,14,40,1,C.border)
+                line.Height:Set(math.max(1,L:ScaleNumber(1))); line:DisableHitTest()
+            end
             unitCells[domain]={}
             for col,f in ipairs(factions) do
-                unitCells[domain][col]=UnitTile(frame,74+(col-1)*247,y+24,domain,f)
+                unitCells[domain][col]=UnitTile(frame,74+(col-1)*247,y+28,domain,f)
             end
         end
         SaveDraft=function()
@@ -936,9 +988,35 @@ function Create(parent, service, embedded, memory)
             Status(saved and (msg or T('hotbuild.editor.status.saved_hint')) or msg,not saved)
             return saved
         end
-        saveButton=Button(frame,T('hotbuild.common.save'),888,88,168,function() SaveDraft() end,true)
+        saveButton=Button(frame,T('hotbuild.common.save'),892,80,164,function() SaveDraft() end,true)
         saveButton:SetEnabled(false)
-        local keyHint=Text(frame,T('hotbuild.common.used_keys','—'),656,128,13,C.muted)
+        local keyHint,keyList
+        local function ShowKeys(assigned)
+            local keys=table.concat(assigned,', ')
+            if keys==keyList then return end
+            keyList=keys
+            if keyHint then keyHint:Destroy() end
+            keyHint=Panel(frame,0,18,1,28,C.transparent)
+            local count=table.getn(assigned)
+            local caption=T('hotbuild.common.used_keys',count==0 and '—' or '')
+            local label=Text(keyHint,caption,0,5,Theme.Metrics.secondaryText,C.muted)
+            local width=math.ceil(label:GetStringAdvance(caption)/scale)
+            -- Bound the header even for presets assigned to many modifier combinations.
+            for i=1,math.min(count,6) do
+                local value=i==6 and count>6 and ('+'..(count-5)) or assigned[i]
+                local shown=Fitted(label,value,100)
+                local w=math.max(32,math.ceil(label:GetStringAdvance(shown)/scale)+16)
+                local cap=Panel(keyHint,width+8,0,w,28,C.raised); cap:DisableHitTest()
+                Theme.Outline(cap,L,w,28,C.border,2)
+                local key=Text(cap,shown,0,0,Theme.Metrics.secondaryText,C.text)
+                L(key):AtCenterIn(cap)
+                width=width+8+w
+            end
+            L(keyHint):AtLeftTopIn(frame,(embedded and 1056 or 1024)-width,18):Width(width)
+            if count>0 then
+                Tooltip.AddAutoUpdatedControlTooltip(keyHint,function() return caption end,function() return keys end)
+            end
+        end
         -- Picker is created once per click and destroyed on selection/close.
         local popup, pickerOverlay, pickerPreview
         ClosePopup=function()
@@ -1246,29 +1324,32 @@ function Create(parent, service, embedded, memory)
         end
         local function Draw(cell,id)
             local r=id and catalog:Get(id)
+            cell.filled=r~=nil; cell.template=r and r.templateData
+            PaintCell(cell)
             cell.full=r and (r.name..' · '..r.id) or (id and T('hotbuild.common.unavailable',id) or T('hotbuild.common.empty_cell'))
             if r then
                 cell.icon:SetTexture(UI.UIFile(r.icon,true)); cell.icon:Show(); cell.title:Hide()
-                cell.label:SetText((r.templateData and '▧ ' or '')..TileName(r,displayCatalog)); cell.label:Show()
+                cell.label:SetText(Fitted(cell.label,TileName(r,displayCatalog),166)); cell.label:Show()
                 if r.templateData then
                     cell.tech:Hide(); cell.badge:Show()
                 else
                     cell.badge:Hide(); cell.tech:SetText(r.tech=='EXPERIMENTAL' and 'T4' or (r.tech=='OTHER' and '' or r.tech))
-                    cell.tech:SetColor(C.accent); cell.tech:Show()
+                    cell.tech:Show()
                 end
-                cell.outline(r.templateData and C.accent or C.border)
             else cell.badge:Hide(); cell.tech:Hide(); cell.label:Hide(); cell.icon:Hide(); cell.title:SetText(id and '?' or '+'); cell.title:Show() end
         end
         local function DrawUnit(cell,id)
             local record=id and catalog:Get(id)
+            cell.filled=record~=nil; cell.template=record and record.unitTemplate
+            PaintCell(cell)
             if record then
                 cell.icon:SetTexture(UI.UIFile(record.icon,true)); cell.icon:Show(); cell.empty:Hide()
+                cell.tierLabel:SetColor(record.unitTemplate and C.accentText or cell.style.label)
                 if record.unitTemplate then
-                    -- A 76 px bind cell fits the accent marker; the tooltip and list carry the word.
-                    cell.tierLabel:SetText('▧'); cell.tierLabel:SetColor(C.accentText)
+                    cell.tierLabel:SetText('▧ '..cell.tier)
                     cell.full=cell.tier..' · '..T('hotbuild.editor.template')..' · '..TileName(record,displayCatalog)..' · '..record.id
                 else
-                    cell.tierLabel:SetText(cell.tier); cell.tierLabel:SetColor(C.muted)
+                    cell.tierLabel:SetText(cell.tier)
                     cell.full=cell.tier..' · '..TileName(record,displayCatalog)..' · '..record.id
                 end
             else
@@ -1277,10 +1358,9 @@ function Create(parent, service, embedded, memory)
                 cell.full=cell.tier..' · '..(id and T('hotbuild.common.unavailable',id) or T('hotbuild.common.empty_cell'))
             end
         end
-        s={tooltip=Tooltip,grid=grid,empty=Empty,visibleRows=visibleRows,peekHeight=peekHeight,buildingScrollbar=buildingScrollbar,
-            layout=L,frame=frame,embedded=embedded,parent=parent,background=bg,viewport=viewport,
-            unitHeading=unitHeading,unitLabels=unitLabels,unitFactionIcons=unitFactionIcons,unitCells=unitCells,unitTiers=visibleUnitTiers,
-            service=service,short=Short,colors=C,compatibility=compatibility,draft=draft,keyHint=keyHint,statusText=status,
+        s={tooltip=Tooltip,grid=grid,empty=Empty,visibleRows=visibleRows,buildingScrollbar=buildingScrollbar,
+            layout=L,frame=frame,unitCells=unitCells,unitTiers=visibleUnitTiers,
+            service=service,colors=C,compatibility=compatibility,draft=draft,
             buildingTop=buildingTop,rowControls=rowControls,writable=Writable,change=Change,draw=Draw,drawUnit=DrawUnit,
             cells=cells,domains=domains,factions=factions,legacyIssue=legacyIssue,statusFn=Status}
         Refresh=function()
@@ -1290,17 +1370,9 @@ function Create(parent, service, embedded, memory)
             while count>1 and s.empty(s.grid.buildings[count]) do RemoveBuildingRow(s.grid.buildings,count); count=count-1 end
             if count==0 then EnsureBuildingRow(s.grid.buildings,1); count=1 end
             if not s.empty(s.grid.buildings[count]) and count<16 then EnsureBuildingRow(s.grid.buildings,count+1); count=count+1 end
-            s.visibleRows=4; visibleRows=s.visibleRows
-            local extra=(s.visibleRows-4)*65
-            s.layout(s.frame):Height(920+extra)
-            if not s.embedded then s.layout(s.frame):AtCenterIn(s.parent) end
-            s.layout(s.background):Height(920+extra)
-            s.layout(s.viewport):Height(s.visibleRows*65+s.peekHeight)
-            s.layout(s.unitHeading):AtLeftTopIn(s.frame,24,498+extra)
             local keyboard=s.service.keyboardBindings
             local assigned=s.draft and keyboard and keyboard.KeysFor and keyboard:KeysFor({kind='preset',id=s.draft.id}) or {}
-            s.keyHint:SetText(s.short(T('hotbuild.common.used_keys',table.getn(assigned)>0 and table.concat(assigned,', ') or '—'),58))
-            s.layout(s.statusText):AtLeftTopIn(s.frame,24,900+extra)
+            ShowKeys(assigned)
             s.buildingTop=math.max(1,math.min(s.buildingTop,math.max(1,count-s.visibleRows+1))); buildingTop=s.buildingTop
             if count>s.visibleRows then
                 if s.buildingScrollbar and s.buildingScrollbar.Show then s.buildingScrollbar:Show() end
@@ -1341,12 +1413,9 @@ function Create(parent, service, embedded, memory)
                     if row<=s.visibleRows or peek then s.cells[row][col].control:Show(); s.draw(s.cells[row][col],data[f]) else s.cells[row][col].control:Hide() end
                 end
             end
-            for index,domain in ipairs(s.domains) do
-                local y=528+(index-1)*92+extra
-                s.layout(s.unitLabels[domain]):AtLeftTopIn(s.frame,74,y)
+            for _,domain in ipairs(s.domains) do
                 for col,faction in ipairs(s.factions) do
                     local tile=s.unitCells[domain][col]
-                    s.layout(tile.control):AtLeftTopIn(s.frame,74+(col-1)*247,y+24)
                     local assigned=(s.grid.units[domain] or {})[faction]
                     for _,tier in ipairs(domain=='GATE' and {'SACU'} or s.unitTiers) do
                         local slot=tile.slots[tier]
