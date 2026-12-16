@@ -5,7 +5,7 @@ local env = setmetatable({
     WARN = function() end,
     ConExecute = function(command)
         if failHud then error('HUD command failed') end
-        hud = command == 'ren_UI true'
+        if command:match('^ren_UI ') then hud = command == 'ren_UI true' end
     end,
 }, {__index = _G})
 assert(loadfile('../mods/ClaretCinema/modules/Commands.lua', 't', env))()
@@ -25,8 +25,8 @@ assert(controls.BeginFlight() and not hud and not visible, 'hide HUD and cursor 
 assert(controls.EndFlight() and hud and visible, 'restore both after flight')
 assert(controls.Run('hud') and not hud and controls.BeginFlight() and not visible,
     'hide the cursor even if Cinema already hid the HUD')
-assert(controls.EndFlight() and not hud and visible, 'keep a previously hidden HUD hidden')
-assert(controls.Run('hud'), 'restore the manually hidden HUD')
+assert(controls.EndFlight() and not hud and not visible, 'retain the manually hidden HUD and cursor')
+assert(controls.Run('hud') and visible, 'restore the manually hidden HUD and cursor')
 assert(controls.BeginFlight() and controls.Run('hud') and hud and controls.EndFlight() and visible,
     'manual HUD action does not transfer cursor ownership')
 locked = true

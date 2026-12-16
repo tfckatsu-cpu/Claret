@@ -86,6 +86,7 @@ local env = setmetatable({
     end,
     import = function(path)
         if path == '/lua/user/prefs.lua' then return prefs end
+        if path == '/lua/ui/game/worldview.lua' then return {IsInputLocked = function() return true end} end
         if path == '/mods/ClaretCinema/modules/Commands.lua' then return commandEnv end
         if path == '/mods/ClaretCinema/modules/DockPreferences.lua' then return dockPreferences end
         if path == '/mods/ClaretCinema/modules/NativeActions.lua' then return native end
@@ -108,12 +109,12 @@ env._G = env
 assert(loadfile(root .. 'modules/Runtime.lua', 't', env))()
 Add({P = {action = 'preexisting'}})
 local dispose = env.Start(false)
-assert(env.GetChord('move_origin') == 'Ctrl-Q' and env.GetChord('move_target') == 'Ctrl-W'
+assert(env.GetChord('move_origin') == 'Ctrl-Q' and not env.GetChord('move_target')
     and env.GetChord('move_jump_origin') == 'Ctrl-A' and env.GetChord('move_jump_target') == 'Ctrl-S'
     and env.GetChord('move_play') == 'Ctrl-Z', 'install the requested default flight shortcuts')
-assert(env.GetChord('motion_stop') == 'Ctrl-X' and env.GetChord('move_append') == 'Ctrl-E'
+assert(env.GetChord('motion_stop') == 'Ctrl-X' and env.GetChord('move_append') == 'Ctrl-W'
     and env.GetChord('faf:track_unit') == 'R' and env.GetChord('faf:debug_create_unit') == 'Alt-F2'
-    and env.GetChord('faf:debug_copy_units') == 'Ctrl-Shift-C' and env.GetChord('faf:debug_paste_units') == 'Ctrl-Shift-V'
+    and env.GetChord('faf:debug_copy_units') == 'Ctrl-C' and env.GetChord('faf:debug_paste_units') == 'Ctrl-V'
     and env.GetChord('faf:pause') == 'Pause', 'install fresh footage defaults without replacing the existing flight controls')
 assert(not env.Perform('faf:track_unit') and console[1] == nil, 'stock staging commands are inactive outside Cinema')
 writes = 0
@@ -124,24 +125,28 @@ assert(keys.p == 'preexisting' and keys.a == 'late' and not keys['ctrl-alt-f9'],
 
 env.IN_ClearKeyMap()
 env.IN_AddKeyMapTable({
-    A = {action = 'FAF'}, ['Ctrl-Alt-F9'] = {action = 'foreign'},
+    A = {action = 'FAF'}, F9 = {action = 'foreign'},
     ['Ctrl-Alt-X'] = {action = menuAction}, ['Ctrl-Alt-C'] = {action = 'ordinary command'},
 })
 local shifted = {action = 'Hotbuild override'}
 env.IN_AddKeyMapTable({A = shifted, B = {action = 'mod'}})
 shifted.action = 'mutated caller table'
-assert(keys['ctrl-alt-f9'] == 'foreign' and keys['ctrl-alt-f8']:find('Toggle', 1, true),
+assert(keys.f9 == 'foreign' and keys['alt-9']:find('Toggle', 1, true),
     'reserve a free alternate chord without stealing a normal binding')
 local action, known = env.GetNormalAction('A')
 assert(known and action == 'FAF action', 'show the ordinary mapped action for a switched chord')
 action, known = env.GetNormalAction('B')
 assert(known and not action, 'identify a runtime-only assignment without leaking its command string')
-assert(not env.Assign('hud', 'Ctrl-Alt-F8') and not env.Assign('hud', 'Esc') and writes == 0,
+assert(not env.Assign('hud', 'Alt-9') and not env.Assign('hud', 'Esc') and writes == 0,
     'reserve the return key and Escape without writing preferences')
 assert(not env.Assign('hud', 'Ctrl-Alt-X'), 'do not let a Cinema command claim the Claret menu chord')
 env.Toggle()
-assert(not keys.a and not keys.b and not keys['ctrl-alt-f9'] and keys.h and keys['ctrl-alt-f8'],
+assert(not keys.a and not keys.b and not keys.f9 and keys.h and keys['alt-9'],
     'remove all ordinary bindings including keys not assigned to Cinema')
+assert(keys.minus == 'native slower' and keys.equals == 'native faster' and keys['shift-equals'] == 'native faster'
+    and keys.numminus == 'native slower' and keys.numplus == 'native faster' and keys.backspace == 'native speed reset',
+    'bind the main row, shifted plus, NumPad and reset to native speed actions')
+assert(keys['ctrl-capslock']:find('force_reset') and keys.v:find('move_next') and keys['shift-h']:find('icons'))
 assert(keys['ctrl-alt-x'] == menuAction and not keys['ctrl-alt-c'],
     'pass through the actual menu action, not the default Claret chord or other bindings')
 assert(env.Perform('faf:track_unit') and console[1] == 'UI_TrackUnit WorldCamera'
@@ -150,7 +155,7 @@ assert(env.Perform('faf:track_unit') and console[1] == 'UI_TrackUnit WorldCamera
     'follow using FAF, but do not run any staging debug command without debug facilities')
 assert(not env.Assign('mode', 'G') and writes == 0, 'keep the active exit chord unchanged')
 assert(env.Assign('hud', 'A') and keys.a:find('Perform("hud")', 1, true) and not keys.h
-    and keys['ctrl-alt-x'] == menuAction and keys['ctrl-alt-f8'],
+    and keys['ctrl-alt-x'] == menuAction and keys['alt-9'],
     'capture an ordinary Hotbuild chord while active without removing the retained menu and exit')
 assert(env.Assign('hud', 'H') and keys.h and not keys.a, 'move the active HUD chord back to H')
 -- Make the candidate native write fail after installing it, then repeat with a failed save.
@@ -164,18 +169,18 @@ writes = 0
 env.Perform('hud')
 assert(not hud, 'hide the HUD with the Cinema action')
 env.Toggle()
-assert(hud and keys.a == 'Hotbuild override' and keys.b == 'mod' and keys['ctrl-alt-f9'] == 'foreign',
+assert(hud and keys.a == 'Hotbuild override' and keys.b == 'mod' and keys.f9 == 'foreign',
     'restore the HUD and native override order using the original batch contents')
 
 env.Toggle()
 env.IN_ClearKeyMap()
 env.IN_AddKeyMapTable({C = {action = 'rebuilt'}, D = {action = 'remove me'}})
 env.IN_RemoveKeyMapTable({D = true})
-assert(not keys.c and not keys.d and keys.h and keys['ctrl-alt-f8'],
+assert(not keys.c and not keys.d and keys.h and keys['alt-9'],
     'a normal-map rebuild cannot leak game bindings into the active Cinema map')
 assert(not keys['ctrl-alt-x'], 'a rebuild drops a menu chord no longer present in the normal map')
 env.Toggle()
-assert(keys.c == 'rebuilt' and not keys.a and not keys.d and not keys.h and keys['ctrl-alt-f9'],
+assert(keys.c == 'rebuilt' and not keys.a and not keys.d and not keys.h and keys.f9,
     'apply the latest rebuilt normal map and its removals on exit')
 assert(env.Toggle(), 'enter Cinema before exercising failed overlay and preference recovery')
 env.IN_AddKeyMapTable({B = {action = 'Hotbuild while isolated'}})
@@ -194,18 +199,18 @@ assert(not savedOk and recovery == 'cinema.binding_recovery' and env.GetState()
     'if both rollback and normal replay fail, restore the committed Cinema layout, never the unsaved candidate')
 assert(env.Toggle(), 'resume ordinary keys for entry failure testing')
 
-failAction = keys['ctrl-alt-f9']
+failAction = keys.f9
 env.Toggle()
-assert(keys.c == 'rebuilt' and not keys.h and keys['ctrl-alt-f9'],
+assert(keys.c == 'rebuilt' and not keys.h and keys.f9,
     'undo a partially applied Cinema map when entering fails')
 env.Toggle()
 failAction = 'rebuilt'
 env.Toggle()
-assert(not keys.c and keys.h and keys['ctrl-alt-f9'],
+assert(not keys.c and keys.h and keys.f9,
     'preserve the working Cinema map when restoring the normal map fails')
 env.Perform('hud')
 dispose()
-assert(hud and keys.c == 'rebuilt' and not keys.h and not keys['ctrl-alt-f9'],
+assert(hud and keys.c == 'rebuilt' and not keys.h and not keys.f9,
     'teardown restores the normal map and removes the temporary toggle')
 assert(env.IN_ClearKeyMap == Clear and env.IN_AddKeyMapTable == Add and env.IN_RemoveKeyMapTable == Remove,
     'teardown releases the native map hooks')
@@ -216,11 +221,11 @@ env.IN_AddKeyMapTable({G = {action = 'normal G'}})
 assert(env.Assign('hud', 'G') and settings.ClaretCinemaBindings.actions.hud == 'G' and writes == 1,
     'allow deliberate overlap and save only the Cinema assignment')
 failSave = true
-assert(not env.Assign('hud', 'Shift-H') and settings.ClaretCinemaBindings.actions.hud == 'G' and writes == 1,
+assert(not env.Assign('hud', 'Shift-G') and settings.ClaretCinemaBindings.actions.hud == 'G' and writes == 1,
     'failed saves roll back the preference and pending Cinema layout')
 failSave = false
 env.Toggle()
-assert(not keys.h and not keys['shift-h'] and keys.g:find('Perform("hud")', 1, true),
+assert(not keys.h and not keys['shift-g'] and keys.g:find('Perform("hud")', 1, true),
     'the selected HUD chord replaces H only in Cinema mode')
 env.Toggle()
 assert(keys.g == 'normal G', 'editing a Cinema chord must not overwrite an ordinary assignment')
@@ -230,10 +235,10 @@ dispose = env.Start()
 env.IN_ClearKeyMap()
 env.IN_AddKeyMapTable({G = {action = 'normal G'}})
 env.Toggle()
-assert(not keys.g and not keys.h and keys['ctrl-alt-f9'], 'an explicit unbound value survives reload')
+assert(not keys.g and not keys.h and keys.f9, 'an explicit unbound value survives reload')
 env.Toggle()
 assert(not env.Assign('mode', 'G') and keys.g == 'normal G', 'never steal the switch chord from an ordinary action')
-assert(env.Assign('mode', 'Ctrl-J') and not keys['ctrl-alt-f9'] and keys['ctrl-j'], 'move the mode key without leaving the old chord active')
+assert(env.Assign('mode', 'Ctrl-J') and not keys.f9 and keys['ctrl-j'], 'move the mode key without leaving the old chord active')
 failSave = true
 assert(not env.Assign('mode', 'Ctrl-K') and keys['ctrl-j'] and not keys['ctrl-k'],
     'restore the previous switch if the preference cannot be saved')
@@ -257,9 +262,9 @@ assert(table.concat(console, ',') == 'cam_Free,ren_IgnoreDecalLOD,ren_SelectBoxe
     'dispatch and undo the technical console toggles on exit')
 assert(table.concat(camera, ',') == 'reset,rotation,disable ease,enable ease', 'dispatch reset and restore easing on exit')
 env.IN_AddKeyMapTable({['Ctrl-J'] = {action = 'now occupied'}})
-assert(keys['ctrl-j'] == 'now occupied' and keys['ctrl-alt-f9'], 'fall back when the preferred switch becomes occupied')
+assert(keys['ctrl-j'] == 'now occupied' and keys.f9, 'fall back when the preferred switch becomes occupied')
 env.IN_RemoveKeyMapTable({['Ctrl-J'] = true})
-assert(keys['ctrl-j'] and not keys['ctrl-alt-f9'], 'restore the preferred switch when it is free again')
+assert(keys['ctrl-j'] and not keys.f9, 'restore the preferred switch when it is free again')
 dispose()
 dispose = env.Start()
 env.IN_ClearKeyMap()
@@ -272,7 +277,7 @@ env.IN_AddKeyMapTable({['Ctrl-Alt-Y'] = {action = menuAction}})
 assert(keys.f6:find('Perform("free")', 1, true) and keys['ctrl-alt-y'] == menuAction,
     'track menu reassignment during Cinema and restore the formerly shadowed Cinema command')
 env.Toggle()
-assert(env.Clear('Ctrl-J') and keys['ctrl-alt-f9'] and not keys['ctrl-j'], 'clearing the switch restores automatic selection')
+assert(env.Clear('Ctrl-J') and keys.f9 and not keys['ctrl-j'], 'clearing the switch restores automatic selection')
 assert(env.Assign('faf:debug_bones', 'F4') and not env.Assign('faf:debug_collision', 'F3'),
     'client visuals can be bound offline without enabling debug, but dbg tools require debug facilities')
 dispose()
@@ -281,7 +286,7 @@ dispose = env.Start(false)
 env.IN_ClearKeyMap()
 env.IN_AddKeyMapTable({G = {action = 'normal G'}})
 assert(env.Toggle() and keys['alt-f2']:find('Perform', 1, true)
-    and keys['ctrl-shift-c']:find('Perform', 1, true) and keys['ctrl-shift-v']:find('Perform', 1, true),
+    and keys['ctrl-c']:find('Perform', 1, true) and keys['ctrl-v']:find('Perform', 1, true),
     'all offline staging chords use the guarded runtime path')
 local before = table.getn(console)
 assert(env.Perform('faf:debug_create_unit') and env.Perform('faf:debug_copy_units') and env.Perform('faf:debug_paste_units')
@@ -307,7 +312,7 @@ dispose = env.Start(true)
 env.IN_ClearKeyMap()
 env.IN_AddKeyMapTable({G = {action = 'normal G'}})
 assert(env.Toggle() and keys.f4 == 'native bone names', 'reuse the saved bone binding in a replay')
-assert(not keys['alt-f2'] and not keys['ctrl-shift-c'] and not keys['ctrl-shift-v']
+assert(not keys['alt-f2'] and not keys['ctrl-c'] and not keys['ctrl-v']
     and not env.Perform('faf:debug_create_unit') and not env.Perform('faf:debug_copy_units')
     and not env.Perform('faf:debug_paste_units'), 'never run or install the debug staging keys in a replay')
 assert(not env.Assign('hud', 'Alt-F2'), 'do not silently overwrite an unavailable action’s saved chord')
@@ -360,6 +365,15 @@ assert(coroutine.resume(threads[1]) and snaps == 2,
 assert(env.Perform('faf:debug_copy_units') and env.Perform('faf:debug_paste_units') and env.GetDirector().IsActive(),
     'copying and pasting in an offline debug game does not stop the flight')
 assert(env.Perform('motion_stop') and not env.GetDirector().IsActive(), 'the Stop shortcut still cancels flight')
+env.GetDirector().ToggleSteps()
+assert(env.Perform('move_append') and env.GetDirector().LastPoint() == 3)
+assert(env.Perform('move_play') and env.GetDirector().IsWaiting() and env.Perform('move_next'))
+assert(env.Perform('free') and env.Perform('hud') and not hud and env.Perform('move_play'))
+assert(env.GetDirector().SetVisual(director.Visual[1], 54))
+assert(env.Perform('force_reset') and hud and not env.GetDirector().IsActive() and not env.Perform('move_next')
+    and env.GetState() and keys.f1 and env.GetDirector().LastPoint() == 3 and not free
+    and env.GetDirector().GetVisual('nearFov') == 80 and camera[table.getn(camera)] == 'rotation',
+    'reset cancels the waiting route and applied effects without discarding the route or leaving Cinema')
 env.Perform('pan_origin')
 env.Perform('pan_play')
 env.Perform('motion_stop')
@@ -391,7 +405,7 @@ dispose()
 local preserved = settings.ClaretCinemaBindings
 local raw = {toggle = 'F8', other = {future = true}, actions = {
     ['faf:track_unit'] = 'T', ['faf:debug_create_unit'] = 'Ctrl-Shift-U',
-    ['faf:debug_copy_units'] = '', unknown = 'ctrl-shift-v', quarantine = {value = 'raw'},
+    ['faf:debug_copy_units'] = '', unknown = 'ctrl-v', quarantine = {value = 'raw'},
 }}
 settings.ClaretCinemaBindings = raw
 debugMap = {['Alt-F2'] = 'ClaretCore_OpenMenu'}
@@ -421,6 +435,26 @@ settings.ClaretCinemaBindings = {actions = {hud = 'G', move_origin = 'F1'}}
 dispose = env.Start(true)
 assert(env.GetChord('move_origin') == 'F1' and not env.GetChord('move_target')
     and not env.GetChord('move_play'), 'existing profiles never acquire missing defaults')
+dispose()
+settings.ClaretCinemaBindings = preserved
+settings.ClaretCinemaBindings = {stagingDefaults = 1, actions = {
+    move_target = 'Ctrl-W', move_append = 'Ctrl-E', move_origin = 'F1', move_jump_origin = '',
+    ['faf:debug_copy_units'] = 'Ctrl-Shift-C', ['faf:debug_paste_units'] = 'Ctrl-Shift-V',
+    boxes = 'Ctrl-V', decals = 'V',
+}}
+dispose = env.Start(false)
+env.IN_ClearKeyMap()
+env.IN_AddKeyMapTable({G = {action = 'normal'}})
+assert(env.GetChord('move_target') == 'Ctrl-W' and env.GetChord('move_append') == 'Ctrl-E'
+    and not env.GetChord('move_next') and env.GetChord('force_reset') == 'Ctrl-CapsLock',
+    'new shortcuts fill free slots only and never reinterpret an old W')
+assert(env.Toggle())
+failSave = true
+assert(not env.ApplyDefaults() and keys['ctrl-w']:find('move_target'), 'rollback the whole active layout on save failure')
+failSave = false
+assert(env.ApplyDefaults() and keys['ctrl-w']:find('move_append') and not keys['ctrl-e'] and not keys['ctrl-a']
+    and keys.f1:find('move_origin') and keys['ctrl-c']:find('debug_copy') and keys['ctrl-shift-v']:find('debug_paste')
+    and keys.v:find('decals') and keys['ctrl-v']:find('boxes'), 'upgrade old defaults without losing edits or clears')
 dispose()
 settings.ClaretCinemaBindings = preserved
 

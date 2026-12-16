@@ -155,7 +155,9 @@ for index = 1, env.MaxWaypoints do
     camera.pose = Pose(index * 10, 0, 0)
     assert(director.CaptureWaypoint(), 'append a waypoint in capture order')
 end
-assert(not director.CaptureWaypoint() and director.WaypointCount() == 6, 'bound the route to C through H')
+assert(not director.CaptureWaypoint() and director.LastPoint() == 16 and not director.InsertAfter(1),
+    'bound the route to A through P for append and insertion')
+while director.LastPoint() > 8 do assert(director.RemovePoint(director.LastPoint())) end
 assert(director.RemoveWaypoint(2) and director.GetWaypoint(2).Focus.x == 30,
     'removing a middle waypoint closes the gap without reordering the survivors')
 assert(director.JumpWaypoint(2) and camera.pose.Focus.x == 30, 'visit a selected waypoint')
@@ -225,6 +227,37 @@ assert(math.abs(nearFinish.Focus.z - 20) < 0.0001, 'smooth easing brings the who
 now = 214
 assert(not frame() and camera.pose.Focus.x == 20 and camera.pose.Focus.z == 20,
     'the flight ends at the exact final pose after four seconds')
+
+local transitions = {}
+local steps = env.Create(function() return camera end, nil, nil,
+    function(fn) frame = fn end, function() return now end,
+    function(on) table.insert(transitions, on); return on end)
+camera.pose = start
+assert(steps.SavePoint())
+camera.pose = finish
+assert(steps.SavePoint())
+camera.pose = corner
+assert(steps.InsertAfter(1) and steps.Point(2).Focus.z == 0 and steps.Point(3).Focus.z == 20,
+    'insert a new B without losing the previous destination')
+steps.ToggleSteps()
+frame = nil
+assert(steps.Play('move', false) and steps.IsWaiting() and camera.pose.Focus.x == 0 and not frame,
+    'step mode snaps to A without starting a frame loop')
+now = 500
+assert(steps.Next() and not steps.Next() and not steps.IsWaiting(), 'allow one advance at a time')
+now = 502
+assert(not frame() and steps.IsWaiting() and camera.pose.Focus.x == 20 and camera.pose.Focus.z == 0
+    and table.getn(transitions) == 1, 'stop on B without releasing the HUD')
+oldFrame = frame
+assert(steps.RemovePoint(1) and steps.Point(1).Focus.x == 20 and steps.LastPoint() == 2,
+    'deleting A promotes B and preserves the remaining sequence')
+now = 1000
+assert(steps.Next() and not oldFrame(), 'a previous segment cannot run during the next one')
+now = 1002
+assert(not frame() and not steps.IsActive() and camera.pose.Focus.z == 20 and transitions[2] == false,
+    'finish the original snapshot at C after a long hold and release the HUD')
+assert(steps.Play('move', false) and steps.Stop() and not steps.Next() and transitions[4] == false,
+    'Stop at a waiting point cancels further advances and releases the HUD')
 
 assert(director.Play('move', false), 'start a flight before teardown')
 oldFrame = frame

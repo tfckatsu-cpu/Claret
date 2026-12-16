@@ -4,13 +4,13 @@ uid = 'claret-cinema-input-prototype-006'
 version = 6
 description = [[
 [EN] Requires Claret Core and ReUI.
-Set up camera shots with pans, spins, and smooth flights through up to eight saved points. Cinema mode has its own shortcuts and can hide the HUD and cursor during a flight.
+Plan continuous or step-by-step camera flights through up to 16 points. Set shortcuts on the Cinema keyboard and choose what stays visible during a flight.
 
 [RU] Требуются Claret Core и ReUI.
-Снимайте пролёты с панорамированием, вращением и плавным движением камеры по маршруту до восьми точек. В режиме съёмки своя раскладка; HUD и курсор можно скрыть на время пролёта.
+Создавайте маршруты до 16 точек. Камера может лететь непрерывно или ждать команды в каждой точке. Настраивайте клавиши Cinema и выбирайте, что оставить в кадре.
 ]]
 author = 'Katsu- [FAFMeme]'
-ReUI = 'ClaretCinema=0.1.16'
+ReUI = 'ClaretCinema=0.1.17'
 requires = {'claret-core-005'}
 ui_only = true
 selectable = true

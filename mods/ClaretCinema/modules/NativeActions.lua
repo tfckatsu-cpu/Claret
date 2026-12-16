@@ -74,6 +74,17 @@ function Build(custom, mapper, isReplay, multiplayer, debugAllowed)
     Append(output, 'camera', cameraIds, definitions, mapper.GetActionName)
     Append(output, 'presentation', presentation, definitions, mapper.GetActionName)
     Append(output, 'replay', replay, definitions, mapper.GetActionName)
+    -- Separately editable main-row shortcuts; keep the original NumPad action IDs.
+    for _, entry in ipairs({
+        {'speed_down', 'decrease_game_speed', 'cinema.speed_down'},
+        {'speed_up', 'increase_game_speed', 'cinema.speed_up'},
+        {'speed_plus', 'increase_game_speed', 'cinema.speed_plus'},
+    }) do
+        local definition = definitions[entry[2]]
+        local valid = type(definition) == 'table' and type(definition.action) == 'string' and definition.action ~= ''
+        table.insert(output, {id = 'faf:' .. entry[1], group = 'replay', label = entry[3],
+            definition = valid and definition or nil, reason = not valid and 'cinema.native_missing' or nil})
+    end
     Append(output, 'debug', debugClient, definitions, mapper.GetActionName)
     Append(output, 'debug', debugStaging, definitions, mapper.GetActionName,
         (isReplay ~= false or multiplayer ~= false or debugAllowed ~= true) and 'cinema.needs_offline_debug' or nil)

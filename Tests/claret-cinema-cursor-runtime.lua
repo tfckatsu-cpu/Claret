@@ -10,7 +10,7 @@ function cursor:Show()
 end
 local commandEnv = setmetatable({
     WARN = function() end,
-    ConExecute = function(value) hud = value == 'ren_UI true' end,
+    ConExecute = function(value) if value:match('^ren_UI ') then hud = value == 'ren_UI true' end end,
 }, {__index = _G})
 assert(loadfile('../mods/ClaretCinema/modules/Commands.lua', 't', commandEnv))()
 local mode = {
@@ -33,7 +33,7 @@ local stubs = {
     ['/lua/ui/game/worldview.lua'] = {IsInputLocked = function() return locked end},
     ['/lua/user/prefs.lua'] = {GetFromCurrentProfile = function(key)
         if key == 'ClaretCinemaAutoHideHud' then return true end
-        if key == 'ClaretCinemaBindings' then return {stagingDefaults = 1} end
+        if key == 'ClaretCinemaBindings' then return {stagingDefaults = 1, routeDefaults = 1} end
     end},
 }
 local env = setmetatable({
