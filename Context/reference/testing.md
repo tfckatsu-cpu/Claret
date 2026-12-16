@@ -2,29 +2,15 @@
 
 > Claret-specific reference. Verify version-sensitive details in the selected tree and follow the current maintainer owner page.
 
-> **Answers:** how to run and add tests, static rules, stub and fixture shapes, triage, in-game check procedure. **Read when:** adding a feature (it needs a test), a check fails, a fixture looks stale, you need reload/log commands. **Next:** [release checklist](../release-checklist.md) once green.
+> **Use for:** a restart fixture, stubs, assertions and failure diagnosis. Start with [the first relevant test](../testing.md#find-the-first-regression-test). See the [release checklist](../release-checklist.md) before publication.
 
 ## Runner
 
-The portable pattern is to test logic with the smallest fake engine edge, then check the effects that only the game can establish. The runner below is **Claret's example**, not required tooling for your mod.
-
-- In a Claret clone, install locked dependencies with `npm ci --prefix Tests --ignore-scripts`, then run `node Tests/check-core.cjs --target repo --quiet` to test `mods/` without FAF. Use `--target live` to check installed working mods in the sibling `../mods/` instead.
-- `--only <substring>` filters filenames and fails if no runnable file remains, including a selection containing only skips. For a runnable selection the static checks still cover every selected mod.
-- **Auto-discovery**: regular `Tests/*.lua` files run except `*-helper.lua`. Count passed, failed and skipped **files** separately. If a release mirror is optional, skip its tests explicitly when absent. Never return success from an unexecuted test.
-- Phase 1 parses every mod Lua file with Lua 5.1 grammar. Phase 2 runs each test in **Fengari** (Lua 5.3 with a `math.mod` shim).
-- The baseline is "all green". The count grows; never record a fixed number as a target.
+Choose a [clean clone](../testing.md#run-from-a-clean-clone) or [working originals](../testing.md#run-against-installed-working-mods). The [runner contract](../testing.md#runner) owns filters, discovery and target resolution. Report files passed, failed and skipped, not a permanent quota.
 
 ## Static checks (fail before any test runs)
 
-| Check | Rule |
-|---|---|
-| `#` operator | forbidden in production Lua — LuaPlus reads it as a comment marker and the module fails to load |
-| `continue` | forbidden as an identifier |
-| Module exports | a file ending in a top-level `return` needs a visible global export; this does not prove that the *requested* symbol exists |
-| Varargs | selected mod trees and integration files have additional checks beyond the Lua 5.1 parser |
-| Localization | selected EN/RU keys and literal references are checked; a pass does not cover every namespace, generated key or translation |
-| Architecture | Core must not import Hotbuild; neither Core nor Hotbuild may import Claret UI |
-| Version identity | `Version` in `Main.lua` = version part of `ReUI` in `mod_info.lua` = README heading. The integer Vault version is a separate value. |
+Check the [current coverage](../testing.md#static-checks-fail-before-any-test-runs) for the selected checkout. A parser pass does not prove a requested export exists or a fixture represents the target game.
 
 ## Anatomy of a test
 
@@ -56,9 +42,9 @@ assert(not failure, failure)
 print('PASS: stale callback ignored after restart')
 ```
 
-In another project, substitute the module path and entry point. For modules that import dependencies, cache an environment per path and return that environment, **not** `chunk()`'s return value. The Claret runner maps the exact `../mods/` prefix to `mods/` in repo mode.
+For imported dependencies, cache one environment per path and return it, **not** `chunk()`'s return value. See [module semantics](../../KnowledgeBase/luaplus.md#module-system).
 
-The `#list` shim above works for a dense list in **the test VM only**. It does not model [Lua 5.0 recorded lengths](../../KnowledgeBase/luaplus.md#recorded-table-lengths). For a list that changes size, test remove-last → empty → refill and a second cleanup using a size-aware fixture.
+The `#list` shim above is for **the test VM only**. Use the [recorded-size helper](../testing.md#limits) for remove-last → empty → refill → second cleanup.
 
 - Every assertion carries a message describing the expected behaviour. A bare `assert(x)` is not acceptable in new tests.
 - End with exactly one `print('PASS: ...')` describing coverage.
@@ -80,7 +66,7 @@ Profile fixtures:
 | keyboard | `{version = 2, assignments = {['Ctrl-A'] = {preset = 'x'}}}` |
 | corrupt | raw tables with unknown fields, wrong types, future versions |
 
-Do not stub away the behaviour under test. If a test needs `pcall` to hide an error, the test is wrong.
+For a keymap conflict, assign different action IDs to the same chord in `UserKeyMap` and `UserDebugKeyMap`. Model [FAF save and merge behaviour](../tech-findings.md#profiles-and-key-maps), change an unrelated chord and compare both raw tables on reload. A no-op save stub cannot expose that failure.
 
 ## What to assert
 
@@ -108,4 +94,4 @@ Fengari runs the logic with mocked Maui and engine calls. Check rendering, focus
 - In a disposable local test match, use F10 → Restart game when you have permission to restart. Do not disturb live or networked games.
 - Read a small fragment from the end of `game.log` and redact personal paths before sharing it.
 - `ClaretHotbuild/modules/OpenPerf.lua`, gated by `probeEnabled`, logs the hotbuild open path for timing work.
-- Performance measurements are run by the user (`performance.md`), not inferred from a single session.
+- [Performance measurements](../performance-hotspots.md) belong to the user. Do not infer them from a single session.

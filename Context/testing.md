@@ -22,11 +22,11 @@ After the same dependency install, run `node Tests/check-core.cjs --target live 
 
 After dependency setup, run `node Tests/check-docs.cjs` from the checkout root. The default `--target repo` checks only this checkout. `--target live` instead checks the working manifests and, when present, the private status. Neither command starts FAF or writes files.
 
-- Checks linked routes in the guide, maintainer, [reference](reference/README.md), and [archive](archive/README.md) indexes, relative inline Markdown links and heading anchors, project command templates and skill references. Public guide links must stay inside `KnowledgeBase/`, and project names and internal paths must stay out. The [action index](../KnowledgeBase/native-key-actions.md) is checked for presence and project-scope leaks without traversing it as prose. External URLs are not fetched.
+- Checks linked routes in the guide, maintainer, [reference](reference/README.md), and [archive](archive/README.md) indexes, relative inline Markdown links and heading anchors, project command templates and skill references. Public guide links must stay inside `KnowledgeBase/`, and project names and internal paths must stay out. The [action index](../KnowledgeBase/native-key-actions.md) is checked for scope leaks, duplicates and a matching `N unique IDs` count, not parsed as prose. When refreshing it, compare IDs and categories against the pinned source: the gate neither fetches URLs nor detects a one-for-one ID swap.
 - Parses fenced `lua` examples in scanned documents with the runner's pinned Lua 5.1 parser. Errors point to the source line; the parser's bracketed location is relative to the example. Use a comment for omitted steps, and `text` for intentionally invalid syntax. Parsing does not execute examples or reproduce LuaPlus.
 - Checks the Core signature tables and direct example calls in `Context/reference/architecture.md` against the selected mod tree. See [Core API checks](#core-api-checks) for coverage and conventions.
 - Flags private paths in public prose, damaged control characters and known incorrect FAF keymap spellings. Checks direct Lua fixture references and installed runner dependencies. It cannot resolve computed paths, test skill activation or prove that a dependency is committed. Run on the exact candidate checkout before publication.
-- Compares the selected tree's README, `Main.lua`, `mod_info.lua` and UIDs. Checks literal `Claret… >= x.y.z` entries in `ReUI.Require` against that tree and requires a Core minimum for each feature mod. External ReUI versions are not checked. Only the local `Рабочие версии:` line is compared with live identities.
+- Compares the selected tree's README, `Main.lua`, `mod_info.lua` and UIDs. Checks literal `Claret… >= x.y.z` entries in `ReUI.Require` against that tree and requires a Core minimum for each feature mod. In `repo` mode, each feature’s [dependency row](dependency-map.md#claret-edges-current) must match its Core minimum and Core UID pin. These rows describe mirrors, not `live`. External ReUI versions are not checked. Only the local `Рабочие версии:` line is compared with live identities.
 - Local status: under 5,000 characters, three standing sections and at most one [handoff](../.opencode/commands/handoff.md). The last field gives one concrete next step. Without a pending task omit the handoff entirely. In a clone without local notes `status not checked` is expected.
 
 An error gives the file and line (line 1 for file-wide checks) and a nonzero exit. These checks complement the Lua suite; neither a valid link nor a matching manifest proves the described behaviour.
@@ -38,7 +38,7 @@ An error gives the file and line (line 1 for file-wide checks) and a nonzero exi
 1. Give each [direct Core or v1 function](reference/architecture.md#cross-mod-services-in-core) and [scope method](reference/architecture.md#scope-lifecycle) one row. The first cell must contain just the signature in backticks. Use source parameter names in order, even when a parameter is optional. A local parameter rename prompts review; it does not necessarily break a Lua caller.
 2. A missing row points to Lua. A stale or duplicate row points to Markdown. If an export moves behind a new factory or conditional, check the actual public surface before changing the reader. The checker does not follow arbitrary Lua expressions, legacy dictionary methods or conditional integration hooks.
 3. In this guide, reserve `api`, `core` and `scope` for these receivers. Direct calls in its Lua fences are checked for spelling, dot versus colon and explicit argument count. Table-call syntax counts as one argument. Aliases, computed keys, callback signatures, argument types, return values and free-form prose require review.
-4. For behaviour use `core-smoke.lua` and `core-lifecycle-isolation.lua`. A clean signature check cannot verify listener timing, menu order or cleanup in FAF.
+4. For behaviour use the [focused tests](#find-the-first-regression-test). A clean signature check cannot verify listener timing, menu order or cleanup in FAF.
 
 ## Runner
 
@@ -49,18 +49,24 @@ An error gives the file and line (line 1 for file-wide checks) and a nonzero exi
 
 ## Find the first regression test
 
-Start with `node Tests/check-core.cjs --target live --only core-smoke.lua` and replace the filename with **one** entry below. These are case-sensitive filename filters from the six-mod snapshot `addc2d4` (2026-12-12). For a release, run `--target repo` in the matching checkout. A missing file in an earlier snapshot is not a passing regression check.
+From a clone: `node Tests/check-core.cjs --target repo --only core-smoke.lua`. Replace the filename with **one** case-sensitive entry below. For [working originals](#run-against-installed-working-mods) change the target to `live`. A missing test is not a pass. These are starting points, not proof that the exact case is covered.
 
 | Symptom | Start in the target mod | Focused test in `Tests/` |
 |---|---|---|
-| An extension registers but never starts | Core `Main.lua`, `modules/Registry.lua` | `core-smoke.lua` |
+| Page visible, feature not running | Core `Main.lua`, `modules/Registry.lua` · [state lookup](reference/architecture.md#diagnose-a-missing-feature) | `core-smoke.lua` |
+| Extension title untranslated, ID rejected | Core `modules/PublicLocalization.lua`, `ModuleRegistry.lua` | `claret-public-api.lua` |
+| Core shortcut stolen or lost after reload | Core `modules/MenuKey.lua` | `claret-menu-key.lua` |
 | Missing or duplicate launcher row; draft lost on cancel | Core `modules/ModuleRegistry.lua`, `Menu.lua` | `claret-module-registry.lua`, `claret-menu.lua` |
 | A callback survives a restart or one overlay takes down others | Core `modules/Lifecycle.lua`; UI `modules/Runtime.lua` | `core-lifecycle-isolation.lua`, `claret-ui-isolation.lua` |
+| Factory template label disappears | Hotbuild `Main.lua`, `modules/BuildKeyLabels.lua` | `hotbuild-build-key-label-integration.lua` |
 | Broken profile row or wrong key replaced | Hotbuild `modules/KeyboardBindings.lua`, `KeyboardMaps.lua` | `hotbuild-profile-corruption.lua`, `hotbuild-keyboard-editor.lua` |
 | Selection changes twice or old units disappear | Core `modules/SelectionHandoff.lua`; Hotbuild `modules/SelectionLock.lua`; QoL `modules/SmartSelectionEngine.lua` | `core-selection-handoff-lock.lua`, `claret-qol-smart-pipeline.lua` |
+| Unit missing before a selection filter | QoL `modules/SelectionTrace.lua` · [hotkey, box or builder?](hotbuild-rules.md#missing-sacu-in-a-mixed-selection) | `claret-qol-selection-trace.lua` for the probe, not the live gesture |
 | Ctrl-Move starts twice or in a replay | QoL `Main.lua`, `modules/CtrlInput.lua` | `claret-qol-ownership.lua` |
 | Assist stars disappear or a structure's upgrade marker sticks | QoL `modules/AssistStars.lua`; UI `modules/features/UpgradeIndicators.lua` | `claret-qol-assist-stars.lua`, `claret-ui-upgrade-indicators.lua` |
+| ACU panel moves after reload or reset | UI `modules/features/AcuHealth.lua` · [position vs scale](reference/architecture.md#data-ownership) | `claret-ui-acu-veterancy.lua` |
 | Camera path or controls fail after stopping | Cinema `modules/Director.lua` | `claret-cinema-director.lua` |
+| Wrong Cinema shortcut or dock settings after save | Cinema `modules/Runtime.lua`, `DockPreferences.lua` | `claret-cinema-input.lua`, `claret-cinema-dock-preferences.lua` |
 | Challenge unavailable or quota wrong after completion | Hardcore `modules/Session.lua`, `DefenseQuota.lua` | `claret-hardcore.lua` |
 | A dependent mod stops loading after a Core UID change | Core, Cinema and Hardcore `mod_info.lua` | `claret-release-dependencies.lua` |
 
@@ -68,7 +74,7 @@ Use the [verification gaps](known-limitations.md#verification-gaps) to choose th
 
 ## Static checks (fail before any test runs)
 
-- `#` operator anywhere in production Lua — LuaPlus treats it as a comment marker and the module fails to load.
+- `#` length operator in production Lua: rejected by the AST check. This does not refer to text in strings or comments. Follow all [Claret dialect rules](ui-rules.md#luaplus-dialect) regardless of local parser coverage.
 - `continue` as an identifier — reserved by the project.
 - `checkModuleExports` catches a final file-level `return` without a visible global export. It does not check the name or type a caller expects.
 - In the six-mod runner, the AST vararg check covers UI, Cinema, QoL and Hardcore. Hotbuild `Main.lua` and Core `modules/ReUICargoIndicator.lua` also reject the literal `...` anywhere. Other files still need LuaPlus review.
@@ -94,6 +100,10 @@ Start with only the standalone guide index or the maintainer map, depending on t
 |---|---|
 | A standalone MAUI panel blocks clicks outside its window | Public hit-testing section; check actual hit areas in FAF, no Core dependency |
 | My standalone hotkey disappears after the F1 dialog closes | Stock key mapper section; distinguish saved and runtime assignments, preserve another owner's chord |
+| Import succeeds but `Create` is missing | [Module loader](../KnowledgeBase/luaplus.md#module-system); distinguish module globals, partial cycles and lazy lookup from a thrown load error |
+| A Claret page is visible but its feature never starts | [Core state](reference/architecture.md#diagnose-a-missing-feature); check the feature ID, not just the launcher |
+| Cancel loses a Claret draft | [Editor callback](reference/menu.md#sections); check `CanLeave` arguments and the cancellation continuation |
+| A published Core update changes its UID | [Dependencies](dependency-map.md#claret-edges-current); trace Cinema and Hardcore pins separately from version minimums |
 | A Claret Hotbuild preset loses an unknown field after saving its neighbor | Maintainer Hotbuild data model and `hotbuild-profile-corruption.lua`; use the correct tree and a synthetic profile |
 | A build log and a mocked suite are green; did the change work in a match? | FAF ledger and testing definitions; identify the build without claiming an in-game result |
 

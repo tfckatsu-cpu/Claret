@@ -1,35 +1,35 @@
 # FAF UI modding with AI
 
-A standalone reference for client-side UI mods for Forged Alliance Forever. Copy this folder into your project or give your assistant this index and the topic it points to. You do not need a specific mod, its test harness, or a particular AI tool. ReUI is optional; use its page only if your mod uses it.
+Standalone reference for client-side Forged Alliance Forever mods. Copy this folder as-is, or send one section with its source/build note. Native UI mods do not need ReUI.
 
 ## Import only what you need
 
-1. Give the assistant your own project rules, the affected entry point, expected and actual behaviour, and your FAF build and ReUI component versions (or “no ReUI”).
-2. Pick the row below. Copy the linked file or just the named section. Include the relevant source or a short redacted log excerpt; do not attach the entire repository or action catalog.
-3. Verify identifiers and call order against the target source. Report what source inspection or a local test established, and what still needs an in-game check.
+1. Pick one symptom below. Open that section and your entry point, not the whole guide. Add a short redacted log or a minimal input if it helps.
+2. Keep the page's build and evidence next to the excerpt. If the assistant cannot open a link, paste that section rather than guessing what it says.
+3. Fill in the blanks with **your** project details:
 
-> I’m making a standalone FAF UI mod. Target: FAF [build], ReUI [components/versions or none]. Task: [expected vs actual]. Read [one topic/section] from this guide and [my entry point]. Use my project’s rules. If you cannot open a named file or heading, ask for that section rather than guessing. Don’t introduce an unrelated mod dependency. Separate source or test evidence from in-game observations.
+> FAF [build]. Native UI or ReUI [components/versions]. My rules: […]. Entry point: [file:symbol]. Reproduce: […]. Expected […], got […]. Use [file#heading, source/build] to check [question]. Preserve […]. Distinguish source evidence, local tests and what still needs a game check. Do not add a dependency just to match an example.
 
 ## Task routes
 
 | Task | Start with |
 |---|---|
-| First mod, entry points or a new overlay | [architecture.md](architecture.md#mod-skeleton) |
-| Module won’t load, missing global, syntax or missing export | [luaplus.md](luaplus.md#module-system), then [pitfalls.md](pitfalls.md#faf-and-luaplus) for the exact error |
-| ReUI component discovery, callback or options | [Loader](reui.md#loader) · [hooks](reui.md#hooks) · [options](reui.md#options) |
-| Panel scale or depth | [Coordinates and scale](ui-code.md#coordinates-and-scale) · [depth](ui-code.md#depth-and-stacking) |
-| Tooltip, click-through, or controls left behind | [Hit testing](ui-code.md#hit-testing) · [lifecycle](ui-code.md#controls-and-lifecycle) |
-| Typing, Escape, focus or binding capture | [Input and focus](ui-code.md#input-and-focus) |
-| Orders, blueprints, selection or templates | [engine.md](engine.md), relevant heading only |
-| Hotkey vanished, conflict or profile not saving | [Key mapper](engine.md#key-mapper) or [Profiles](engine.md#profiles-and-preferences) |
-| Quick syntax, layout or lifecycle lookup | [cheatsheet.md](cheatsheet.md) |
-| Log triage or behavior verification | [testing.md](testing.md#triage-a-log), then the changed module |
-| Measure FPS or a suspected UI cost | [performance.md](performance.md) |
-| Check a mod, dependency or asset before reusing it | [reference-mods.md](reference-mods.md) |
-| Versioning, Vault and release evidence | [release.md](release.md) |
-| Terminology and readable UI labels | [glossary.md](glossary.md) |
-| Find one stock key action | [native-key-actions.md](native-key-actions.md) by exact ID; confirm the target build |
+| New mod, native hook or overlay | [Mod skeleton](architecture.md#mod-skeleton) · [teardown](engine.md#mod-loading-and-ui-lifecycle) |
+| Module fails or export missing | [`import`](luaplus.md#module-system) · [exact error](pitfalls.md#faf-and-luaplus) |
+| Parser disagrees with FAF; list shrinks then breaks | [Dialect](luaplus.md#syntax-to-avoid-in-faf-ui-mods) · [recorded lengths](luaplus.md#recorded-table-lengths) |
+| Already using ReUI? | [Loader](reui.md#loader) · [hooks](reui.md#hooks) · [options](reui.md#options) · [animation cleanup](reui.md#frame-work-in-reui) |
+| Panel drifts or draws behind another | [Scale](ui-code.md#coordinates-and-scale) · [depth](ui-code.md#depth-and-stacking) |
+| Clicks blocked, controls left behind, Escape | [Hit testing](ui-code.md#hit-testing) · [cleanup](ui-code.md#controls-and-lifecycle) · [focus](ui-code.md#input-and-focus) |
+| Mixed selection or missing units | [Selection events](engine.md#selection) · [buildability](engine.md#blueprints-categories-and-buildability) |
+| Placement vs factory queue | [Orders](engine.md#issuing-orders) · [template formats](engine.md#templates) |
+| Key lost after F1 or a setting not saved | [Key mapper](engine.md#key-mapper) · [profiles](engine.md#profiles-and-preferences) |
+| One stock action, e.g. `alt_builders` | [3840 catalog](native-key-actions.md): search the exact ID, not the translated label |
+| Minimap visibility, hidden HUD | [HUD hooks](engine.md#minimap-and-hud-hooks) |
+| UI warning or desync? | [Log triage](testing.md#triage-a-log) · [`SimCallback`](engine.md#simulation-bridge) |
+| Suspected FPS drop | [Measurement](performance.md) |
+| Asset reuse, release UID or Vault | [Sources and rights](reference-mods.md) · [release](release.md#before-release) |
+| Quick lookup or terminology | [Cheatsheet](cheatsheet.md) · [glossary](glossary.md) |
 
 ## Evidence
 
-Examples use dated FAF 3840/3841 and ReUI snapshots. A project’s actual source, manifests, active mod list and runtime take precedence. Always record the build for behavior claims. Do not equate another build’s observation, a parser, or a stubbed test with live rendering, input or order validation. If the necessary evidence is missing, name the gap instead of inventing an API or a result.
+These are snapshots, not a live API. Check `lua/version.lua` in the target archive, active mods, manifests and matching source. Neither a parser nor a stub proves rendering, input or order execution.

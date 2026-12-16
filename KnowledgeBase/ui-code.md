@@ -6,30 +6,26 @@ Use these MAUI patterns with the target source. Layout tokens, component ownersh
 
 ## Coordinates and scale
 
-- Use named logical sizes owned by your mod. Scale them once.
-- Native MAUI uses its own layout helpers; with ReUI, verify the target version’s `FloorLayouter` and text scaling before using them.
-- With ReUI, a scaled layouter exposes `Scale` as a callable `LazyVar`. Use its sizing methods or the verified `ScaleNumber` helper rather than multiplying by `layout.Scale`.
-- Apply UI scale exactly once. If a value is already multiplied by the group scale, never multiply by UI scale again.
-- Never persist screen coordinates. Store logical values or nothing; recompute on open.
-- Verify at two meaningfully different scales and resolutions; include a small viewport or large scale that stresses clipping.
-- If saving position and scale, store them separately in logical units and recompute the rendering constraints on open.
+- **Native MAUI:** [`LayoutHelpers.SetWidth` and `SetHeight`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/maui/layouthelpers.lua#L54-L96) scale **numbers** by the pixel factor and floor the result. A lazy value is bound directly. Passing `ScaleNumber(100)` as a number to `SetWidth` at 1.5× produces 225, not 150. Pass the logical 100 once.
+- **ReUI only:** check the target `FloorLayouter` and text scaling. A scaled layouter's `Scale` can be a callable `LazyVar`, not a multiplication factor. Do not combine two scaling helpers without checking their input units.
+- Save positions in logical units, separately from scale. Recompute constraints on open. Test two scales and a viewport small enough to expose clipping.
 
 ## Depth and stacking
 
-- Always set depth as a live closure, never a frozen number:
+- For a parent that can move in the stack, bind depth to it:
 
 ```lua
 frame.Depth:Set(function() return parent.Depth() + 80 end)
 ```
 
 - A frozen depth can break when the parent is raised. Pick offsets that respect neighboring controls. The number in the example is illustrative, not a game-wide depth band.
-- Tooltips stay above their owner and above nothing else; destroy them with the owner.
+- Keep tooltips above their owner but below unrelated modal overlays. Destroy them with the owner.
 - If a control caches another control's depth, update it when the owner moves.
 
 ## Controls and lifecycle
 
 - Track controls at creation and destroy them when their feature or owning view is removed.
-- Every `OnDestroy` chains to the previous handler:
+- If wrapping `OnDestroy`, chain the previous handler. Keep cleanup idempotent and safe if the parent is [already gone](engine.md#mod-loading-and-ui-lifecycle):
 
 ```lua
 local previousDestroy = control.OnDestroy
@@ -44,24 +40,24 @@ end
 - Remove tooltips using the matching helper before destroying their owner; a tooltip that still references it may fail on hover.
 - For replaceable settings pages, keep one live detail subtree. Destroy the outgoing page on switch or collapse and rebuild the incoming page from current settings. Keep any unsaved draft outside the controls. Apply the same pattern to transient warnings that can remain visible after being hidden.
 - A `Hide()` call in a mock does not prove that descendants stopped drawing or receiving input. In the actual game, switch pages, collapse and reopen, and check both render and hit-test behavior.
+
 ## Hit testing
 
-- Disable hit testing on decorative layers such as fills and shadows. Keep it enabled on interactive controls, including a modal blocker that deliberately intercepts input. Test clicks inside and outside the visible panel.
+- Use `DisableHitTest()` on decorative layers such as fills and shadows. Keep it enabled on interactive controls, including a modal blocker that deliberately intercepts input. Test clicks inside and outside the visible panel.
 - Hit areas must stay inside the visible window. When a panel shrinks (collapsed section, inline editor), resize the scroll viewport with it: a container taller than the panel keeps its rect, bubbles the press to the panel and swallows clicks in the empty band below the window.
 - Do not assume clipping. Child Maui controls can draw outside a smaller parent; verify or clip manually.
-- Decorative controls (panel fills, shadows, masks) always `DisableHitTest()`.
 
 ## Input and focus
 
 - Ordinary panels should not take game keyboard focus. Text input and explicit capture may take it temporarily; release it on confirm, cancel and teardown.
 - For persistent key assignment, use the [FAF key mapper](engine.md#key-mapper) and preserve unrelated actions.
-- Use the target game’s Escape behavior, closing the innermost active dialog first. Verify whether another mod already owns the relevant hook.
-- Text fields keep native MAUI `Edit` behaviour; do not intercept typing. Verify that game hotkeys do not fire while a field is focused.
+- [FAF 3840 Escape handlers](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/dialogs/eschandler.lua#L39-L70) form a stack: `PopEscapeHandler()` removes the top, not an arbitrary owner. Close nested dialogs inside out. Check that the popup hasn't already handled registration and removal.
+- In [MAUI `Edit`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/maui/edit.lua#L156-L166), returning `true` from `OnEscPressed(self, text)` prevents the default text clear. This alone does not establish that focus was released. Check typing, Escape and the next game hotkey separately.
 - If a panel is draggable, designate its drag region and verify that dragging and keyboard navigation do not consume unrelated game input.
 
 ## Dialogs and drafts
 
-- Confirmation dialogs live **inside** the owner frame (overlay + panel), use live depths, and add/remove an Escape handler.
+- For an embedded confirmation, keep its overlay and panel above the owner and route Escape to the innermost dialog.
 - Cancel must leave the dialog or draft in the expected state. Never destroy the editor or mutate saved data as a side effect of declining a close.
 - Destructive actions need explicit confirmation; the confirm state resets when its list or dialog closes.
 - Preserve unsaved drafts when switching sections; never silently discard.
@@ -84,37 +80,41 @@ end
 ## Errors and performance
 
 - A thrown callback can interrupt cleanup or leave a change half-applied. Handle expected failures at the boundary, and report them through the owning interface.
-- `pcall` only at boundaries (engine calls, profile access). Never per frame, per item or per dispatch loop iteration.
+- Protect external calls where failure is recoverable. Measure repeated `pcall` use on hot paths.
 - Prefer events or refresh on demand. If periodic updates are needed, bound the work and stop them when there are no consumers.
-- Cache per press, not per frame; avoid allocations in `OnFrame` and key dispatch.
+- Scope caches to the lifetime of the data. Avoid needless allocations in `OnFrame` and key dispatch.
 - Stop frame updates when an animation or transition ends.
 
 ## Recipes
 
 ### Header drag
 
-Illustrative MAUI drag wiring. This uses the native dragger, not an independent polling loop. Supply the panel position, `ClampPosition`, and `PlacePanel` for your own layout. Verify how the previous handler should be chained in your control.
+The [FAF 3840 dragger](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/maui/dragger.lua#L26-L46) reports screen coordinates and already destroys itself on release or cancellation. This example uses a logical `position`, a positive `pixelsPerUnit` for the panel, and your own `ClampPosition` and `PlacePanel`. It owns left-button presses only.
 
 ```lua
+local previousHandleEvent = header.HandleEvent
 header.HandleEvent = function(self, event)
-    if event.Type ~= 'ButtonPress' or (event.Modifiers and event.Modifiers.Right) then return end
+    if event.Type ~= 'ButtonPress' or not (event.Modifiers and event.Modifiers.Left) then
+        if previousHandleEvent then return previousHandleEvent(self, event) end
+        return false
+    end
     local Dragger = import('/lua/maui/dragger.lua').Dragger
     local drag = Dragger()
     local startX, startY = event.MouseX, event.MouseY
     local initialX, initialY = position.x, position.y
     drag.OnMove = function(_, x, y)
-        position.x, position.y = initialX + x - startX, initialY + y - startY
+        if IsDestroyed(owner) then return end
+        position.x = initialX + (x - startX) / pixelsPerUnit
+        position.y = initialY + (y - startY) / pixelsPerUnit
         ClampPosition(position)
         PlacePanel(owner, position)
     end
-    drag.OnRelease = function(self) self:Destroy() end
-    drag.OnCancel = function(self) self:Destroy() end
     PostDragger(self:GetRootFrame(), event.KeyCode, drag)
     return true
 end
 ```
 
-Clamp to visible bounds and keep each panel’s offset separate. If the mod saves positions, persist logical coordinates only on an explicit change.
+At 1.5 pixels per logical unit, 30 pixels of drag should move the stored position by 20 units. Test a right click, drag cancellation and closing the panel mid-drag. Persist only the intended logical position.
 
 ## Before calling it done
 

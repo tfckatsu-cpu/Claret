@@ -19,12 +19,12 @@ Use for every task that changes shipped mod files. Docs-only changes skip mod ve
 
 | File | Field |
 |---|---|
-| `Main.lua` | `Version` and, where used, `BuildStamp` (`YYYYMMDD-N`, next build number) |
-| `mod_info.lua` | `version` (mod version +1) and `ReUI = '<Mod>=<Version>'` |
+| `Main.lua` | `Version` (`x.y.z`); where used, `BuildStamp` (`YYYYMMDD-N`, next build number) |
+| `mod_info.lua` | Increment the integer `version` separately; match `ReUI = '<Mod>=<Version>'` to `Main.lua` |
 | `README.md` | heading version |
 
 - Core and Hotbuild versions are independent; Hotbuild requires `ClaretCore >= <current Core>`.
-- The runner fails if these disagree (step 3).
+- The [runner](testing.md#static-checks-fail-before-any-test-runs) cross-checks the three `x.y.z` values. It cannot infer the latest published Vault integer, approve a UID change or verify that a build stamp is newer. Check [dependent manifests](dependency-map.md#claret-edges-current) separately.
 - Do not create or update a changelog in a working mod or its tracked mirror. Record changes in the commit and pull request.
 
 ### FAF Mod Vault updates
@@ -33,7 +33,7 @@ Use for every task that changes shipped mod files. Docs-only changes skip mod ve
 - Check references to the outgoing UID, including UID-based dependencies and load-order declarations. Keep profile keys and bind IDs stable. Report the upload folder and new UID to the user.
 - The `claret-release-dependencies` test checks current manifest dependencies; `claret-qol-ownership` checks the prepared QoL/Hotbuild identities and actual Ctrl contract. These checks do not replace testing installed Vault versions, upgrade ordering, or FAF loader behavior.
 - Hotbuild's `CtrlSelectionContract = 1` is a compatibility promise, not a release number: `ContextActions.Execute(action, context, bindingId)` remains hookable for the keyboard fighter/gunship selectors and Runtime marks replaced Move commands. Change the contract only with a coordinated QoL change and tests. QoL accepts historical 105–107 explicitly and otherwise requires this raw exported contract; older published QoL still needs an update for newer Hotbuild.
-- [FAF mod manifest documentation](https://github.com/FAForever/fa/blob/develop/lua/MODS.LUA)
+- [FAF 3840 manifest guidance](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/MODS.LUA#L39-L73) (source checked 2026-12-16). Confirm the target Vault release and current client rules before upload.
 
 ## 3. Local checks
 

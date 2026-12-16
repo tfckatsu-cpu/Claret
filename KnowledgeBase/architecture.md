@@ -5,9 +5,24 @@ For lifecycle and engine calls, use the [FAF engine reference](engine.md#mod-loa
 ## Mod skeleton
 
 - Put `mod_info.lua` at the mod folder root. Use your own name and unique release UID, an integer version and `ui_only = true` for a client-only UI mod. See the [manifest example](engine.md#mod-loading-and-ui-lifecycle).
-- **Native route:** mirror the path of a verified UI script under `hook/`. For example, `hook/lua/ui/game/gamemain.lua` can wrap stock [`CreateUI(isReplay)`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/game/gamemain.lua#L154) on FAF 3840. Call the prior function before attaching controls that depend on the created UI. Capture the function you wrap, call the prior implementation as required and preserve its result. Check where state becomes available and when the UI is destroyed; do not assume load order between competing mods.
+- **Native route:** mirror a verified script path under [`hook/`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/MODS.LUA#L150-L161). Wrap the existing function, not a fresh import of the script you are extending. Do not rely on mod order.
 - **ReUI route:** declare only required components, initialize settings before UI creation and register the feature on the verified phase. See [loader](reui.md#loader), [hooks](reui.md#hooks) and [options](reui.md#options).
 - Keep feature code in the mod’s own folder and profile data under names the mod owns. Do not require another mod just to borrow its folder layout or design conventions.
+
+**Native probe, FAF 3840.** Put this in `hook/lua/ui/game/gamemain.lua`. [`CreateUI(isReplay)`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/game/gamemain.lua#L154-L249) creates the parent. Call the captured function once, then check [`GetGameParent()`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/game/gamemain.lua#L865-L867). The probe writes no settings and creates no controls.
+
+```lua
+local previousCreateUI = CreateUI
+function CreateUI(isReplay)
+    local result = previousCreateUI(isReplay)
+    if GetGameParent() then
+        LOG('[ExampleOverlay] UI ready; replay=' .. tostring(isReplay))
+    end
+    return result
+end
+```
+
+Check the log once on a normal start and once in replay. No marker? Check the active UID, folder layout, first Lua error and competing wrappers before debugging layout. This example forwards one result; match the argument and return contract of the actual function you wrap.
 
 ## Feature lifecycle
 

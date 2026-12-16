@@ -10,12 +10,12 @@ Start with the loaded build and the **first related error** in the same session.
 
 ### FAF and LuaPlus
 
-These are diagnostic leads, not unique causes. For example, an empty module and a missing export can produce the same error.
+These are diagnostic leads, not unique causes. Distinguish a thrown import error from a successful import that did not publish the requested field.
 
 | Fragment or symptom | First check | How to distinguish causes |
 |---|---|---|
 | `access to nonexistent global variable "Create"` or a missing `Start` | Follow the import path back to the provider. | Look for a syntax error **before** the caller fails. If the file loaded, check that it [exports a module global](../../KnowledgeBase/luaplus.md#module-system) rather than returning a table or assigning a local to itself. |
-| `access to nonexistent global variable` naming an optional service | Check the receiver and loaded version. | For an optional export on an existing module table, use `rawget(module, 'name')`. A missing required import or an absent module table must be handled earlier. |
+| `access to nonexistent global variable` naming an optional service | Check the receiver and loaded version. | Use `rawget(module, 'name')` on a loaded provider, not to trigger [lazy loading](../../KnowledgeBase/luaplus.md#module-system). Handle a missing provider first. |
 | A nil ID after removing and adding items | Inspect the last removal and first insertion. | Replay remove-last → refill → iterate. If index 1 exists but `table.getn` still reads zero, check for [mixed list operations](../../KnowledgeBase/luaplus.md#recorded-table-lengths). |
 
 ### Claret messages
@@ -40,19 +40,7 @@ Search for the literal fragment, without the changing version or error suffix. T
 
 ## Engine traps
 
-| Trap | Symptom | Fix |
-|---|---|---|
-| `#t` in a module | module table stays empty; caller reports `access to nonexistent global variable "Create"` | `table.getn`, `table.insert` |
-| `local function X` + `X = X` | nothing exported, same error | `function X()` at module level |
-| trailing `return { ... }` | chunk return value ignored by `import` | export module globals |
-| varargs in expression position (`f(x, ...)`) | module load aborts, empty table | fixed parameters |
-| > 32 upvalues | load-time error in nested closures | hoist into a table, split functions |
-| reading an unassigned module field | strict table raises `access to nonexistent global variable` | export everything; guard optional fields |
-| `math.huge` | may be absent | `1/0` or a large literal |
-| `GetSystemTimeSecondsOnlyForProfileUse` | strict-globals error in UI | `GetSystemTimeSeconds` |
-| `type(x) ~= 'function'` on a Maui class | valid control rejected (classes are callable tables) | `x == nil` check |
-| `rawget(_G, 'ReUI')` | `nil` in Claret modules; labels/feature registration break | direct `ReUI...` access inside `pcall` if needed |
-| standard Lua compiler says OK | still fails in LuaPlus | run `Tests/check-core.cjs`, then check in game |
+Use [Claret dialect rules](../ui-rules.md#luaplus-dialect) for banned syntax and [verified engine findings](../tech-findings.md) for timer, module and list behaviour. A common integration trap is `rawget(_G, 'ReUI')`: it can miss the dependency. Check the loaded module and its capabilities through [the extension contract](architecture.md#new-leaf-mod).
 
 ## UI bugs already paid for
 
@@ -90,26 +78,8 @@ The matching test suite adds case A2 to `Tests/hotbuild-profile-corruption.lua`.
 
 ## Deferred code (do not delete, do not wire)
 
-`ClaretCore/modules/Construction*.lua`, `Orders*.lua`, `Multifunction*.lua`, `SelectionIgnore*.lua`, `CargoSelection.lua` are a deliberate deferred replacement for the ReUI HUD (ADR-010). They are preserved and tested, and never loaded in game (`import` is lazy). Wiring them — including an ownership decision against `ReUI.Construction` — is a separate future step.
-
-The cargo bridge uses ReUI private APIs (`ReUI.UI.Global.Construction`, `TransportCargo` handler fields) that were never verified against the installed version; it fails soft with a `WARN`.
+See [deferred functionality](../known-limitations.md#deferred-functionality) for the dormant Core HUD modules. An inactive path is a **wiring decision**, not a lazy-loading property of `import`. For active cargo behaviour, trace `AppendTransportCargo` in `ClaretCore/Main.lua` and its `ReUICargoIndicator.lua` path before touching `CargoSelection.lua`.
 
 ## Community claims still unverified
 
-| Claim | Status |
-|---|---|
-| Orders can only be appended to the end of a queue | unknown — no engine API check |
-| UI cannot issue reclaim orders on props/buildings | unknown |
-| Enemy information is available only on hover | unknown in that absolute form |
-| Allied information requires an exe patch | unknown; depends on data type and version |
-| Icons cannot be changed after loading | unknown; strategic icons, button images and 3D textures are different things |
-| `nil` is always safe, `GetFrame(1)` crashes | unknown for FAF 3840 |
-
-Never promote these to rules without a check against `lua.nx2` or a live session.
-
-## Documentation hygiene
-
-- Treat handoff notes as a record of prior work. Confirm the build and relevant source before carrying a conclusion forward.
-- Keep community claims separate from observations and verified rules.
-- Empty-texture log noise `GetResource: Invalid name ""` was observed once and not investigated.
-- A document that no longer matches the code is updated or moved to history; it is never left as current-looking prose.
+Use the [claim and evidence table](../tech-findings.md#community-claims-current-status). An unverified statement is not a project rule.

@@ -2,7 +2,7 @@
 
 > Claret-specific reference. Verify version-sensitive details in the selected tree and follow the current maintainer owner page.
 
-> **Answers:** which mod owns what, how to register a feature/section, scope cleanup, cross-mod APIs, working skeletons. **Read when:** adding a mod, feature, option or section; deciding where code belongs; cleaning up on disable. **Next:** [UI rules](../ui-rules.md) for patterns; `menu.md` for the shell; `testing.md` to prove it.
+> **Answers:** which mod owns what, how to register a feature/section, scope cleanup, cross-mod APIs, working skeletons. **Read when:** adding a mod, feature, option or section; deciding where code belongs; cleaning up on disable. **Next:** [UI rules](../ui-rules.md) for patterns; [menu callbacks](menu.md#sections) for the shell; [focused tests](../testing.md#find-the-first-regression-test) for behaviour.
 
 ## Mod split
 
@@ -23,9 +23,9 @@ Claret checks that `Version` in `Main.lua`, the `ReUI` value in `mod_info.lua`, 
 
 ## Session flow
 
-1. `Options.lua` registers `ReUI.Options.Mods['<Mod>']` values (defaults only, no UI).
-2. `Main.lua` declares `ReUI.Require{...}`, defines `Main(isReplay)`.
-3. `Main` imports modules, registers localization tables, installs hooks, registers features and settings sections.
+1. `Main.lua` declares `ReUI.Require{...}` and exports `Main(isReplay)`. The ReUI loader calls it before creating the game UI.
+2. In Core, `Main` reads `ReUI.Options.Mods['ClaretCore']`. A first lookup can import [`Options.lua`](../reui-notes.md#settings) and initialize missing settings. Do not assume a separate options pass runs first.
+3. Each mod registers its own strings, hooks, features or launcher section as needed. [Storage](#data-ownership) and feature registration are independent of launcher registration.
 4. Core initialises the keybind and registers the F10 entry inside `ReUI.Core.OnPreCreateUI`, so both exist when the interface appears; the menu object itself is created earlier.
 5. In `OnPostCreateUI`, Core creates the registry, binds pending features and starts the menu key listener. Only **then** does it mark the UI ready. A feature's initial `start(scope)` can run before services such as `AppendTransportCargo` accept requests.
 
@@ -62,7 +62,7 @@ Use the canonical ID, e.g. `claret.ui`, when diagnosing an official feature. The
 
 ## Scope lifecycle
 
-`scope` is created fresh per start; callbacks from older runs cannot leak in.
+Each start gets a new `scope`. A callback registered directly on an external event is **not** automatically removed or guarded. Use `Bind` where the event matches that contract. For other APIs, pair registration with `Defer` and guard the callback without changing its arguments or return value.
 
 | Method | Purpose |
 |---|---|
@@ -70,9 +70,10 @@ Use the canonical ID, e.g. `claret.ui`, when diagnosing an official feature. The
 | `scope:Defer(callback)` | run `callback` on cleanup (reverse order) |
 | `scope:Bind(event, callback)` | `event:Add` a guarded handler and `event:Remove` it on cleanup |
 | `scope:Guard(callback)` | forward only `(sender, value)` and discard the return value; ignore calls after cleanup |
-| `scope:Every(control, interval, callback)` | replace `OnFrame` on an exclusively owned control; positive interval in seconds, no catch-up after a long frame; stop updates on cleanup |
+| `scope:Every(control, interval, callback)` | replace `OnFrame` on an exclusively owned control; positive interval in seconds, **no frame delta passed to the callback**, no catch-up; stop updates on cleanup |
 
-Rules:
+See `ClaretCore/modules/Lifecycle.lua:31–92` and the [restart fixture](testing.md#anatomy-of-a-test). Test disable → re-enable → invoke the old callback, not just first start.
+
 - Register cleanup as soon as a resource is acquired. Core closes the scope before running cleanups in reverse order. A failing cleanup is reported and the rest still run.
 - Do not wrap a return-sensitive input handler or a four-argument selection callback directly in `Guard` or `Bind`. The caller would lose the result or the last two arguments. Preserve the full contract at the boundary.
 - `Every` exists for throttled work, not polling. Prefer events (`OnChanged`, selection feed, key press, open).
@@ -116,7 +117,7 @@ local title = api.Localization.Text('example_overlay.title')
 
 ## Cross-mod services in Core
 
-Use `core = ReUI.ClaretCore` to check availability, then `api = core.APIv1`. Call these functions with **dots** and [scope methods](#scope-lifecycle) with **colons**. The signatures use the parameter names from the source so changes in argument order are visible.
+With Core declared and loaded, read `core = ReUI.ClaretCore`, check [capabilities](#new-leaf-mod), then use `api = core.APIv1`. For an **optional** integration, [ReUI's module lookup](https://github.com/4z0t/FAF-UI-Mods/blob/a9d9e2e6ce1dcd96a5cec11fc5eb1f1cea0f781b/mods/ReUI/Core/Modules/Loader.lua#L807-L827) can return no module via `ReUI.Get('ClaretCore')`; directly indexing a missing `ReUI.ClaretCore` can raise instead. Call these functions with **dots** and [scope methods](#scope-lifecycle) with **colons**. The signatures use the parameter names from the source so changes in argument order are visible.
 
 ### Extension API v1
 
@@ -162,10 +163,16 @@ These are direct functions on `core`. The last three have no v1 counterpart. Con
 
 ## Data ownership
 
-- Core: `ClaretCore` option keys (ReUI Options), Core menu keybind action `ClaretCore_OpenMenu`.
-- Hotbuild owns its [saved pairs and presets](hotbuild.md#data-model). The actual key assignment can change independently in FAF.
-- Claret UI: `ClaretUI` option keys only (state, no key bindings of its own except action ids it registers).
-- Nobody writes another mod's keys. Nobody rewrites `UserKeyMap` wholesale.
+Follow the setting to its writer, not the page that displays it. Mirrors checked 2026-12-16 at `18490c39` and `09ab01eb`:
+
+| Setting | Owner and first file |
+|---|---|
+| Core, UI, QoL or Hardcore switches | The mod’s `Options.lua` and `Main.lua`. The Core menu chord is a [FAF assignment](menu.md#keybind) for `ClaretCore_OpenMenu` in `modules/MenuKey.lua`, not another switch. |
+| ACU panel moves after restart | UI `modules/features/AcuHealth.lua` reads and writes logical position in `ClaretUI_AcuBox`. Scale is `acuScale` in `Options.lua`. |
+| Hotbuild disabled or pair missing | `Main.lua` uses `alwaysOn`. The empty options table is not the [pair or preset store](../hotbuild-rules.md#current-data-model). Compare the [saved layers](../tech-findings.md#profiles-and-key-maps) before changing any chord. |
+| Cinema shortcut or drawer | `modules/Runtime.lua` owns `ClaretCinemaBindings`; `modules/DockPreferences.lua` owns `ClaretCinemaDock`. Follow [Cinema’s own layout rules](../menu-rules.md#cinema). |
+
+Preserve other owners’ entries even when the save API replaces a complete map. Test failure and rollback as well as a successful reload.
 
 ## Recipes
 
@@ -180,7 +187,7 @@ ReUI.Require { 'ClaretCore >= 0.10.44', 'ReUI.Options >= 1.2.0', enabled = true,
 
 function Main(isReplay)
     local core = ReUI.ClaretCore
-    local has = rawget(core, 'HasCapability')
+    local has = type(core) == 'table' and rawget(core, 'HasCapability')
     if type(has) ~= 'function' or not has('module_registry_v1') or not has('features') then
         WARN('[ExampleOverlay] Claret API v1 is unavailable')
         return
@@ -251,10 +258,10 @@ if not ok or type(value) ~= 'table' then value = {} end
 
 ## Adding a feature: checklist
 
-1. Check the target project's rules and identify the owning module.
-2. Option added to `Options.lua` with a safe default; no UI before the interface exists.
+1. Confirm [scope and permissions](../../AGENTS.md#scope-and-permissions), the [tree](../README.md#pick-the-target-first) and the [owner](../dependency-map.md#claret-edges-current).
+2. Use the existing [storage owner](#data-ownership). For a new ReUI option, set a safe default in `Options.lua`. No UI before the interface exists.
 3. Feature registered with a stable id; all controls, events and timers on `scope`.
 4. Strings registered in `en` and `ru`; numbers from `Theme.Metrics`.
-5. Test added or extended (`testing.md`), full run green.
-6. Version identity bumped (`release.md`).
-7. Record the in-game check and follow the project's release and approval rules.
+5. Add or extend a [focused test](../testing.md#find-the-first-regression-test), then run the full suite.
+6. For shipped changes follow [version identity](../release-checklist.md#2-version-identity-when-mod-code-changes), not an example UID.
+7. Record the [in-game check](../faf-checks.md#recording-a-result) separately and follow the project's release and approval rules.

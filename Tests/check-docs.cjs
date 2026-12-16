@@ -75,12 +75,23 @@ for (const name of ['resume', 'handoff', 'checkpoint']) files.push(`${commands}/
 // Check only a few unambiguous signals; reviewers still catch unlabeled policy.
 function checkPublicScope(file, lineNumber, line) {
   if (/claret|in_claret/i.test(line) ||
-      /(?:^|[^\w./-])(?:Stage|\.tools|\.local|\.opencode|Context|Tests|Skills)[\\/]/.test(line)) {
+      /(?:^|[^\w./-])(?:\.{1,2}[\\/])*(?:Stage|\.tools|\.local|\.opencode|Context|Tests|Skills)[\\/]/.test(line)) {
     report(file, lineNumber, 'Project-specific reference in standalone guide');
   }
 }
-for (const [i, line] of read(actionIndex).split('\n').entries()) {
+// The snapshot is a lookup table, not prose. Check its declared size without a network fetch.
+const catalog = read(actionIndex);
+const actionIds = new Set();
+for (const [i, line] of catalog.split('\n').entries()) {
   checkPublicScope(actionIndex, i + 1, line);
+  const id = line.match(/^- `([^`\s]+)` \| /)?.[1];
+  if (!id) continue;
+  if (actionIds.has(id)) report(actionIndex, i + 1, `Duplicate action ID: ${id}`);
+  actionIds.add(id);
+}
+const declaredCount = Number(catalog.match(/\b(\d+) unique IDs\b/)?.[1]);
+if (!declaredCount || declaredCount !== actionIds.size) {
+  report(actionIndex, 1, `Expected an "N unique IDs" count matching the ${actionIds.size} catalog rows`);
 }
 
 for (const file of files) {
@@ -183,7 +194,12 @@ const records = versions?.[0]?.slice('Рабочие версии:'.length).trim
 if (versions && (versions.length !== 1 || records.length !== mods.length)) {
   report(statusPath, 1, 'Expected one Рабочие версии line with one entry per working mod');
 }
-const uids = new Set();
+const uids = new Map();
+const edgePage = 'Context/dependency-map.md';
+// This table describes release mirrors, not unpublished working versions.
+const edges = live ? [] : read(edgePage).split('\n').map((line, i) => ({
+  line: i + 1, cells: line.split('|').map(cell => cell.trim()),
+}));
 const requirements = [];
 const providers = new Map();
 const minimums = [];
@@ -198,12 +214,12 @@ for (const name of mods) {
   const version = main.match(/^Version\s*=\s*['"](\d+\.\d+\.\d+)['"]/m)?.[1];
   const heading = read(`${dir}/README.md`).match(/^# .*?(\d+\.\d+\.\d+)/m)?.[1];
   if (!uid || uids.has(uid)) report(file, 1, `Missing or duplicate UID: ${uid}`);
-  uids.add(uid);
+  uids.set(uid, mod);
   if (!version || heading !== version || reui !== `${mod}=${version}`) {
     report(file, 1, `Inconsistent build: Main ${version}, ReUI ${reui}, README ${heading}`);
   }
   const requires = manifest.match(/^requires\s*=\s*\{([^}]*)\}/m)?.[1] ?? '';
-  for (const [, dep] of requires.matchAll(/['"](claret-[^'"]+)['"]/g)) requirements.push([file, dep]);
+  for (const [, dep] of requires.matchAll(/['"]([^'"]+)['"]/g)) requirements.push([file, dep]);
   providers.set(mod, version);
   if (luaParser) {
     try {
@@ -232,9 +248,19 @@ for (const name of mods) {
   }
 }
 for (const [file, uid] of requirements) {
-  if (!uids.has(uid)) report(file, 1, `Unknown Claret dependency: ${uid}`);
+  if (uid.startsWith('claret-') && !uids.has(uid)) report(file, 1, `Unknown Claret dependency: ${uid}`);
 }
 for (const [file, line, mod, minimum] of minimums) {
+  if (!live && mod === 'ClaretCore') {
+    const owner = path.basename(path.dirname(file));
+    const rows = edges.filter(({ cells }) => cells[1] === owner);
+    const pins = requirements.some(([manifest, uid]) =>
+      path.dirname(manifest) === path.dirname(file) && uids.get(uid) === mod);
+    const pin = pins ? 'Yes' : 'No';
+    if (rows.length !== 1 || rows[0].cells[3] !== minimum || rows[0].cells[4] !== pin) {
+      report(edgePage, rows[0]?.line ?? 1, `Expected one ${owner} row with Core minimum ${minimum} and UID pin ${pin}`);
+    }
+  }
   const version = providers.get(mod);
   if (!version || version.localeCompare(minimum, 'en', { numeric: true }) < 0) {
     report(file, line, `Requires ${mod} >= ${minimum}; selected tree has ${version ?? 'no provider'}`);

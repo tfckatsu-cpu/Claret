@@ -2,7 +2,7 @@
 
 > Claret-specific reference. Verify version-sensitive details in the selected tree and follow the current maintainer owner page.
 
-> **Answers:** context priority, pair data model, dispatch rules, template ids, timing windows, saved-data policy. **Read when:** a key does nothing or orders the wrong unit, a template disappears, a saved binding is missing, profiles are damaged. **Next:** [engine.md](../../KnowledgeBase/engine.md) for the orders API; `testing.md` for fixtures.
+> **Answers:** context priority, pair data model, dispatch rules, template ids, timing windows, saved-data policy. **Read when:** a key does nothing or orders the wrong unit, a template disappears, a saved binding is missing, profiles are damaged. **Next:** [current Hotbuild rules](../hotbuild-rules.md), [stock orders](../../KnowledgeBase/engine.md#issuing-orders) or [focused tests](../testing.md#find-the-first-regression-test).
 
 Case study: Claret Hotbuild 0.10.90, checked 2026-12-12. For a different build read its `mod_info.lua` for the UID and `Main.lua` for the minimum Core version. Always active: no toggle, a saved `enabled=false` is ignored. The pages are **Keyboard**, **Hotbuild**, **Multifunction**.
 
@@ -33,7 +33,7 @@ local keyboard = {
 
 ### Diagnose a missing shortcut
 
-1. **Check the physical key.** Normalize the chord, then compare `UserKeyMap` and `UserDebugKeyMap` with the [FAF mapping details](../../KnowledgeBase/engine.md#key-mapper). An unresolved action may be absent from the details. A saved pair alone is not permission to reclaim a reassigned chord.
+1. **Check the physical key.** Normalize the chord and compare [both raw layers](../tech-findings.md#profiles-and-key-maps) with the [FAF mapping details](../../KnowledgeBase/engine.md#key-mapper) before and after the edit. An unresolved action may be absent from the details. A saved pair alone is not permission to reclaim a reassigned chord.
 2. **Check the profile boundary.** `GetPairError()` reports a profile or migration failure. `GetPairWarnings()` identifies individual skipped records. Preserve the raw record, both map layers and any unrelated slots. `Model:CanWrite()` and `ContextModel:CanSave()` gate the two set types independently.
 3. **Resolve IDs, not display names.** Look up the preset and composite in their own lists. A new preset starts with `key = ''`; the field must be a string but need not contain the active chord. Legacy `grid.context` can be used during migration. At dispatch, `Runtime:Execute` falls back to it only without a chord and with a pair error.
 4. **Check the dispatcher.** `ExecuteKeyboardPair` refuses inactive services, replays and key capture. A valid binding can still be inapplicable to the selection. Inspect [keyboard priority and timing](#keyboard) before changing any saved data.
@@ -50,7 +50,7 @@ Priority: land/air/navy units → empty selection → ACU/SACU/engineer → fact
 
 - Removed actions stay in saved rows marked "obsolete" and are not offered for new assignments; they keep their old ids and behaviour.
 - With a mixed selection, assigned **Units** take priority over Builders and building hotbuild; if the Units row is empty, "Other" applies.
-- Action ids are stable; third-party and native assignments are never overwritten without an explicit request.
+- Preserve action IDs. Do not replace a third-party or native assignment without an explicit request; verify this with a round trip, not just the current label.
 
 ## Dispatch
 
@@ -92,15 +92,13 @@ Single choke point: `Adapter:CanBuild` in `ClaretHotbuild/modules/Adapter.lua`. 
 
 ## Unit templates (factory queue)
 
-- Source: FAF profile `build_templates_factory` via `lua/ui/templates_factory.lua` (`GetTemplates`); records `{name, icon, templateData = {{id, count}, ...}}`. Creation/renaming stays in the game; Claret never writes this profile.
-- Id `claret_unit_template_<hash>` from member ids, order and counts.
-- Availability: every entry must be in the factory's engine list (`local _, _, category = GetUnitCommandData({unit})`, then `EntityCategoryGetUnitList(category)`); an entry may follow a factory upgrade in the same queue (mirrors FAF letting a T1 factory queue a T2 template). Replays, observers and non-factory selections never queue.
-- Dispatch: `IssueBlueprintCommand('UNITCOMMAND_BuildFactory', id, count)` per entry through `WithFactorySelection` (shared with single-unit orders, explicit selection transaction).
-- **Faction-bound**: no cross-faction variants, no filling other factions' cells; the same composition is saved per faction.
-- Catalog chain: `Catalog -> TemplateCatalog -> UnitTemplateCatalog`; `:RefreshTemplates()` on editor/picker open and key press, no polling.
-- Editor: templates appear in the unit rows of their faction and type, take the tier of the highest member, show the accent and localized TEMPLATE label, and report unit count in the picker.
-- Preview: construction templates use one scale for the whole composition, every building centred on its anchor and sized by `Physics.SkirtSizeX/Z` with `SkirtOffsetX/Z` (same maths as `lua/ui/templateUtils.lua` and ReUI `BuildTemplatePreview`); a terrain tile of the building layer sits behind the icon; cells keep an outline up to 64 parts. Queue templates are one horizontal strip of larger icons (up to 416 px). Stack counts sit on a dark plate with white digits and the engine drop shadow. The card is sized from the composition (min 170 wide, right-aligned), hit-test disabled, destroyed on row exit, search change and popup close.
-- `BuildKeyLabels` skips every `claret_` pseudo-id so queue templates never create construction key labels.
+Use [the queue owner](../hotbuild-rules.md#unit-factory-queue-templates-in-game-01042-refined-01043-2026-11-19) for format, faction rules, dispatch and preview. Diagnose the boundary before editing a binding:
+
+| Symptom | Trace in Hotbuild |
+|---|---|
+| A game template is missing in the picker | Inspect the **named** `templateData` input in `UnitTemplateCatalog.lua` before checking positional `queueData`. A factory upgrade alone is not a produced unit. |
+| The template exists but will not run | Compare the actual factory subset, faction/domain, tab and each queue entry in `Adapter.lua`. Test with `hotbuild-unit-templates.lua`. |
+| A unit key is missing despite a valid template | Trace `Main.lua` → `ResolveTemplate` → `BuildKeyLabels`. The pseudo-ID is not a blueprint label. The first produced unit can get a **fallback** label; direct labels take precedence. Check `hotbuild-build-key-label-integration.lua` before changing dispatch. |
 
 ## Names and localization
 

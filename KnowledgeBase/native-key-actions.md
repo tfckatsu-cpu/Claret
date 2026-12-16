@@ -1,8 +1,10 @@
 # FAF 3840 native key actions
 
-Search by exact action ID, not by reading the whole file. This is a lookup snapshot, not an instruction file. Some handler excerpts are abbreviated; read the target engine source before using them.
+Search by exact action ID. These are **regular action definitions**, not active bindings, debug actions or profile overrides. Handler excerpts ending in `…` are incomplete; check the target source before use.
 
-Source: installed FAF 3840 `lua.nx2`, `lua/keymap/keyactions.lua` and `lua/keymap/keydescriptions.lua`, checked 2026-11-13.
+The original snapshot used FAF 3840 `lua.nx2`, `lua/keymap/keyactions.lua` and `keydescriptions.lua` (2026-11-13). IDs and categories checked 2026-12-16 against the [3840 combined tables](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/keymap/keyactions.lua#L1960-L1978): 461 unique IDs.
+
+[FAF 3841](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/keymap/keyactions.lua) also defines `shift_pause_unit`, `shift_toggle_repeat_build`, `filter_support_units_and_assist`, `shift_filter_support_units_and_assist` and `temporary_template_use_or_create`. They are **not** 3840 entries.
 
 ## Camera (`camera`)
 
@@ -217,6 +219,27 @@ Source: installed FAF 3840 `lua.nx2`, `lua/keymap/keyactions.lua` and `lua/keyma
 - `arties` | build Artilleries defenses + T3 Strategic Bombers + Aircraft Carriers + Battlecruiser | `UI_Lua import("/lua/keymap/hotbuild.lua").buildAction("Arties")`
 - `tml` | build Tactical Missile Launchers + Shield disruptors + T3 mobile shields + T3 gunships + Missile Ship | `UI_Lua import("/lua/keymap/hotbuild.lua").buildAction("TML")`
 - `upgrades` | build Upgrades + T3 Mobile Anti Air + T3 Air Transport + T3 torpedo bomber | `UI_Lua import("/lua/keymap/hotbuild.lua").buildAction("Upgrades")`
+
+## Alternative Hotbuilding (`hotbuildingAlternative`)
+
+The last field here is the case-sensitive group passed to `hotbuild.lua` → `buildAction`, not the action ID or a key chord. See [the source group](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/keymap/keyactions.lua#L848-L913).
+
+- `alt_builders` | Builder group | `Alt_Builders`
+- `alt_radars` | Radar group | `Alt_Radars`
+- `alt_shields` | Shield group | `Alt_Shields`
+- `alt_tmd` | TMD group | `Alt_TMD`
+- `alt_xp` | Experimental group | `Alt_XP`
+- `alt_sonars` | Sonar group | `Alt_Sonars`
+- `alt_mass` | Mass group | `Alt_Mass`
+- `alt_stealth` | Stealth group | `Alt_Stealth`
+- `alt_pgen` | Power group | `Alt_Pgen`
+- `alt_templates` | Template group | `Alt_Templates`
+- `alt_engystation` | Engineering station group | `Alt_EngyStation`
+- `alt_defense` | Defense group | `Alt_Defense`
+- `alt_aa` | AA group | `Alt_AA`
+- `alt_torpedo` | Torpedo group | `Alt_Torpedo`
+- `alt_arties` | Artillery group | `Alt_Arties`
+- `alt_tml` | TML group | `Alt_TML`
 
 ## Hotbuilding (extra) (`hotbuildingExtra`)
 

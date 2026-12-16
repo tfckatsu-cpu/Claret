@@ -81,12 +81,10 @@ Checklist distilled from real Claret bugs. Read together with `ui-style.md` (vis
 
 ## LuaPlus dialect
 
-- No `#` (LuaPlus treats it as a comment marker; a module with `#` fails to load), no `continue`, no `goto`, no integer division.
-- Use `table.getn`, `import`, `math.mod`; keep functions within the [LuaPlus limits](tech-findings.md#luaplus-dialect-verified-2026-11-18).
-- Module tables are strict: reading a missing field raises `access to nonexistent global variable`. Export every public function explicitly.
-- `import` returns the module environment, not the chunk's `return` value. Declare the API as a module global (`function Create(...)`, `Start = function(...) end`); a module that only declares `local` helpers and ends with `return { ... }` loads as an empty table and the caller raises `access to nonexistent global variable <name>`. `local function X` followed by `X = X` is not an export: the assignment hits the local. The runner rejects both forms.
-- Maui classes (`Bitmap`, `Group`, classes from `ClassUI`) are callable tables with `__call`, not functions; guards like `type(x) ~= 'function'` reject them. Check `x == nil` or accept `table`.
-- Varargs in expression position (`f(x, ...)`, `return ...`) abort the module load in LuaPlus: the module table stays empty and the caller reports a nonexistent global. Declare fixed parameters instead; the runner rejects any varargs in Claret UI by AST.
+- **Claret bans** `#`, `continue`, `goto` and `//`. Use `table.getn`, `import` and `math.mod`. FAF supports `continue`, but this project does not. Keep functions within the [LuaPlus limits](tech-findings.md#luaplus-dialect-verified-2026-11-18).
+- Export module globals with fixed parameters. Neither a chunk return value nor assigning a local to itself exports a public field. Check the [first load error and the actual export](reference/pitfalls.md#faf-and-luaplus); a green static check alone does not establish either.
+- Avoid varargs in expression position (`f(x, ...)`, `return ...`). The UI mod bans varargs entirely; see [static coverage by component](testing.md#static-checks-fail-before-any-test-runs).
+- MAUI classes such as `Bitmap` and `Group` are callable tables. A function-only type guard rejects them; verify the constructor rather than assuming any table is callable.
 
 ## Before you call it done
 

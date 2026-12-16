@@ -8,9 +8,9 @@ Search the first useful error and its stack, not every repeated warning. Compare
 
 | Symptom | First check |
 |---|---|
-| `access to nonexistent global variable` | Read the import/compile failure first, then check whether the module really exports the symbol. A returned table does not export it. For an optional member of an existing strict module table, use `rawget(module, key)`; it does not diagnose a broken import. |
-| Compiler fails far from the edited line | Look for unsupported syntax, especially `#`, or a function that exceeds the upvalue limit. See [LuaPlus](luaplus.md). |
-| `table index is nil` after removing a tracked unit | Check array holes, cached IDs and stale references. Don’t infer “out of bounds” without the failing key. |
+| `Error importing` or `access to nonexistent global variable` | Look for a preceding load failure, then distinguish a missing export from an unloaded lazy module. [Loader and `rawget`](luaplus.md#module-system) |
+| Compiler fails far from the edited line | Look for unsupported syntax, especially `#`, or a function that exceeds the upvalue limit. See [Dialect](luaplus.md#syntax-to-avoid-in-faf-ui-mods). |
+| `table index is nil` after removing a tracked unit | Check array holes, cached IDs and stale references. Test [shrink and refill](luaplus.md#recorded-table-lengths) before assuming an out-of-bounds index. |
 
 ## Engine traps
 
