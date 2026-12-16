@@ -1,4 +1,4 @@
-# Claret UI 0.2.139
+# Claret UI 0.2.146
 
 **Show installed ACU upgrades** adds icons below the left edge of the ACU Health panel. An installed upgrade replaces the icons for its prerequisites. The icons disappear on commander death.
 
@@ -54,7 +54,9 @@ Reference: installed TeamInfo Share v11 by 4z0t and FAF 3841 lua.nx2, checked 20
 
 In **F10 → Claret → UI**, the left column has four headings: **Panels**, **Map**, **Indicators**, and **Communication**. All features are visible without expanding a group. Each opens directly in the right column; select it again to close its settings. Each column ends below its own content, and both share a title bar. **Mex**, **Upgrades**, **Engineers**, and **Idle units** sit together under **Indicators**. **ACU Health** remains a separate panel.
 
-Under **Indicators → Marker layout**, drag the icons around the sample unit to set their map positions. If icons overlap, select one from the list to bring it to the front. Releasing a dragged icon saves its position; **Reset position** restores the selected icon's default. The editor shows idle markers, engineer and extractor tiers, and the shared upgrade arrow. Compatible active builds of Claret QoL and Hotbuild add the two assist stars and selection padlock. The preview also shows markers whose switches are off; changing a position does not turn them on or move any HUD panel. The diagram shows the defaults at a representative size; in-game defaults can vary with marker or strategic icon size.
+Open **Indicators → Markers** and drag a marker around the sample unit on the left. If markers overlap, click a thumbnail or name on the right to bring that marker to the front. Click the gold or silver star to move it independently. **Reset position** restores only the selected marker's position. Drag a slider to preview the size both on the diagram and beside the slider. Sizes range from 50% to 200% in steps of 5% and default to 100%.
+
+Idle markers, engineer tiers, mex tiers and upgrade arrows each have their own slider. Compatible active builds of Claret QoL and Hotbuild add the assist stars and selection padlock. The two stars have separate positions and share a size. Position and size can be set while markers are off. Without Claret UI, **QoL → Marker size** uses the same saved star and padlock sizes.
 
 On the map, unit markers fade in and out over about 150 ms. The extractor badge and upgrade arrow fade independently, as do the two assist stars. An invalid view or a removed unit releases its markers immediately rather than leaving them on the map.
 
@@ -70,7 +72,7 @@ The panel identifies commanders through the FAF avatar category API. In the stan
 
 Enable the feature under **F10 → Claret → UI → All Rings**. Use the Shift and Ctrl buttons at the top to choose shortcuts for attack and build range independently. Both start on Shift. The attack shortcut previews weapon and intel ranges for the selection and for the unit under the cursor. Hover can show enemy ranges when FAF exposes the unit's blueprint.
 
-The build preview shows the range of selected builders at the cursor. It moves to the builder or its queued destination while placing a building or issuing a repair, reclaim or guard order. Hold Alt with an engineer or factory selected to preview the 28-unit reclaim radius.
+The build shortcut previews the selected builders' range at the cursor. When placing a building, All Rings leaves the builder's current range to FAF. If you hold Shift after queuing a move, it shows the range at the last queued destination. Repair, reclaim and guard orders still show the range at the builder or its queued destination. Hold Alt with an engineer or factory selected to preview the 28-unit reclaim radius.
 
 The optional **Show transport boarding radius** setting in Advanced draws a purple circle of radius 11 around a transport under the cursor while an engineer, SACU or ACU is selected. On 2026-11-28 the user reported that 11 appeared close to the boarding distance after interrupting pathfinding. This remains an approximate calibration, not a verified threshold; the circle does not indicate whether the transport has room or can accept the selected unit.
 
@@ -84,7 +86,7 @@ Do not run the original mod next to the equivalent Claret UI feature.
 
 ## Engineer Indicators
 
-Open **F10 → Claret → UI → Engineers** to show tier numbers below your T1–T3 engineers on the main map. Red digits indicate idle engineers and white digits indicate active engineers. Commanders and support commanders are excluded. The indicators start off. **Indicator size** ranges from 50% to 200% and uses the game's UI scale. At 100%, markers are 18 logical pixels tall. **Hide at far zoom** is enabled by default. Markers fade between 55% and 65% of the camera range as you zoom in or out. A full opacity change takes about 150 ms when the camera snaps. Disable Idle Engineers Light to avoid duplicate markers.
+Open **F10 → Claret → UI → Indicators → Engineers** to show tier numbers below your T1–T3 engineers on the main map. Red digits indicate idle engineers and white digits indicate active engineers. Commanders and support commanders are excluded. The indicators start off. At 100%, markers are 18 logical pixels tall. **Hide at far zoom** is enabled by default. Markers fade between 55% and 65% of the camera range as you zoom in or out. A full opacity change takes about 150 ms when the camera snaps. Disable Idle Engineers Light to avoid duplicate markers.
 
 Claret reuses off-screen markers and updates their positions every frame while they are visible. Position and colour updates stop when the markers are fully transparent. Colour checks are spread across frames, targeting an update every 200 ms per visible engineer. The pool adds at most 24 new markers per frame. Roster discovery uses FAF's category selector every two seconds, deferring while a command mode or input capture is active. Existing unit sync data supplements discovery between scans.
 
@@ -94,9 +96,11 @@ Claret reuses off-screen markers and updates their positions every frame while t
 
 ## Idle units
 
-Enable **ACU** or **Factories** independently to show two yellow Zs just above and slightly to the right of their strategic icons on the main map. The letters have a black outline and no background plate. **Indicator scale** adjusts both markers from 50% to 200% (default 100%). Both switches start off on new profiles. Unfinished or paused factories, passive buildings, and replays are excluded. Claret reads FAF's idle lists and also checks synced factories that the factory list misses; it does not change selection or issue orders.
+Enable **ACU** or **Factories** independently to show two yellow Zs just above and slightly to the right of their strategic icons on the main map. The letters have a black outline and no background plate. Both markers share the **Idle ACU / factories** slider under **Markers**. Both switches start off on new profiles. Unfinished or paused factories, passive buildings, and replays are excluded. Claret reads FAF's idle lists and also checks synced factories that the factory list misses; it does not change selection or issue orders.
 
 ## Notifications
+
+**Show preview** places three compact sample cards or one Center message next to the settings, even when all five alerts are off. Switch styles or adjust the compact size to see the result. Samples stay visible until you choose **Hide preview** or leave the page. They do not enter the match notification queue.
 
 Experimental completion alerts skip the spawned Novax satellite (`xea0002`) and Othuy (`xsl0402`). The Novax Center and Ythotha still qualify. For a local spawn-menu command, Claret suppresses up to the requested number of matching experimental completions within 1.5 game seconds. FAF identifies these events by blueprint, so an overlapping build of the same type is distinguished only by the total number of completions. The user confirmed the overall result in FAF on 2026-11-21 for build 20261120-105.
 
@@ -117,6 +121,8 @@ The feature is active during a player's own live army view. Its FAF notification
 
 ## Reveal Positions
 
+**Show preview** displays a sample player with a rating and an anonymous spawn beside the settings. Adjust the size and background transparency even if live markers are disabled, dismissed or past their timer. **Hide preview** or leaving the page removes both samples. Neither sample represents a real slot.
+
 Enable **F10 → Claret → UI → Reveal Positions** to show fixed enemy starting locations, names, faction icons and army colors. A human player's rating is shown when the lobby provides it. Left-click a label to dismiss it for the match. Choose no automatic hiding or hide at 1, 5 or 10 minutes of game time. The marker size ranges from 50% to 200%. The rounded background is drawn as a single texture for even transparency. Its slider (20% by default for new profiles) leaves the text, icons and army color accent fully opaque. Faction shapes come from the shared Core artwork.
 
 Hidden random, balanced and balanced-flex modes mark only public lobby slots with anonymous labels. The markers do not identify occupants or distinguish empty slots from occupied slots. Maps that suppress lobby markers are skipped. A shuffled group with an unresolved friendly start is omitted; the player's own commander can resolve their own start only in the opening seconds. Reveal modes continue to use FAF's display. The feature is off by default and unavailable in replays. Do not enable the original Reveal Positions mod alongside it.
@@ -125,7 +131,7 @@ Each marker appears after its starting location first resolves to a screen posit
 
 ## Selection Info
 
-Enable **F10 → Claret → UI → Selection Info → Show selection HUD**. The panel is off by default. Individual stat switches are under **Advanced**, which starts collapsed. Values are grouped into resources, costs, results and combat, with an optional unit count. The panel collapses empty groups and columns. **Show labels and headings** switches to a numbers-only display. Stat captions use the shared 14-unit text size. The HUD displays Destroyed, Reclaimed, and HP in English and Уничтожено, Собрано, and ХП in Russian. The value colors use the shared theme's bright HUD palette. Health is green, mass is light green, energy is yellow, shields are cyan, and mass destroyed is red.
+Enable **F10 → Claret → UI → Selection Info → Show selection HUD**. The panel is off by default. Use **Advanced** to choose individual stats. The top line shows unit count, HP, shield and build power. Below it, **Mass/s** and **Energy/s** show net rates, **Mass** and **Energy** show costs, and **Destroyed** and **Reclaimed** show mass totals. Empty groups collapse. If only one pair remains below the summary, the two values share a line. Turn off **Show labels** for numbers only.
 
 **Dynamic display** is enabled by default. Destroyed and Reclaimed appear when the selection's corresponding total is nonzero. Other applicable fields can display zero, such as an empty shield or resource flows that cancel out. With dynamic display disabled, the HUD displays all individually enabled fields, including zeros.
 
@@ -150,7 +156,7 @@ Three DDS files from the installed Redux ACU Icons v1 pack by macdeffy identify 
 | Upgrading T1/T2 | Select all | Pause all | Select highest progress | Pause lowest progress |
 | T3 | Select all | Select on screen | Select all | Select on screen |
 
-Each cell shows its count above the mex icon. On paused upgrades, the opaque pause mark is aligned to the green core of the T1 or T2 mex icon. **Panel background transparency** applies to one continuous panel backdrop from 0% to 100%. Cell fills are drawn only at 0% transparency. Icons, counts, and progress tracks stay visible. The panel shows tracks for up to ten upgrades per cell, ordered by progress. Fills grow from the left edge of their own track and remain inside the cell at each panel scale. **Panel size** scales the panel from 50% to 200% in 5% increments and saves the value in the current profile. **Map marker size** scales the numbered overlay from 50% to 200% independently of the panel. The **Claret UI** category in FAF's hotkey dialog contains the corresponding selection and upgrade commands, including joint T1/T2 commands for active or paused upgrades. Hotkeys dispatch while the panel is enabled. No keys are assigned by default.
+Each cell shows its count above the mex icon. On paused upgrades, the opaque pause mark is aligned to the green core of the T1 or T2 mex icon. **Panel background transparency** applies to one continuous panel backdrop from 0% to 100%. Cell fills are drawn only at 0% transparency. Icons, counts, and progress tracks stay visible. The panel shows tracks for up to ten upgrades per cell, ordered by progress. Fills grow from the left edge of their own track and remain inside the cell at each panel scale. **Panel size** scales the panel from 50% to 200% in 5% increments and saves the value in the current profile. Use **Markers → Mex tier** to resize map badges independently of the panel. The **Claret UI** category in FAF's hotkey dialog contains the corresponding selection and upgrade commands, including joint T1/T2 commands for active or paused upgrades. Hotkeys dispatch while the panel is enabled. No keys are assigned by default.
 
 **Show map markers** displays the same 18-pixel tier badges as Engineer Indicators, scaled by the game's UI scale. The digit is white when the mex has no upgrade in progress and red during an upgrade, including when paused. The black badge background turns green from the bottom up as the upgrade progresses. The fill follows the rounded badge shape without recoloring the digit or changing the game's selection outline. Tier badges are enabled by default, including when the panel is disabled; disable **Show map markers** to hide them. The incomplete target receives no separate badge. Completion shows the new tier in white, cancellation returns the source digit to white, and destruction removes the marker. FAF projects markers in the primary world view. Live mexes and their upgrade targets remain cached across discovery refreshes. The panel and markers are available for the player's army in a live game. All orders require a click or assigned key press.
 
@@ -158,7 +164,7 @@ The installed **ECO UI Tools v11** by 4z0t was inspected on 2026-11-20. Its mani
 
 ## Upgrade indicators
 
-In **F10 → Claret → UI → Indicators → Upgrades**, enable the gold map arrow separately for factories, mass extractors, shields, radars, and sonars. The old mex arrow switch and saved marker position carry over; the other four switches start off. The arrow shares one position across all five types, editable under **Marker layout**. It uses the game's UI scale independently of the mex tier badges and does not require the mex panel.
+In **F10 → Claret → UI → Indicators → Upgrades**, enable the gold map arrow separately for factories, mass extractors, shields, radars, and sonars. The old mex arrow switch and saved marker position carry over; the other four switches start off. The arrow shares one position across all five types, editable under **Markers**. It uses the game's UI scale independently of the mex tier badges and does not require the mex panel.
 
 The arrow marks the owned building doing the upgrade, including paused upgrades that still have a target. It does not mark a queued upgrade, the replacement under construction, or a factory's regular production. The renderer uses the primary world view in live games. While any type is enabled, it checks up to 128 known structures per 0.2-second sample. It remembers eligible buildings from the player's selection and from FAF's **Upgrade structure under cursor** action, even when the structure never enters the selection. The guarded category scan also runs every two seconds during normal play and refreshes when the switches change. The scan skips the opening 15 game seconds, command mode, and input capture. A building that has not otherwise been seen can take longer to appear. A sampling error pauses the arrows until an arrow setting changes; other HUD updates continue. The indicator does not issue orders.
 

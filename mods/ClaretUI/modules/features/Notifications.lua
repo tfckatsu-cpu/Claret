@@ -42,6 +42,17 @@ local function Owned(unit, army)
     return unit and not unit:IsDead() and unit:GetArmy() == army
 end
 
+function CreatePreview(scope, box, options)
+    local hq, hqFrame = UnitIcon('ueb0201', 'land')
+    local smd, smdFrame = UnitIcon('ueb4302', 'land')
+    local samples = {
+        { kind = 'hq', textKey = 'hq_land', value = '2', icon = hq, iconFrame = hqFrame },
+        { kind = 'nuke', icon = icons .. 'nuke-silo.png' },
+        { kind = 'smd', value = { added = 1, stock = 3 }, icon = smd, iconFrame = smdFrame },
+    }
+    return import('/mods/ClaretUI/modules/NotificationDisplay.lua').Create(scope, options, box, samples)
+end
+
 function Start(self, scope, isReplay, options)
     local army = Game.OriginalFocusArmy
     if isReplay or type(army) ~= 'number' or army < 1 then return end

@@ -1,6 +1,6 @@
 name = 'Claret UI'
 uid = 'claret-ui-142'
-version = 142
+version = 149
 description = [[
 [EN] Requires Claret Core and ReUI.
 Customize your HUD: ACU health and veterancy, selection stats, idle and upgrade markers, extractor status, range previews, and starting positions. Enable notifications and use InfoShare to follow allied construction progress.
@@ -15,4 +15,4 @@ selectable = true
 enabled = true
 exclusive = false
 ui_only = true
-ReUI = 'ClaretUI=0.2.139'
+ReUI = 'ClaretUI=0.2.146'

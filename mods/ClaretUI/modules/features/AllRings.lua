@@ -17,7 +17,7 @@ local buildOrders = { RULEUCC_Repair = true, RULEUCC_Reclaim = true, RULEUCC_Gua
 local session
 local syncedEnhancements = empty
 
-local function QueuePosition(unit)
+local function QueuePosition(unit, queuedOnly)
     if IsKeyDown('SHIFT') then
         local queue = unit:GetCommandQueue() or empty
         for index = table.getn(queue), 1, -1 do
@@ -28,7 +28,8 @@ local function QueuePosition(unit)
             end
         end
     end
-    return unit:GetInterpolatedPosition()
+    -- During placement, only preview a future position. FAF owns the current range.
+    if not queuedOnly then return unit:GetInterpolatedPosition() end
 end
 
 local function TargetSize(mode, name)
@@ -66,7 +67,7 @@ local function BuildRing(selection, position, mode, name, actual)
             end
         end
     end
-    if first then return position or QueuePosition(first), largest end
+    if first then return position or QueuePosition(first, mode == 'build'), largest end
 end
 
 local function HoverRings(cache)
@@ -124,7 +125,7 @@ local function Update(state, settings, cache)
     local selected = atCursor and IsKeyDown(attackKey)
     local reclaim = atCursor and IsKeyDown(18)
     local build = atCursor and IsKeyDown(PreviewKey(settings.ringBuildKey))
-    local anchored = not atCursor and (state.buildPosition or mode == 'build' or (mode == 'order' and buildOrders[name]))
+    local anchored = (mode == 'build' and IsKeyDown('SHIFT')) or (mode == 'order' and buildOrders[name])
     local selection = (selected or reclaim or build or anchored or settings.ringsTransportTest) and GetSelectedUnits() or empty
     local cursor = (hover or selected or reclaim or build) and GetMouseWorldPos()
 

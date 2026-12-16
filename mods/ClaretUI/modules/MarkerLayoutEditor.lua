@@ -19,25 +19,87 @@ local markers = {
 }
 
 local GAP = 8
-local function Available(layout)
-    local result = {}
+local function SetIcon(bitmap, spec)
+    bitmap:SetTexture(spec[3])
+    if spec[2] == 'engineer' or spec[2] == 'mex_tier' then bitmap:SetColorMask(C.hudValue) end
+end
+
+local function Primary(event)
+    return event.Type == 'ButtonPress' and not (event.Modifiers and (event.Modifiers.Right or event.Modifiers.Middle))
+end
+
+-- Keep hit areas fixed while the thumbnails grow. The stars share a slider
+-- but each has its own target, even at the smallest size.
+function CreateSizePreview(row, L, key, width, height, positions)
+    local icons = {}
     for _, spec in ipairs(markers) do
-        if layout.Has(spec[1]) then table.insert(result, spec) end
+        if spec[2] == key or (key == 'stars' and (spec[2] == 'assist_target' or spec[2] == 'assist_helper')) then
+            table.insert(icons, { spec = spec, position = positions and positions[spec[2]] })
+        end
     end
-    return result
+    local count = table.getn(icons)
+    local side = count == 1 and M.buttonHeight + GAP or M.buttonHeight
+    local left = (width - count * side) / 2
+    for _, item in ipairs(icons) do
+        local target = Group(row)
+        L(target):AtLeftTopIn(row, left, (height - side) / 2):Width(side):Height(side)
+        target.Depth:Set(function() return row.Depth() + 1 end)
+        left = left + side
+        local position = item.position
+        if position then
+            local ring = Theme.Outline(target, L, side, side, C.transparent, 2)
+            local hover = false
+            position.paint = function()
+                ring(position.active and C.selectedBorder or hover and C.muted or C.transparent)
+            end
+            target.HandleEvent = function(_, event)
+                if event.Type == 'MouseEnter' then hover = true
+                elseif event.Type == 'MouseExit' then hover = false
+                elseif Primary(event) then position.select() end
+                position.paint()
+                return true
+            end
+            position.paint()
+        else
+            target:DisableHitTest()
+        end
+        local icon = Bitmap(target)
+        icon:DisableHitTest()
+        icon.Depth:Set(function() return target.Depth() + 2 end)
+        L(icon):AtCenterIn(target)
+        SetIcon(icon, item.spec)
+        item.control = icon
+    end
+    local function Focus()
+        for _, item in ipairs(icons) do
+            if item.position and item.position.active then return end
+        end
+        for _, item in ipairs(icons) do
+            if item.position then item.position.select(); return end
+        end
+    end
+    if positions then
+        row.HandleEvent = function(_, event)
+            if Primary(event) then Focus(); return true end
+            return false
+        end
+    end
+    local function Resize(percent)
+        local size = (count == 1 and M.glyph or M.secondaryText) * percent / 100
+        for _, item in ipairs(icons) do
+            L(item.control):Width(size):Height(size)
+            if item.position then item.position.resize(percent) end
+        end
+    end
+    return Resize, Focus
 end
 
-local function ResetY(count)
-    return boardSize + GAP * 2 + math.ceil(count / 2) * (M.buttonHeight + GAP)
+function Height()
+    return boardSize + GAP + M.buttonHeight
 end
 
-function Height(layout)
-    return ResetY(table.getn(Available(layout))) + M.buttonHeight
-end
-
-function Create(parent, L, textScale, width, layout, T)
-    local entries = Available(layout)
-    local items = {}
+function Create(parent, L, textScale, width, layout, T, available)
+    local items, positions = {}, {}
     local selected, activeDrag, failed = nil, nil, false
     local centre = boardSize / 2
     local zoom = (centre - M.markerLayoutHandle / 2 - GAP) / layout.Limit
@@ -64,49 +126,6 @@ function Create(parent, L, textScale, width, layout, T)
         return label
     end
 
-    local function Primary(event)
-        return event.Type == 'ButtonPress' and not (event.Modifiers and (event.Modifiers.Right or event.Modifiers.Middle))
-    end
-
-    local buttonWidth = (width - GAP * 3) / 2
-    local function SetIcon(bitmap, spec)
-        bitmap:SetTexture(spec[3])
-        if spec[2] == 'engineer' or spec[2] == 'mex_tier' then bitmap:SetColorMask(C.hudValue) end
-    end
-
-    local function Button(x, y, w, click, spec)
-        local button = GroupAt(parent, x, y, w, M.buttonHeight, 1)
-        local fill = Graphic(button, w, M.buttonHeight)
-        L(fill):AtLeftTopIn(button, 0, 0)
-        local ring = Theme.Outline(button, L, w, M.buttonHeight, C.border, 2)
-        local label = Label(button)
-        L(label):AtCenterIn(button, spec and GAP or 0, 0)
-        if spec then
-            local icon = Graphic(button, M.secondaryText, M.secondaryText)
-            L(icon):AtLeftTopIn(button, GAP, (M.buttonHeight - M.secondaryText) / 2)
-            SetIcon(icon, spec)
-        end
-        local state = {}
-        function state.Paint()
-            local color = state.pressed and C.pressed or state.hover and C.hover or state.active and C.selected or C.surface
-            fill:SetSolidColor(color)
-            label:SetColor(C.text)
-            ring(state.active and C.selectedBorder or C.border)
-        end
-        button.HandleEvent = function(_, event)
-            local kind = event.Type
-            if kind == 'MouseEnter' then state.hover = true
-            elseif kind == 'MouseExit' then state.hover, state.pressed = false, false
-            elseif kind == 'ButtonRelease' then state.pressed = false
-            elseif Primary(event) then state.pressed = true; click() end
-            state.Paint()
-            return true
-        end
-        state.Label = label
-        state.Paint()
-        return state
-    end
-
     local board = GroupAt(parent, (width - boardSize) / 2, 0, boardSize, boardSize, 1)
     local surface = Graphic(board, boardSize, boardSize)
     L(surface):AtLeftTopIn(board, 0, 0)
@@ -118,6 +137,7 @@ function Create(parent, L, textScale, width, layout, T)
         if w == 1 then line.Width:Set(math.max(1, L:ScaleNumber(1))) end
         if h == 1 then line.Height:Set(math.max(1, L:ScaleNumber(1))) end
         line:SetSolidColor(C.border)
+        line:SetAlpha(0.55)
     end
     Axis(centre, 1, 1, boardSize - 2)
     Axis(1, centre, boardSize - 2, 1)
@@ -127,7 +147,7 @@ function Create(parent, L, textScale, width, layout, T)
     unit:SetTexture('/textures/ui/common/game/strategicicons/icon_land1_directfire_rest.dds')
 
     local function Place(item, x, y)
-        local half = M.markerLayoutHandle / 2
+        local half = item.side / 2
         L(item.control):AtLeftTopIn(board, centre + x * zoom - half, centre + y * zoom - half)
     end
 
@@ -136,25 +156,48 @@ function Create(parent, L, textScale, width, layout, T)
         return x or item.spec[4], y or item.spec[5]
     end
 
+    local resetY, buttonWidth = boardSize + GAP, boardSize / 2 - GAP
+    local status = Label(parent)
+    L(status):AtLeftTopIn(parent, 0, resetY + GAP)
+    local reset = GroupAt(parent, width - buttonWidth, resetY, buttonWidth, M.buttonHeight, 1)
+    local fill = Graphic(reset, buttonWidth, M.buttonHeight)
+    L(fill):AtLeftTopIn(reset, 0, 0)
+    local outline = Theme.Outline(reset, L, buttonWidth, M.buttonHeight, C.border, 2)
+    local caption = Label(reset)
+    L(caption):AtCenterIn(reset)
+    local canReset, hover = false, false
+    local function PaintReset()
+        fill:SetSolidColor(canReset and (hover and C.hover or C.surface) or C.transparent)
+        caption:SetColor(canReset and C.text or C.disabledText)
+        outline(canReset and C.border or C.transparent)
+    end
+    local function Refresh()
+        local name = selected and T('claretui.marker_layout.' .. selected.spec[2]) or ''
+        status:SetColor(failed and C.warning or C.text)
+        status:SetText(failed and T('claretui.marker_layout.failed') or name)
+        canReset = selected and layout.Get(selected.spec[1]) ~= nil
+        caption:SetText(T('claretui.marker_layout.reset'))
+        PaintReset()
+    end
     local function Select(item)
+        if activeDrag then return end
+        failed = false
         selected = item
         for _, row in ipairs(items) do
             local active = row == item
             local band = active and 6 or 3
             row.control.Depth:Set(function() return board.Depth() + band end)
             row.ring(active and C.accentText or C.transparent)
-            row.button.active = active
-            row.button.Paint()
+            row.icon:SetAlpha(active and 1 or 0.45)
+            row.active = active
+            if row.paint then row.paint() end
         end
+        Refresh()
     end
 
-    local resetY = ResetY(table.getn(entries))
-    local status = Label(parent)
-    L(status):AtLeftTopIn(parent, GAP * 2 + buttonWidth, resetY + M.label / 2)
     local function Status(err)
         failed = err ~= nil
-        status:SetColor(C.warning)
-        status:SetText(failed and T('claretui.marker_layout.failed') or '')
+        Refresh()
         if err then WARN('[ClaretUI] Marker layout: ' .. tostring(err)) end
     end
 
@@ -202,46 +245,53 @@ function Create(parent, L, textScale, width, layout, T)
         end
     end
 
-    local handle = M.markerLayoutHandle
-    for index, spec in ipairs(entries) do
+    local function Add(spec)
+        local handle = M.markerLayoutHandle
         local control = GroupAt(board, 0, 0, handle, handle, 3)
-        local item = { control = control, spec = spec }
-        item.ring = Theme.Outline(control, L, handle, handle, C.transparent, 2)
-        local icon = Graphic(control, M.glyph, M.glyph)
-        L(icon):AtCenterIn(control)
-        SetIcon(icon, spec)
+        local item = { control = control, spec = spec, side = handle }
+        local resizeRing
+        item.ring, resizeRing = Theme.Outline(control, L, handle, handle, C.transparent, 2)
+        item.icon = Graphic(control, M.glyph, M.glyph)
+        L(item.icon):AtCenterIn(control)
+        SetIcon(item.icon, spec)
+        item.select = function() Select(item) end
+        item.resize = function(percent)
+            local size = M.glyph * percent / 100
+            L(item.icon):Width(size):Height(size)
+            local side = math.max(handle, size + GAP / 2)
+            if side == item.side then return end
+            item.side = side
+            L(control):Width(side):Height(side)
+            resizeRing(side, side)
+            Place(item, Read(item))
+        end
         control.HandleEvent = function(self, event)
             Drag(item, self, event)
             return true
         end
-        local column = math.mod(index - 1, 2)
-        local row = math.floor((index - 1) / 2)
-        item.button = Button(GAP + column * (buttonWidth + GAP),
-            boardSize + GAP * 2 + row * (M.buttonHeight + GAP), buttonWidth, function() Select(item) end, spec)
         table.insert(items, item)
+        positions[spec[2]] = item
         Place(item, Read(item))
     end
-
-    local reset = Button(GAP, resetY, buttonWidth, function()
-        if not selected or activeDrag then return end
-        local ok, err = layout.Set(selected.spec[1])
-        Status(not ok and (err or 'unable to reset') or nil)
-        Place(selected, Read(selected))
-    end)
-
-    local function Refresh()
-        for _, item in ipairs(items) do
-            item.button.Label:SetText(T('claretui.marker_layout.' .. item.spec[2]))
+    for _, spec in ipairs(markers) do
+        if layout.Has(spec[1]) and (not available or available[spec[2]]) then Add(spec) end
+    end
+    reset.HandleEvent = function(_, event)
+        if event.Type == 'MouseEnter' then hover = true
+        elseif event.Type == 'MouseExit' then hover = false
+        elseif Primary(event) and canReset and not activeDrag then
+            local ok, err = layout.Set(selected.spec[1])
+            Status(not ok and (err or 'unable to reset') or nil)
+            Place(selected, Read(selected))
         end
-        reset.Label:SetText(T('claretui.marker_layout.reset'))
-        status:SetText(failed and T('claretui.marker_layout.failed') or '')
+        PaintReset()
+        return true
     end
     Select(items[1])
-    Refresh()
     local oldDestroy = parent.OnDestroy
     parent.OnDestroy = function(self)
         if activeDrag then EndDrag(activeDrag.drag, false, true) end
         if oldDestroy then oldDestroy(self) end
     end
-    return Refresh, Cancel
+    return Refresh, Cancel, positions
 end

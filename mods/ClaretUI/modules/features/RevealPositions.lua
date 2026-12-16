@@ -152,7 +152,7 @@ local function CreateMarker(owner, row, view)
     local box = Group(view)
     L(box):AtLeftTopIn(view, 0, 0):Width(0):Height(32)
     box:Hide()
-    box:EnableHitTest()
+    if row.pos then box:EnableHitTest() else box:DisableHitTest() end
     box.Depth:Set(function() return view.Depth() + 2 end)
     local name = row.anonymous and ReUI.ClaretCore.Localization.Text('claretui.positions.unknown') or (row.name or '')
     local function Label(value, fontSize, color)
@@ -207,6 +207,7 @@ local function CreateMarker(owner, row, view)
         icon:SetTexture(row.anonymous and ringTexture
             or '/mods/ClaretUI/textures/factionmarks/' .. string.lower(faction) .. '.dds')
     end
+    if not row.pos then return { control = box, background = background } end
     box.HandleEvent = function(control, event)
         if event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right) then
             owner.dismissed[row.id] = true
@@ -221,6 +222,34 @@ local function CreateMarker(owner, row, view)
         control = box, background = background, position = Vector(row.pos[1], row.pos[2], row.pos[3]),
         anchorX = hasIcon and iconLeft + iconSize / 2 or width / 2, anchorY = math.floor(height / 2),
     }
+end
+
+-- Menu samples have no map coordinates, slot IDs or dismissal handlers.
+function CreatePreview(scope, box, options)
+    local owner = { options = options }
+    local samples = {}
+    local function Refresh()
+        for _, entry in ipairs(samples) do entry.control:Destroy() end
+        local name = ReUI.ClaretCore.Localization.Text('claretui.preview.name')
+        samples = {
+            CreateMarker(owner, { name = name, faction = 1, rating = 1500, color = Theme.Colors.hudShield }, box),
+            CreateMarker(owner, { anonymous = true }, box),
+        }
+        local first, second = samples[1].control, samples[2].control
+        local gap = math.floor(8 * Helpers.GetPixelScaleFactor())
+        box.Width:Set(math.max(first.Width(), second.Width()))
+        box.Height:Set(first.Height() + gap + second.Height())
+        second.Top:Set(function() return first.Bottom() + gap end)
+        first:Show()
+        second:Show()
+    end
+    scope:Bind(options.revealPositionsScale.OnChanged, Refresh)
+    scope:Bind(options.revealPositionsFillTransparency.OnChanged, function()
+        local alpha = FillAlpha(options.revealPositionsFillTransparency)
+        for _, entry in ipairs(samples) do entry.background:SetAlpha(alpha) end
+    end)
+    Refresh()
+    return Refresh
 end
 
 local function Expired(owner)

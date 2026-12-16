@@ -13,14 +13,18 @@ local compactBottom = 168
 local gap = 8
 local textPrefix = 'claretui.notifications.'
 
-function Create(scope, options)
-    local parent = Borders.GetMapGroup()
+function Create(scope, options, previewBox, samples)
     local pixel = Helpers.GetPixelScaleFactor()
     local localization = ReUI.ClaretCore.Localization
-    local root = scope:Own(Group(parent))
-    ReUI.UI.FloorLayouter(pixel)(root):Fill(parent)
-    root.Depth:Set(function() return parent.Depth() + 80 end)
-    root:DisableHitTest()
+    local root = previewBox
+    if not root then
+        local parent = Borders.GetMapGroup()
+        root = scope:Own(Group(parent))
+        ReUI.UI.FloorLayouter(pixel)(root):Fill(parent)
+        root.Depth:Set(function() return parent.Depth() + 80 end)
+        root:DisableHitTest()
+    end
+    local viewport = previewBox and GetFrame(0) or root
 
     local active, pending = {}, {}
     local center = options.notificationsMode:Get() == 'center'
@@ -88,8 +92,8 @@ function Create(scope, options)
         local iconSize = center and 40 or 28
         local iconSpace = item.icon and iconSize + gap or 0
         local insets = 2 * padding + iconSpace
-        local availableWidth = math.max(1, root.Width() - 2 * M.padding)
-        local availableHeight = root.Height() - 2 * M.padding
+        local availableWidth = math.max(1, viewport.Width() - 2 * M.padding)
+        local availableHeight = viewport.Height() - 2 * M.padding
         local stackHeight = height
         if not center then
             availableHeight = availableHeight - compactBottom * pixel
@@ -112,6 +116,7 @@ function Create(scope, options)
             text = Text(event.textKey or event.kind)
             if event.value then text = string.format(text, event.value) end
         end
+        if previewBox then text = string.format(localization.Text('claretui.preview.alert'), text) end
         text = string.gsub(text, '[\r\n]+', ' ')
         label:SetText(text)
         label:SetFont(Theme.Fonts.heading, font)
@@ -137,6 +142,35 @@ function Create(scope, options)
             layout(item.iconFrame):Fill(item.icon)
         end
         layout(label):AtLeftCenterIn(card, padding + iconSpace)
+    end
+
+    -- Use the live card renderer, but keep samples out of the timed event queue.
+    if previewBox then
+        local function RefreshPreview()
+            local nextCenter = options.notificationsMode:Get() == 'center'
+            if center ~= nextCenter then
+                for _, item in ipairs(active) do item.control:Destroy() end
+                active, center = {}, nextCenter
+            end
+            local width, height = 0, 0
+            for index = 1, center and 1 or compactLimit do
+                local item = active[index] or NewCard(samples[index])
+                active[index] = item
+                Configure(item)
+                width = math.max(width, item.control.Width())
+                if index > 1 then height = height + math.floor(gap * item.scale) end
+                local offset = height
+                item.control.Top:Set(function() return root.Top() + offset end)
+                item.layout(item.control):AtHorizontalCenterIn(root)
+                height = height + math.floor(item.height * item.scale)
+            end
+            root.Width:Set(width)
+            root.Height:Set(height)
+        end
+        scope:Bind(options.notificationsMode.OnChanged, RefreshPreview)
+        scope:Bind(options.notificationsScale.OnChanged, RefreshPreview)
+        RefreshPreview()
+        return RefreshPreview
     end
 
     local function Paint(item, index)

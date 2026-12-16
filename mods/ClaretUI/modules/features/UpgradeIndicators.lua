@@ -222,7 +222,8 @@ local function Draw(owner, delta)
     local x, y
     if owner.markerLayout then x, y = owner.markerLayout.Get(MARKER_ID) end
     g.left, g.top, g.width, g.height = view.Left(), view.Top(), view.Width(), view.Height()
-    g.w, g.h = math.max(1, floor(14 * pixel)), math.max(1, floor(15 * pixel))
+    local size = pixel * owner.markerScale
+    g.w, g.h = math.max(1, floor(14 * size)), math.max(1, floor(15 * size))
     g.dx, g.dy = (x or 9) * pixel, (y or -5) * pixel
     for id, marker in pairs(owner.markers) do
         if not owner.active[id] then Paint(owner, marker.entry, 0, delta) end
@@ -303,6 +304,12 @@ function Start(self, scope, isReplay, options, markerLayout)
         if not IsDestroyed(driver) then driver:SetNeedsFrameUpdate(false) end
     end)
     driver.OnFrame = function(_, delta) Draw(owner, delta) end
+    local function Resize()
+        local value = options.upgradeMarkerScale:Get()
+        owner.markerScale = type(value) == 'number' and value >= 50 and value <= 200 and value / 100 or 1
+    end
+    scope:Bind(options.upgradeMarkerScale.OnChanged, Resize)
+    Resize()
     for _, key in ipairs(optionKeys) do scope:Bind(options[key].OnChanged, Apply) end
     Apply()
 end

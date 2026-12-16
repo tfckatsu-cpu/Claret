@@ -1,6 +1,6 @@
-Version = '0.2.139'
+Version = '0.2.146'
 -- Bump for every Claret UI code change so the loaded build is identifiable.
-local BuildStamp = '20261212-1'
+local BuildStamp = '20261216-7'
 LOG('[Claret][build] ui='..Version..' stamp='..BuildStamp)
 
 ReUI.Require {
@@ -60,4 +60,5 @@ function Main(isReplay)
         sectionOk,sectionError=core.RegisterSettingsSection(section)
     end
     if not sectionOk then error(sectionError) end
+    return { MarkerScalePageV1 = true }
 end

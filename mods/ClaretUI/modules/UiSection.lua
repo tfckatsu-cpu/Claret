@@ -20,6 +20,7 @@ local NAV_ICON_SIZE = M.text
 local NAV_ICON_PATH = '/mods/ClaretUI/textures/navigation/'
 local DETAIL_HEADER_HEIGHT = 68
 local DETAIL_ROW_GAP = 8
+local MARKER_PREVIEW_WIDTH = M.buttonHeight * 2 + ROW_GAP
 local PREVIEW_KEYS = {
     { value = 'SHIFT', labelKey = 'claretui.key.shift', width = 60 },
     { value = 'CONTROL', labelKey = 'claretui.key.control', width = 60 },
@@ -35,6 +36,60 @@ local function VisibleEntries(group)
         end
     end
     return entries
+end
+
+local function MarkerPage(options, markerLayout, markerEditor)
+    local entries, available = {}, {}
+    local function Add(key, option)
+        if key == 'stars' then
+            available.assist_target, available.assist_helper = true, true
+        else
+            available[key] = true
+        end
+        table.insert(entries, { labelKey = 'claretui.marker_layout.' .. key, option = option,
+            kind = option and 'slider' or 'position', height = 54, marker = key, inset = MARKER_PREVIEW_WIDTH })
+    end
+    Add('idle', options.idleMarkerScale)
+    Add('engineer', options.engineerIndicatorsScale)
+    Add('mex_tier', options.mexOverlayScale)
+    Add('mex_upgrade', options.upgradeMarkerScale)
+    -- Resolve optional providers when the menu opens, after all Main calls.
+    -- Looking up a missing mod via Options.Mods would load its Options.lua.
+    local hasQoL, stars = pcall(function() return rawget(ReUI.ClaretQoL, 'AssistStarScaleV1') end)
+    if hasQoL then
+        if stars or (markerLayout and markerLayout.Has('qol.assist_target')) then Add('stars', stars) end
+        -- The padlock requires QoL's selection filter.
+        local loaded, lock = pcall(function() return rawget(ReUI.ClaretHotbuild, 'SelectionLockScaleV1') end)
+        if loaded and (lock or (markerLayout and markerLayout.Has('hotbuild:lock'))) then Add('lock', lock) end
+    end
+    return {
+        labelKey = 'claretui.marker_layout.title',
+        descriptionKey = markerEditor and 'claretui.marker_layout.description' or 'claretui.marker_scale.description',
+        markerLayoutHeight = markerEditor and markerEditor.Height(),
+        markers = available,
+        headerHeight = ROW_HEIGHT,
+        rowsX = markerEditor and M.markerLayoutBoard + DETAIL_GAP or 0,
+        rowWidth = markerEditor and DETAIL_WIDTH - M.panelGap * 2 or DETAIL_WIDTH,
+        entries = entries,
+    }
+end
+
+local function SaveMarkerSize(option, previous, value)
+    local ok, err = pcall(function()
+        option:Set(value)
+        option:Save()
+        SavePreferences()
+    end)
+    if not ok then
+        WARN('[ClaretUI] Could not save marker size: ' .. tostring(err))
+        local restored = pcall(function()
+            option:Set(previous)
+            option:Save()
+            SavePreferences()
+        end)
+        if not restored then WARN('[ClaretUI] Could not restore marker size') end
+    end
+    return ok
 end
 
 -- The section factory is a module global: FAF's import returns the module
@@ -95,7 +150,9 @@ function Create(parent, layout, options, coreOptions, markerLayout)
             option = options['selection_' .. field.key], height = ROW_HEIGHT })
     end
 
+    local markerEditor = markerLayout and import('/mods/ClaretUI/modules/MarkerLayoutEditor.lua')
     local indicatorPages = {
+        MarkerPage(options, markerLayout, markerEditor),
         {
             labelKey = 'claretui.mex.title',
             descriptionKey = 'claretui.mex.description',
@@ -108,7 +165,6 @@ function Create(parent, layout, options, coreOptions, markerLayout)
                     },
                 },
                 { labelKey = 'claretui.mex.overlay', option = options.mexOverlay, height = ROW_HEIGHT },
-                { labelKey = 'claretui.mex.overlay_scale', option = options.mexOverlayScale, kind = 'slider', height = 62 },
                 { labelKey = 'claretui.mex.panel_locked', option = options.mexPanelLocked, height = ROW_HEIGHT },
                 { labelKey = 'claretui.mex.panel_scale', option = options.mexPanelScale, kind = 'slider', height = 62 },
                 { labelKey = 'claretui.mex.panel_transparency', option = options.mexPanelTransparency,
@@ -131,7 +187,6 @@ function Create(parent, layout, options, coreOptions, markerLayout)
             descriptionKey = 'claretui.engineers.description',
             entries = {
                 { labelKey = 'claretui.engineers.enabled', option = options.engineerIndicators, height = M.coreRowHeight },
-                { labelKey = 'claretui.engineers.scale', option = options.engineerIndicatorsScale, kind = 'slider', height = 62 },
                 { labelKey = 'claretui.engineers.hide_far', option = options.engineerIndicatorsHideFar, height = ROW_HEIGHT },
                 { labelKey = 'claretui.engineers.idle_only', option = options.engineerIndicatorsIdleOnly, height = ROW_HEIGHT },
                 { labelKey = 'claretui.engineers.optimize', hintKey = 'claretui.engineers.optimize_hint',
@@ -144,20 +199,9 @@ function Create(parent, layout, options, coreOptions, markerLayout)
             entries = {
                 { labelKey = 'claretui.idle_buildings.acu', option = options.idleBuildings, height = ROW_HEIGHT },
                 { labelKey = 'claretui.idle_buildings.factories', option = options.idleFactories, height = ROW_HEIGHT },
-                { labelKey = 'claretui.idle_buildings.scale', option = options.idleMarkerScale, kind = 'slider', height = 62 },
             },
         },
     }
-    local markerEditor
-    if markerLayout then
-        markerEditor = import('/mods/ClaretUI/modules/MarkerLayoutEditor.lua')
-        table.insert(indicatorPages, 1, {
-            labelKey = 'claretui.marker_layout.title',
-            descriptionKey = 'claretui.marker_layout.description',
-            entries = { { kind = 'marker_layout', height = markerEditor.Height(markerLayout) } },
-        })
-    end
-
     local panelPages = {
         {
             labelKey = 'claretui.tab.commander',
@@ -182,12 +226,68 @@ function Create(parent, layout, options, coreOptions, markerLayout)
         },
     }
 
+    local stopPreview
+    local function ClosePreview()
+        if not stopPreview then return end
+        local stop = stopPreview
+        stopPreview = nil
+        stop()
+    end
+
+    -- Keep samples next to the settings, independent of the live feature and
+    -- its saved visibility. Follow the menu when dragged; never take map input.
+    local function PreviewEntry(path)
+        local function Toggle()
+            if stopPreview then ClosePreview(); return end
+            local lifecycle = import('/mods/ClaretCore/modules/Lifecycle.lua')
+            local controller = lifecycle.Create(function(scope)
+                local frame = GetFrame(0)
+                local box = scope:Own(Group(parent))
+                box:DisableHitTest()
+                box.Depth:Set(function() return parent.Depth() + 80 end)
+                local gap = L:ScaleNumber(M.padding + M.panelGap)
+                box.Width:Set(0)
+                box.Height:Set(0)
+                box.Left:Set(function()
+                    local right = parent.Right() + gap
+                    local left = parent.Left() - gap - box.Width()
+                    local last = frame.Right() - box.Width()
+                    if right <= last then return right end
+                    if left >= frame.Left() then return left end
+                    return math.max(frame.Left(), last)
+                end)
+                box.Top:Set(function()
+                    -- An oversized stack can span both margins. Put it at the
+                    -- far edge instead of covering the button that closes it.
+                    if parent.Right() + gap + box.Width() > frame.Right()
+                        and parent.Left() - gap - box.Width() < frame.Left() then
+                        if parent.Top() > frame.Top() + frame.Height() / 2 then return frame.Top() end
+                        return math.max(frame.Top(), frame.Bottom() - box.Height())
+                    end
+                    return math.max(frame.Top(), math.min(parent.Top(), frame.Bottom() - box.Height()))
+                end)
+                local refresh = import(path).CreatePreview(scope, box, options)
+                scope:Defer(function() Localization.Unsubscribe(box) end)
+                Localization.Subscribe(box, scope:Guard(refresh))
+            end, function(message)
+                stopPreview = nil
+                WARN('[ClaretUI] preview ' .. path .. ': ' .. message)
+            end)
+            if controller:SetEnabled(true) then
+                stopPreview = function() controller:Destroy() end
+            end
+        end
+        return { labelKey = 'claretui.preview.show', activeLabelKey = 'claretui.preview.hide',
+            kind = 'action', action = Toggle, isActive = function() return stopPreview ~= nil end, height = ROW_HEIGHT }
+    end
+
     local mapPages = {
         {
             labelKey = 'claretui.positions.title',
             descriptionKey = 'claretui.positions.description',
             entries = {
                 { labelKey = 'claretui.positions.enabled', option = options.revealPositions, height = M.coreRowHeight },
+                PreviewEntry('/mods/ClaretUI/modules/features/RevealPositions.lua'),
                 { labelKey = 'claretui.positions.duration', option = options.revealPositionsDuration, kind = 'choice', height = ROW_HEIGHT,
                     choices = {
                         { value = 0, labelKey = 'claretui.positions.never', width = 48 },
@@ -238,13 +338,12 @@ function Create(parent, layout, options, coreOptions, markerLayout)
         },
     }
 
-    local preview = false
     local function ToggleInfoSharePreview()
+        if stopPreview then ClosePreview(); return end
         local infoShare = import('/mods/ClaretUI/modules/features/InfoShare.lua')
-        preview = infoShare.SetPreview(not preview)
-    end
-    local function CloseInfoSharePreview()
-        if preview then ToggleInfoSharePreview() end
+        if infoShare.SetPreview(true) then
+            stopPreview = function() infoShare.SetPreview(false) end
+        end
     end
 
     local communicationPages = {
@@ -254,7 +353,7 @@ function Create(parent, layout, options, coreOptions, markerLayout)
             entries = {
                 { labelKey = 'claretui.infoshare.generalHeading', kind = 'heading', height = SECTION_HEADER_HEIGHT },
                 { labelKey = 'claretui.infoshare.previewOn', activeLabelKey = 'claretui.infoshare.previewOff',
-                    kind = 'action', action = ToggleInfoSharePreview, isActive = function() return preview end, height = ROW_HEIGHT },
+                    kind = 'action', action = ToggleInfoSharePreview, isActive = function() return stopPreview ~= nil end, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.filters', kind = 'disclosure', height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.listHeading', kind = 'heading', height = SECTION_HEADER_HEIGHT },
                 { labelKey = 'claretui.infoshare.List', option = options.infoShareList, height = ROW_HEIGHT },
@@ -283,6 +382,7 @@ function Create(parent, layout, options, coreOptions, markerLayout)
             labelKey = 'claretui.notifications.title',
             descriptionKey = 'claretui.notifications.description',
             entries = {
+                PreviewEntry('/mods/ClaretUI/modules/features/Notifications.lua'),
                 { labelKey = 'claretui.notifications.hq_enabled', option = options.notificationsHQ, height = M.coreRowHeight },
                 { labelKey = 'claretui.notifications.acu_enabled', option = options.notificationsACU, height = ROW_HEIGHT },
                 { labelKey = 'claretui.notifications.nuke_enabled', option = options.notificationsNuke, height = ROW_HEIGHT },
@@ -302,7 +402,7 @@ function Create(parent, layout, options, coreOptions, markerLayout)
     local root = Group(parent)
     local oldDestroy = root.OnDestroy
     root.OnDestroy = function(self)
-        CloseInfoSharePreview()
+        ClosePreview()
         if oldDestroy then oldDestroy(self) end
     end
     root:DisableHitTest()
@@ -322,7 +422,7 @@ function Create(parent, layout, options, coreOptions, markerLayout)
     local rows = {}
     local detail
     local refreshDetail
-    local cancelMarkerDrag
+    local cancelMarkerPosition, cancelMarkerSize
     local selected
     local detailLeft = LIST_WIDTH + DETAIL_GAP
 
@@ -352,9 +452,15 @@ function Create(parent, layout, options, coreOptions, markerLayout)
         end
     end
 
+    local function CancelMarkerEdits()
+        if cancelMarkerSize then cancelMarkerSize() end
+        if cancelMarkerPosition then cancelMarkerPosition() end
+    end
+
     local function ClearDetail()
         if detail then
-            if cancelMarkerDrag then cancelMarkerDrag(); cancelMarkerDrag = nil end
+            CancelMarkerEdits()
+            cancelMarkerPosition = nil
             detail:Destroy()
             detail = nil
             refreshDetail = nil
@@ -366,12 +472,14 @@ function Create(parent, layout, options, coreOptions, markerLayout)
             layout.setSize(LIST_WIDTH, listHeight)
             return
         end
-        local detailHeight = DETAIL_HEADER_HEIGHT
+        local rowsHeight = 0
         for index, entry in ipairs(VisibleEntries(selected)) do
-            detailHeight = detailHeight + entry.height
-            if index > 1 then detailHeight = detailHeight + DETAIL_ROW_GAP end
+            rowsHeight = rowsHeight + entry.height
+            if index > 1 then rowsHeight = rowsHeight + DETAIL_ROW_GAP end
         end
-        layout.setSize(detailLeft + DETAIL_WIDTH, math.max(listHeight, detailHeight), {
+        local detailHeight = (selected.headerHeight or DETAIL_HEADER_HEIGHT) + math.max(rowsHeight, selected.markerLayoutHeight or 0)
+        local detailWidth = (selected.rowsX or 0) + (selected.rowWidth or DETAIL_WIDTH)
+        layout.setSize(detailLeft + detailWidth, math.max(listHeight, detailHeight), {
             split = LIST_WIDTH + DETAIL_GAP / 2,
             left = listHeight,
             right = detailHeight,
@@ -389,33 +497,57 @@ function Create(parent, layout, options, coreOptions, markerLayout)
         title:SetFont(Theme.Fonts.heading, M.heading * ratio)
         local description = Text(page, group.descriptionKey, 0, 32, M.secondaryText, C.muted)
         local refreshRows = {}
-        local y = DETAIL_HEADER_HEIGHT
+        local rowsX, rowWidth = group.rowsX or 0, group.rowWidth or DETAIL_WIDTH
+        local y = group.headerHeight or DETAIL_HEADER_HEIGHT
+        local positions
+        if group.markers then
+            L(description):AtLeftTopIn(page, 0, 3)
+            local gap = L:ScaleNumber(M.panelGap)
+            description.Left:Set(function() return title.Right() + gap end)
+        end
+        if group.markerLayoutHeight then
+            local position = Group(page)
+            position:DisableHitTest()
+            position.Depth:Set(function() return page.Depth() + 1 end)
+            L(position):AtLeftTopIn(page, 0, y):Width(M.markerLayoutBoard):Height(group.markerLayoutHeight)
+            local refresh
+            refresh, cancelMarkerPosition, positions = markerEditor.Create(position, L, ratio, M.markerLayoutBoard,
+                markerLayout, T, group.markers)
+            table.insert(refreshRows, refresh)
+        end
         for _, entry in ipairs(VisibleEntries(group)) do
             local option = entry.option
             local row = Group(page)
             row.Depth:Set(function() return page.Depth() + 1 end)
-            L(row):AtLeftTopIn(page, 0, y):AtRightIn(page, 0):Height(entry.height)
+            L(row):AtLeftTopIn(page, rowsX, y):Width(rowWidth):Height(entry.height)
             local labelKey = entry.labelKey
             local label = entry.kind == 'heading' and AddSectionHeading(row, labelKey, 0)
                 or Text(row, labelKey, 16, 6, M.buttonText, C.text)
-            if entry.kind == 'heading' then
+            local preview, focus
+            if entry.marker then
+                markerEditor = markerEditor or import('/mods/ClaretUI/modules/MarkerLayoutEditor.lua')
+                preview, focus = markerEditor.CreateSizePreview(row, L, entry.marker, entry.inset, entry.height, positions)
+            end
+            if entry.kind == 'position' then
+                -- Older providers register positions without exporting a size option.
+                L(label):AtLeftTopIn(row, entry.inset, M.panelGap)
+                preview(100)
+                table.insert(refreshRows, function() label:SetText(T(labelKey)) end)
+            elseif entry.kind == 'heading' then
                 row:DisableHitTest()
                 table.insert(refreshRows, function() label:SetText(T(labelKey)) end)
-            elseif entry.kind == 'marker_layout' then
-                local refresh
-                refresh, cancelMarkerDrag = markerEditor.Create(row, L, ratio, DETAIL_WIDTH, markerLayout, T)
-                table.insert(refreshRows, refresh)
             elseif entry.kind == 'slider' then
-                L(label):AtLeftTopIn(row, 16, 2)
+                local inset = entry.inset or 16
+                L(label):AtLeftTopIn(row, inset, 2)
                 local min, max = entry.min or 50, entry.max or 200
-                local sliderWidth = DETAIL_WIDTH - 32
+                local sliderWidth = rowWidth - inset - (entry.marker and 0 or 16)
                 local slider = IntegerSlider(
                     row, false, min, max, 5,
                     '/mods/ClaretUI/textures/slider-thumb.png',
                     '/mods/ClaretUI/textures/slider-thumb-over.png',
                     '/mods/ClaretUI/textures/slider-thumb-down.png'
                 )
-                L(slider):AtLeftTopIn(row, 16, 22):Width(sliderWidth):Height(28)
+                L(slider):AtLeftTopIn(row, inset, 22):Width(sliderWidth):Height(28)
                 slider.Depth:Set(function() return row.Depth() + 1 end)
                 local background, thumb = slider._background, slider._thumb
                 background.Width:Set(slider.Width)
@@ -436,22 +568,25 @@ function Create(parent, layout, options, coreOptions, markerLayout)
                 fill.Width:Set(function() return math.max(0, thumb.Left() + thumb.Width() / 2 - track.Left()) end)
                 fill.Depth:Set(function() return track.Depth() + 1 end)
                 local calculate = slider.CalculateValueFromMouse
-                local pressX, pressValue
+                local pressX, pressValue, canceled, cancelSize
                 local thumbEvent = thumb.HandleEvent
                 if thumbEvent then
                     thumb.HandleEvent = function(self, event)
                         if event.Type == 'ButtonPress' then
-                            pressX, pressValue = event.MouseX, slider:GetValue()
+                            pressX, pressValue, canceled = event.MouseX, slider:GetValue(), false
+                            if focus then focus() end
+                            if cancelSize then cancelMarkerSize = cancelSize end
                         end
                         return thumbEvent(self, event)
                     end
                 end
                 local endChange = slider.OnEndChange
                 slider.OnEndChange = function(self)
-                    pressX, pressValue = nil, nil
+                    pressX, pressValue, canceled = nil, nil, nil
                     if endChange then endChange(self) end
                 end
                 slider.CalculateValueFromMouse = function(self, x, y)
+                    if canceled then return pressValue end
                     if pressX then
                         local travel = self.Width() - thumb.Width()
                         if travel <= 0 then return pressValue end
@@ -463,17 +598,59 @@ function Create(parent, layout, options, coreOptions, markerLayout)
                 end
                 local value = Text(row, nil, 0, 2, M.secondaryText, C.accentText)
                 value.Left:Set(function() return slider.Right() - value.Width() end)
-                local initial = option:Get()
+                local saved = option:Get()
+                local initial = saved
                 if type(initial) ~= 'number' or initial ~= initial or initial < min or initial > max then initial = entry.defaultValue or 100 end
                 slider:SetValue(initial)
-                value:SetText(string.format('%d%%', slider:GetValue()))
+                local function PaintSize(percent)
+                    value:SetText(string.format('%d%%', percent))
+                    if preview then
+                        value:SetColor(percent == 100 and C.muted or C.accentText)
+                        preview(percent)
+                    end
+                end
+                PaintSize(slider:GetValue())
                 slider.OnValueChanged = function(control, newValue)
-                    value:SetText(string.format('%d%%', newValue))
+                    if canceled then return end
+                    if focus then focus() end
+                    PaintSize(newValue)
                     option:Set(newValue)
                 end
                 slider.OnValueSet = function(control, newValue)
-                    option:Set(newValue)
-                    option:Save()
+                    if canceled then return end
+                    if not cancelSize then
+                        option:Set(newValue)
+                        option:Save()
+                        return
+                    end
+                    cancelMarkerSize = nil
+                    if SaveMarkerSize(option, saved, newValue) then
+                        saved, initial = newValue, newValue
+                        PaintSize(newValue)
+                    else
+                        canceled = true
+                        slider:SetValue(initial)
+                        canceled = false
+                        PaintSize(initial)
+                        value:SetText(T('claretui.marker_scale.failed'))
+                    end
+                end
+                if entry.marker then
+                    cancelSize = function()
+                        canceled, cancelMarkerSize = true, nil
+                        option:Restore()
+                        slider:SetValue(pressValue)
+                        PaintSize(pressValue)
+                    end
+                    local destroy = row.OnDestroy
+                    row.OnDestroy = function(self)
+                        if cancelMarkerSize == cancelSize then
+                            cancelMarkerSize = nil
+                            option:Restore()
+                        end
+                        canceled = true
+                        if destroy then destroy(self) end
+                    end
                 end
                 local labelKey = entry.labelKey
                 table.insert(refreshRows, function() label:SetText(T(labelKey)) end)
@@ -654,7 +831,7 @@ function Create(parent, layout, options, coreOptions, markerLayout)
     end
 
     local function Navigate(group)
-        CloseInfoSharePreview()
+        ClosePreview()
         ClearDetail()
         if selected == group then selected = nil else selected = group end
         ApplySize()
@@ -742,12 +919,12 @@ function Create(parent, layout, options, coreOptions, markerLayout)
             if refreshDetail then refreshDetail() end
         end,
         BeforeParentHide = function()
-            CloseInfoSharePreview()
-            if cancelMarkerDrag then cancelMarkerDrag() end
+            ClosePreview()
+            CancelMarkerEdits()
         end,
         CanLeave = function()
-            CloseInfoSharePreview()
-            if cancelMarkerDrag then cancelMarkerDrag() end
+            ClosePreview()
+            CancelMarkerEdits()
             return true
         end,
     }

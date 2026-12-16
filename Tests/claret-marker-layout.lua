@@ -37,6 +37,7 @@ local function Control(parent)
     local c = { parent=parent, Depth={Set=Noop}, Height={Set=Noop} }
     c.Width = setmetatable({Set=Noop}, {__call=function() return c.width * scale end})
     c.DisableHitTest, c.SetColorMask, c.SetSolidColor, c.SetColor = Noop, Noop, Noop, Noop
+    function c:SetAlpha(alpha) self.alpha = alpha end
     function c:SetText(text) self.text = text end
     function c:SetTexture(texture) self.texture = texture end
     function c:GetRootFrame() return self.parent end
@@ -53,7 +54,7 @@ local function Layouter(_, c)
 end
 local L = setmetatable({ScaleNumber=function(_, n) return math.floor(n * scale) end}, {__call=Layouter})
 local theme = Load('ClaretCore/modules/Theme.lua', Env())
-theme.Outline = function() return Noop end
+theme.Outline = function() return Noop, Noop end
 local strings = Load('ClaretUI/modules/LocalizationStrings.lua', Env()).Strings
 local deps = {
     ['/lua/maui/group.lua']={Group=Control},
@@ -69,7 +70,7 @@ local editor = Load('ClaretUI/modules/MarkerLayoutEditor.lua', Env({
 local language = 'en'
 local before = setCount
 local host = Control()
-local refresh, cancel = editor.Create(host, L, 1, 384, layout, function(key)
+local refresh, cancel, positions = editor.Create(host, L, 1, theme.Metrics.markerLayoutBoard, layout, function(key)
     return assert(strings[language][key], 'translation exists: ' .. key)
 end)
 assert(setCount == before, 'opening the editor never saves')
@@ -80,7 +81,10 @@ local icon = assert(Find('texture', '/mods/ClaretHotbuild/textures/selection-loc
 assert(not Find('text', 'Assist target'), 'unavailable optional icons are hidden')
 local originalX, originalY = icon.x, icon.y
 local press = {Type='ButtonPress', MouseX=100, MouseY=100, KeyCode=1, Modifiers={Left=true}}
+assert(positions.engineer.active and not positions.lock.active and positions.lock.icon.alpha < 1)
 icon:HandleEvent(press)
+assert(positions.lock.active and positions.lock.icon.alpha == 1 and not positions.engineer.active,
+    'direct board drag raises the padlock even if it shares the engineer position')
 drag:OnMove(200, 80)
 assert(icon.x ~= originalX and icon.y ~= originalY and setCount == before, 'drag previews without writing preferences')
 cancel()
@@ -91,6 +95,11 @@ drag:OnRelease()
 x, y = layout.Get('hotbuild:lock')
 assert(x == 11 and y == 11 and not drag and setCount == before + 1,
     'mouse movement saves one logical offset at a fractional menu scale')
+local center = icon.x + icon.width / 2
+positions.lock.resize(200)
+assert(icon.x + icon.width / 2 == center and setCount == before + 1,
+    'enlarging the handle preserves its centre and never rewrites the position')
+positions.lock.resize(100)
 language = 'ru'
 refresh()
 assert(Find('text', 'Замок выделения'), 'the selected marker relocalizes in place')

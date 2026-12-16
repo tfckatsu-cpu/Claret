@@ -18,8 +18,9 @@ local function Control(parent)
     c.Width = Property(function() return c.width or string.len(c.text) * 5 end)
     c.Right = function() return c.Left() + c.Width() end
     if parent then table.insert(parent.children, c) end
-    c.EnableHitTest, c.SetFont, c.SetColor = Noop, Noop, Noop
+    c.EnableHitTest, c.SetFont, c.SetColor, c.SetColorMask = Noop, Noop, Noop, Noop
     function c:DisableHitTest() self.passive=true end
+    function c:SetAlpha(alpha) self.alpha=alpha end
     function c:SetSolidColor(value) self.fill=value end
     function c:SetTexture(path) self.texture=path end
     function c:SetText(value) self.text=value end
@@ -50,20 +51,23 @@ end
 local writes = 0
 local function Option(value)
     local listeners = {}
+    local saved = value
     return {
         listeners=listeners,
         OnChanged={Add=function(_, fn) listeners[fn]=true end, Remove=function(_, fn) listeners[fn]=nil end},
         Get=function() return value end,
-        Set=function() writes=writes+1 end,
-        Save=function() writes=writes+1 end,
+        Set=function(_, n) writes=writes+1; value=n end,
+        Save=function(self) writes=writes+1; saved=value; self.saved=value end,
+        Restore=function() value=saved end,
     }
 end
 
 local theme = Load('/mods/ClaretCore/modules/Theme.lua', {})
-theme.Outline, theme.SettingsSwitch = function() return Noop end, function() return Noop end
+theme.Outline, theme.SettingsSwitch = function() return Noop, Noop end, function() return Noop end
 local strings = Load('/mods/ClaretUI/modules/LocalizationStrings.lua', {}).Strings
 local language = 'en'
 local env = setmetatable({}, {__index=_G})
+env.SavePreferences = Noop
 env.ReUI = {
     UI={FloorLayouter=function(scale)
         return setmetatable({ScaleNumber=function(_, n) return math.floor(n * scale) end},
@@ -73,6 +77,7 @@ env.ReUI = {
     ClaretCore={Localization={Text=function(key) return assert(strings[language][key], 'translation for ' .. key) end}},
 }
 local stubs = {
+    ['/lua/maui/dragger.lua']={},
     ['/mods/ClaretCore/modules/Theme.lua']=theme,
     ['/lua/maui/group.lua']={Group=Control},
     ['/lua/maui/bitmap.lua']={Bitmap=Control},
@@ -81,7 +86,11 @@ local stubs = {
     ['/lua/maui/slider.lua']={IntegerSlider=function(parent)
         local c=Control(parent)
         c._background, c._thumb=Control(c), Control(c)
-        function c:SetValue(value) self.value=value end
+        c._thumb.HandleEvent = Noop
+        function c:SetValue(value)
+            self.value=value
+            if self.OnValueChanged then self:OnValueChanged(value) end
+        end
         function c:GetValue() return self.value end
         return c
     end},
@@ -113,7 +122,7 @@ local collapsedWidth, collapsedHeight = size[1], size[2]
 local orderedTitles = {
     'ACU Health', 'Selection Info',
     'Reveal Positions', 'Better Minimap', 'All Rings',
-    'Mex', 'Upgrades', 'Engineers', 'Idle units',
+    'Markers', 'Mex', 'Upgrades', 'Engineers', 'Idle units',
     'InfoShare', 'Notifications',
 }
 local rows = {}
@@ -132,7 +141,7 @@ for _, item in ipairs(list.children) do
     if item.texture then table.insert(icons, item) end
     if item.fill == theme.Colors.border then table.insert(dividers, item) end
 end
-assert(#icons == 4 and #dividers == 8 and #list.children == 27, 'eleven buttons and four headings with icons and dividers')
+assert(#icons == 4 and #dividers == 8 and #list.children == 28, 'twelve buttons and four headings with icons and dividers')
 local headings = {}
 local iconNames = {'panels', 'map', 'indicators', 'communication'}
 local function Centered(icon, heading)
@@ -149,7 +158,7 @@ local function Flanked(index, icon, heading)
 end
 for i, title in ipairs({'Panels', 'Map', 'Indicators', 'Communication'}) do
     local heading = assert(Label(host, title), 'visible group heading: ' .. title)
-    local first = ({1, 3, 6, 10})[i]
+    local first = ({1, 3, 6, 11})[i]
     local icon = icons[i]
     assert(heading.parent == list and heading.passive and not heading.HandleEvent and heading.y < rows[first].y,
         'heading is a noninteractive label above its group')
@@ -163,10 +172,15 @@ for i, title in ipairs({'Panels', 'Map', 'Indicators', 'Communication'}) do
     end
     headings[i] = heading
 end
-assert(rows[11].y + rows[11].height == collapsedHeight, 'navigation height includes every row and group gap')
+assert(rows[12].y + rows[12].height == collapsedHeight, 'navigation height includes every row and group gap')
 
-local health, mex, upgrades, engineers, acu = rows[1], rows[6], rows[7], rows[8], rows[9]
+local health, scales, mex, upgrades, engineers, acu = rows[1], rows[6], rows[7], rows[8], rows[9], rows[10]
+Click(scales)
+assert(Label(host, 'Idle ACU / factories') and Label(host, 'Engineer tier') and Label(host, 'Mex tier')
+    and Label(host, 'Upgrade arrow') and not Label(host, 'Assist stars') and not Label(host, 'Selection lock'),
+    'UI alone offers all four marker sizes without loading either optional mod')
 Click(mex)
+assert(not Label(host, 'Map marker size') and Label(host, 'Panel size'), 'mex panel keeps its separate size')
 assert(next(options.mexOverlay.listeners) and not next(options.mexNumbers.listeners),
     'the Mex page mounts the tier overlay, but no longer owns the arrow')
 local detailWidth, mexHeight = size[1], size[3].right
@@ -181,11 +195,12 @@ assert(not next(options.mexOverlay.listeners), 'Upgrades does not own the tier o
 Click(engineers)
 assert(not next(options.mexNumbers.listeners) and next(options.engineerIndicators.listeners),
     'switching pages destroys outgoing settings and subscribes the active settings')
-assert(not list.destroyed and Label(host, 'Idle engineers only'), 'switching keeps the navigation visible')
+assert(not list.destroyed and Label(host, 'Idle engineers only') and not Label(host, 'Indicator size'),
+    'switching keeps the navigation visible without a duplicate engineer slider')
 Click(acu)
 local idle = assert(Label(host, 'Factories'), 'idle factory switch')
 local idleDescription = assert(Label(host, 'Shows the idle indicator.'), 'idle description in English')
-local idleScale = assert(Label(host, 'Indicator scale'), 'idle scale label')
+assert(not Label(host, 'Indicator scale'), 'no duplicate idle marker size')
 assert(options.idleMarkerScale:Get() == 100, 'idle markers default to their original size')
 assert(Label(host, 'ACU') and next(options.idleBuildings.listeners) and not options.idleBuildings:Get()
     and next(options.idleFactories.listeners) and not options.idleFactories:Get()
@@ -204,7 +219,7 @@ assert(Label(host, 'Мексы').parent == mex and Label(host, 'Улучшени
     and Label(host, 'Инженеры').parent == engineers
     and Label(host, 'Бездействие').parent == acu and Label(host, 'Панель БМК').parent == health
     and Label(host, 'Заводы') == idle and Label(host, 'Отображает индикатор бездействия.') == idleDescription
-    and Label(host, 'Масштаб индикатора') == idleScale,
+    and Label(host, 'Значки').parent == scales,
     'open navigation and detail relocalize in place')
 Click(health)
 assert(idle.destroyed and not next(options.idleBuildings.listeners) and not next(options.idleFactories.listeners)
@@ -214,7 +229,7 @@ Click(health)
 assert(size[1] == collapsedWidth and size[2] == collapsedHeight and not next(options.acuHealth.listeners)
     and Label(host, 'Бездействие').parent == acu, 'clicking the active row collapses only the details')
 
-Click(rows[10])
+Click(rows[11])
 local function InfoShareRow(title)
     return assert(Label(host, title), 'InfoShare row: ' .. title).parent
 end
@@ -247,4 +262,105 @@ assert(InfoShareRow('Map labels and icons') == mapHeading, 'InfoShare detail hea
 Click(InfoShareRow('Which work to show'))
 assert(size[3].right == closedHeight and not next(options.infoShareHq.listeners), 'Collapsing filters restores the compact pane')
 assert(writes == 0, 'mounting, navigating and relocalizing never write settings')
+local stars, lock = Option(135), Option(85)
+env.ReUI.ClaretQoL = {AssistStarScaleV1=stars}
+env.ReUI.ClaretHotbuild = {SelectionLockScaleV1=lock}
+local together = Control()
+local nextSize
+local markerLayout = {Limit=56, Has=function() return true end, Get=Noop}
+local combined = env.Create(together, {scale=1.5, setSize=function(w,h,columns) nextSize={w,h,columns} end},
+    options, {}, markerLayout)
+Click(Label(together, 'Markers').parent)
+local function Slider(label)
+    local function Find(control)
+        if control.destroyed then return end
+        if control.OnValueSet then
+            for _, sibling in ipairs(control.parent.children) do
+                if sibling.text == label then return control end
+            end
+        end
+        for _, child in ipairs(control.children) do
+            local found = Find(child)
+            if found then return found end
+        end
+    end
+    return assert(Find(together), 'no slider for ' .. label)
+end
+local position = assert(Label(together, 'Reset position')).parent.parent
+local idleRow = Slider('Idle ACU / factories').parent
+assert(idleRow.parent == position.parent and idleRow.x > position.x + position.width and idleRow.y == position.y
+    and nextSize[1] == idleRow.parent.x + idleRow.x + idleRow.width
+    and nextSize[3].right == position.y + position.height
+    and Slider('Selection lock').parent.y + idleRow.height == nextSize[3].right
+    and nextSize[3].right <= 410 and nextSize[1] - idleRow.parent.x <= 700
+    and not Label(together, 'Marker layout') and not Label(together, 'Marker size'),
+    'the compact board and six slider rows share the same top and bottom')
+Click(Slider('Mex tier').parent)
+assert(Label(position, 'Mex tier') and not Label(position, 'Engineer tier') and writes == 0,
+    'a row selects a covered marker without writing settings or duplicating the list')
+assert(Slider('Assist stars'):GetValue() == 135 and Slider('Selection lock'):GetValue() == 85 and writes == 0,
+    'opening the combined page uses the owners’ saved values without migration')
+language='ru'
+combined.OnLanguageChanged()
+for i, spec in ipairs({{'Тир инженера', options.engineerIndicatorsScale}, {'Тир мекса', options.mexOverlayScale},
+    {'Стрелка улучшения', options.upgradeMarkerScale}, {'Звёзды ассиста', stars}, {'Замок выделения', lock}}) do
+    local s, opt = Slider(spec[1]), spec[2]
+    s:SetValue(50)
+    assert(opt:Get() == 50 and not opt.saved, 'live resize before release: ' .. spec[1])
+    s:SetValue(100 + i * 5)
+    s:OnValueSet(100 + i * 5)
+    assert(opt.saved == 100 + i * 5, 'save to the original option: ' .. spec[1])
+end
+assert(options.mexPanelScale:Get() == 100 and not options.engineerIndicators:Get() and not options.mexNumbers:Get(),
+    'resizing does not enable overlays or resize panels')
+local starSlider = Slider('Звёзды ассиста')
+local previews = {}
+for _, sibling in ipairs(starSlider.parent.children) do
+    for _, child in ipairs(sibling.children) do
+        if child.texture then table.insert(previews, child) end
+    end
+end
+assert(#previews == 2 and previews[1].texture:find('assist-gold.png', 1, true)
+    and previews[2].texture:find('assist-silver.png', 1, true))
+local previewWidth = previews[1].width
+local left, right = previews[1].parent, previews[2].parent
+assert(left.x + left.width <= right.x and right.x + right.width <= starSlider.x)
+Click(left)
+assert(Label(position, 'Цель ассиста'))
+Click(right)
+assert(Label(position, 'Помощник') and stars.saved == 120, 'the two stars select distinct positions')
+local helper
+for _, handle in ipairs(position.children[1].children) do
+    for _, child in ipairs(handle.children) do
+        if child.texture == previews[2].texture then helper = child end
+    end
+end
+local boardWidth = assert(helper).width
+starSlider._thumb:HandleEvent({Type='ButtonPress', MouseX=48})
+starSlider:SetValue(175)
+assert(stars:Get() == 175 and stars.saved == 120 and previews[1].width > previewWidth
+    and previews[2].width == previews[1].width and helper.width > boardWidth
+    and helper.alpha == 1 and Label(position, 'Помощник'),
+    'shared resize previews both stars while keeping the helper selected')
+combined.BeforeParentHide()
+starSlider:OnValueSet(175)
+starSlider:OnEndChange()
+assert(stars:Get() == 120 and stars.saved == 120 and starSlider:GetValue() == 120
+    and previews[1].width == previewWidth and helper.width == boardWidth,
+    'closing the shared menu cancels an uncommitted resize')
+local failures = 0
+env.WARN = function() failures=failures+1 end
+env.SavePreferences = function() env.SavePreferences=Noop; error('flush failed') end
+starSlider:SetValue(180)
+starSlider:OnValueSet(180)
+assert(failures == 1 and stars.saved == 120 and stars:Get() == 120 and starSlider:GetValue() == 120
+    and Label(together, 'Размер не сохранён'), 'the shared page rolls back and reports a failed save')
+together:Destroy()
+lock:Set(155)
+lock:Save()
+together = Control()
+env.Create(together, {scale=1, setSize=Noop}, options, {})
+Click(Label(together, 'Значки').parent)
+assert(Slider('Замок выделения'):GetValue() == 155 and Slider('Звёзды ассиста'):GetValue() == 120,
+    'reopening UI picks up changes made by the option owners')
 print('PASS: direct navigation, grouped InfoShare settings, localized headings, and cleanup')
