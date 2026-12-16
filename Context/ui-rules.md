@@ -55,7 +55,7 @@ Checklist distilled from real Claret bugs. Read together with `ui-style.md` (vis
 
 ## Text, localization, states
 
-- Every user-visible string goes through `ReUI.ClaretCore.Localization.Text`; add keys to both `en` and `ru` tables. Never `rawget(_G, 'ReUI')`.
+- Built-in modules use the legacy `ReUI.ClaretCore.Localization.Text`; extensions use the [public localization contract](reference/architecture.md#localization). Keep `en` and `ru` aligned. Never `rawget(_G, 'ReUI')`.
 - Game names come from blueprints/`LOC`, not from Claret tables; logs stay English.
 - Truncate long UTF-8 labels safely and expose the full text in a tooltip; do not cut bytes.
 - State must be readable without colour alone (symbol/text), including toggles and selected rows.
@@ -63,7 +63,7 @@ Checklist distilled from real Claret bugs. Read together with `ui-style.md` (vis
 
 ## Data safety
 
-- Opening a window must not write the profile. Save only through `Runtime:Commit` / `CommitContext` (candidate + rollback) and only when something changed.
+- Opening a window must not write the profile. Save only deliberate changes through the owning module’s persistence path. Hotbuild uses `Runtime:Commit` / `CommitContext` (candidate + rollback).
 - Never delete or rewrite quarantined/invalid records silently; show the problem and let the user act.
 - Do not reset other mods' key assignments; own only Claret ids.
 
@@ -90,6 +90,6 @@ Checklist distilled from real Claret bugs. Read together with `ui-style.md` (vis
 
 ## Before you call it done
 
-1. `node Tests/check-core.cjs --quiet` is green (auto-discovery, static checks).
+1. Use `node Tests/check-core.cjs --target live --quiet` for working builds or `--target repo` for the checkout’s release mirrors. See [testing](testing.md).
 2. Open/close, section switch, drag, Escape, key capture, language switch, draft cancel/save/delete.
 3. At least one real in-game check: rendering, clicks, scale, focus. Stubs and Lua parsing do not prove UI works.

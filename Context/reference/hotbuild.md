@@ -1,6 +1,8 @@
 # Hotbuild semantics
 
-> **Answers:** context priority, pair data model, dispatch rules, template ids, timing windows, saved-data policy. **Read when:** a key does nothing or orders the wrong unit, a template disappears, a saved binding is missing, profiles are damaged. **Next:** `engine.md` for the orders API; `testing.md` for fixtures.
+> Claret-specific reference. Verify version-sensitive details in the selected tree and follow the current maintainer owner page.
+
+> **Answers:** context priority, pair data model, dispatch rules, template ids, timing windows, saved-data policy. **Read when:** a key does nothing or orders the wrong unit, a template disappears, a saved binding is missing, profiles are damaged. **Next:** [engine.md](../../KnowledgeBase/engine.md) for the orders API; `testing.md` for fixtures.
 
 Case study: Claret Hotbuild 0.10.90, checked 2026-12-12. For a different build read its `mod_info.lua` for the UID and `Main.lua` for the minimum Core version. Always active: no toggle, a saved `enabled=false` is ignored. The pages are **Keyboard**, **Hotbuild**, **Multifunction**.
 
@@ -31,7 +33,7 @@ local keyboard = {
 
 ### Diagnose a missing shortcut
 
-1. **Check the physical key.** Normalize the chord, then compare `UserKeyMap` and `UserDebugKeyMap` with the [FAF mapping details](engine.md#key-mapper). An unresolved action may be absent from the details. A saved pair alone is not permission to reclaim a reassigned chord.
+1. **Check the physical key.** Normalize the chord, then compare `UserKeyMap` and `UserDebugKeyMap` with the [FAF mapping details](../../KnowledgeBase/engine.md#key-mapper). An unresolved action may be absent from the details. A saved pair alone is not permission to reclaim a reassigned chord.
 2. **Check the profile boundary.** `GetPairError()` reports a profile or migration failure. `GetPairWarnings()` identifies individual skipped records. Preserve the raw record, both map layers and any unrelated slots. `Model:CanWrite()` and `ContextModel:CanSave()` gate the two set types independently.
 3. **Resolve IDs, not display names.** Look up the preset and composite in their own lists. A new preset starts with `key = ''`; the field must be a string but need not contain the active chord. Legacy `grid.context` can be used during migration. At dispatch, `Runtime:Execute` falls back to it only without a chord and with a pair error.
 4. **Check the dispatcher.** `ExecuteKeyboardPair` refuses inactive services, replays and key capture. A valid binding can still be inapplicable to the selection. Inspect [keyboard priority and timing](#keyboard) before changing any saved data.
@@ -112,4 +114,4 @@ Start with `Tests/hotbuild-profile-corruption.lua` for quarantine and version is
 
 ## Verification gaps
 
-In-game checks still pending for: Shift intercept after build 147, preview cleanup after closing, sizes and seams without gaps, tiling of the unit layer, the unit row, and the pair migration on a real profile with duplicate legacy keys.
+Use the [FAF verification ledger](../faf-checks.md#next-checks) for pending and completed checks.

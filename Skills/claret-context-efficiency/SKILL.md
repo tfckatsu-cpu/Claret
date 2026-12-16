@@ -1,17 +1,17 @@
 ---
 name: claret-context-efficiency
-description: Batch tool calls with Code Mode, filter large outputs, and brief subagents with only task-specific context and paths. Use when a task involves many files, long logs, or delegation.
+description: Batch independent tool calls when supported, filter large outputs, and brief subagents with only task-specific context and paths. Use when a task involves many files, long logs, or delegation.
 ---
 
 # Claret: context efficiency
 
-## Code Mode
+## Tool calls
 
-Use `execute` for tools in the Code Mode catalog. Use the harness's parallel wrapper for independent direct tools, and a direct call for a single simple action.
+Use a direct call for one simple action. When available, use the tool’s own batching or a harness wrapper for independent reads.
 
-- Combine independent calls with `Promise.allSettled`; run dependent calls in order.
-- Discover catalog tools with `search` and check the argument schema before calling. Do not call direct tools through Code Mode.
-- Filter inside the JavaScript block: return errors, relevant excerpts, and `path:line` references — not raw output.
+- Run dependent calls in order and retain errors from independent calls.
+- Discover the current tool and check its argument schema. Do not assume a particular tool name or execution facility exists.
+- Filter at the source when you can; return errors, relevant excerpts and `path:line` references. Preserve enough surrounding evidence to interpret them.
 - Keep correctness and completeness when reducing output. Return raw output only when the user asks for it.
 
 ## Do not reload what is already known
@@ -23,4 +23,4 @@ Use `execute` for tools in the Code Mode catalog. Use the harness's parallel wra
 
 ## Subagent briefs
 
-Follow [delegation rules](../../AGENTS.md#delegation). Pass only the task-specific evidence the agent needs. Do not duplicate its work while it runs.
+Follow [delegation rules](../../AGENTS.md#delegation). Pass only the task-specific evidence the agent needs. Avoid duplicate work unless explicitly doing an independent check.

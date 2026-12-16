@@ -1,7 +1,7 @@
 'use strict';
 
 // Inspect the literal Core exports without loading FAF or running guide snippets.
-const guide = 'KnowledgeBase/architecture.md';
+const guide = 'Context/reference/architecture.md';
 const named = (body, name) => body?.find(node =>
   node.type === 'FunctionDeclaration' && node.identifier?.name === name);
 const localValue = (body, name) => body?.find(node =>

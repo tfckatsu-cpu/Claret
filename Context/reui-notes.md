@@ -10,7 +10,7 @@ ReUI source paths are relative to that installation. These are source checks. Fo
 - If a folder exists but the mod fails to load, compare its `mod_info.lua` UID with the active entry. `CheckPreloadedModule` rejects a mismatch (`:427`). Check the first load error before debugging a dependent feature.
 - `Wrap` preloads modules, then runs `Load`, pre-create callbacks, the original `CreateUI`, post-create callbacks and loader cleanup (`:256–266`). The loader protects callbacks with `pcall` (`:506,523`). A caught error does not undo a callback's earlier work.
 
-Use a [Claret scope](../KnowledgeBase/architecture.md#scope-lifecycle) to stop timers, unsubscribe and destroy controls when a feature is disabled. Loader cleanup does not manage those resources.
+Use a [Claret scope](reference/architecture.md#scope-lifecycle) to stop timers, unsubscribe and destroy controls when a feature is disabled. Loader cleanup does not manage those resources.
 
 ## Hooks
 

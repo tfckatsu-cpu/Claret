@@ -1,10 +1,10 @@
 # Dependencies
 
-Checked 2026-12-12 in `../mods/Claret*/Main.lua` and `mod_info.lua`. Use the [selected tree](README.md#pick-the-target-first) for exact versions and UIDs. The [November survey](archive/third-party-dependencies.md) covers third-party copies only.
+Declared requirements checked against the six repository mirrors at `17ed4884` on 2026-12-16. The [selected tree](README.md#pick-the-target-first) owns exact versions, UIDs and runtime calls. The [November survey](archive/third-party-dependencies.md) covers third-party copies only.
 
 ## Claret edges (current)
 
-| Mod | Direct ReUI components | Minimum ClaretCore | Pins Core UID |
+| Mod | Declared ReUI components | Minimum ClaretCore | Pins Core UID |
 |---|---|---|---|
 | ClaretCore | Core, Core.Events, UI, Options | — | — |
 | ClaretHotbuild | Core, UI, Options | 0.10.44 | No |
@@ -13,7 +13,7 @@ Checked 2026-12-12 in `../mods/Claret*/Main.lua` and `mod_info.lua`. Use the [se
 | ClaretCinema | UI | 0.10.43 | Yes |
 | ClaretHardcore | Core, UI, Options | 0.10.43 | Yes |
 
-Minimum component versions in this set: `ReUI.Core` 1.7.0, `ReUI.Options` 1.2.0, `ReUI.Core.Events`, `ReUI.UI` and `ReUI.Units` 1.0.0 each. These are component versions, not the ReUI package version.
+This is not a list of all runtime calls: Cinema declares ReUI.UI and calls ReUI.Core through the Claret Core requirement. Minimum component versions in this set: `ReUI.Core` 1.7.0, `ReUI.Options` 1.2.0, `ReUI.Core.Events`, `ReUI.UI` and `ReUI.Units` 1.0.0 each. These are component versions, not the ReUI package version.
 
 `Main.lua` declares minimum versions, while `requires` in `mod_info.lua` names exact UIDs. An updated Core UID requires checking both Cinema and Hardcore even when their minimum versions still match. Run `claret-release-dependencies` on the intended tree.
 
@@ -32,7 +32,7 @@ Check the **active roster for the session**, not the installed folders. Passing 
 | Malformed roster entry, not exactly one recognized QoL, or multiple Hotbuild copies | QoL declines Ctrl ownership before probing Hotbuild. This stricter check is specific to Ctrl. | `Tests/claret-qol-ownership.lua` |
 | One Hotbuild detected | QoL accepts canonical Hotbuild UIDs 105–107 directly. Other canonical IDs require raw `CtrlSelectionContract = 1` and a raw `Execute` function in `ContextActions.lua`. A bad name/UID pair or a failed probe blocks Ctrl. | [Release contract](release-checklist.md#faf-mod-vault-updates) · `Tests/claret-qol-ownership.lua` |
 | Delis UID `delis-better-selection-control-v6` | Hotbuild stops lock setup before checking QoL. This check is for that exact UID, not every mod with a similar name. | `SelectionLock.DelisActive`; `Tests/hotbuild-selection-lock.lua` |
-| QoL absent or `SelectionLockFilterV1` missing | Hotbuild leaves lock assignments intact but cannot activate the lock. `BuilderSelectionV1` alone is insufficient. | [Selection lock and QoL](hotbuild-rules.md#selection-lock-and-qol) · [provider warnings](../KnowledgeBase/pitfalls.md#claret-messages) |
+| QoL absent or `SelectionLockFilterV1` missing | Hotbuild leaves lock assignments intact but cannot activate the lock. `BuilderSelectionV1` alone is insufficient. | [Selection lock and QoL](hotbuild-rules.md#selection-lock-and-qol) · [provider warnings](reference/pitfalls.md#claret-messages) |
 | Selection host inactive or no `AttachBox` | Domain gestures are inactive; wheel input stays with the game. Engineer and factory shortcuts require the host but not the gesture extension. | `Tests/hotbuild-selection-lock.lua` |
 
-For a missing Ctrl or Instant Assist handler, first check whether the feature was registered at all. In a live registry `nil, message` differs from `disabled` ([state lookup](../KnowledgeBase/architecture.md#diagnose-a-missing-feature)). For Hotbuild lock, also check `isReplay == false`, an active service, a positive focus army and the `IsIgnoredSelection` function. `Selection handoff active` confirms the handoff was committed; the generic Hotbuild `ready` line does not.
+For a missing Ctrl or Instant Assist handler, first check whether the feature was registered at all. In a live registry `nil, message` differs from `disabled` ([state lookup](reference/architecture.md#diagnose-a-missing-feature)). For Hotbuild lock, also check `isReplay == false`, an active service, a positive focus army and the `IsIgnoredSelection` function. `Selection handoff active` confirms the handoff was committed; the generic Hotbuild `ready` line does not.

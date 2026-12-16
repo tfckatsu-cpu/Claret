@@ -1,6 +1,8 @@
 # Visual style and theme tokens
 
-> **Answers:** exact colours, sizes, type scale, component states, panel surface, assets. **Read when:** choosing a colour/size/state, matching the shell, adding a switch or button, checking contrast. **Next:** `ui-code.md` for implementation; `menu.md` for shell geometry.
+> Claret-specific reference. Verify version-sensitive details in the selected tree and follow the current maintainer owner page.
+
+> **Answers:** exact colours, sizes, type scale, component states, panel surface, assets. **Read when:** choosing a colour/size/state, matching the shell, adding a switch or button, checking contrast. **Next:** [UI rules](../ui-rules.md) for implementation; `menu.md` for shell geometry.
 
 Single source of values: `mods/ClaretCore/modules/Theme.lua`. Code values beat any example here. No module may define its own palette.
 

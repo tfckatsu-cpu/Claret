@@ -5,7 +5,7 @@ For appearance see [visual rules](ui-style.md); for input and lifecycle see [imp
 ## Shell and registration
 
 - All settings live in **F10 → Claret**. Extensions check `HasCapability('module_registry_v1')` before using `APIv1.RegisterModule`. Existing `RegisterSettingsSection` calls remain supported. Do not use `Builder.AddOptions` tabs.
-- Core 0.10.44: `RegisterModule` adds navigation, not a feature. Check `GetModuleState` and `GetFeatureState` independently. `ModuleRegistry:Title` uses v1 localization for extensions, but `Menu.lua` resolves simple row keys through legacy `Localization.Text`. See [API diagnostics](../KnowledgeBase/architecture.md#diagnose-a-missing-feature) and [localization](../KnowledgeBase/architecture.md#localization).
+- Core 0.10.44: `RegisterModule` adds navigation, not a feature. Check `GetModuleState` and `GetFeatureState` independently. `ModuleRegistry:Title` uses v1 localization for extensions, but `Menu.lua` resolves simple row keys through legacy `Localization.Text`. See [API diagnostics](reference/architecture.md#diagnose-a-missing-feature) and [localization](reference/architecture.md#localization).
 - The menu is a launcher panel plus a separate settings panel. Geometry and scale are in `Context/ui-style.md` and `Theme.Metrics`. The Hotbuild keyboard fits its controls and dialogs. Claret UI fits its navigation and selected settings.
 - Do not dim the map or intercept mouse input outside the menu panels. Close the menu via a button or Escape, with draft protection.
 
@@ -69,7 +69,7 @@ For appearance see [visual rules](ui-style.md); for input and lifecycle see [imp
 
 - Use the target Core's `Theme.Metrics`. Panel drag header width-72 × 72; binding name field 656×36; picker search 300×36.
 - Dragging a panel shifts its depth by ±1000. Every overlay, dialog and tooltip must use live depth closures (see ui-rules.md), never a frozen number.
-- `inline(parent, layout)` must return an editor. `Menu.lua` calls `editor.CanLeave(intent, continuation)` and `editor.OnLanguageChanged()` without `self`, but `editor:AfterParentShow()` and `editor:OnResize(w, h)` with it. See [callback contracts](../KnowledgeBase/menu.md#sections).
+- `inline(parent, layout)` must return an editor. `Menu.lua` calls `editor.CanLeave(intent, continuation)` and `editor.OnLanguageChanged()` without `self`, but `editor:AfterParentShow()` and `editor:OnResize(w, h)` with it. See [callback contracts](reference/menu.md#sections).
 - Build remembered pages in the first `AfterParentShow`, never inside `inline`: creating a hidden embedded editor can leave size-only MAUI controls with a circular Left/Top chain. Do not use the unused `accessory` hook.
 
 ## Master-detail sections (0.10.18, 2026-11-19)

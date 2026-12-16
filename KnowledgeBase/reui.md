@@ -2,13 +2,9 @@
 
 > **Answers:** what ReUI provides, which versions are installed, how loader/hooks/options/layout behave, licensing. **Read when:** an API is assumed but unverified, a hook does not chain, an option does not save, layout calls behave oddly. **Next:** `engine.md` for the engine side; `architecture.md` for registration.
 
-ReUI is the external UI library Claret builds on. This review compares the 2026-11-20 installation (**Main 1.3.2, Core 1.7.0, Options 1.2.0**, partly bytecode) with readable **Main 1.4.0 / Options 2.0.0** sources. A later installation checked 2026-12-12 had Main 1.4.1 (manifest v9). A newer manifest does not revalidate the older API findings. Check the exact component you use.
+ReUI is an optional UI library. The observations below compare a 2026-11-20 installation (**Main 1.3.2, Core 1.7.0, Options 1.2.0**, partly bytecode) with readable **Main 1.4.0 / Options 2.0.0** sources. A later installation had Main 1.4.1 (manifest v9, checked 2026-12-12); that does not revalidate earlier API behavior.
 
-## Foundation decision
-
-Claret builds **on** ReUI: Core owns feature registry, lifecycle, workload budgets, styling and diagnostics; it does not recreate ReUI's settings, layout or event systems. Reusable parts: hooks/UI phases, UI/Layouter and Controls, Options; WorldView, Grid, Units and Animation only as features need them. A full replacement was considered and rejected — no measured cost justified it, and it would add maintenance for FAF compatibility.
-
-## What Claret uses
+## Component map
 
 | Area | Used for | Module |
 |---|---|---|
@@ -18,7 +14,6 @@ Claret builds **on** ReUI: Core owns feature registry, lifecycle, workload budge
 | UI | layout, controls, views | `ReUI.UI` (`Layoutable`, `Layouter`, `FloorLayouter`, `Controls`) |
 | Events | session events | `ReUI.Core.Events` |
 
-Claret deliberately does **not** use ReUI Options tabs for its own settings: they live in F10 → Claret (`menu.md`). Option *values* are still ReUI `OptionValue`s.
 
 ## Loader
 
@@ -26,7 +21,7 @@ Claret deliberately does **not** use ReUI Options tabs for its own settings: the
 - Parses `major.minor.revision` and compares with `>=`, `<=`, `>`, `<`, `=`, `==`.
 - Detects a module loaded twice (possible cycle), records errors, checks dependency status. A `Main` error marks the module failed; dependent `Main` code does not run. Mod-type dependencies are matched by UID among active mods.
 - `Wrap` loads modules, runs callbacks before `CreateUI`, calls the original, runs callbacks after, disposes. Pre/post callbacks run through `pcall`.
-- Disabling a *mod* is not the same as disabling a *feature* in a loaded mod. A feature toggle needs its own lifecycle: stop timers, unsubscribe, destroy UI, clear state. `ReUI.Require` gives none of that — Core's `scope` does.
+- A feature disabled inside a loaded mod needs its own lifecycle: stop timers, unsubscribe, destroy UI and clear state. A loader requirement does not do that.
 
 ## Hooks
 
@@ -38,12 +33,12 @@ Claret deliberately does **not** use ReUI Options tabs for its own settings: the
 
 ## Options
 
+Example `Options.lua` for the ReUI route; use the module ID from your own ReUI manifest.
+
 ```lua
-ReUI.Options.Mods['ClaretCore'] = {
-    probeEnabled = ReUI.Options.OptionValue(false),
-    language = ReUI.Options.OptionValue('auto'),
+ReUI.Options.Mods['ExampleOverlay'] = {
+    enabled = ReUI.Options.OptionValue(false),
 }
-function Main() end
 ```
 
 - `OptionValue(default)` — reactive value: `Get`, `Set`, `Save`, `Restore`, events `OnChanged`, `OnSaved`.
@@ -58,14 +53,14 @@ function Main() end
 - Layout is applied at creation and on explicit layout changes; there is no per-frame full-panel recalculation loop in the reviewed code.
 - `FloorLayoutFor` / `RoundLayoutFor` are **shared instances** that store the current control. Do not retain a partial chain and do not use one instance across a yield.
 - `DynamicScrollable.GetDataSize` traverses all data; `CalcVisible` walks from the start to the first visible row. Cost depends on list size and scroll position — relevant for thousands of rows, irrelevant for a settings container.
-- An explicitly scaled layouter exposes `Scale` as a callable `LazyVar`. Use the layouter's sizing methods or `ScaleNumber`; multiplying by `layout.Scale` directly crashed the mex panel in Claret UI 0.2.50 (FAF3840 log, 2026-11-20).
+- An explicitly scaled layouter exposes `Scale` as a callable `LazyVar`. Use the sizing methods or verify `ScaleNumber` in your target version; do not multiply by `layout.Scale` directly.
 
 ## Frame work in ReUI
 
 - `WorldView` wraps the game worldview class, calls `OnFrame` on enabled components, then the original. Frame updates are enabled for the main view.
 - `Grid/Modules/AGridItem.lua` routes `OnFrame` to the active component and destroys components in `OnDestroy`.
 - `Animation.Animator` enables frame updates on `Add` and disables them when the list empties; frames longer than 0.05 s are split into `ceil(delta/0.05)` substeps with no cap. Measure before blaming it.
-- `Animator` is created in Animation's `Main`, i.e. **before** the original `CreateUI` — the project rule "no controls before CreateUI" is Claret's rule, not a universal ReUI property.
+- `Animator` itself is created in Animation’s `Main`, before the original `CreateUI`. That does not make the game UI parents available before creation.
 
 ## Unit service
 
@@ -75,13 +70,12 @@ Risk: `HiddenSelect` does not protect state restoration from a throwing callback
 
 ## LINQ
 
-Lazy iterators, enumeration objects, sorting, `ToArray`. Lazy chains do not always mean extra traversals, and are not proven faster than a specialised loop. A plain loop is acceptable in a Claret hot path.
+Lazy iterators, enumeration objects, sorting, and `ToArray` are available in the reviewed source. Measure the actual hot path before assuming the library chain or a plain loop is faster.
 
 ## Licensing
 
 - The reviewed [FAF-UI-Mods repository](https://github.com/4z0t/FAF-UI-Mods) root notice was MIT, copyright 2022 4z0t. Check the notice at the revision you intend to use.
 - `LINQ.lua` header says copyright 2025 4z0t, all rights reserved — a mismatch with the root MIT notice. Clarify scope before copying or forking; keeping the notice is mandatory where reuse is allowed.
-- A private fork of Core inside Claret would be a fork, not a dependency. Not recommended: shifts update maintenance to Claret and conflicts with the "write code from scratch" rule.
 
 ## Practical cautions
 

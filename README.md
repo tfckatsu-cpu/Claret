@@ -9,7 +9,7 @@ Claret is both a set of client-side UI mods for Supreme Commander: Forged Allian
 | [Core](mods/ClaretCore/README.md) · [Hotbuild](mods/ClaretHotbuild/README.md) · [Claret UI](mods/ClaretUI/README.md) · [QoL](mods/ClaretQoL/README.md) · [Cinema](mods/ClaretCinema/README.md) · [Hardcore](mods/ClaretHardcore/README.md) | The DPG clan's mods, features, and setup |
 | [Credits](Credits%20and%20more/CREDITS.md) | Contributors, artwork, and references |
 
-The mod files in this repository are release mirrors. The public guide uses Claret as a case study; its project-specific conventions are not FAF requirements. Check version-sensitive claims against your target FAF and ReUI builds. A local test result does not establish that a feature works in FAF.
+The mod files in this repository are release mirrors. Copy only `KnowledgeBase/` (or selected topic files) for a standalone project. Claret-specific APIs, decisions, and workflows live in the maintainer reference. Check version-sensitive claims against your target FAF and ReUI builds. A local test result does not establish that a feature works in FAF.
 
 Original source code owned by Claret's author is available under the [MIT License](LICENSE).
 See the [credits](Credits%20and%20more/CREDITS.md) for third-party code, assets, and their license status.

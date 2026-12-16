@@ -1,6 +1,8 @@
 # Claret menu: launcher, sections, keybind
 
-> **Answers:** launcher/panel geometry, section registration, key capture, Escape, drag, welcome window. **Read when:** the menu will not open or close, a section is missing, a draft is lost, input is captured wrongly. **Next:** `architecture.md` for the contract; `ui-code.md` for depth and input.
+> Claret-specific reference. Verify version-sensitive details in the selected tree and follow the current maintainer owner page.
+
+> **Answers:** launcher/panel geometry, section registration, key capture, Escape, drag, welcome window. **Read when:** the menu will not open or close, a section is missing, a draft is lost, input is captured wrongly. **Next:** `architecture.md` for the contract; [UI rules](../ui-rules.md) for depth and input.
 
 All Claret settings live in **F10 → Claret**. There are no ReUI Options tabs for Claret UI. Implementation: `ClaretCore/modules/Menu.lua`, keybind in `modules/MenuKey.lua`, F10 entry registered through `import('/lua/ui/game/tabs.lua').AddToMenu`.
 
@@ -12,7 +14,7 @@ All Claret settings live in **F10 → Claret**. There are no ReUI Options tabs f
 - Before closing or switching sections Core calls `CanLeave` on the active section; the editor survives a cancel.
 - The whole group is scaled to fit the screen and the UI scale; scale is applied once. On small screens the group shrinks — check readability.
 - Panels are dragged independently by their headers and keep positions **within the match** when reopened. Positions are not written to the profile.
-- Raising a panel shifts its depth by ±1000, so every overlay, dialog and tooltip uses a live depth closure (`ui-code.md`).
+- Raising a panel shifts its depth by ±1000, so every overlay, dialog and tooltip uses a live depth closure ([UI rules](../ui-rules.md)).
 - Opening motion: 160 ms position shift, launcher fades in, group fades out on full close. Frame updates stop when the transition ends. Do not animate opacity of nested controls during normal use (it would overwrite per-control alpha states).
 
 ## Sections
@@ -39,7 +41,7 @@ Using `function editor:CanLeave(...)` shifts the arguments: the intent becomes `
 
 - Stable action id `ClaretCore_OpenMenu`, category `Claret`, shown in F1.
 - Default **Ctrl+Alt+C**, assigned once and only if free. If occupied, no automatic assignment.
-- The keymapper stores the binding in the [standard FAF key profile](engine.md#profiles-and-preferences); there is no second `OptionValue` copy.
+- The keymapper stores the binding in the [standard FAF key profile](../../KnowledgeBase/engine.md#profiles-and-preferences); there is no second `OptionValue` copy.
 - Change: F10 → Claret → Core → **Change**, then press a combination; saved immediately. Escape cancels. **Clear binding** removes the assignment; the F10 entry stays available, and the default is not re-assigned in a later match.
 - Conflicts are rejected with the owner's name; never reset the global key map, never overwrite another action.
 - Pressing the binding while the menu is open does not create a second window and does not discard the Hotbuild draft.

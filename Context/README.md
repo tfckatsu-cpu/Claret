@@ -6,6 +6,12 @@ For Claret start with [AGENTS.md](../AGENTS.md). For a different FAF mod use the
 
 From the project root, `../mods/` contains the working originals (`live`); `mods/` contains release mirrors (`repo`). For the selected mod read its `Main.lua`, `mod_info.lua` and the relevant README section **in that tree**. Check `BuildStamp` when present. Do not infer live behaviour from a mirror or a past test. Private `Stage/` notes are optional.
 
+## Where information belongs
+
+- **Working rules:** retain one editable owner per subject below. Use the target source for behavior and the [FAF ledger](faf-checks.md) for what was actually observed.
+- **Claret-only reference:** use [reference/README.md](reference/README.md) for Core signatures, internal examples, dated cases and comparisons. Follow its owner link if a historical example conflicts with current guidance.
+- **Standalone FAF knowledge:** [KnowledgeBase](../KnowledgeBase/README.md) is shipped separately. Do not put Claret APIs, UIDs, profile fields, colors, fixtures or pending checks there. Generalize the lesson without adding a Claret dependency.
+
 ## How to choose a file
 
 Start with one matching row. For cross-area work follow the feature rule first, then the relevant UI or shared contract. Search by heading or symbol rather than loading whole files.
@@ -13,7 +19,7 @@ Start with one matching row. For cross-area work follow the feature rule first, 
 | Task | Owner or entry point |
 |---|---|
 | Overview, product goals, edit permissions | [Overview](quick-reference.md), [goals](../Credits%20and%20more/goals.md), [permissions](../AGENTS.md#scope-and-permissions) |
-| ClaretCore: registry, lifecycle, localization, public API | [Call signatures](../KnowledgeBase/architecture.md#cross-mod-services-in-core) · [scope](../KnowledgeBase/architecture.md#scope-lifecycle) · target Core README and `Main.lua` · [dependencies](dependency-map.md#claret-edges-current) |
+| ClaretCore: registry, lifecycle, localization, public API | target Core README and `Main.lua` · [checked signatures](reference/architecture.md#cross-mod-services-in-core) · [scope](reference/architecture.md#scope-lifecycle) · [dependencies](dependency-map.md#claret-edges-current) |
 | ClaretHotbuild: presets, templates, dispatch, context priority | [Hotbuild rules](hotbuild-rules.md); start at the matching heading |
 | Key conflicts, migration, quarantine, profiles | [Data model](hotbuild-rules.md#current-data-model) → [FAF profiles](tech-findings.md#profiles-and-key-maps) |
 | ClaretUI: Selection Info, Notifications, InfoShare, Engineer Indicators, Upgrade indicators, Idle units | Matching heading in the target `ClaretUI/README.md`; if absent, verify that feature in the target modules |
@@ -24,7 +30,7 @@ Start with one matching row. For cross-area work follow the feature rule first, 
 | F10, launcher, settings, capture, drafts, Escape | [Menu rules](menu-rules.md) |
 | LuaPlus, module loading, profiles, timing, SimCallback | [Engine findings](tech-findings.md) |
 | ReUI loader, hooks, options, bytecode, versions | [ReUI notes](reui-notes.md) |
-| A log warning or a missing optional feature | [Find the log text](../KnowledgeBase/pitfalls.md#find-a-failure-by-log-text) · [Compatibility and conflicts](dependency-map.md#optional-features-and-conflicts) |
+| A log warning or a missing optional feature | [Find the log text](reference/pitfalls.md#find-a-failure-by-log-text) · [Compatibility and conflicts](dependency-map.md#optional-features-and-conflicts) |
 | Reproduce a bug or check a fix | [Symptom → module → focused test](testing.md#find-the-first-regression-test) |
 | Which build was checked in FAF? | [Recorded observations](faf-checks.md#recorded-observations) · [Next checks](faf-checks.md#next-checks) |
 | Test setup, fixtures, docs checker | [Testing](testing.md) · [Documentation checks](testing.md#documentation-checks) |

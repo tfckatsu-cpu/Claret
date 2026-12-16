@@ -22,9 +22,9 @@ After the same dependency install, run `node Tests/check-core.cjs --target live 
 
 After dependency setup, run `node Tests/check-docs.cjs` from the checkout root. The default `--target repo` checks only this checkout. `--target live` instead checks the working manifests and, when present, the private status. Neither command starts FAF or writes files.
 
-- Checks the guide, maintainer and [archive](archive/README.md) indexes, relative inline Markdown links and heading anchors, project command templates and skill references. Public guide links must stay inside `KnowledgeBase/`. Only the existence of the [action index](../KnowledgeBase/native-key-actions.md) is checked. External URLs are not fetched.
+- Checks linked routes in the guide, maintainer, [reference](reference/README.md), and [archive](archive/README.md) indexes, relative inline Markdown links and heading anchors, project command templates and skill references. Public guide links must stay inside `KnowledgeBase/`, and project names and internal paths must stay out. The [action index](../KnowledgeBase/native-key-actions.md) is checked for presence and project-scope leaks without traversing it as prose. External URLs are not fetched.
 - Parses fenced `lua` examples in scanned documents with the runner's pinned Lua 5.1 parser. Errors point to the source line; the parser's bracketed location is relative to the example. Use a comment for omitted steps, and `text` for intentionally invalid syntax. Parsing does not execute examples or reproduce LuaPlus.
-- Checks the Core signature tables and direct example calls in `KnowledgeBase/architecture.md` against the selected mod tree. See [Core API checks](#core-api-checks) for coverage and conventions.
+- Checks the Core signature tables and direct example calls in `Context/reference/architecture.md` against the selected mod tree. See [Core API checks](#core-api-checks) for coverage and conventions.
 - Flags private paths in public prose, damaged control characters and known incorrect FAF keymap spellings. Checks direct Lua fixture references and installed runner dependencies. It cannot resolve computed paths, test skill activation or prove that a dependency is committed. Run on the exact candidate checkout before publication.
 - Compares the selected tree's README, `Main.lua`, `mod_info.lua` and UIDs. Checks literal `Claret… >= x.y.z` entries in `ReUI.Require` against that tree and requires a Core minimum for each feature mod. External ReUI versions are not checked. Only the local `Рабочие версии:` line is compared with live identities.
 - Local status: under 5,000 characters, three standing sections and at most one [handoff](../.opencode/commands/handoff.md). The last field gives one concrete next step. Without a pending task omit the handoff entirely. In a clone without local notes `status not checked` is expected.
@@ -35,7 +35,7 @@ An error gives the file and line (line 1 for file-wide checks) and a nonzero exi
 
 `Tests/check-doc-api.cjs` reads the Lua syntax tree for Core `Main.lua`, `modules/Localization.lua`, `modules/PublicLocalization.lua` and `modules/Lifecycle.lua`. It follows the table returned by `Main`, its `APIv1` reference and the localization providers. It also reads the methods on the object returned by `NewScope`. No game code runs.
 
-1. Give each [direct Core or v1 function](../KnowledgeBase/architecture.md#cross-mod-services-in-core) and [scope method](../KnowledgeBase/architecture.md#scope-lifecycle) one row. The first cell must contain just the signature in backticks. Use source parameter names in order, even when a parameter is optional. A local parameter rename prompts review; it does not necessarily break a Lua caller.
+1. Give each [direct Core or v1 function](reference/architecture.md#cross-mod-services-in-core) and [scope method](reference/architecture.md#scope-lifecycle) one row. The first cell must contain just the signature in backticks. Use source parameter names in order, even when a parameter is optional. A local parameter rename prompts review; it does not necessarily break a Lua caller.
 2. A missing row points to Lua. A stale or duplicate row points to Markdown. If an export moves behind a new factory or conditional, check the actual public surface before changing the reader. The checker does not follow arbitrary Lua expressions, legacy dictionary methods or conditional integration hooks.
 3. In this guide, reserve `api`, `core` and `scope` for these receivers. Direct calls in its Lua fences are checked for spelling, dot versus colon and explicit argument count. Table-call syntax counts as one argument. Aliases, computed keys, callback signatures, argument types, return values and free-form prose require review.
 4. For behaviour use `core-smoke.lua` and `core-lifecycle-isolation.lua`. A clean signature check cannot verify listener timing, menu order or cleanup in FAF.
@@ -78,10 +78,23 @@ Use the [verification gaps](known-limitations.md#verification-gaps) to choose th
 
 ## Writing a regression test
 
-Start with the [restart fixture](../KnowledgeBase/testing.md#anatomy-of-a-test) or `Tests/core-smoke.lua` for multiple modules. See [stubs and profile shapes](../KnowledgeBase/testing.md#stubs), [assertions](../KnowledgeBase/testing.md#what-to-assert) and [failure diagnosis](../KnowledgeBase/testing.md#when-a-test-fails). For lists that change size, use the [recorded-size helper](#limits).
+Start with the [restart fixture](reference/testing.md#anatomy-of-a-test) or `Tests/core-smoke.lua` for multiple modules. See [stubs and profile shapes](reference/testing.md#stubs), [assertions](reference/testing.md#what-to-assert) and [failure diagnosis](reference/testing.md#when-a-test-fails). For lists that change size, use the [recorded-size helper](#limits).
 
 ## Limits
 
 Fengari is not LuaPlus and Maui is mocked. Tests prove logic and data handling, not rendering, input routing or engine orders. Record actual matches in the [FAF verification register](faf-checks.md#recording-a-result).
 
 For lists updated over time, exercise removal (including the last entry) and then add an entry again. Set `table = dofile('Tests/lua50-sizes-helper.lua')()` in the module's test environment to model [recorded table sizes](tech-findings.md#luaplus-dialect-verified-2026-11-18) without replacing the test runner's table library. Core cleanup, Cinema waypoints, Hardcore quotas, upgrade arrows and assist markers use this model. Compare build stamps and look for the first sampling error before treating a difference between sessions as multiplayer-specific.
+
+## Check context routing after a docs refactor
+
+Start with only the standalone guide index or the maintainer map, depending on the task. Try these in fresh sessions when changing the routes:
+
+| Prompt | Expected first stop and outcome |
+|---|---|
+| A standalone MAUI panel blocks clicks outside its window | Public hit-testing section; check actual hit areas in FAF, no Core dependency |
+| My standalone hotkey disappears after the F1 dialog closes | Stock key mapper section; distinguish saved and runtime assignments, preserve another owner's chord |
+| A Claret Hotbuild preset loses an unknown field after saving its neighbor | Maintainer Hotbuild data model and `hotbuild-profile-corruption.lua`; use the correct tree and a synthetic profile |
+| A build log and a mocked suite are green; did the change work in a match? | FAF ledger and testing definitions; identify the build without claiming an in-game result |
+
+Score the correct owner, tree and evidence claim first. Record relevant sections read and context size only if comparing the same prompts, model, tools and revision across runs. These are navigation smoke tests, not a model benchmark.

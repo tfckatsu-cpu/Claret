@@ -10,6 +10,12 @@ This is the workflow for **changing Claret**. If you are building a different FA
 4. Inspect the relevant entry point and keep the change in scope. Preserve saved data and binding IDs.
 5. Run focused tests, then verify rendering, input, or real command behavior in FAF where relevant. Report which tree and build were tested, what the local run proved, and what remains unverified.
 
+## Start the assistant at the project root
+
+For OpenCode, launch from the Claret checkout root: the configured `./Skills` path resolves from its working directory ([OpenCode skill discovery](https://opencode.ai/docs/skills/)). On a new installation, verify that it lists the needed skill by ID before relying on auto-loading. On other tools, open the relevant [project skill](Skills) by file when requested. A static docs check cannot prove the installed assistant loaded it.
+
+Keep root instructions small and load topic sections on demand. A new task does not need the previous handoff. Cross-tool discovery differs between [OpenCode](https://opencode.ai/docs/instructions/) and [Codex](https://learn.chatgpt.com/docs/agent-configuration/agents-md); keep mandatory write boundaries at the root.
+
 ## Finish or resume
 
 Run [documentation checks](Context/testing.md#documentation-checks) after changes to guidance, skills or commands. In OpenCode, use `/checkpoint` when done, `/handoff` for unfinished work and `/resume` to continue that explicit brief. These are prompt templates, not automatic session hooks. If unavailable, follow their [checkpoint](.opencode/commands/checkpoint.md), [handoff](.opencode/commands/handoff.md) or [resume](.opencode/commands/resume.md) instructions directly. A fresh clone needs no private status.

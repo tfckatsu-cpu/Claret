@@ -37,16 +37,25 @@ function entries(dir) {
 }
 
 const files = ['AGENTS.md', 'README.md', 'DEVELOPING.md'];
-for (const dir of ['KnowledgeBase', 'Context', 'Context/archive']) {
-  const index = read(`${dir}/README.md`);
+const routes = new Map();
+const actionIndex = 'KnowledgeBase/native-key-actions.md';
+const coreGuide = 'Context/reference/architecture.md';
+for (const dir of ['KnowledgeBase', 'Context', 'Context/archive', 'Context/reference']) {
+  const index = `${dir}/README.md`;
+  const targets = new Set();
   for (const entry of entries(dir)) {
     if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
-    if (entry.name !== 'README.md' && !index.includes(entry.name)) {
-      report(`${dir}/README.md`, 1, `No route to ${entry.name}`);
-    }
-    if (entry.name !== 'native-key-actions.md') files.push(`${dir}/${entry.name}`);
+    const file = `${dir}/${entry.name}`;
+    if (file !== index) targets.add(file);
+    if (file !== actionIndex) files.push(file);
   }
+  if (dir === 'KnowledgeBase') targets.add(actionIndex);
+  if (dir === 'Context') targets.add('Context/reference/README.md');
+  if (dir === 'Context/reference') targets.add(coreGuide);
+  routes.set(index, targets);
 }
+
+if (!files.includes(coreGuide)) report(coreGuide, 1, 'Required Core API reference is missing');
 
 // OpenCode discovers .opencode/skills and additional configured project roots.
 const config = '.opencode/opencode.json';
@@ -63,6 +72,17 @@ for (const dir of ['Skills', '.opencode/skills']) {
 }
 for (const name of ['resume', 'handoff', 'checkpoint']) files.push(`${commands}/${name}.md`);
 
+// Check only a few unambiguous signals; reviewers still catch unlabeled policy.
+function checkPublicScope(file, lineNumber, line) {
+  if (/claret|in_claret/i.test(line) ||
+      /(?:^|[^\w./-])(?:Stage|\.tools|\.local|\.opencode|Context|Tests|Skills)[\\/]/.test(line)) {
+    report(file, lineNumber, 'Project-specific reference in standalone guide');
+  }
+}
+for (const [i, line] of read(actionIndex).split('\n').entries()) {
+  checkPublicScope(actionIndex, i + 1, line);
+}
+
 for (const file of files) {
   const text = read(file);
   if (file.endsWith('/SKILL.md') || file.startsWith(`${commands}/`)) {
@@ -71,10 +91,7 @@ for (const file of files) {
   }
   for (const [i, line] of text.split('\n').entries()) {
     if (/[\x00-\x08\x0b-\x1f]/.test(line)) report(file, i + 1, 'Control character in prose');
-    if (file.startsWith('KnowledgeBase/') &&
-        /(?:^|[\s`(])(?:Stage|\.tools|\.local|\.opencode|Context[\\/](?:\.local|sources))[\\/]/i.test(line)) {
-      report(file, i + 1, 'Private path in standalone guide');
-    }
+    if (file.startsWith('KnowledgeBase/')) checkPublicScope(file, i + 1, line);
     if (/UserKeyDebugKeyMap|Prefs\.SetPreference\(|GetKeyMappingDetails\([^)]+\)/.test(line)) {
       report(file, i + 1, 'Check profile and keymapper API against Context/tech-findings.md');
     }
@@ -102,7 +119,7 @@ const links = checkLinks(files, report, (file, fenceLine, code) => {
   } catch (error) {
     report(file, fenceLine + (error.line || 1), `Invalid Lua example: ${error.message}`);
   }
-}, api?.checkRows);
+}, api?.checkRows, routes);
 
 // Check local fixtures, including dependencies of tests skipped on the release tree.
 for (const entry of entries('Tests')) {
