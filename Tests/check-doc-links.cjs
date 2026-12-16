@@ -59,7 +59,7 @@ function inside(base, target) {
     return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`);
 }
 
-module.exports = function checkLinks(files, report, checkLua, checkRows) {
+module.exports = function checkLinks(files, report, checkLua, checkRows, routes = new Map()) {
     const root = fs.realpathSync('.');
     const kb = path.join(root, 'KnowledgeBase');
     const documents = new Map();
@@ -89,6 +89,7 @@ module.exports = function checkLinks(files, report, checkLua, checkRows) {
         const sourceDoc = document(realSource);
         if (!sourceDoc) continue;
         if (checkRows) checkRows(file, sourceDoc.rows);
+        const required = new Set(Array.from(routes.get(file) ?? [], target => path.resolve(root, target)));
         for (const { line, code } of sourceDoc.samples) {
             if (code === null) report(file, line, 'Unclosed Lua code fence');
             else if (checkLua) checkLua(file, line, code);
@@ -116,11 +117,18 @@ module.exports = function checkLinks(files, report, checkLua, checkRows) {
             const real = fs.realpathSync(target);
             if (!inside(boundary, real)) {
                 report(file, line, `Link ${outside}: ${href}`);
-            } else if (fragment && /\.(?:md|mdown|markdown)$/i.test(real) && fs.statSync(real).isFile()) {
-                const doc = document(real);
-                if (doc && !doc.anchors.has(fragment)) report(file, line, `Missing heading anchor: ${href}`);
+                continue;
             }
+            if (fragment && /\.(?:md|mdown|markdown)$/i.test(real) && fs.statSync(real).isFile()) {
+                const doc = document(real);
+                if (doc && !doc.anchors.has(fragment)) {
+                    report(file, line, `Missing heading anchor: ${href}`);
+                    continue;
+                }
+            }
+            required.delete(target);
         }
+        for (const target of required) report(file, 1, `No linked route to ${path.relative(root, target)}`);
     }
     return count;
 };

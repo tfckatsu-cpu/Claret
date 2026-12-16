@@ -1,12 +1,12 @@
 # FAF 3840 UI engine facts
 
-> **Answers:** when mod code runs, how to read blueprints and issue orders, profiles, key mapper, templates, timing. **Read when:** an order is missing or hits the wrong unit, keys rebuild, a profile path is unclear, an engine signature is needed. **Next:** `architecture.md` for Claret wrappers; `hotbuild.md` for dispatch rules.
+This reference describes stock FAF UI behavior. Start at the heading for the API you need.
 
-Baseline: FAF 3840, commit `d0f37b8a19aa1e6986edbe009a43652a25b37ab6`. Unless stated otherwise, **verified** means checked against that archive or a live session on that build. Read `lua/version.lua` inside your target archive before applying these findings: a later `lua.nx2` at the same path contained FAF 3841.
+Baseline: [FAF 3840](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/version.lua#L37), `d0f37b8a`. Source links checked 2026-12-16; they establish Lua call paths and annotated contracts, not live results. Match `lua/version.lua` in your target archive. 3841 differences are marked explicitly.
 
 ## Mod loading and UI lifecycle
 
-A mod is a folder with `mod_info.lua`. This example uses ReUI. Replace the sample identity before shipping; follow the [Vault checklist](release.md#before-release).
+A mod is a folder with [`mod_info.lua`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/MODS.LUA#L36-L83). This example needs no ReUI. Replace the sample identity before shipping; follow the [Vault checklist](release.md#before-release).
 
 ```lua
 name = 'Example Overlay'
@@ -18,100 +18,83 @@ selectable = true
 enabled = true
 exclusive = false
 ui_only = true                     -- client UI only
-ReUI = 'ExampleOverlay=0.1.0'      -- module version ReUI uses for dependency checks
 ```
 
-- `Options.lua` runs at mod load and registers option tables before the UI exists.
-- `Main.lua` defines `Main(isReplay)`; it runs once per session before game UI creation.
-- `ReUI.Require{ 'ReUI.Core >= 1.7.0', ..., version = 3816, enabled = true }` at the top of `Main.lua` declares library and game-version requirements.
-- UI controls may only be created after the game interface exists. ReUI phases: register hooks before UI creation, `OnPreCreateUI`, original `CreateUI`, post-create callbacks. Hook registration after UI creation is prohibited by ReUI.
-- Everything a feature creates must be destroyed and unsubscribed on disable/session end. Core's `scope` exists for this (`architecture.md`).
+- **Native:** use the [mod skeleton](architecture.md#mod-skeleton). In [`gamemain.lua`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/game/gamemain.lua#L537-L568), the provider calls `CreateUI(isReplay)`. On teardown it destroys `gameParent` **before** running callbacks registered by `AddOnUIDestroyedFunction(func)`.
+- That registration appends to a list. Don't append another closure on each feature toggle. Stop subscriptions and threads on disable; tolerate already-destroyed controls on session teardown. See [feature lifecycle](architecture.md#feature-lifecycle).
+- **Only with ReUI:** [loader and hooks](reui.md#loader) for `Main.lua`, `ReUI.Require` and UI phases; [options](reui.md#options) for `Options.lua`. These are not stock entry points.
 
 ## Globals and helpers
 
-- `import(path)` — module loader, see `luaplus.md`.
-- `LOG(msg)`, `WARN(msg)` — prefixed from `Main.lua` (`LOG('[Claret][build] core='..Version..' stamp='..BuildStamp)`).
-- `GetSystemTimeSeconds()` — float seconds, UI-safe. No `GetSystemTimeSecondsOnlyForProfileUse` in UI.
-- `ForkThread(fn)`, `WaitFrames(n)`, `WaitSeconds(n)` — coroutine helpers for deferred work (used to switch language one frame later).
+- `import(path)` — [module environment, load failures and lazy imports](luaplus.md#module-system).
+- `LOG(msg)`, `WARN(msg)` — add a mod-specific prefix and build identity to make reports traceable.
+- `GetSystemTimeSeconds()` — UI time in seconds.
+- `ForkThread(fn)`, `WaitFrames(n)`, `WaitSeconds(n)` — coroutine helpers for deferred work.
 - `IsDestroyed(control)` — guard before touching controls from deferred callbacks.
 - `DiskGetFileInfo(path)` — existence check in the virtual filesystem (used by `lua/ui/uiutil.lua` and `lua/userInit.lua` caching).
 
 ## Blueprints, categories and buildability
 
 - Blueprint table: global `__blueprints` in UI. Key by blueprint id; read `General.UnitName`, `General.Description`, `Interface.HelpText`, `Physics.SkirtSizeX/Z`, `Physics.SkirtOffsetX/Z`, `CategoriesHash`/categories as needed.
-- `GetUnitCommandData(selection)` returns three values; the **third** is the available-blueprint category hash for that selection.
-- `EntityCategoryGetUnitList(hash)` converts it to a list of blueprint ids.
-- Placement rule used by Hotbuild: a unit can place structures only if the blueprint id is in `EntityCategoryGetUnitList(GetUnitCommandData({unit})[3])` **and** the unit is `COMMAND` / `SUBCOMMANDER` / `ENGINEER`. 104 units carry those categories and cover every structure placer; the only `CONSTRUCTION` unit outside the list is the Megalith (`XRL0403`), whose targets are `CRABEGG` structures without `BUILTBY*` categories.
-- `GetUnitCommandDataOfUnit(unit)` — per-unit variant with a one-entry cache, does not change selection.
-- `GetCurrentTechTab()` — current construction tech tab, used to filter the build grid.
+- [`GetUnitCommandData(selection)`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/engine/User.lua#L604-L617) reports the **union** for a selection. Pass its third result (an `EntityCategory`, not a Lua table) to `EntityCategoryGetUnitList` for blueprint IDs.
+- “One selected unit can build X” does **not** mean “every selected unit can.” For per-unit checks use the third result of `GetUnitCommandDataOfUnit(unit)` or query a singleton list. Check the [dispatch path](#issuing-orders) separately.
+- `GetCurrentTechTab()` is a [construction module function](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/game/construction.lua#L2875), not a bare global.
 - Unit categories used in tests and code: `ENGINEER`, `MOBILE`, `FACTORY`, `STRUCTURE`, `COMMAND`, `SUBCOMMANDER`, `BUILTBY...FACTORY`.
-- Missing categories in fixtures are the most common stale-test cause.
 
 ## Issuing orders
 
-- Production: `IssueBlueprintCommand('UNITCOMMAND_BuildFactory', blueprintId, count)` against the current selection.
-- `IssueBlueprintCommandToUnits` is **not** an engine primitive: it is a Lua helper that temporarily changes selection, caches command mode and restores it. An exception between the steps can skip restoration — no guard inside. Prefer direct `IssueBlueprintCommand` for the current selection; introduce extra targets deliberately.
-- Attached factories (`EXTERNALFACTORY`: carriers, air staging, Fatboy): the order goes to `GetCreator()`, as native `TranslateExFacUnits` does. Claret additionally requires the attachment to be finished (`GetFractionComplete() == 1`) and the creator alive and in category `FACTORY`.
-- Building placement is a **command mode**, not an order: clear any active build template, then enable build mode with `name = blueprintId`. The order is issued by the player's click, not by the mod.
-- `SetActiveBuildTemplate` takes a **copy** of the geometry; the selected engineer must be able to build the whole composition. Factories and replays never execute build templates.
-- After a factory order, native UI calls `construction.RefreshUI`.
-- Replays and observers: selection and order APIs exist but must not issue orders; guard every dispatch with `isReplay`.
+- [Stock construction](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/game/construction.lua#L1395-L1473) separates upgrades, placement and production. Placement clears the active template and starts a command mode with `name = blueprintId`; entering that mode is **not** issuing the player's placement order.
+- Production uses `IssueBlueprintCommand('UNITCOMMAND_BuildFactory', blueprintId, count)` against the current selection. The stock item path then refreshes the UI. For `EXTERNALFACTORY` entries it substitutes `GetCreator()`, deduplicates targets and uses the targeted helper.
+- [`IssueBlueprintCommandToUnits`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/userInit.lua#L378-L392) in this build temporarily changes selection, suppresses selection handling and caches command mode. A throw can interrupt restoration. Do not treat it as an atomic operation.
+- [Template handling](#templates) differs for a queue and a layout. Copy data before transforming it; do not assume the engine copies it for you.
+- Never issue orders in a replay or observer context. Check replay mode and whether there is an active, controllable player or army; replay mode alone is not an observer check.
 
 ## Selection
 
-- `GetSelectedUnits()` — current selection array.
-- `SelectUnits(list)` — replaces selection; always restore afterwards when used as a transaction.
-- `gamemain.ObserveSelection` is a FAF selection observable. Subscribe with `AddObserver(callback, key)` and remove the subscription with `AddObserver(nil, key)`. Claret's `UseSelectionHud` ownership applies to replacement HUDs, not to the underlying observable.
-- FAF 3841 (`lua/ui/game/gamemain.lua:613–648`, checked 2026-12-03) reports `oldSelection`, `newSelection`, `added`, and `removed` before running the stock `DeselectSelens` filter. It provides no source tag; held modifiers do not prove a mouse gesture. `GetSelectedUnits()` is not a reliable read inside the engine callback.
-- A post-selection filter can only remove units that FAF included. For a Shift-add workflow, preserve old selections and prune only confirmed additions. Let the stock filter finish first; it may schedule its own correction. Before a deferred write, check that a newer selection did not supersede the candidate and re-read the live roster. Keep cooperating filters behind one correction writer.
+- Read `GetSelectedUnits()` outside the engine callback. `SelectUnits(list)` changes the actual selection and can trigger another notification.
+- Subscribe with `gamemain.ObserveSelection:AddObserver(callback, key)` and detach with `gamemain.ObserveSelection:AddObserver(nil, key)`. Use a unique key; the [observable](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/shared/observable.lua#L12-L26) stores one callback per name.
+- [3840](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/game/gamemain.lua#L609-L649) and [3841](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/gamemain.lua#L614-L650) publish `oldSelection`, `newSelection`, `added` and `removed` before `DeselectSelens`. Copy the IDs immediately: the table is reused, `GetSelectedUnits()` can return `nil` here, and modifiers are not a gesture ID.
+- **Missing unit?** Compare the incoming `newSelection` to the final roster after stock and mod callbacks. If absent on entry, a remove-only filter cannot add it back. For Shift-add, compare the delta to the old selection. Before a deferred correction re-read the roster and reject stale work.
+- **No event?** Ignored or hidden transactions can bypass the observer. [3840 `selection.Hidden`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/game/selection.lua#L43-L57) calls the callback unprotected; [3841](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/selection.lua#L44-L63) sets the ignore flag, protects the callback and attempts restoration before rethrowing. This is not a guarantee against errors in cleanup itself.
 - A target returned by `UserUnit:GetGuardedEntity()` is positive evidence of an active Guard order, not a complete detector for repair or every kind of assist.
-- Hidden `ALLUNITS` selection is how UMT builds a shared unit cache (`MainMods/UMT/modules/units.lua`): it swaps selection, restores command mode, updates every `GameTick`, removes dead units, resets on army change. Bounded staleness, not a live event stream. EUT (`modules/mexmanager.lua`) and Beer (`modules/mexes.lua`) consume `UMT.Units.Get`; they are not independent full scans.
 - Do not generalise data about own units to enemies. Intelligence limits are engine-side and unverified as a general rule.
 
 ## Templates
 
-- Construction templates: profile key `build_templates`, read through `lua/ui/templates_factory.lua` (`GetTemplates`). Records are data only.
-- Unit (factory queue) templates: profile key `build_templates_factory`, records `{name, icon, templateData = {{id, count}, ...}}`. Creation and renaming stay in the game (construction panel Templates tab or FAF's `create_template_factory`); a mod never writes this profile.
-- Preview maths for construction templates matches `lua/ui/templateUtils.lua` and ReUI `BuildTemplatePreview`: one scale for the whole composition, every building centred on its anchor and sized by `Physics.SkirtSizeX/Z` with `SkirtOffsetX/Z`, so multi-cell structures draw proportionally larger and flush.
+| Template | Profile and reader | Stock consumer |
+|---|---|---|
+| Structure layout | `build_templates` · [`build_templates.lua:GetTemplates()`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/game/build_templates.lua#L69-L70) | [Placement](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/game/construction.lua#L1505-L1522) takes the first blueprint from `templateData[3][1]`, enters build mode, then passes `templateData` to `SetActiveBuildTemplate`. |
+| Factory queue | `build_templates_factory` · [`templates_factory.lua:GetTemplates()`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/templates_factory.lua#L52-L65) | [Queue replay](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/game/construction.lua#L1384-L1393) reads **named** fields `entry.id` and `entry.count` from `templateData` in order. Upgrades use a different branch. |
+
+Keep names, icons and unknown fields. Check the owner's save path before editing a profile. For layout previews, [3841 `templateUtils.lua`](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/templateUtils.lua#L24-L87) accounts for footprint, skirt and offset, not just the blueprint's centre. Don't assume that helper exists on 3840.
 
 ## Profiles and preferences
 
-- Read with `Prefs.GetFromCurrentProfile(fieldName)`. Write a single profile field with `Prefs.SetToCurrentProfile(fieldName, value)`, then persist the change with `SavePreferences()`. The reader builds a path; the writer indexes the literal field name. For nested data, update the parent field without losing siblings. Global `SetPreference` takes an absolute preference path.
-- ReUI option values live under `UIModsOptions`. Mods can also own separate top-level fields, e.g. [Hotbuild's sets, keyboard and display preference](hotbuild.md#data-model).
+- In [`lua/user/prefs.lua`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/user/prefs.lua#L81-L114), `GetFromCurrentProfile(fieldName)` builds a path. `SetToCurrentProfile(fieldName, value)` indexes a **literal** field and does nothing without a valid current profile. A dotted read like `ExamplePanel.width` is not a matching nested write. Update the parent `ExamplePanel` while retaining siblings.
+- A setter returning normally does not prove a disk write. [`SavePreferences()`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/engine/User.lua#L1023-L1028) flushes preferences and is expensive; the game normally saves on exit. Follow the owner's save policy and verify after restart, not by forcing a flush on every edit.
+- ReUI option values live under `UIModsOptions`. A standalone mod can use its own namespaced top-level profile field instead.
 - `UserKeyMap` and `UserDebugKeyMap` are separate saved layers; `UserKeyActions` holds user actions. `keyDescriptions` is imported from `lua/keymap/keydescriptions.lua`, not stored in the profile.
-- Keep ordinary reads free of writes. Treat a startup migration as a separate operation: validate the candidate, capture every affected field and handle a failed save. FAF does not implement a mod's schema, rollback or quarantine for it. See [Hotbuild's handling of format changes](hotbuild.md#quarantine-and-format-changes).
+- Keep reads free of writes. Validate migrations, preserve unknown fields, and handle failed saves. FAF does not implement a mod’s schema, rollback or quarantine for it.
 
 ## Key mapper
 
-Profile fields and mapping details checked 2026-12-12 in FAF 3840 ([prefs.lua](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/user/prefs.lua#L89-L114), [keymapper.lua](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/keymap/keymapper.lua#L53-L103)) and installed 3841 (`f643861f`, same files). The remaining calls below describe the 3840 snapshot.
+Do not confuse a **saved layer**, a **merged map**, an **action definition** and a **runtime binding**. See [3840 `keymapper.lua`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/keymap/keymapper.lua#L37-L103) and [3841](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/keymap/keymapper.lua#L37-L103).
 
-| Call | Contract |
+| Question | Read first |
 |---|---|
-| `SetUserKeyAction(id, table)` | register an action; `nil` removes it |
-| `SetUserKeyMapping(key, oldKey, actionID)` | assign a combination; `oldKey` may be `nil` |
-| `ClearUserKeyMapping(key)` | clear one combination |
-| `GetCurrentKeyMap()` | key → actionID |
-| `GetKeyMappingDetails()` | [map by chord](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/keymap/keymapper.lua#L263-L279) → `{id, name, category, key, action}`; omits unresolved actions |
-| `GetKeyMappings()` | key → action table (new map) |
-| `NormalizeKeyBinding(key)` | canonical modifier order |
+| Who owns a chord? | Read `UserKeyMap` and `UserDebugKeyMap` separately. `NormalizeKeyBinding(key)` orders modifiers for comparison. Check IDs, not display names. |
+| What does `GetCurrentKeyMap()` show? | With a saved normal map, it overlays the saved debug map or the preset debug map. A matching debug key wins. Without a saved normal map it uses the preset maps. This is **not** a readback of `IN_*` changes. |
+| Where did an action go? | `GetKeyActions()` overlays stock definitions on user actions and drops IDs containing a hyphen. Give `SetUserKeyAction(id, table)` a unique ID such as `ExampleOverlay_Toggle`; `nil` removes the user definition. |
+| What is the action behind a chord? | `GetKeyMappings()` resolves to action tables. [`GetKeyMappingDetails()`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/keymap/keymapper.lua#L263-L279) returns `{id, name, category, key, action}` by chord. Both can omit unresolved IDs. Missing does **not** mean free. |
 
-- Action ids must be stable and unique. `GetKeyActions` **drops ids containing a hyphen** — use `ClaretCore_OpenMenu` style underscores.
-- Ownership is checked by action id, never by table reference equality.
-- F1 dialog: `lua/ui/dialogs/keybindings.lua` — `CloseUI` is public; `OnClosed` calls the local `ConfirmNewKeyMap`, which rebuilds runtime bindings. `lua/ui/controls/popups/popup.lua` `Close` calls `OnClosed` synchronously before `Destroy`. A hook after `CloseUI` can therefore reapply a temporary overlay without a timer.
-- Runtime map helpers used by other mods: `IN_ClearKeyMap`, `IN_AddKeyMapTable`, `IN_RemoveKeyMapTable`, `hotbuild.addModifiers`. Removing a key with `IN_RemoveKeyMapTable` is temporary: F1 or any rebuild restores the saved assignment.
-- Do not reset the global key map and do not overwrite another mod's assignment. Reject a conflicting capture and show the owner.
+**Before saving:** [`SetUserKeyMapping(key, oldKey, actionID)`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/keymap/keymapper.lua#L115-L162) calls `ClearUserKeyMapping(key)` and can also remove `oldKey`. Recheck both. [`SaveUserKeyMap()`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/keymap/keymapper.lua#L183-L192) writes the merged map into the normal field. A hidden normal owner can be lost even when editing another chord. Test with two different IDs on the same chord in the raw layers, then compare both layers after the unrelated edit and restart. Do not silently overwrite an owner.
+
+**After F1:** [`keybindings.lua`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/dialogs/keybindings.lua#L70-L78) saves, clears and repopulates the runtime map. In session it also rebuilds Hotbuild modifiers and labels. [`CloseUI`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/dialogs/keybindings.lua#L541-L580) calls the [popup's synchronous close path](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/controls/popups/popup.lua#L58-L63). If wrapping it to restore a temporary overlay, preserve the prior call and check other close paths: not every rebuild need pass through that wrapper. `IN_AddKeyMapTable` and `IN_RemoveKeyMapTable` are not persistence APIs.
 
 ## Minimap and HUD hooks
 
-- Manual minimap visibility is FAF's `stratview` preference. Core's auto-hide changes temporary visibility only and never saves over the preference.
-- Hooks used by Core on `/lua/ui/game/minimap.lua`: `ToggleMinimap`, `SetLayout`. `import('/lua/ui/game/gamemain.lua').gameUIHidden` guards hiding during full-UI-hide.
-- Eraser integration: `lua/ui/game/painting/PaintingBrush.lua` `DeletePaintingAtBrush` is subclassed to delete ring groups at the same brush stroke.
+[`ToggleMinimap`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/game/minimap.lua#L196-L216) exits early when `gamemain.gameUIHidden` is set. Otherwise it updates the display, calls `SetLayout` and writes `stratview`. It is not a temporary hide primitive. Compare current visibility with the saved preference; restore only state you changed.
 
 ## Simulation bridge
 
-`SimCallback` reaches the simulation from a `ui_only` mod. `RingWithFabricators` and `RingWithStorages` live in `lua/SimCallbacks.lua` and are callable (verified). The earlier "sim callbacks unavailable to UI mods" note was wrong.
-
-## Out of scope
-
-- `CinematicsMod` v1 is the only manifest with `ui_only = false`: it hooks `simInit.lua` and `system/Blueprints.lua` to raise LOD cutoff. Not a client UI pattern; any FPS claim is unmeasured.
-- 14 mods shadow `hook/lua/ui/game/gamemain.lua`. The count alone proves nothing; check which functions they wrap, whether they call the previous handler, what they return and what they clean up.
+`ui_only` does not mean every UI call is purely visual. [`SimCallback`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/engine/User.lua#L1212-L1216) can request a named simulation callback with arguments and optional selection. [`RingWithStorages` and `RingWithFabricators`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/SimCallbacks.lua#L353-L405) check the selection and target. A matching name is not proof of success, availability on another build or permission to automate an action. Inspect both caller and receiver before attributing a [desync](testing.md#triage-a-log).

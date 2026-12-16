@@ -4,39 +4,44 @@ For Claret start with [AGENTS.md](../AGENTS.md). For a different FAF mod use the
 
 ## Pick the target first
 
-From the project root, `../mods/` contains the working originals (`live`); `mods/` contains release mirrors (`repo`). For the selected mod read its `Main.lua`, `mod_info.lua` and the relevant README section **in that tree**. Check `BuildStamp` when present. Do not infer live behaviour from a mirror or a past test. Private `Stage/` notes are optional.
+`../mods/` = working originals (`live`); `mods/` = release mirrors (`repo`). Do not copy mirrors onto originals. In **one tree**, read `<mod>/Main.lua`, `mod_info.lua`, the relevant README section and the implementation. Check `BuildStamp` if present. A mirror, fixture or previous session cannot establish a live result. Private `Stage/` notes are optional.
+
+## Where information belongs
+
+- Use the owner below for rules, target code for behaviour and the [FAF ledger](faf-checks.md) for in-game observations.
+- [Claret references](reference/README.md) hold signatures, examples and dated cases, not replacement rules.
+- The [public guide](../KnowledgeBase/README.md) ships separately. Keep Claret APIs, UIDs, profile fields, colors, fixtures and pending checks here.
 
 ## How to choose a file
 
-Start with one matching row. For cross-area work follow the feature rule first, then the relevant UI or shared contract. Search by heading or symbol rather than loading whole files.
+Pick one row. Follow the feature owner before shared UI rules. Check the named symbol in the selected tree; a missing feature in a mirror is not proof it is absent live.
 
 | Task | Owner or entry point |
 |---|---|
-| Overview, product goals, edit permissions | [Overview](quick-reference.md), [goals](../Credits%20and%20more/goals.md), [permissions](../AGENTS.md#scope-and-permissions) |
-| ClaretCore: registry, lifecycle, localization, public API | [Call signatures](../KnowledgeBase/architecture.md#cross-mod-services-in-core) · [scope](../KnowledgeBase/architecture.md#scope-lifecycle) · target Core README and `Main.lua` · [dependencies](dependency-map.md#claret-edges-current) |
-| ClaretHotbuild: presets, templates, dispatch, context priority | [Hotbuild rules](hotbuild-rules.md); start at the matching heading |
-| Key conflicts, migration, quarantine, profiles | [Data model](hotbuild-rules.md#current-data-model) → [FAF profiles](tech-findings.md#profiles-and-key-maps) |
-| ClaretUI: Selection Info, Notifications, InfoShare, Engineer Indicators, Upgrade indicators, Idle units | Matching heading in the target `ClaretUI/README.md`; if absent, verify that feature in the target modules |
-| ClaretQoL: assist, filters, Ctrl-Move, builder selection | Target QoL README and [selection ownership](hotbuild-rules.md#selection-lock-and-qol) |
-| ClaretCinema: shortcuts, drawer, flight, HUD | [Cinema controls](menu-rules.md#cinema) and target `ClaretCinema/modules/Director.lua` |
-| ClaretHardcore: challenge settings, player eligibility, quota | [Hardcore settings](menu-rules.md#hardcore), target `ClaretHardcore/README.md`, `Session.lua` and `DefenseQuota.lua` |
-| UI layout, input, depth, lifecycle, scaling, components | [Implementation](ui-rules.md) → [visual rules](ui-style.md); target Core `modules/Theme.lua`, `claret-ui-reference.png` |
-| F10, launcher, settings, capture, drafts, Escape | [Menu rules](menu-rules.md) |
-| LuaPlus, module loading, profiles, timing, SimCallback | [Engine findings](tech-findings.md) |
-| ReUI loader, hooks, options, bytecode, versions | [ReUI notes](reui-notes.md) |
-| A log warning or a missing optional feature | [Find the log text](../KnowledgeBase/pitfalls.md#find-a-failure-by-log-text) · [Compatibility and conflicts](dependency-map.md#optional-features-and-conflicts) |
-| Reproduce a bug or check a fix | [Symptom → module → focused test](testing.md#find-the-first-regression-test) |
-| Which build was checked in FAF? | [Recorded observations](faf-checks.md#recorded-observations) · [Next checks](faf-checks.md#next-checks) |
-| Test setup, fixtures, docs checker | [Testing](testing.md) · [Documentation checks](testing.md#documentation-checks) |
-| Version bump, dependencies, sync, Git, rollback | [Release checklist](release-checklist.md) |
-| Rationale, gaps or performance | [Decisions](decisions.md), [limitations](known-limitations.md), [measurement](performance-hotspots.md) |
-| Wording or translation | [Glossary](localization-glossary.md); `claret-ux-writing` for labels, `claret-humanizer` for prose |
-| Other mods, code or assets | [Sources](#sources), [licence audit](license-audit.md) |
-| Compare older mod versions, hooks or library choices | [November 2026 source reviews](archive/README.md) |
+| Scope or priorities | [Overview](quick-reference.md) · [goals](../Credits%20and%20more/goals.md) · [edit permissions](../AGENTS.md#scope-and-permissions) |
+| ClaretCore, cross-mod API, required versions | [Dependencies](dependency-map.md#claret-edges-current) · [APIv1 signatures](reference/architecture.md#cross-mod-services-in-core) |
+| Launcher shows a page, feature not running | [`RegisterModule` vs `RegisterFeature`](reference/architecture.md#diagnose-a-missing-feature) · [scope cleanup](reference/architecture.md#scope-lifecycle) |
+| F10 → Claret: add settings or change titles | [Official vs extension](menu-rules.md#official-modules-and-extensions) · [title vs row localization](reference/architecture.md#localization) |
+| Draft lost, Escape or capture broken | [Closing](menu-rules.md#launcher-drafts-and-closing) · [`CanLeave` signature](reference/menu.md#sections) · [key capture](menu-rules.md#scale-focus-and-key-capture) |
+| ClaretHotbuild: wrong template, context or paired key | [Dispatch priority](hotbuild-rules.md#context-resolution) · [missing shortcut](reference/hotbuild.md#diagnose-a-missing-shortcut) |
+| Presets, migration, quarantine or key conflict | [Data model](hotbuild-rules.md#current-data-model) · [saved layers](tech-findings.md#profiles-and-key-maps) |
+| ClaretQoL: box, assist, filters, Ctrl-Move | [Selection ownership](hotbuild-rules.md#selection-lock-and-qol) · [SACU missing](hotbuild-rules.md#missing-sacu-in-a-mixed-selection) · [settings](menu-rules.md#qol) |
+| ClaretUI: HUD, notifications, InfoShare, indicators | `ClaretUI/README.md` → owning overlay · [ACU position vs scale](reference/architecture.md#data-ownership) |
+| ClaretCinema: shortcuts, drawer, flight, HUD | [Cinema](menu-rules.md#cinema) · [saved layout](reference/architecture.md#data-ownership) · `ClaretCinema/modules/Director.lua` |
+| ClaretHardcore: eligibility or quotas | [Hardcore](menu-rules.md#hardcore) · `modules/Session.lua` and `modules/DefenseQuota.lua` in Hardcore |
+| Layout, scale, depth, lifecycle, styling | [UI rules](ui-rules.md) · [visual rules](ui-style.md) · Core `modules/Theme.lua` · [UI reference](claret-ui-reference.png) |
+| LuaPlus, hooks, options, engine versions | [Engine findings](tech-findings.md) · [ReUI notes](reui-notes.md) |
+| Log warning or optional provider missing | [Find the log text](reference/pitfalls.md#find-a-failure-by-log-text) · [conflicts](dependency-map.md#optional-features-and-conflicts) |
+| Verify a change | [Clean clone](testing.md#run-from-a-clean-clone) · [first regression test](testing.md#find-the-first-regression-test) · [docs gate](testing.md#documentation-checks) |
+| What ran in game? | [Observations](faf-checks.md#recorded-observations) · [next checks](faf-checks.md#next-checks) |
+| Release, sync, rollback or draft PR | [Checklist](release-checklist.md) · [Vault UID](release-checklist.md#faf-mod-vault-updates) · [branch policy](release-checklist.md#branch-and-pr-policy) |
+| Rationale, gaps or performance | [Decisions](decisions.md) · [limitations](known-limitations.md) · [measurement](performance-hotspots.md) |
+| Wording or translation | [Glossary](localization-glossary.md) · `claret-ux-writing` for labels, `claret-humanizer` for prose |
+| Mod, code or asset reuse | [Sources](#sources) · [licence audit](license-audit.md) · [historical reviews](archive/README.md) |
 
 ## Freshness
 
-One rule, one owner. Update the owner with changed behaviour and link to it from summaries. Record version, source and date for build-specific findings. Separate in-game observations, mock results and assumptions. Update the standalone guide when the underlying lesson applies outside Claret. Run [documentation checks](testing.md#documentation-checks).
+Update one owner and link to it. Cite source, version and check date; distinguish live, mock and assumed results. Generalize only reusable facts in the public guide. Run [documentation checks](testing.md#documentation-checks).
 
 Keep superseded rationale in ignored `.local/history/` and unverified reports in `.local/`. Neither is a specification. Do not read them for routine work.
 

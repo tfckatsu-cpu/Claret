@@ -37,16 +37,25 @@ function entries(dir) {
 }
 
 const files = ['AGENTS.md', 'README.md', 'DEVELOPING.md'];
-for (const dir of ['KnowledgeBase', 'Context', 'Context/archive']) {
-  const index = read(`${dir}/README.md`);
+const routes = new Map();
+const actionIndex = 'KnowledgeBase/native-key-actions.md';
+const coreGuide = 'Context/reference/architecture.md';
+for (const dir of ['KnowledgeBase', 'Context', 'Context/archive', 'Context/reference']) {
+  const index = `${dir}/README.md`;
+  const targets = new Set();
   for (const entry of entries(dir)) {
     if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
-    if (entry.name !== 'README.md' && !index.includes(entry.name)) {
-      report(`${dir}/README.md`, 1, `No route to ${entry.name}`);
-    }
-    if (entry.name !== 'native-key-actions.md') files.push(`${dir}/${entry.name}`);
+    const file = `${dir}/${entry.name}`;
+    if (file !== index) targets.add(file);
+    if (file !== actionIndex) files.push(file);
   }
+  if (dir === 'KnowledgeBase') targets.add(actionIndex);
+  if (dir === 'Context') targets.add('Context/reference/README.md');
+  if (dir === 'Context/reference') targets.add(coreGuide);
+  routes.set(index, targets);
 }
+
+if (!files.includes(coreGuide)) report(coreGuide, 1, 'Required Core API reference is missing');
 
 // OpenCode discovers .opencode/skills and additional configured project roots.
 const config = '.opencode/opencode.json';
@@ -63,6 +72,28 @@ for (const dir of ['Skills', '.opencode/skills']) {
 }
 for (const name of ['resume', 'handoff', 'checkpoint']) files.push(`${commands}/${name}.md`);
 
+// Check only a few unambiguous signals; reviewers still catch unlabeled policy.
+function checkPublicScope(file, lineNumber, line) {
+  if (/claret|in_claret/i.test(line) ||
+      /(?:^|[^\w./-])(?:\.{1,2}[\\/])*(?:Stage|\.tools|\.local|\.opencode|Context|Tests|Skills)[\\/]/.test(line)) {
+    report(file, lineNumber, 'Project-specific reference in standalone guide');
+  }
+}
+// The snapshot is a lookup table, not prose. Check its declared size without a network fetch.
+const catalog = read(actionIndex);
+const actionIds = new Set();
+for (const [i, line] of catalog.split('\n').entries()) {
+  checkPublicScope(actionIndex, i + 1, line);
+  const id = line.match(/^- `([^`\s]+)` \| /)?.[1];
+  if (!id) continue;
+  if (actionIds.has(id)) report(actionIndex, i + 1, `Duplicate action ID: ${id}`);
+  actionIds.add(id);
+}
+const declaredCount = Number(catalog.match(/\b(\d+) unique IDs\b/)?.[1]);
+if (!declaredCount || declaredCount !== actionIds.size) {
+  report(actionIndex, 1, `Expected an "N unique IDs" count matching the ${actionIds.size} catalog rows`);
+}
+
 for (const file of files) {
   const text = read(file);
   if (file.endsWith('/SKILL.md') || file.startsWith(`${commands}/`)) {
@@ -71,10 +102,7 @@ for (const file of files) {
   }
   for (const [i, line] of text.split('\n').entries()) {
     if (/[\x00-\x08\x0b-\x1f]/.test(line)) report(file, i + 1, 'Control character in prose');
-    if (file.startsWith('KnowledgeBase/') &&
-        /(?:^|[\s`(])(?:Stage|\.tools|\.local|\.opencode|Context[\\/](?:\.local|sources))[\\/]/i.test(line)) {
-      report(file, i + 1, 'Private path in standalone guide');
-    }
+    if (file.startsWith('KnowledgeBase/')) checkPublicScope(file, i + 1, line);
     if (/UserKeyDebugKeyMap|Prefs\.SetPreference\(|GetKeyMappingDetails\([^)]+\)/.test(line)) {
       report(file, i + 1, 'Check profile and keymapper API against Context/tech-findings.md');
     }
@@ -102,7 +130,7 @@ const links = checkLinks(files, report, (file, fenceLine, code) => {
   } catch (error) {
     report(file, fenceLine + (error.line || 1), `Invalid Lua example: ${error.message}`);
   }
-}, api?.checkRows);
+}, api?.checkRows, routes);
 
 // Check local fixtures, including dependencies of tests skipped on the release tree.
 for (const entry of entries('Tests')) {
@@ -166,7 +194,12 @@ const records = versions?.[0]?.slice('Рабочие версии:'.length).trim
 if (versions && (versions.length !== 1 || records.length !== mods.length)) {
   report(statusPath, 1, 'Expected one Рабочие версии line with one entry per working mod');
 }
-const uids = new Set();
+const uids = new Map();
+const edgePage = 'Context/dependency-map.md';
+// This table describes release mirrors, not unpublished working versions.
+const edges = live ? [] : read(edgePage).split('\n').map((line, i) => ({
+  line: i + 1, cells: line.split('|').map(cell => cell.trim()),
+}));
 const requirements = [];
 const providers = new Map();
 const minimums = [];
@@ -181,12 +214,12 @@ for (const name of mods) {
   const version = main.match(/^Version\s*=\s*['"](\d+\.\d+\.\d+)['"]/m)?.[1];
   const heading = read(`${dir}/README.md`).match(/^# .*?(\d+\.\d+\.\d+)/m)?.[1];
   if (!uid || uids.has(uid)) report(file, 1, `Missing or duplicate UID: ${uid}`);
-  uids.add(uid);
+  uids.set(uid, mod);
   if (!version || heading !== version || reui !== `${mod}=${version}`) {
     report(file, 1, `Inconsistent build: Main ${version}, ReUI ${reui}, README ${heading}`);
   }
   const requires = manifest.match(/^requires\s*=\s*\{([^}]*)\}/m)?.[1] ?? '';
-  for (const [, dep] of requires.matchAll(/['"](claret-[^'"]+)['"]/g)) requirements.push([file, dep]);
+  for (const [, dep] of requires.matchAll(/['"]([^'"]+)['"]/g)) requirements.push([file, dep]);
   providers.set(mod, version);
   if (luaParser) {
     try {
@@ -215,9 +248,19 @@ for (const name of mods) {
   }
 }
 for (const [file, uid] of requirements) {
-  if (!uids.has(uid)) report(file, 1, `Unknown Claret dependency: ${uid}`);
+  if (uid.startsWith('claret-') && !uids.has(uid)) report(file, 1, `Unknown Claret dependency: ${uid}`);
 }
 for (const [file, line, mod, minimum] of minimums) {
+  if (!live && mod === 'ClaretCore') {
+    const owner = path.basename(path.dirname(file));
+    const rows = edges.filter(({ cells }) => cells[1] === owner);
+    const pins = requirements.some(([manifest, uid]) =>
+      path.dirname(manifest) === path.dirname(file) && uids.get(uid) === mod);
+    const pin = pins ? 'Yes' : 'No';
+    if (rows.length !== 1 || rows[0].cells[3] !== minimum || rows[0].cells[4] !== pin) {
+      report(edgePage, rows[0]?.line ?? 1, `Expected one ${owner} row with Core minimum ${minimum} and UID pin ${pin}`);
+    }
+  }
   const version = providers.get(mod);
   if (!version || version.localeCompare(minimum, 'en', { numeric: true }) < 0) {
     report(file, line, `Requires ${mod} >= ${minimum}; selected tree has ${version ?? 'no provider'}`);

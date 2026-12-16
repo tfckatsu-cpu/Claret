@@ -55,7 +55,7 @@ These are proposed checks, **not results**. Run one at a time. If the loaded bui
 | Target | One scenario | What to record |
 |---|---|---|
 | UI 0.2.139 `20261212-1` | In an offline match, watch an upgrading structure as it is replaced. Then start a second upgrade. | Whether the old arrow disappears, the next arrow updates and any sampling error recurs. Record a network retest separately. |
-| Hotbuild 0.10.90 `20261212-2` | In a disposable test profile, rename one of two presets, save and restart. | Whether both presets and their assignments reload. Check hidden fields with the [round-trip fixture](../KnowledgeBase/pitfalls.md#preset-round-trip). |
+| Hotbuild 0.10.90 `20261212-2` | In a disposable test profile, rename one of two presets, save and restart. | Whether both presets and their assignments reload. Check hidden fields with the [round-trip fixture](reference/pitfalls.md#preset-round-trip). |
 | Hardcore 0.1.15 `20261212-4` | Start with no other queued orders. Wait for the first T1 completion before issuing a second order. | Two distinct order times, first completion **before** the second order, and the counter after each completion. |
 | Core 0.10.44 `20261212-1` | Enter key capture, press Escape once, then close the menu. | Whether the first Escape cancels capture, the next closes the menu and the previous binding survives. |
 | QoL 0.1.8 `20261212-1` | With assist links enabled, pan away and back to the same selection. | Which links and stars disappear and return, display mode and zoom. Measure FPS separately. |

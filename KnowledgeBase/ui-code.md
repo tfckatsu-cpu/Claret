@@ -1,36 +1,31 @@
 # UI implementation rules
 
-> **Answers:** scale, depth, lifecycle, input, dialogs, data safety, error handling, snippets. **Read when:** layout shifts, a control leaks, clicks fall through, a dialog hides, a tooltip sticks, scale is applied twice. **Next:** `ui-visual.md` for tokens; `menu.md` for menu behaviour.
+> **Answers:** scale, depth, lifecycle, input, dialogs, data safety, error handling, snippets. **Read when:** layout shifts, a control leaks, clicks fall through, a dialog hides, a tooltip sticks, scale is applied twice.
 
-Distilled from real Claret bugs. Visual tokens are in `ui-visual.md`; menu behaviour in `menu.md`. Code wins over this file — then fix one of them.
+Use these MAUI patterns with the target source. Layout tokens, component ownership and key policies belong to your own mod.
 
 ## Coordinates and scale
 
-- Take every size from `Theme.Metrics`; do not invent numbers.
-- Position through `FloorLayouter(scale)`; pass text size as `scale / GetPixelScaleFactor()`.
-- An explicitly scaled ReUI layouter exposes `Scale` as a **callable `LazyVar`**. Use the layouter's sizing methods or `ScaleNumber`. Multiplying by `layout.Scale` directly crashed the mex panel in Claret UI 0.2.50 (FAF3840 log).
-- Apply UI scale exactly once. If a value is already multiplied by the group scale, never multiply by UI scale again.
-- Never persist screen coordinates. Store logical values or nothing; recompute on open.
-- Verify at 0.75–1.5 UI scale and at 1920×1080 and 2560×1440. A layout that works at one scale is a bug.
-- Sliders, panels and HUDs that the user may resize must save scale and position separately, both logical.
+- **Native MAUI:** [`LayoutHelpers.SetWidth` and `SetHeight`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/maui/layouthelpers.lua#L54-L96) scale **numbers** by the pixel factor and floor the result. A lazy value is bound directly. Passing `ScaleNumber(100)` as a number to `SetWidth` at 1.5× produces 225, not 150. Pass the logical 100 once.
+- **ReUI only:** check the target `FloorLayouter` and text scaling. A scaled layouter's `Scale` can be a callable `LazyVar`, not a multiplication factor. Do not combine two scaling helpers without checking their input units.
+- Save positions in logical units, separately from scale. Recompute constraints on open. Test two scales and a viewport small enough to expose clipping.
 
 ## Depth and stacking
 
-- Always set depth as a live closure, never a frozen number:
+- For a parent that can move in the stack, bind depth to it:
 
 ```lua
 frame.Depth:Set(function() return parent.Depth() + 80 end)
 ```
 
-- A frozen depth breaks as soon as the panel is raised (menu drag shifts depth by ±1000).
-- Bands: content `0…+10`, overlays `+80`, dialogs `+90…+100`, tooltips `+60`, popups `+100`. New controls stay inside their band.
-- Tooltips stay above their owner and above nothing else; destroy them with the owner.
+- A frozen depth can break when the parent is raised. Pick offsets that respect neighboring controls. The number in the example is illustrative, not a game-wide depth band.
+- Keep tooltips above their owner but below unrelated modal overlays. Destroy them with the owner.
 - If a control caches another control's depth, update it when the owner moves.
 
 ## Controls and lifecycle
 
-- Create controls inside the feature scope (`scope:Own`) or destroy them explicitly.
-- Every `OnDestroy` chains to the previous handler:
+- Track controls at creation and destroy them when their feature or owning view is removed.
+- If wrapping `OnDestroy`, chain the previous handler. Keep cleanup idempotent and safe if the parent is [already gone](engine.md#mod-loading-and-ui-lifecycle):
 
 ```lua
 local previousDestroy = control.OnDestroy
@@ -41,114 +36,86 @@ end
 ```
 
 - Replacing `OnFrame`, `OnHide`, `OnTextChanged`, `OnClick` follows the same rule: save and call the previous handler, or restore it. Otherwise menu focus, hover and animations break.
-- Remove subscriptions (`event:Remove`, `Localization.Unsubscribe`) and stop `SetNeedsFrameUpdate(true)` when the control closes or hides.
-- Call `DestroyMouseoverDisplay` / tooltip cleanup on close: a tooltip holding a destroyed control crashes on hover.
+- Unregister subscriptions using the matching API. Disable frame updates (for example with `SetNeedsFrameUpdate(false)` when that control exposes it) or detach the update handler when no active work remains.
+- Remove tooltips using the matching helper before destroying their owner; a tooltip that still references it may fail on hover.
 - For replaceable settings pages, keep one live detail subtree. Destroy the outgoing page on switch or collapse and rebuild the incoming page from current settings. Keep any unsaved draft outside the controls. Apply the same pattern to transient warnings that can remain visible after being hidden.
-- A `Hide()` call or a hidden flag in a test does not prove that the rendered descendants disappeared. In FAF 3841, a Claret QoL user reported leftover controls after page switches (2026-12-03). The replacement implementation is covered by local lifecycle tests, not by an in-game rendering check. To verify a fix, switch pages, collapse and reopen, and check that old controls neither draw nor take clicks.
-- Overlays that only dim or catch clicks use `DisableHitTest()` unless they must intercept; otherwise the map loses clicks.
+- A `Hide()` call in a mock does not prove that descendants stopped drawing or receiving input. In the actual game, switch pages, collapse and reopen, and check both render and hit-test behavior.
+
+## Hit testing
+
+- Use `DisableHitTest()` on decorative layers such as fills and shadows. Keep it enabled on interactive controls, including a modal blocker that deliberately intercepts input. Test clicks inside and outside the visible panel.
 - Hit areas must stay inside the visible window. When a panel shrinks (collapsed section, inline editor), resize the scroll viewport with it: a container taller than the panel keeps its rect, bubbles the press to the panel and swallows clicks in the empty band below the window.
 - Do not assume clipping. Child Maui controls can draw outside a smaller parent; verify or clip manually.
-- Decorative controls (panel fills, shadows, masks) always `DisableHitTest()`.
 
 ## Input and focus
 
-- Panels never take game keyboard focus and never install global key handlers.
-- Hotbuild keys live in the FAF key map, not in a Claret hook.
-- Key capture only through `MenuKey` / `IsKeyCaptureActive`; Escape through the FAF escape stack, innermost first.
-- Text fields keep native MAUI `Edit` behaviour; do not intercept typing. Verify that game hotkeys do not fire while a field is focused.
-- Drag only by the header. The drag offset survives reopening within a match and must not move other panels.
-- Menus do not handle Tab/Shift+Tab or Enter/Space navigation; the game's own focus system does (except inside capture mode).
+- Ordinary panels should not take game keyboard focus. Text input and explicit capture may take it temporarily; release it on confirm, cancel and teardown.
+- For persistent key assignment, use the [FAF key mapper](engine.md#key-mapper) and preserve unrelated actions.
+- [FAF 3840 Escape handlers](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/dialogs/eschandler.lua#L39-L70) form a stack: `PopEscapeHandler()` removes the top, not an arbitrary owner. Close nested dialogs inside out. Check that the popup hasn't already handled registration and removal.
+- In [MAUI `Edit`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/maui/edit.lua#L156-L166), returning `true` from `OnEscPressed(self, text)` prevents the default text clear. This alone does not establish that focus was released. Check typing, Escape and the next game hotkey separately.
+- If a panel is draggable, designate its drag region and verify that dragging and keyboard navigation do not consume unrelated game input.
 
 ## Dialogs and drafts
 
-- Confirmation dialogs live **inside** the owner frame (overlay + panel), use live depths, and add/remove an Escape handler.
-- `CanLeave(intent, continuation)` must call `continuation(false)` on cancel and must not destroy anything on cancel. A close-cancel that destroyed the editor is a past bug.
+- For an embedded confirmation, keep its overlay and panel above the owner and route Escape to the innermost dialog.
+- Cancel must leave the dialog or draft in the expected state. Never destroy the editor or mutate saved data as a side effect of declining a close.
 - Destructive actions need explicit confirmation; the confirm state resets when its list or dialog closes.
 - Preserve unsaved drafts when switching sections; never silently discard.
 
 ## Text and states
 
-- Every user-visible string goes through `ReUI.ClaretCore.Localization.Text`; keys in both `en` and `ru`. Never `rawget(_G, 'ReUI')`.
-- Game names come from blueprints/`LOC`, not from Claret tables. Logs stay English.
+- Give your mod its own localization keys and a fallback. Check long translated labels at the target scale and resolution.
+- Read stock game names from blueprints and `LOC` rather than duplicating game strings.
 - Truncate long UTF-8 labels safely and expose the full text in a tooltip; never cut bytes.
 - State must be readable without colour alone (symbol or text), including toggles and selected rows.
-- Status line: each editor's local `Status(message, isError)` helper; errors short and actionable.
-- "Saved" confirmations appear next to the row and disappear after 1.5 s without a fade.
+- Show short, actionable errors next to the affected control. Do not signal success until the save succeeds.
 
 ## Data safety
 
 - Opening a window must not write the profile.
-- Save only through the existing option value / `Commit` path (candidate + rollback) and only when something changed.
+- Validate and save deliberate changes through the project’s existing options or profile API. Handle a failed write without silently losing the previous state.
 - Never delete or rewrite quarantined or invalid records silently: show the problem and let the user act.
-- Do not reset other mods' key assignments; own only Claret ids.
+- Do not reset other mods’ assignments. Update only IDs owned by your mod.
 
 ## Errors and performance
 
-- No `error()` inside UI callbacks: a thrown handler leaves half-applied state. Return `false, message` and show it.
-- `pcall` only at boundaries (engine calls, profile access). Never per frame, per item or per dispatch loop iteration.
-- No background polling: react to events; refresh on open, selection change or key press.
-- Cache per press, not per frame; avoid allocations in `OnFrame` and key dispatch.
+- A thrown callback can interrupt cleanup or leave a change half-applied. Handle expected failures at the boundary, and report them through the owning interface.
+- Protect external calls where failure is recoverable. Measure repeated `pcall` use on hot paths.
+- Prefer events or refresh on demand. If periodic updates are needed, bound the work and stop them when there are no consumers.
+- Scope caches to the lifetime of the data. Avoid needless allocations in `OnFrame` and key dispatch.
 - Stop frame updates when an animation or transition ends.
 
 ## Recipes
 
-### Rounded panel
-
-```lua
-local Theme = import('/mods/ClaretCore/modules/Theme.lua')
-local panel = Group(root)
-local layout = FloorLayouter(scale)
-layout(panel):AtLeftTopIn(root, x, y):Width(w):Height(h)
-local resize = Theme.RoundedPanel(panel, layout, w, h, Theme.Colors.surface, Theme.Colors.border, true)
--- later, when the panel changes size:
-resize(newWidth, newHeight)
-```
-
-The control keeps its size and hit area; fills, corner masks, a 1 px ring and an optional 16 px shadow draw the surface. The shadow lies outside the panel bounds — do not clip the panel.
-
-### Binary setting row
-
-```lua
-local paint = Theme.SettingsSwitch(row, layout, rowWidth, rowHeight, scale, compact)
-paint(option:Get())
-local previous = row.OnClick
-row.OnClick = function(self, modifiers)
-    local value = not option:Get()
-    option:Set(value); option:Save(); SavePreferences()
-    paint(value)
-    if previous then previous(self, modifiers) end
-end
-```
-
-The host row owns input and persistence; `SettingsSwitch` only paints. The whole row is clickable.
-
 ### Header drag
 
-Maui drags go through `lua/maui/dragger.lua`, not through mouse coordinates:
+The [FAF 3840 dragger](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/maui/dragger.lua#L26-L46) reports screen coordinates and already destroys itself on release or cancellation. This example uses a logical `position`, a positive `pixelsPerUnit` for the panel, and your own `ClampPosition` and `PlacePanel`. It owns left-button presses only.
 
 ```lua
+local previousHandleEvent = header.HandleEvent
 header.HandleEvent = function(self, event)
-    if event.Type ~= 'ButtonPress' or (event.Modifiers and event.Modifiers.Right) then return true end
+    if event.Type ~= 'ButtonPress' or not (event.Modifiers and event.Modifiers.Left) then
+        if previousHandleEvent then return previousHandleEvent(self, event) end
+        return false
+    end
     local Dragger = import('/lua/maui/dragger.lua').Dragger
     local drag = Dragger()
     local startX, startY = event.MouseX, event.MouseY
     local initialX, initialY = position.x, position.y
     drag.OnMove = function(_, x, y)
-        position.x, position.y = initialX + x - startX, initialY + y - startY
+        if IsDestroyed(owner) then return end
+        position.x = initialX + (x - startX) / pixelsPerUnit
+        position.y = initialY + (y - startY) / pixelsPerUnit
         ClampPosition(position)
         PlacePanel(owner, position)
     end
-    drag.OnRelease = function(self) self:Destroy() end
-    drag.OnCancel = function(self) self:Destroy() end
     PostDragger(self:GetRootFrame(), event.KeyCode, drag)
     return true
 end
 ```
 
-Clamp to screen bounds in unscaled coordinates, keep the offset per panel, and never write the position to the profile.
+At 1.5 pixels per logical unit, 30 pixels of drag should move the stored position by 20 units. Test a right click, drag cancellation and closing the panel mid-drag. Persist only the intended logical position.
 
 ## Before calling it done
 
-1. `node Tests/check-core.cjs --quiet` is green.
-2. Open/close, section switch, drag, Escape, key capture, language switch, draft cancel/save/delete.
-3. At least one real in-game check: rendering, clicks, scale, focus. Stubs and Lua parsing do not prove UI works.
+Use [in-game checks](testing.md#in-game-checks). Exercise the behavior you changed: clicks inside and outside, closing/reopening, focus release, or scale changes as applicable. A layout stub cannot show which layer receives real input.

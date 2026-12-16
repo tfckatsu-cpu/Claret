@@ -4,8 +4,8 @@ Claret is a set of client-side FAF UI mods. For a different mod use the standalo
 
 ## Start
 - Reply in Russian. Keep project docs, skills, READMEs and internal work in English. Local `Stage/` notes are Russian. Give subagents English briefs and require English replies.
-- Read `Stage/stage-1-status.md` if present. For continuation use `/resume`; a new user request takes precedence over old tasks. Search `Stage/stage-1-research.md` by topic only, never read it whole.
-- Pick the target tree, then one or two relevant sections from [Context/README.md](Context/README.md). For UI use `ui-rules.md` then `ui-style.md`; for menu/key capture use `menu-rules.md`, for Hotbuild `hotbuild-rules.md`. Do not read the entire folder.
+- For an explicit continuation or a relevant pending FAF check, use `/resume` or read the matching section of `Stage/stage-1-status.md` if present. Skip private notes on a fresh task. Use local research notes only for a named question.
+- Pick one route in the [maintainer map](Context/README.md). For runtime/API work choose the target tree and read the matching source; for docs-only edits read the owner page and run the docs gate. Do not preload Context, private notes or the native action catalog.
 - Latest user decisions define intent. Verify behaviour against the target code, `Main.lua`, `mod_info.lua` and runtime evidence. `Context/` owns engineering guidance. Historical snapshots, private notes and `KnowledgeBase/` do not establish current behaviour.
 - Before a broad search say what you need; stop when found. Limit output and read logs from the end. Use `claret-context-efficiency` for batching, filtering or delegation. Prefer direct tools for simple calls.
 
@@ -28,7 +28,7 @@ Claret is a set of client-side FAF UI mods. For a different mod use the standalo
 
 ## Checks and completion
 - Check the intended tree: `node Tests/check-core.cjs --target live --quiet` or `--target repo`. See [testing](Context/testing.md) for setup and focused runs. Stubs and parsing do not prove FAF UI, input or orders. For necessary game checks load `claret-project`, one scenario at a time. Use `node .tools/faf-log.cjs` when available; inspect only relevant raw fragments. The user measures performance.
-- Update the relevant owner when behaviour changes. For docs or workflow changes run `node Tests/check-docs.cjs`. Use `/checkpoint` at completion or `/handoff` for unfinished work; follow the matching `.opencode/commands/` file manually if needed. Keep status under 5,000 characters, archive at most 2–3 lines per task. Never require private notes in a clean clone.
+- Update the relevant owner when behaviour changes. For docs or workflow changes run `node Tests/check-docs.cjs`. For ongoing work that needs saved state, use `/checkpoint` or `/handoff`; follow the matching `.opencode/commands/` file manually if needed. Keep status under 5,000 characters, archive at most 2–3 lines per task. Never require private notes in a clean clone.
 - Report verified and unverified results separately. Be brief; give requested raw output for reports, no unsolicited code or diffs.
 
 ## Git
