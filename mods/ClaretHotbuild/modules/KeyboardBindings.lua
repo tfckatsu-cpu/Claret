@@ -685,6 +685,23 @@ function Create(runtime)
         return result
     end
     function service:GetAssignments(perf,withCategories) return Snapshot(true,perf,withCategories) end
+    -- One key-map snapshot for the whole preset overview, including paired keys.
+    function service:PresetKeys()
+        local result,seen={},{}
+        for _,assignment in ipairs(Snapshot(false)) do
+            local ref=assignment.ref
+            if ref and ref.kind=='preset' then
+                local chord=Chord(assignment.key,assignment.modifiers)
+                if not result[ref.id] then result[ref.id]={}; seen[ref.id]={} end
+                if not seen[ref.id][chord] then
+                    table.insert(result[ref.id],chord)
+                    seen[ref.id][chord]=true
+                end
+            end
+        end
+        for _,keys in pairs(result) do table.sort(keys) end
+        return result
+    end
     function service:KeysFor(ref)
         local result,seen={},{}
         for _,assignment in ipairs(Snapshot(false)) do

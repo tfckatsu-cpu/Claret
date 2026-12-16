@@ -1,4 +1,4 @@
-# Claret Hotbuild 0.10.97
+# Claret Hotbuild 0.10.100
 
 Ctrl-Move rearming has moved to Claret QoL; Hotbuild alone no longer enables it.
 
@@ -52,13 +52,15 @@ Gameplay, keyboard assignments, appearance, and modded-unit categories require c
 
 ## Building editor and diagnostics
 
-The editor shows priority rows of buildings for all four factions. Adding an item to row 2 creates row 3; after selection, the item should appear in the row, and the final empty row lets you continue the list. There are no arrows for reordering rows: the rows themselves define the order. Empty rows in the middle preserve priority; trailing empty rows are removed. The list scrolls with the mouse wheel.
+The header shows the keys assigned to the current preset. Change assignments on the **Keyboard** tab. Both grids use the same four faction columns. Buildings have priority from top to bottom. Use the arrows to move a whole row, scroll with the mouse wheel, or right-click a cell to clear it. Empty rows in the middle preserve priority. The editor keeps one empty row at the end until the list reaches its limit. Below the buildings, unit orders are grouped by factory type and tech tier.
+
+Open **All buildings** or **All units** to check which items are in presets. Each faction has its own column and tile color. **In presets** lists each item under every preset that uses it, with the assigned keys or **No key**. The counters count each blueprint once. **Not in presets** lists the remaining items by tier or factory type. Search by name, ID, preset or key. The overview includes unsaved edits marked **Draft**. It counts direct assignments, not the contents of templates.
 
 When Core diagnostics (`probeEnabled`, off by default) are enabled, opening a cell and selecting an item create `Building editor` log entries with the event, row number, faction, item ID, and the number of total/visible rows. Profile data and assignments are not logged. These entries help determine whether the selection was accepted and whether the list length was updated.
 
 Local editor scenarios pass, including adding to row 2, displaying the third row, reopening with saved data, and scrolling. They do not confirm rendering or input in FAF. In a new match, check an existing binding: choose an item in the second row, confirm that it appears and that the third empty row becomes visible; save, close, reopen the editor, and confirm it persisted. Then fill at least six rows and check scrolling to rows five and six. If a row remains empty, attach a screenshot immediately after closing the picker and the game log with diagnostic entries. In-game verification is still pending.
 
-Editor 0.2.0 (historical description): select a binding from the top dropdown. The card catalog with search and filters is on the left, and the binding contents are on the right. In older versions, arrows and × changed the order and removed an item; the current building editor uses priority rows without reorder arrows. The catalog and contents scroll with the mouse wheel or scrollbar. The full item name appears in a tooltip.
+Select a preset from the dropdown, then click a cell to open the searchable catalog. Hover over a building to see its full name.
 
 Version 0.3.0: by default, a card adds equivalents from available factions while preserving tech level and item type. The faction filter limits search results but does not limit the factions added to the group. Choose the addition mode above the binding contents: **All-faction equivalents** or **Selected item only**. A group is shown as one row, with its contents in a tooltip; arrows and × apply to the whole group. Clicking again does not create duplicates and fills incomplete groups. The card shows the number of factions found. Unique items and items without a reliable equivalent are added on their own. Existing sets are not supplemented automatically: select the desired card and save.
 

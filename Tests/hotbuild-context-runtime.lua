@@ -1299,6 +1299,8 @@ do
     }}))
     assert(service.keyboardBindings:Set({kind='preset',id='factory_asf_build'},'W',{}))
     assert(service.keyboardBindings:Set({kind='composite',id='factory_asf_action'},'W',{}))
+    assert(table.concat(service.keyboardBindings:PresetKeys().factory_asf_build,',')=='W',
+        'the overview includes the preset side of a paired key once')
     local fighter=makeUnit('MOBILE','AIR','HIGHALTAIR','ANTIAIR')
     commandModule.fighterSelection=fighter
     for _,category in ipairs({'COMMAND','SUBCOMMANDER','ENGINEER'}) do

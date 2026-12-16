@@ -13,6 +13,7 @@ local function control(parent, text)
     function c:Destroy() self:OnDestroy(); self.destroyed=true end
     function c:SetText(value) self.text=value; if self.OnTextChanged then self:OnTextChanged(value) end end
     function c:GetText() return self.text or '' end
+    function c:GetStringAdvance(value) return utf8.len(value)*7 end
     function c:SetColor() end
     function c:SetSolidColor(color) self.color=color end
     function c:DisableHitTest() end
@@ -125,7 +126,7 @@ local function byPlacement(predicate)
     for _,c in ipairs(objects) do if alive(c) and predicate(c) then found=c end end
     return found
 end
-local function selectorButton() return byPlacement(function(c) return c.x==24 and c.y==88 and c.Width()==270 and c.HandleEvent~=nil end) end
+local function selectorButton() return byPlacement(function(c) return c.x==24 and c.y==80 and c.Width()==304 and c.HandleEvent~=nil end) end
 local function listPanel() return byPlacement(function(c) return c.x==24 and c.Width()==372 and c.Height()==354 and c.HandleEvent~=nil end) end
 local function closeButton() return byPlacement(function(c) return c.x==1038 and c.y==8 and c.Width()==30 and c.HandleEvent~=nil end) end
 local function viewportControl() return byPlacement(function(c) return c.x==74 and c.y==195 and c.Width()==985 and c.HandleEvent~=nil end) end
@@ -140,7 +141,8 @@ local function rowControl(row,glyph)
     return label and label.parent
 end
 local function selectorLabel()
-    return byPlacement(function(c) return c.parent and c.parent.x==24 and c.parent.y==88 and c.x==12 and c.y==7 end)
+    local selector=selectorButton()
+    return byPlacement(function(c) return c.parent==selector and c.x==12 and c.y==7 end)
 end
 local function pickerSearchField()
     for i=#edits,1,-1 do
@@ -346,9 +348,9 @@ local shared=env.Create(control(),service,nil,{bindingId='b1'})
 local sharedViewport=assert(viewportControl(),'build viewport')
 local function unitSlot(domainIndex,col,tierIndex)
     local tileX=74+(col-1)*247
-    local tileY=528+(domainIndex-1)*92+24
+    local tileY=552+(domainIndex-1)*92
     for _,c in ipairs(objects) do
-        if alive(c) and c.Width()==76 and c.Height()==72 and c.x==(tierIndex-1)*78 and c.y==0
+        if alive(c) and c.Width()==74 and c.Height()==64 and c.x==(tierIndex-1)*79 and c.y==0
             and c.parent and c.parent.x==tileX and c.parent.y==tileY then return c end
     end
 end
