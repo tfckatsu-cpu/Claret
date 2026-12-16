@@ -170,13 +170,12 @@ local drawerRuntime = {
     GetState = runtime.GetState,
     GetAutoHideHud = function() return drawerAuto end,
     GetCommandChanged = function() return false end,
-    ToggleAutoHideHud = function() drawerAuto = not drawerAuto; return true end,
+    SetAutoHideHud = function(value) drawerAuto = value; drawerChanged(); return true end,
     GetChord = function(id) if id == 'move_origin' then return drawerChord, drawerBlocked end end,
     Toggle = function() return true end,
     RunDrawer = function(id)
-        if id == 'move_origin' then captured.moveorigin = true; drawerChanged() end
-        if id == 'move_target' then captured.movetarget = true; drawerChanged() end
-        if id == 'move_append' then waypoints = waypoints + 1; drawerChanged() end
+        if id == 'move_origin' then captured.moveorigin = true; waypoints = 1; drawerChanged('pose', true, 1) end
+        if id == 'move_append' then waypoints = waypoints + 1; drawerChanged('pose', true, waypoints) end
         return true
     end,
     Subscribe = function(owner, callback) drawerChanged = callback end,
@@ -200,8 +199,11 @@ local drawerDirector = {
         for _, spec in ipairs(directorSpecs.Motion[tab]) do if spec.id == id then return spec.initial end end
     end,
     Capture = function(tab, id) captured[tab .. id] = true; return true end,
-    WaypointCount = function() return waypoints end,
-    RemoveWaypoint = function() waypoints = waypoints - 1; return true end,
+    LastPoint = function() return waypoints end,
+    Point = function(i) if i > 0 and i <= waypoints then return demoCamera:SaveSettings() end end,
+    RemovePoint = function() waypoints = waypoints - 1; return true end,
+    InsertAfter = function() waypoints = waypoints + 1; return true end,
+    IsWaiting = function() return false end,
     Listen = function(callback) motionListener = callback end,
     Play = function() return true end,
 }
@@ -314,8 +316,28 @@ local height, width
 local page = section.inline(Control(), {scale = 1, setSize = function(w, h) width, height = w, h end})
 assert(not changed, 'defer keyboard construction until Core shows its host')
 page:AfterParentShow()
-assert(width == 608 and Find('● Shortcuts') and Find('Hide / restore the HUD') and not Find('Show NumPad'),
-    'open action-first shortcuts without displaying a keyboard grid')
+assert(width == 1014 and height <= 984 and Find('● Shortcuts') and Find('Hide / restore the HUD') and Find('Show NumPad'),
+    'show the keyboard and assignments together in the settings host')
+Click('Show NumPad')
+assert(Find('Num7') and Find('Hide NumPad'), 'expand the number pad')
+Click('Hide NumPad')
+assert(not Find('Num7'), 'collapse the number pad')
+Click('Ctrl')
+Click('J')
+Click('H')
+assert(hud == 'Ctrl-J' and not focus, 'pick a chord from the grid and assign it to a command')
+Click('J', true)
+assert(hud == '', 'right click clears the Cinema assignment on a modified key')
+Click('Ctrl')
+local hudTitle = assert(Find('Hide / restore the HUD'))
+for _, label in ipairs(controls) do
+    if label.label == 'Unassigned' and label.parent.parent == hudTitle.parent and label.parent.layoutY == hudTitle.layoutY then
+        label.parent:HandleEvent({Type = 'ButtonPress'})
+    end
+end
+assert(focus, 'start capture for the cleared HUD command')
+Click('H')
+assert(hud == 'H' and not focus, 'capture an on-screen key after selecting a command')
 language = 'ru'
 page:OnLanguageChanged()
 local shortened
@@ -323,7 +345,7 @@ for _, label in ipairs(controls) do
     local value = label.label
     if value and string.find(value, '● Управ', 1, true) and string.sub(value, -3) == '…' then shortened = value end
 end
-assert(shortened and utf8.len(shortened) and Find('● Горячие клавиши'), 'fit a clipped Russian tab without invalid UTF-8')
+assert((not shortened or utf8.len(shortened)) and Find('● Горячие клавиши'), 'keep Russian tabs valid UTF-8')
 language = 'en'
 page:OnLanguageChanged()
 Click('Drawer button')
@@ -399,7 +421,7 @@ assert(Find('● Кнопка шторки') and Find('Закрепить пол
 language = 'en'
 page:OnLanguageChanged()
 Click('Shortcuts')
-assert(width == 608 and height < 650 and Find('Cinema: OFF · Ctrl-Alt-F9'), 'keep the list compact')
+assert(width == 1014 and height <= 984 and Find('Cinema: OFF · Ctrl-Alt-F9'), 'fit the inline keyboard')
 escape[1] = function() assert(not page.CanLeave(), 'the shell consumes the first Escape while capture is active') end
 local function Press(raw, modifiers)
     assert(focus and focus:HandleEvent({Type = 'KeyDown', RawKeyCode = raw, Modifiers = modifiers}),
@@ -485,19 +507,21 @@ for _, scale in ipairs({0.75, 1, 1.5}) do
     end
 end
 local edge = drawer.Create(Control(), drawerDirector, drawerRuntime)
-local dock
-for _, control in ipairs(controls) do
-    if control.texture == '/mods/ClaretCinema/textures/ui/camera.png' then dock = control.parent end
+local function Dock(owner)
+    for _, control in ipairs(controls) do
+        if control.parent == owner and control.HandleEvent and control.layoutWidth == 8 then return control end
+    end
 end
-assert(dock and not Find('Near field of view'), 'start with only the movie camera button mounted')
+local dock = Dock(edge)
+assert(dock and dock.alpha < 1 and not Find('Near field of view'), 'start with a translucent narrow edge strip')
 dock:HandleEvent({Type = 'MouseEnter'})
 assert(tooltip == 'Open Cinema drawer', 'explain the icon until it is clicked')
 dock:HandleEvent({Type = 'ButtonPress'})
-assert(not tooltip and Find('Set point B') and Find('Preview') and Find('Play') and not Find('Near field of view'),
-    'open directly on the flight controls')
+assert(not tooltip and Find('Home') and not Find('Preview') and Find('Near field of view'),
+    'open directly on Home')
 assert(not Find('Quick') and not Find('Follow unit') and not Find('Cheat menu') and not Find('Hide HUD') and not Find('Stop'),
     'the former Quick commands have no buttons in the drawer')
-Click('General')
+Click('Home')
 assert(not tooltip and Find('Near field of view') and Find('Shadow resolution'),
     'retain the general camera and picture controls on their own tab')
 assert(not Find('FAF easing') and not Find('Free camera override (Cinema)'),
@@ -513,22 +537,38 @@ assert(dense:CalculateValueFromMouse(88, 30) == 924,
 assert(dense:CalculateValueFromMouse(89, 30) == 935,
     'dragging the thumb right changes its value relative to the exact starting value')
 dense:OnEndChange()
-assert(not Find('Hide HUD') and Find('Hide HUD and cursor during flight'), 'replace the manual HUD button with an auto-hide switch')
-Click('Hide HUD and cursor during flight')
-assert(drawerAuto, 'the auto-hide settings row is clickable')
+Click('Icons only')
+assert(drawerAuto == 'icons', 'choose icons during flight')
+Click('Hide all')
+assert(drawerAuto == true, 'choose a clean frame')
+drawerChanged('visibility', false)
+assert(edge.hidden and not Find('Home'), 'hide the dock and drawer during filming')
+drawerChanged('visibility', true)
 local pane = assert(Find('Claret Cinema')).parent
 local generalHeight = assert(pane.panelHeight)
 Click('Flight')
-assert(Find('Set point A · Ctrl-G') and Find('Set point B') and Find('Base time per leg, s'), 'show the flight editor and assigned chord')
-Click('Add point')
-assert(waypoints == 0, 'require B before enabling waypoint capture')
-Click('Set point B')
-Click('Add point')
-assert(Find('● C') and waypoints == 1, 'capture and select the new point')
+assert(Find('Set point A · Ctrl-G') and not Find('B') and Find('Base time per leg, s'), 'show only existing points')
+local captureButton = assert(Find('Set point A · Ctrl-G')).parent
+captureButton:HandleEvent({Type = 'MouseEnter'})
+assert(tooltip == 'Set point A · Ctrl-G', 'show the full chord in the tooltip')
+drawerChord, drawerBlocked = 'Ctrl-Shift-Alt-PrintScreen', true
+drawerChanged('bindings')
+assert(Find('Set point A · … !') and tooltip:find('Blocked by Claret menu', 1, true),
+    'retain the blocked indicator and update an open tooltip')
+drawerChord = nil
+drawerChanged('bindings')
+assert(not tooltip and Find('Set point A'), 'clearing a hovered binding dismisses its tooltip')
+Click('Set point A')
+assert(captured.moveorigin and Find('A   ·   XYZ 1 / 2 / 3   ·   Zoom 45.00'), 'show a newly captured pose')
+Click('+ Add point')
+Click('A')
+Click('Insert')
+assert(Find('C') and waypoints == 3 and Find('B   ·   XYZ 1 / 2 / 3   ·   Zoom 45.00'), 'select the new middle point')
 Click('Remove')
-assert(Find('Confirm') and waypoints == 1, 'require confirmation before removing the point')
+assert(Find('Confirm') and waypoints == 3, 'require confirmation before removing the point')
 Click('Confirm')
-assert(waypoints == 0, 'remove the selected waypoint after confirmation')
+assert(waypoints == 2 and not Find('C'), 'remove the selected waypoint after confirmation')
+Click('Edit curve')
 assert(Find('Time → flight progress') and Find('Smooth') and Find('Linear'), 'show the flight curve and presets')
 Click('Linear')
 assert(curvePreset == 'linear', 'select a curve preset')
@@ -576,18 +616,6 @@ handle:HandleEvent({Type = 'ButtonPress', MouseY = 50, MouseX = 20, KeyCode = 1}
 postedDrag:OnMove(20, -1000)
 assert(curveFirst == curveSecond, 'left control point clamps at the right control point')
 postedDrag:OnRelease(20, -1000)
-Click('Set point A · Ctrl-G')
-assert(captured.moveorigin and Find('XYZ 1 / 2 / 3   ·   Zoom 45.00'), 'show a newly captured pose')
-local captureButton = assert(Find('Set point A · Ctrl-G')).parent
-captureButton:HandleEvent({Type = 'MouseEnter'})
-assert(tooltip == 'Set point A · Ctrl-G', 'show the full chord in the tooltip')
-drawerChord, drawerBlocked = 'Ctrl-Shift-Alt-PrintScreen', true
-drawerChanged('bindings')
-assert(Find('Set point A · … !') and tooltip:find('Blocked by Claret menu', 1, true),
-    'retain the blocked indicator and update an open tooltip')
-drawerChord = nil
-drawerChanged('bindings')
-assert(not tooltip and Find('Set point A'), 'clearing a hovered binding dismisses its tooltip')
 handle:HandleEvent({Type = 'ButtonPress', MouseY = 50, MouseX = 20, KeyCode = 1})
 local staleDrag = postedDrag
 Click('Pan')
@@ -613,11 +641,7 @@ edge:Destroy()
 assert(not motionListener, 'release the camera status callback on UI teardown')
 animations = true
 local animatedOwner = drawer.Create(Control(), drawerDirector, drawerRuntime)
-local animatedDock
-for _, control in ipairs(controls) do
-    if control.texture == '/mods/ClaretCinema/textures/ui/camera.png'
-        and control.parent and control.parent.parent == animatedOwner then animatedDock = control.parent end
-end
+local animatedDock = Dock(animatedOwner)
 assert(animatedDock, 'create an animated Cinema dock')
 animatedDock:HandleEvent({Type = 'ButtonPress'})
 local animatedPane = assert(Find('Claret Cinema')).parent
@@ -644,13 +668,9 @@ dockSettings = {side = 'left', locked = false, scale = 100}
 local dragFrame = Control()
 dragFrame.Height:Set(function() return 1440 end)
 local dragOwner = drawer.Create(dragFrame, drawerDirector, drawerRuntime)
-local dragDock
-for _, control in ipairs(controls) do
-    if control.texture == '/mods/ClaretCinema/textures/ui/camera.png'
-        and control.parent and control.parent.parent == dragOwner then dragDock = control.parent end
-end
+local dragDock = Dock(dragOwner)
 dragDock.Height:Set(function() return 40 end)
-dragDock.Width:Set(function() return 48 end)
+dragDock.Width:Set(function() return 8 end)
 dragDock:HandleEvent({Type = 'ButtonPress', MouseX = 0, MouseY = 160, KeyCode = 1})
 local drag = postedDrag
 drag:OnMove(0, 360)
@@ -660,13 +680,13 @@ assert(dockSettings.y and dockSettings.y > 0 and not Find('Near field of view'),
 dragDock:HandleEvent({Type = 'ButtonPress', MouseX = 0, MouseY = 360, KeyCode = 1})
 drag = postedDrag
 drag:OnRelease(0, 360)
-assert(Find('Set point B'), 'an unlocked click opens the drawer on release')
+assert(Find('Home'), 'an unlocked click opens the drawer on release')
 dragDock:HandleEvent({Type = 'ButtonPress', MouseX = 0, MouseY = 360, KeyCode = 1})
 drag = postedDrag
 local beforeReturn = dockSettings.y
 drag:OnMove(0, 400)
 drag:OnRelease(0, 360)
-assert(Find('Set point B') and dockSettings.y == beforeReturn,
+assert(Find('Home') and dockSettings.y == beforeReturn,
     'a drag back to the origin never becomes a click or rewrites position')
 SetDock({side = 'left', locked = false, scale = 100, y = 177 / 1400})
 local beforePixelReturn = dockSettings
@@ -679,6 +699,6 @@ assert(dockSettings == beforePixelReturn and dragDock.Top() == 177,
     'round-trip drag does not write or shift the saved pixel')
 SetDock({side = 'right', locked = true, scale = 100, y = dockSettings.y})
 dragDock:HandleEvent({Type = 'ButtonPress'})
-assert(not Find('Set point B'), 'locking position does not block clicking')
+assert(not Find('Home'), 'locking position does not block clicking')
 dragOwner:Destroy()
 print('PASS: Cinema mounts the keyboard and operates the separate edge drawer')

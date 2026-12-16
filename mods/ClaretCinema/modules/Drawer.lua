@@ -1,8 +1,8 @@
 local tabs = {
+    {'general', 'cinema.drawer_general'},
     {'move', 'cinema.drawer_move'},
     {'pan', 'cinema.drawer_pan'},
     {'spin', 'cinema.drawer_spin'},
-    {'general', 'cinema.drawer_general'},
 }
 local texture = '/mods/ClaretCinema/textures/ui/'
 
@@ -23,19 +23,19 @@ function Create(parent, director, runtime)
     local localization = ReUI.ClaretCore.Localization
     local T, C, M = localization.Text, Theme.Colors, Theme.Metrics
     local pixel = import('/lua/maui/layouthelpers.lua').GetPixelScaleFactor()
-    local width, top, dockWidth, dockGap = 432, 152, 48, 8
+    local width, top, dockWidth, dockGap = 432, 152, 8, 8
     local inset = M.panelGap
     local contentWidth, pageTop, footerHeight = width - 2 * inset, 112, 32
     local sliderStep, buttonStep = 44, 40
     local generalActionsTop = table.getn(specs.Visual) * sliderStep + 8
-    local generalHeight = generalActionsTop + 3 * buttonStep + 8 + 2 * M.buttonHeight + 8
-    local maxHeight = pageTop + generalHeight + footerHeight
+    local generalHeight = generalActionsTop + 3 * buttonStep + 36 + 2 * M.buttonHeight + 8
+    local maxHeight = pageTop + math.max(generalHeight, 656) + footerHeight
     local groupWidth = width + dockWidth + dockGap
     local scale = math.min(pixel, (parent.Height() - inset) / (maxHeight + top + inset),
         (parent.Width() - inset) / (groupWidth + inset))
     local ratio = scale / pixel
     local L = ReUI.UI.FloorLayouter(scale)
-    local state = {tab = 'move', opened = false, slide = 0}
+    local state = {tab = 'general', opened = false, slide = 0}
     local activeDrag, activeDragIcon
     local function CancelDrag()
         if activeDrag then
@@ -221,7 +221,6 @@ function Create(parent, director, runtime)
         local switches = {
             {'boxes', 'cinema.boxes_short', true},
             {'decals', 'cinema.decals_short', true},
-            {'autoHud', 'cinema.auto_hide_hud', false},
         }
         for index, entry in ipairs(switches) do
             local id, inverted = entry[1], entry[3]
@@ -232,20 +231,29 @@ function Create(parent, director, runtime)
             Text(row, T(entry[2]), 0, 10, M.secondaryText)
             local paint = Theme.SettingsSwitch(row, L, contentWidth, M.rowHeight, ratio, true)
             local function Update()
-                local value = id == 'autoHud' and runtime.GetAutoHideHud()
-                    or id ~= 'autoHud' and runtime.GetCommandChanged(id)
+                local value = runtime.GetCommandChanged(id)
                 paint(inverted and not value or not inverted and value)
             end
             table.insert(refresh, Update)
             Update()
             row.HandleEvent = function(self, event)
                 if event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right) then
-                    if id == 'autoHud' then Report(runtime.ToggleAutoHideHud())
-                    else Report(runtime.RunDrawer(id)) end
+                    Report(runtime.RunDrawer(id))
                     Update()
                 end
                 return true
             end
+        end
+        local hudTop = generalActionsTop + 2 * buttonStep + 4
+        Text(page, T('cinema.flight_view'), 0, hudTop, M.secondaryText)
+        local cell = (contentWidth - 16) / 3
+        for index, option in ipairs({{false, 'cinema.view_normal'}, {'icons', 'cinema.view_icons'}, {true, 'cinema.view_none'}}) do
+            local value = option[1]
+            local button = Button(page, T(option[2]), (index - 1) * (cell + 8), hudTop + 24, cell, M.buttonHeight,
+                function() Report(runtime.SetAutoHideHud(value)) end)
+            local function Update() button.Select(runtime.GetAutoHideHud() == value) end
+            table.insert(refresh, Update)
+            Update()
         end
         Button(page, T('cinema.reset'), 0, generalHeight - 2 * M.buttonHeight - 8, contentWidth, M.buttonHeight,
             function() Report(runtime.RunDrawer('reset')) end)
@@ -257,60 +265,84 @@ function Create(parent, director, runtime)
         return generalHeight
     end
 
-    local function Waypoints(page, top, updates)
-        local selected, confirmRemove = director.WaypointCount(), false
-        local slots, update = {}, nil
-        local slotWidth = (contentWidth - 5 * 8) / 6
-        for index = 1, specs.MaxWaypoints do
-            local slot = index
-            slots[slot] = Button(page, '', (slot - 1) * (slotWidth + 8), top, slotWidth, M.buttonHeight, function()
-                selected, confirmRemove = slot, false
+    local function Route(page, updates)
+        local last = director.LastPoint()
+        local selected = state.point or last
+        if not director.Point(selected) then selected = last end
+        local count = last
+        if last > 0 and not director.Point(1) then count = last - 1 end
+        Text(page, T('cinema.route') .. '   ' .. count .. ' / ' .. specs.MaxPoints, 0, 8, M.text)
+        local add = Button(page, '', contentWidth - 224, 0, 224, M.buttonHeight, function()
+            Report(runtime.RunDrawer(director.Point(1) and 'move_append' or 'move_origin'))
+        end)
+        local function UpdateAdd()
+            if director.Point(1) then add.SetBound('cinema.route_append', 'move_append')
+            else add.SetBound('cinema.capture_origin', 'move_origin') end
+            add.Enable(last < specs.MaxPoints)
+        end
+        table.insert(updates, UpdateAdd)
+        local row = buttonStep + 4
+        if last > 0 then
+            local confirm, slots, update = false, {}, nil
+            local slotWidth = (contentWidth - 7 * 4) / 8
+            for index = 1, last do
+                local slot = index
+                if director.Point(slot) then
+                    local x = math.mod(slot - 1, 8) * (slotWidth + 4)
+                    local y = row + math.floor((slot - 1) / 8) * buttonStep
+                    slots[slot] = Button(page, string.char(64 + slot), x, y, slotWidth, M.buttonHeight, function()
+                        state.point, selected, confirm = slot, slot, false
+                        update()
+                    end)
+                end
+            end
+            row = row + math.ceil(last / 8) * buttonStep
+            local w = (contentWidth - 12) / 4
+            Button(page, T('cinema.jump_pose'), 0, row, w, M.buttonHeight, function()
+                confirm = false
+                Report(director.JumpPoint(selected))
                 update()
             end)
-        end
-        local w = (contentWidth - 3 * 8) / 4
-        local row = top + buttonStep
-        local append = Button(page, '', 0, row, w, M.buttonHeight, function()
-            local ok, message = runtime.RunDrawer('move_append')
-            if ok then selected, confirmRemove = director.WaypointCount(), false; update() end
-            Report(ok, message)
-        end)
-        local replace = Button(page, T('cinema.route_replace'), w + 8, row, w, M.buttonHeight, function()
-            confirmRemove = false
-            Report(director.CaptureWaypoint(selected))
-            update()
-        end)
-        local jump = Button(page, T('cinema.jump_pose'), 2 * (w + 8), row, w, M.buttonHeight, function()
-            confirmRemove = false
-            Report(director.JumpWaypoint(selected))
-            update()
-        end)
-        local remove = Button(page, '', 3 * (w + 8), row, w, M.buttonHeight, function()
-            if confirmRemove then
-                Report(director.RemoveWaypoint(selected))
-                confirmRemove = false
-            else
-                confirmRemove = true
+            Button(page, T('cinema.route_replace'), w + 4, row, w, M.buttonHeight, function()
+                confirm = false
+                Report(director.SavePoint(selected))
+                update()
+            end)
+            local insert = Button(page, T('cinema.route_insert'), 2 * (w + 4), row, w, M.buttonHeight, function()
+                local ok, message = director.InsertAfter(selected)
+                Report(ok, message)
+                if ok then state.point = selected + 1; buildPage() end
+            end)
+            insert.tooltip = T('cinema.insert_hint')
+            local remove = Button(page, '', 3 * (w + 4), row, w, M.buttonHeight, function()
+                if not confirm then confirm = true; update(); return end
+                local ok, message = director.RemovePoint(selected)
+                Report(ok, message)
+                if ok then state.point = math.min(selected, director.LastPoint()); buildPage() end
+            end)
+            row = row + buttonStep
+            local summary = Text(page, '', 0, row, M.label, C.muted)
+            update = function()
+                for index, button in pairs(slots) do button.Select(index == selected) end
+                insert.Enable(last < specs.MaxPoints and selected < last)
+                remove.label:SetText(T(confirm and 'cinema.route_confirm' or 'cinema.route_remove'))
+                local pose = director.Point(selected)
+                local p = pose.Focus
+                summary:SetText(string.format('%s   ·   XYZ %.0f / %.0f / %.0f   ·   %s %.2f',
+                    string.char(64 + selected), p.x, p.y, p.z, T('cinema.zoom_short'), pose.Zoom))
             end
-            update()
-        end)
-        update = function()
-            local count = director.WaypointCount()
-            if count == 0 then selected = 0 elseif selected < 1 or selected > count then selected = count end
-            for index, button in ipairs(slots) do
-                button.label:SetText((index == selected and '● ' or '') .. string.char(66 + index))
-                button.Select(index == selected)
-                button.Enable(index <= count)
-            end
-            append.SetBound('cinema.route_append', 'move_append')
-            append.Enable(count < specs.MaxWaypoints and director.Get('move', 'target') ~= nil)
-            replace.Enable(selected > 0)
-            jump.Enable(selected > 0)
-            remove.Enable(selected > 0)
-            remove.label:SetText(T(confirmRemove and 'cinema.route_confirm' or 'cinema.route_remove'))
+            table.insert(updates, update)
+            row = row + 24
         end
-        table.insert(updates, update)
-        return top + 2 * buttonStep
+        local half = (contentWidth - 8) / 2
+        for index, key in ipairs({'cinema.continuous', 'cinema.stepped'}) do
+            local stepped = index == 2
+            local option = Button(page, T(key), (index - 1) * (half + 8), row, half, M.buttonHeight, function()
+                if (director.Get('move', 'stepped') == true) ~= stepped then director.ToggleSteps(); refreshPage() end
+            end)
+            table.insert(updates, function() option.Select((director.Get('move', 'stepped') == true) == stepped) end)
+        end
+        return row + buttonStep
     end
 
     local function MotionPage(page, tab)
@@ -321,15 +353,11 @@ function Create(parent, director, runtime)
             local id = tab .. '_' .. slot
             local button = Button(page, '', 0, row, contentWidth - 140, M.buttonHeight,
                 function() Report(runtime.RunDrawer(id)) end)
-            local jumpId = tab == 'move' and 'move_jump_' .. slot or nil
-            local jump = Button(page, T('cinema.jump_pose'), contentWidth - 132, row, 132, M.buttonHeight,
-                function()
-                    if jumpId then Report(runtime.RunDrawer(jumpId)) else Report(director.Jump(tab, slot)) end
-                end)
+            Button(page, T('cinema.jump_pose'), contentWidth - 132, row, 132, M.buttonHeight,
+                function() Report(director.Jump(tab, slot)) end)
             local summary = Text(page, '', 0, row + 40, M.secondaryText, C.muted)
             table.insert(updates, function()
                 button.SetBound(captureKey, id)
-                if jumpId then jump.SetBound('cinema.jump_pose', jumpId) end
                 local pose = director.Get(tab, slot)
                 local detail = pose and pose.Focus
                 summary:SetText(detail and string.format('XYZ %.0f / %.0f / %.0f   ·   %s %.2f',
@@ -337,11 +365,8 @@ function Create(parent, director, runtime)
             end)
             y = y + 64
         end
-        Pose('origin', 'cinema.capture_origin')
-        if tab == 'move' then
-            Pose('target', 'cinema.capture_target')
-            y = Waypoints(page, y, updates)
-        end
+        if tab == 'move' then y = Route(page, updates)
+        else Pose('origin', 'cinema.capture_origin') end
         local switch = Group(page)
         L(switch):AtLeftTopIn(page, 0, y):Width(contentWidth):Height(M.rowHeight)
         switch.Depth:Set(function() return page.Depth() + 1 end)
@@ -363,6 +388,7 @@ function Create(parent, director, runtime)
                 function(value) return director.Set(tab, field, value) end)
             y = y + sliderStep
         end
+        local updateCurve, paintPresets
         if tab == 'move' then
             Text(page, T('cinema.curve_title'), 0, y + 4, M.secondaryText, C.text)
             local curveState = Text(page, '', 0, y + 4, M.label, C.muted)
@@ -375,7 +401,6 @@ function Create(parent, director, runtime)
             local buttons = {}
             local curveNames = {smooth = 'cinema.curve_smooth', linear = 'cinema.curve_linear',
                 easeIn = 'cinema.curve_in', easeOut = 'cinema.curve_out', custom = 'cinema.curve_custom'}
-            local updateCurve
             local presetWidth = (contentWidth - 12) / 4
             for index, pair in ipairs(presets) do
                 local id = pair[1]
@@ -386,6 +411,17 @@ function Create(parent, director, runtime)
                     end)
             end
             y = y + M.buttonHeight + 8
+            Button(page, T(state.graph and 'cinema.hide_graph' or 'cinema.show_graph'), 0, y, contentWidth, M.buttonHeight,
+                function() state.graph = not state.graph; buildPage() end)
+            y = y + buttonStep
+            paintPresets = function()
+                local _, _, preset = director.GetCurve()
+                for id, button in pairs(buttons) do button.Select(id == preset) end
+                curveState:SetText(T(curveNames[preset]))
+            end
+            updateCurve = paintPresets
+        end
+        if tab == 'move' and state.graph then
             local plot = Bitmap(page)
             local graphInset, graphSpan = 12, 96
             plot:SetSolidColor(C.surface)
@@ -484,9 +520,8 @@ function Create(parent, director, runtime)
             CreateHandle(1)
             CreateHandle(2)
             updateCurve = function()
-                local first, second, preset = director.GetCurve()
-                for id, button in pairs(buttons) do button.Select(id == preset) end
-                curveState:SetText(T(curveNames[preset]))
+                local first, second = director.GetCurve()
+                paintPresets()
                 for index = 0, 127 do
                     local startValue = specs.CurveValue(index / 128, first, second)
                     local endValue = specs.CurveValue((index + 1) / 128, first, second)
@@ -499,17 +534,18 @@ function Create(parent, director, runtime)
                 L(handles[1]):AtLeftTopIn(plot, graphInset + span / 3 - 12, graphInset + graphSpan * (1 - first) - 12)
                 L(handles[2]):AtLeftTopIn(plot, graphInset + 2 * span / 3 - 12, graphInset + graphSpan * (1 - second) - 12)
             end
-            table.insert(updates, updateCurve)
             Text(page, T('cinema.curve_drag'), 0, y + 124, M.label, C.muted)
             y = y + 144
         end
+        if updateCurve then updateCurve() end
         y = y + 8
         local transportWidth = (contentWidth - 8) / 2
         Button(page, T('cinema.preview'), 0, y, transportWidth, M.buttonHeight, function() Report(director.Play(tab, true)) end)
         local play = Button(page, '', transportWidth + 8, y, transportWidth, M.buttonHeight,
-            function() Report(runtime.RunDrawer(tab .. '_play')) end)
+            function() Report(runtime.RunDrawer(tab == 'move' and director.IsWaiting() and 'move_next' or tab .. '_play')) end)
         table.insert(updates, function()
-            play.SetBound('cinema.play', tab .. '_play')
+            if tab == 'move' and director.IsWaiting() then play.SetBound('cinema.next', 'move_next')
+            else play.SetBound('cinema.play', tab .. '_play') end
         end)
         refreshPage = function() for _, update in ipairs(updates) do update() end end
         refreshPage()
@@ -633,9 +669,7 @@ function Create(parent, director, runtime)
     end)
     dock = edgeTab.control
     dock.Depth:Set(function() return owner.Depth() + 12 end)
-    local icon = Bitmap(dock, texture .. 'camera.png')
-    icon:DisableHitTest()
-    icon.Depth:Set(function() return dock.Depth() + 2 end)
+    dock:SetAlpha(0.55, true)
     local dockDrag, previewY, previewTop
     local function DockTop()
         local config = runtime.GetDockSettings()
@@ -653,7 +687,6 @@ function Create(parent, director, runtime)
         local w, h = dockWidth * factor, M.rowHeight * factor
         L(dock):Width(w):Height(h)
         edgeTab.Resize(w, h)
-        L(icon):Width(28 * factor):Height(28 * factor):AtCenterIn(dock)
         dock.Left:Set(function()
             return config.side == 'right' and parent.Left() + parent.Width() - dock.Width() or parent.Left()
         end)
@@ -728,8 +761,10 @@ function Create(parent, director, runtime)
             handled = dockEvent(self, event)
         end
         if event.Type == 'MouseEnter' then
+            self:SetAlpha(1, true)
             Tooltip.CreateMouseoverDisplay(self, {text = T(state.opened and 'cinema.drawer_hide' or 'cinema.drawer_show')})
         elseif event.Type == 'MouseExit' or event.Type == 'ButtonPress' then
+            if event.Type == 'MouseExit' then self:SetAlpha(0.55, true) end
             Tooltip.DestroyMouseoverDisplay()
         end
         return handled
@@ -743,8 +778,23 @@ function Create(parent, director, runtime)
             state.motion = statusKey
         end
         Report(not state.error, state.error)
+        if refreshPage then refreshPage() end
     end)
     runtime.Subscribe(owner, function(kind, ok, message)
+        if kind == 'visibility' then
+            if not ok then
+                CancelDrag()
+                CancelDockDrag()
+                DismissButtonTooltip()
+                if edgeTab.hover then Tooltip.DestroyMouseoverDisplay() end
+            end
+            owner:SetHidden(not ok)
+            return
+        end
+        if kind == 'pose' then
+            state.point = message or director.LastPoint()
+            if pane and state.tab == 'move' then buildPage(); return end
+        end
         RefreshMode()
         if kind == 'action' then Report(ok, message) end
         if refreshPage then refreshPage() end

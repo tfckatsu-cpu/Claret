@@ -1,29 +1,43 @@
-# Claret Cinema 0.1.16
+# Claret Cinema 0.1.17
 
 Claret Cinema is a UI-only mod for footage capture. It requires Claret Core and ReUI, not Claret Hotbuild.
 
-Click the white **movie camera** icon at the screen edge to open or fold the shooting drawer. In **F10 → Claret → Cinema → Drawer button**, choose the edge, lock the position, or resize the button without resizing the drawer. Unlock the button to drag it vertically. These settings are saved in the profile; the position is locked by default.
+Click the thin strip at the screen edge to open or fold the shooting drawer. In **F10 → Claret → Cinema → Drawer button**, choose the edge, lock the position, or resize the strip without resizing the drawer. Unlock it to drag it vertically. These settings are saved in the profile; the position is locked by default.
 
 | Tab | Controls |
 |---|---|
-| Flight | Set and visit points A and B, add up to six more points, set the base time per leg and route easing, preview or play. |
+| Home | FOV, pitch, shadows, flight HUD, selection boxes, decal distance, camera reset and visual defaults. |
+| Flight | Edit up to 16 points, choose continuous or step-by-step flight, adjust timing and easing, preview or play. |
 | Pan | Optional saved start, X/Z speed and timed movement. |
 | Spin | Optional saved start, rotation/zoom rates, a five-second preview or continuous spin. |
-| General | FOV, pitch, shadows, automatic flight HUD hiding, selection boxes, decal distance, camera reset and visual defaults. |
 
 Completed previews return to the previous view. **Stop** keeps the current view and cancels that return. Other drawer settings and captured poses are session-local. The original tab set and docking interaction are based on **Cinematics v7** and **Dear Windowing v9**, by Jip (Willem Wijnia); no dependency on either mod is required. `Cinematics test` adds experimental keyframes, effects and negative-angle controls that are not part of this drawer.
 
-**Flight:** Set B, then use **Add point** for C–H. Choose a point to revisit, replace or remove it. Removing a point closes the gap. If **Start from point A** is off, the current view starts the first leg. The camera follows one smooth path through the points without pausing at ordinary turns. Repeated points or exact reversals can bring movement to zero. Total time is the base time per leg multiplied by the number of legs. The easing curve applies once to the whole flight, so it can shift when the camera reaches individual points. **Linear** maps time evenly to route progress, not to distance. Play takes a snapshot; edits affect the next run. Cinema does not toggle free camera during a flight, so normal engine camera constraints can affect the view. Timing uses UI system time; paused-session behaviour remains unverified.
+**Flight:** Save A with Ctrl+Q, then press Ctrl+W at each new view to append B through P. Select a point to visit, replace or remove it. **Insert** saves the current view after the selected point and shifts later points along. Removing a point closes the gap. If **Start from point A** is off, the first leg starts at the current view. Play takes a snapshot; edits affect the next run.
 
-The curve maps elapsed time to progress along each leg, not the spatial path. Choose Smooth, Linear, Ease in or Ease out, or drag the two graph handles vertically. The optional automatic HUD and cursor hide is off by default and restores only what Cinema changed. Cursor visibility cannot be read back; Cinema assumes the cursor was visible and does not change it while FAF's world input is locked.
+**Continuous** and **Preview** use one curve over the whole route. Duration is the base time per leg multiplied by the number of legs. **Step by step** starts at A and waits. Press V or click **Next** to fly one leg and stop. Each leg uses its own easing and the configured time. Extra presses while moving do not queue up. The last point ends playback. Choose a curve preset or open **Edit curve** to adjust the handles. Timing uses UI system time; paused-session behaviour remains unverified.
 
-**F10 → Claret → Cinema → Shortcuts** lists commands by group and supports search. Click a command's shortcut, then press a new combination, or choose **Clear**. You can edit Cinema commands while the mode is on and reuse ordinary FAF or Hotbuild chords without altering the ordinary layout. Turn Cinema off to change its mode switch; that combination must be free in both layouts. The current Claret menu shortcut is reserved in both layouts.
+**Home → HUD during flight** leaves the view unchanged by default. **Icons only** hides the standard FAF panels, unit bars, drawer and cursor and enables strategic icons. **Hide all** hides the HUD, icons and cursor. The view stays in effect during step waits and returns to the manual setting on completion or Stop. Step mode keeps the drawer accessible if Cinema is off or Next has no usable key. H and Shift+H toggle the two views manually. Cursor visibility cannot be read back; Cinema assumes the cursor was visible and respects FAF's input lock. Other mods may draw overlays independently.
 
-Fresh profiles get Ctrl-Q/W to set A/B, Ctrl-E to add a point, Ctrl-A/S to go to A/B, Ctrl-Z to play and Ctrl-X to stop. H toggles HUD, R follows the selected unit, Alt-F2 opens the cheat menu, and Ctrl-Shift-C/V copy/paste units. Follow, cheats, copy/paste, manual HUD and Stop are shortcut-only. Ctrl-F toggles free camera; Ctrl-Backspace resets the camera. Ctrl-P and Ctrl-R start Pan and Spin; Pause and NumPad −/+ control pause and speed through FAF. Existing profiles get the updated staging defaults and Stop once where free; old stock Cinema T and Ctrl-Shift-U are replaced, but other custom chords and explicit clears are preserved. All these shortcuts, except the mode switch, work only in Cinema mode.
+**F10 → Claret → Cinema → Shortcuts:** click modifiers and a key, then click the shortcut beside a command. Alternatively click the command's shortcut first and press a physical combination. Right-click a key to clear its Cinema assignment. Search works across groups. Cinema can reuse normal FAF or Hotbuild keys without changing those layouts. Turn Cinema off to rebind the switch; it needs a free key in both layouts. The Claret menu shortcut is reserved.
+
+Existing profiles receive new actions on free keys. Use **Update shortcuts → Apply changes** to move an old Ctrl+W / Ctrl+E setup to repeated Ctrl+W, move stock Ctrl+Shift+C/V to Ctrl+C/V where free and fill missing shortcuts. Custom keys and explicit clears are retained. The separate Set B action is still available.
+
+| Default | Cinema action |
+|---|---|
+| Ctrl+Q / Ctrl+W | Set A / add the next point |
+| Ctrl+A / Ctrl+S | Go to A / B |
+| Ctrl+Z / V / Ctrl+X | Start / advance one step / stop in place |
+| Ctrl+Caps Lock | Cancel motion and preview return, restore the HUD and Cinema effects and reset the camera. Keep the route, shortcuts and Cinema mode. |
+| Ctrl+P / Ctrl+R | Pan / spin |
+| Ctrl+F / Ctrl+Backspace / R | Free camera / reset camera / follow selection |
+| H / Shift+H | Hide all / icons only |
+| Pause / − / = or + / Backspace | Pause / slow down / speed up / reset game speed. NumPad − and + also work. |
+| Alt+F2 / Ctrl+C / Ctrl+V | Cheat menu / copy units / paste units |
 
 The list also includes native FAF camera, presentation, game and replay, and visual debug actions. Pause and game speed follow FAF's normal rules when invoked. Skeletons, bone names, wireframe, and the profiler are restricted to replays and offline games. The cheat menu, unit copy/paste, and simulation debug views require an offline, non-replay game with FAF debug facilities already enabled. Cinema does not enable them or alter ordinary key preferences.
 
-The mode button and the same shortcut switch between layouts. If an ordinary action claims the chosen switch (or none was set), Cinema uses the first free chord from `Ctrl-Alt-F9`, `Ctrl-Alt-F8`, and `Ctrl-Alt-F7`. The actual chord is shown on the mode button.
+The switch works in both layouts. Without a free custom switch Cinema tries `F9`, `Alt-9`, `Ctrl-Alt-F9`, `Ctrl-Alt-F8`, then `Ctrl-Alt-F7`. FAF may already use F9. Check the actual key on the mode button.
 
 While Cinema is on, writes through the Lua key-map functions go to the ordinary layout and are replayed on exit. Cinema refuses activation before observing a clear followed by a map registration. Engine-internal input and mods using cached native functions are outside the intercepted path.
 

@@ -59,7 +59,7 @@ These are proposed checks, **not results**. Run one at a time. If the loaded bui
 | Hardcore 0.1.15 `20261212-4` | Start with no other queued orders. Wait for the first T1 completion before issuing a second order. | Two distinct order times, first completion **before** the second order, and the counter after each completion. |
 | Core 0.10.44 `20261212-1` | Enter key capture, press Escape once, then close the menu. | Whether the first Escape cancels capture, the next closes the menu and the previous binding survives. |
 | QoL 0.1.8 `20261212-1` | With assist links enabled, pan away and back to the same selection. | Which links and stars disappear and return, display mode and zoom. Measure FPS separately. |
-| Cinema 0.1.16 | Play a route with three points, stop mid-flight and reopen the controls. | Camera position and whether controls respond. This build has no stamp; record the source revision or package UID and loader version line. |
+| Cinema 0.1.17 | Save A with Ctrl+Q, append B and C with Ctrl+W. Choose step mode and icons only. Start, advance once, then reset with Ctrl+Caps Lock. | Check waiting at A and B, strategic icons during the hold, restored HUD, retained route and active Cinema. Record the actual switch and loader version line. |
 
 ## Recording a result
 

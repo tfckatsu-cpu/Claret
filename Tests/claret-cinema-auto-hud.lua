@@ -1,10 +1,22 @@
 table.getn = table.getn or function(t) return #t end
 local calls = {}
+local game = {gameUIHidden = false}
+function game.HideGameUI(value)
+    game.gameUIHidden = value ~= 'off' and not game.gameUIHidden
+end
+local render = {}
 local fail = false
 local env = setmetatable({
     ConExecute = function(command)
         if fail then error('simulated console failure') end
-        table.insert(calls, command)
+        local name, value = command:match('^(%S+) (.+)$')
+        render[name] = value
+        if name == 'ren_UI' then table.insert(calls, command) end
+    end,
+    import = function(path)
+        if path == '/lua/ui/game/gamemain.lua' then return game end
+        if path == '/lua/user/prefs.lua' then return {GetOption = function() return 0 end} end
+        error(path)
     end,
     WARN = function() end,
 }, {__index = _G})
@@ -25,6 +37,17 @@ fail = true
 local hideOk, hideError = controls.BeginFlight()
 assert(not hideOk and hideError, 'propagate a failed initial HUD hide')
 fail = false
+
+assert(controls.Run('icons') and game.gameUIHidden and render.ui_AlwaysRenderStrategicIcons == '1'
+    and render.UI_RenderUnitBars == 'false' and render.ren_UI == 'true', 'hide panels without disabling icon render')
+assert(controls.BeginFlight() and render.ui_RenderIcons == 'false' and render.ren_UI == 'false'
+    and controls.EndFlight() and game.gameUIHidden and render.ui_RenderIcons == 'true',
+    'a blank flight restores a manually selected icons-only view')
+assert(controls.Restore() and not game.gameUIHidden and render.ui_AlwaysRenderStrategicIcons == '0'
+    and render.UI_RenderUnitBars == 'true', 'reset restores the saved strategic icon option and panels')
+game.gameUIHidden = true
+assert(controls.BeginFlight('icons') and game.gameUIHidden and controls.EndFlight() and game.gameUIHidden,
+    'never reveal panels already hidden outside Cinema')
 
 local directorEnv = setmetatable({WARN = function() end}, {__index = _G})
 assert(loadfile('../mods/ClaretCinema/modules/Director.lua', 't', directorEnv))()

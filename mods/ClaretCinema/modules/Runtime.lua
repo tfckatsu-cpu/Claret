@@ -12,16 +12,21 @@ local autoHideHud = false
 local stagingDefaults = {
     {'faf:track_unit', 'R', 'T'},
     {'faf:debug_create_unit', 'Alt-F2', 'Ctrl-Shift-U'},
-    {'faf:debug_copy_units', 'Ctrl-Shift-C'},
-    {'faf:debug_paste_units', 'Ctrl-Shift-V'},
+    {'faf:debug_copy_units', 'Ctrl-C'},
+    {'faf:debug_paste_units', 'Ctrl-V'},
     {'motion_stop', 'Ctrl-X'},
 }
 local defaults = {
-    move_origin = 'Ctrl-Q', move_target = 'Ctrl-W',
+    move_origin = 'Ctrl-Q',
     move_jump_origin = 'Ctrl-A', move_jump_target = 'Ctrl-S', move_play = 'Ctrl-Z',
-    move_append = 'Ctrl-E', pan_play = 'Ctrl-P', spin_play = 'Ctrl-R',
+    move_append = 'Ctrl-W', pan_play = 'Ctrl-P', spin_play = 'Ctrl-R',
     free = 'Ctrl-F', reset = 'Ctrl-Backspace',
     ['faf:pause'] = 'Pause', ['faf:decrease_game_speed'] = 'NumMinus', ['faf:increase_game_speed'] = 'NumPlus',
+}
+local addedDefaults = {
+    move_next = 'V', force_reset = 'Ctrl-CapsLock', icons = 'Shift-H',
+    ['faf:speed_down'] = 'Minus', ['faf:speed_up'] = 'Equals', ['faf:speed_plus'] = 'Shift-Equals',
+    ['faf:reset_game_speed'] = 'Backspace',
 }
 local commands = import('/mods/ClaretCinema/modules/Commands.lua')
 local nativeActions = import('/mods/ClaretCinema/modules/NativeActions.lua')
@@ -73,7 +78,7 @@ local function SaveInitial(prefs, initial, previous)
     return ok
 end
 
-local function SetStagingDefaults(profile, mapper, legacy)
+local function SetDefaults(profile, mapper, legacy, complete)
     local reserved = {}
     local function Key(chord) return string.lower(mapper.NormalizeKeyBinding(chord)) end
     local function Reserve(chord)
@@ -83,6 +88,7 @@ local function SetStagingDefaults(profile, mapper, legacy)
         end
     end
     Reserve(profile.toggle)
+    if current then Reserve(current.Key()) end
     if profile.actions.hud == nil then Reserve(legacy or 'H') end
     for _, chord in pairs(profile.actions) do Reserve(chord) end
     for _, map in ipairs({mapper.GetCurrentKeyMap(), mapper.GetUserDebugKeyMap()}) do
@@ -90,13 +96,25 @@ local function SetStagingDefaults(profile, mapper, legacy)
             if id == 'ClaretCore_OpenMenu' then Reserve(chord) end
         end
     end
+    local function Fill(map)
+        for id, desired in pairs(map) do
+            if choicesById[id] and profile.actions[id] == nil and not reserved[Key(desired)] and not IsMenuChord(desired) then
+                profile.actions[id] = desired
+                Reserve(desired)
+            end
+        end
+    end
+    Fill(addedDefaults)
+    profile.routeDefaults = 1
+    if complete then Fill(defaults) end
+    if profile.stagingDefaults and not complete then return end
     for _, info in ipairs(stagingDefaults) do
         local id, desired, former = info[1], info[2], info[3]
         local old, choice = profile.actions[id], choicesById[id]
         local known = choice and (id == 'motion_stop'
             or choice.definition and choice.definition.action == nativeActions.GuardedCommand(id))
-        if known
-            and (old == nil or old == former and reserved[Key(old)] == 1) and not reserved[Key(desired)] then
+        local migrate = not profile.stagingDefaults and former and old == former and reserved[Key(old)] == 1
+        if known and (old == nil or migrate) and not reserved[Key(desired)] and not IsMenuChord(desired) then
             profile.actions[id] = desired
             Reserve(desired)
         end
@@ -132,10 +150,10 @@ function SetDockSettings(candidate)
 end
 function GetCommandChanged(id) return controls and controls.GetChanged(id) or false end
 
-function ToggleAutoHideHud()
+function SetAutoHideHud(value)
     local prefs = import('/lua/user/prefs.lua')
     local previous = prefs.GetFromCurrentProfile('ClaretCinemaAutoHideHud')
-    local value = not autoHideHud
+    if value ~= true and value ~= false and value ~= 'icons' then return false, 'cinema.save_failed' end
     local ok, message = pcall(function()
         prefs.SetToCurrentProfile('ClaretCinemaAutoHideHud', value)
         SavePreferences()
@@ -197,41 +215,7 @@ local function RecoverBindings()
     return false, 'cinema.binding_recovery'
 end
 
-function Assign(id, key)
-    if not current then return false, 'cinema.map_wait' end
-    if id == 'mode' and current.IsActive() then return false, 'cinema.turn_off_to_edit' end
-    local layout = import('/mods/ClaretCinema/modules/KeyboardLayout.lua')
-    if key ~= '' and not layout.IsAssignable(key) then return false, 'cinema.reserved' end
-    local choice = choicesById[id]
-    if not choice then return false, 'cinema.reserved' end
-    if key ~= '' and choice.reason then return false, choice.reason end
-    local candidate = {toggle = settings.toggle, actions = {}}
-    for action, chord in pairs(settings.actions) do candidate.actions[action] = chord end
-    if id == 'mode' then
-        if key ~= '' and current.NormalHasKey(key) then return false, 'cinema.toggle_busy' end
-        local assigned = GetAssignment(key)
-        if assigned and assigned ~= 'mode' then return false, 'cinema.chord_busy' end
-        candidate.toggle = key ~= '' and key or nil
-        if candidate.toggle == settings.toggle then return true end
-    else
-        if key ~= '' and IsMenuChord(key) then return false, 'cinema.menu_reserved' end
-        if key ~= '' and (current.SameKey(key, current.Key()) or current.SameKey(key, settings.toggle)) then
-            return false, 'cinema.reserved'
-        end
-        local assigned = GetAssignment(key)
-        if assigned and assigned ~= id then return false, 'cinema.chord_busy' end
-        if key == candidate.actions[id] then return true end
-        candidate.actions[id] = key
-    end
-
-    local prefs = import('/lua/user/prefs.lua')
-    local read, saved = pcall(prefs.GetFromCurrentProfile, preference)
-    if not read then return false, 'cinema.save_failed' end
-    if saved ~= nil and (type(saved) ~= 'table' or saved.actions ~= nil and type(saved.actions) ~= 'table') then
-        return false, 'cinema.bindings_quarantine'
-    end
-    local persisted = CopyPreferences(saved)
-    if id == 'mode' then persisted.toggle = candidate.toggle else persisted.actions[id] = key end
+local function Commit(candidate, persisted, prefs, saved)
     local attemptedSave
     local function Persist()
         attemptedSave = true
@@ -274,6 +258,82 @@ function Assign(id, key)
     return true
 end
 
+local function SaveBindings(candidate, id, key)
+    local prefs = import('/lua/user/prefs.lua')
+    local read, saved = pcall(prefs.GetFromCurrentProfile, preference)
+    if not read then return false, 'cinema.save_failed' end
+    if saved ~= nil and (type(saved) ~= 'table' or saved.actions ~= nil and type(saved.actions) ~= 'table') then
+        return false, 'cinema.bindings_quarantine'
+    end
+    local persisted = CopyPreferences(saved)
+    if id then
+        if id == 'mode' then persisted.toggle = candidate.toggle else persisted.actions[id] = key end
+    else
+        -- Explicit upgrade only: old W meant "replace B", never reinterpret it at startup.
+        local actions = persisted.actions
+        local function Free(chord)
+            if IsMenuChord(chord) or current.SameKey(current.Key(), chord) or current.SameKey(settings.toggle, chord) then return false end
+            for _, value in pairs(actions) do
+                if type(value) == 'string' and value ~= '' and current.SameKey(value, chord) then return false end
+            end
+            return true
+        end
+        if actions.move_target == 'Ctrl-W' and (actions.move_append == 'Ctrl-E' or actions.move_append == nil)
+            and not IsMenuChord('Ctrl-W') then
+            actions.move_target, actions.move_append = nil, 'Ctrl-W'
+            candidate.actions.move_target = nil
+        end
+        for _, suffix in ipairs({'C', 'V'}) do
+            local action = suffix == 'C' and 'faf:debug_copy_units' or 'faf:debug_paste_units'
+            if actions[action] == 'Ctrl-Shift-' .. suffix and Free('Ctrl-' .. suffix) then
+                actions[action] = 'Ctrl-' .. suffix
+            end
+        end
+        SetDefaults(persisted, import('/lua/keymap/keymapper.lua'), prefs.GetFromCurrentProfile('ClaretCinemaHudKey'), true)
+        for action, value in pairs(actions) do
+            if choicesById[action] and (not saved or not saved.actions or value ~= saved.actions[action]) then
+                candidate.actions[action] = value
+            end
+        end
+    end
+    return Commit(candidate, persisted, prefs, saved)
+end
+
+function ApplyDefaults()
+    if not current then return false, 'cinema.map_wait' end
+    return SaveBindings(CopyPreferences(settings))
+end
+
+function Assign(id, key)
+    if not current then return false, 'cinema.map_wait' end
+    if id == 'mode' and current.IsActive() then return false, 'cinema.turn_off_to_edit' end
+    local layout = import('/mods/ClaretCinema/modules/KeyboardLayout.lua')
+    if key ~= '' and not layout.IsAssignable(key) then return false, 'cinema.reserved' end
+    local choice = choicesById[id]
+    if not choice then return false, 'cinema.reserved' end
+    if key ~= '' and choice.reason then return false, choice.reason end
+    local candidate = {toggle = settings.toggle, actions = {}}
+    for action, chord in pairs(settings.actions) do candidate.actions[action] = chord end
+    if id == 'mode' then
+        if key ~= '' and current.NormalHasKey(key) then return false, 'cinema.toggle_busy' end
+        local assigned = GetAssignment(key)
+        if assigned and assigned ~= 'mode' then return false, 'cinema.chord_busy' end
+        candidate.toggle = key ~= '' and key or nil
+        if candidate.toggle == settings.toggle then return true end
+    else
+        if key ~= '' and IsMenuChord(key) then return false, 'cinema.menu_reserved' end
+        if key ~= '' and (current.SameKey(key, current.Key()) or current.SameKey(key, settings.toggle)) then
+            return false, 'cinema.reserved'
+        end
+        local assigned = GetAssignment(key)
+        if assigned and assigned ~= id then return false, 'cinema.chord_busy' end
+        if key == candidate.actions[id] then return true end
+        candidate.actions[id] = key
+    end
+
+    return SaveBindings(candidate, id, key)
+end
+
 function Clear(chord)
     local id = GetAssignment(chord)
     if not id then return true end
@@ -301,18 +361,32 @@ end
 function RunDrawer(id)
     if not current then return false, 'cinema.camera_unavailable' end
     if id == 'move_append' then
-        local ok, message = director.CaptureWaypoint()
-        if ok then Changed('pose') end
+        local ok, message = director.SavePoint()
+        if ok then Changed('pose', true, director.LastPoint()) end
         return ok, message
     end
     local tab = id == 'move_origin' and 'move' or id == 'move_target' and 'move'
         or id == 'pan_origin' and 'pan' or id == 'spin_origin' and 'spin'
     if tab then
         local ok, message = director.Capture(tab, id == 'move_target' and 'target' or 'origin')
-        if ok then Changed('pose') end
+        if ok then
+            if tab == 'move' then Changed('pose', true, id == 'move_target' and 2 or 1)
+            else Changed() end
+        end
         return ok, message
     elseif id == 'move_play' or id == 'pan_play' or id == 'spin_play' then
         return director.Play(id == 'move_play' and 'move' or id == 'pan_play' and 'pan' or 'spin', false)
+    elseif id == 'move_next' then
+        return director.Next()
+    elseif id == 'force_reset' then
+        local stopped = director.Stop(true)
+        controls.InvalidateRetries()
+        local restored = controls.Restore()
+        local visual = director.ResetVisual()
+        local reset = controls.Run('reset')
+        if not restored then return false, 'cinema.hud_restore_failed' end
+        if not stopped or not visual or not reset then return false, 'cinema.camera_unavailable' end
+        return true
     elseif id == 'motion_stop' then
         local ok, message = director.Stop()
         if not ok then return false, message end
@@ -320,7 +394,7 @@ function RunDrawer(id)
     elseif id == 'move_jump_origin' or id == 'move_jump_target' then
         return director.Jump('move', id == 'move_jump_origin' and 'origin' or 'target')
     end
-    if id == 'hud' and not current.IsActive() then return false, 'cinema.enable_for_hud' end
+    if (id == 'hud' or id == 'icons') and not current.IsActive() then return false, 'cinema.enable_for_hud' end
     if id == 'reset' or id == 'free' then
         local ok, message = director.Stop()
         if not ok then return false, message end
@@ -382,7 +456,8 @@ function Start(isReplay)
     for _, choice in ipairs(choices) do choicesById[choice.id] = choice end
     local layout = import('/mods/ClaretCinema/modules/KeyboardLayout.lua')
     local prefs = import('/lua/user/prefs.lua')
-    autoHideHud = prefs.GetFromCurrentProfile('ClaretCinemaAutoHideHud') == true
+    local view = prefs.GetFromCurrentProfile('ClaretCinemaAutoHideHud')
+    autoHideHud = view == 'icons' and 'icons' or view == true
     dockPreferences = import('/mods/ClaretCinema/modules/DockPreferences.lua').Create(prefs, SavePreferences, function()
         for _, callback in pairs(dockListeners) do
             local ok, message = pcall(callback)
@@ -393,9 +468,9 @@ function Start(isReplay)
     local legacy = prefs.GetFromCurrentProfile('ClaretCinemaHudKey')
     if saved == nil and (legacy == '' or layout.IsAssignable(legacy))
         or type(saved) == 'table' and (saved.actions == nil or type(saved.actions) == 'table')
-            and saved.stagingDefaults == nil then
+            and (saved.stagingDefaults == nil or saved.routeDefaults == nil) then
         local updated = CopyPreferences(saved)
-        SetStagingDefaults(updated, mapper, legacy)
+        SetDefaults(updated, mapper, legacy, false)
         if SaveInitial(prefs, updated, saved) then saved = updated end
     end
     settings = {actions = {}}
@@ -418,14 +493,7 @@ function Start(isReplay)
     if saved == nil and legacy == nil then
         local initial = {actions = {}}
         for id, key in pairs(settings.actions) do initial.actions[id] = key end
-        for _, choice in ipairs(choices) do
-            local id = choice.id
-            local key = defaults[id]
-            if key and not occupied[key] then
-                initial.actions[id], occupied[key] = key, true
-            end
-        end
-        SetStagingDefaults(initial, mapper, legacy)
+        SetDefaults(initial, mapper, legacy, true)
         if SaveInitial(prefs, initial, saved) then
             settings.actions = initial.actions
         end
@@ -443,7 +511,7 @@ function Start(isReplay)
             local world = import('/lua/ui/game/worldview.lua')
             if not world.IsInputLocked() and GetCursor() == ownedCursor then ownedCursor:Show() end
         end,
-    })
+    }, function(hidden) Changed('visibility', not hidden) end)
     local function RestoreFlight(owner)
         local ok = owner.EndFlight()
         if not ok then
@@ -474,10 +542,14 @@ function Start(isReplay)
             end)
         end,
         function() return GetSystemTimeSeconds() end,
-        function(starting)
+        function(starting, waiting)
             if starting then
                 if autoHideHud then
-                    local ok, message = controls.BeginFlight()
+                    if waiting then
+                        local nextKey, blocked = GetChord('move_next')
+                        if not GetState() or not nextKey or blocked then return false end
+                    end
+                    local ok, message = controls.BeginFlight(autoHideHud)
                     if not ok then RestoreFlight(controls) end
                     return ok, message
                 end
@@ -490,7 +562,7 @@ function Start(isReplay)
     local mode = import('/mods/ClaretCinema/modules/InputMode.lua').Create(
         original,
         function(key) return string.lower(mapper.NormalizeKeyBinding(key)) end,
-        {'Ctrl-Alt-F9', 'Ctrl-Alt-F8', 'Ctrl-Alt-F7'},
+        {'F9', 'Alt-9', 'Ctrl-Alt-F9', 'Ctrl-Alt-F8', 'Ctrl-Alt-F7'},
         Binding('Toggle'),
         ActionLayout(settings.actions),
         IsMenuAction

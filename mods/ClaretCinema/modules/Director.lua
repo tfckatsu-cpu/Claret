@@ -22,7 +22,8 @@ Motion = {
     },
 }
 
-MaxWaypoints = 6 -- C through H; A and B have stable legacy IDs.
+MaxPoints = 16
+MaxWaypoints = MaxPoints - 2 -- Keep the original A/B shortcut IDs.
 
 CurvePresets = {
     smooth = {0, 1},
@@ -98,8 +99,8 @@ local function JoinSlope(before, after)
 end
 
 local function RoutePose(run, elapsed)
-    local legCount = table.getn(run.legs)
-    if elapsed >= run.duration then return run.legs[legCount].target, true end
+    local legCount = run.step and 1 or table.getn(run.legs)
+    if elapsed >= run.duration then return run.legs[run.step or legCount].target, true end
     local position
     if run.curveFirst == 1 / 3 and run.curveSecond == 2 / 3 then
         position = elapsed * legCount / run.duration
@@ -107,8 +108,8 @@ local function RoutePose(run, elapsed)
         position = CurveValue(elapsed / run.duration, run.curveFirst, run.curveSecond) * legCount
     end
     local index = math.floor(position) + 1
-    if index > legCount then return run.legs[legCount].target, false end
-    local leg = run.legs[index]
+    if index > legCount then return run.legs[run.step or legCount].target, false end
+    local leg = run.legs[run.step or index]
     local a, d = leg.start, leg.delta
     local t = position - (index - 1)
     if t <= 0 then return a, false end
@@ -145,7 +146,8 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
     end
 
     local function Notify(problem)
-        if listener then listener(problem or active and active.preview and 'cinema.previewing'
+        if listener then listener(problem or active and active.waiting and 'cinema.waiting'
+            or active and active.preview and 'cinema.previewing'
             or active and 'cinema.motion_running' or nil) end
     end
 
@@ -170,6 +172,10 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
     function service.GetVisual(id) return visual[id] end
     function service.Get(tab, id) return tabs[tab][id] end
     function service.IsActive() return active ~= nil end
+    function service.IsWaiting() return active and active.waiting == true or false end
+    function service.ToggleSteps()
+        tabs.move.stepped = not tabs.move.stepped
+    end
     function service.GetCurve() return curve.first, curve.second, curve.preset end
     function service.WaypointCount() return table.getn(waypoints) end
     function service.GetWaypoint(index) return waypoints[index] end
@@ -201,14 +207,14 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
     end
 
     function service.ResetVisual()
+        local failure
         for _, spec in ipairs(Visual) do
             if touched[spec.id] then
                 local ok, message = service.SetVisual(spec, spec.initial)
-                if not ok then return false, message end
-                touched[spec.id] = nil
+                if ok then touched[spec.id] = nil else failure = message end
             end
         end
-        return true
+        return not failure, failure
     end
 
     function service.Set(tab, spec, value)
@@ -244,6 +250,51 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
         return true
     end
 
+    function service.Point(index)
+        if index == 1 then return tabs.move.origin end
+        if index == 2 then return tabs.move.target end
+        return waypoints[index - 2]
+    end
+
+    function service.LastPoint()
+        if tabs.move.target then return 2 + table.getn(waypoints) end
+        return tabs.move.origin and 1 or 0
+    end
+
+    function service.SavePoint(index)
+        index = index or service.LastPoint() + 1
+        if index == 1 then return service.Capture('move', 'origin') end
+        if index == 2 then return service.Capture('move', 'target') end
+        return service.CaptureWaypoint(index - 2)
+    end
+
+    function service.InsertAfter(index)
+        if not service.Point(index) then return false, 'cinema.pose_empty' end
+        if service.LastPoint() >= MaxPoints then return false, 'cinema.route_full' end
+        if index == service.LastPoint() then return service.SavePoint() end
+        return Guard(function()
+            local pose = CopyPose(cameraFor():SaveSettings())
+            if index == 1 then
+                table.insert(waypoints, 1, tabs.move.target)
+                tabs.move.target = pose
+            else
+                table.insert(waypoints, index - 1, pose)
+            end
+        end)
+    end
+
+    function service.RemovePoint(index)
+        if not service.Point(index) then return false, 'cinema.pose_empty' end
+        if index > 2 then return service.RemoveWaypoint(index - 2) end
+        if index == 1 then
+            tabs.move.origin = tabs.move.target
+            if not tabs.move.origin then tabs.move.useOrigin = false end
+        end
+        tabs.move.target = waypoints[1]
+        if waypoints[1] then table.remove(waypoints, 1) end
+        return true
+    end
+
     function service.ToggleOrigin(tab)
         local entry = tabs[tab]
         if not entry.origin then return false, 'cinema.no_origin' end
@@ -251,7 +302,7 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
         return true
     end
 
-    function service.Stop()
+    function service.Stop(force)
         if not active then return true end
         local run = active
         if run.kind == 'move' then
@@ -261,7 +312,7 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
             return true
         end
         local ok, message = Guard(function() Freeze(run.camera, run.kind) end)
-        if ok then active = nil; Notify() end
+        if ok or force then active = nil; Notify() end
         return ok, message
     end
 
@@ -281,6 +332,53 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
         return JumpTo(waypoints[index], 'cinema.pose_empty')
     end
 
+    function service.JumpPoint(index)
+        return JumpTo(service.Point(index), 'cinema.pose_empty')
+    end
+
+    local function StartFrames(run)
+        local step = run.step
+        startFrames(function()
+            if active ~= run or run.waiting or step ~= run.step then return false end
+            local done = false
+            local frameOk = Guard(function()
+                if run.returnNext then
+                    Snap(run.camera, run.previous)
+                    done = true
+                    return
+                end
+                local pose, finished = RoutePose(run, math.max(0, clock() - run.started))
+                Snap(run.camera, pose)
+                if finished then
+                    if step and step < table.getn(run.legs) then
+                        run.waiting = true
+                    elseif run.preview then run.returnNext = true
+                    else done = true end
+                end
+            end)
+            if not frameOk or done then
+                active = nil
+                EndFlight(run)
+                Notify(not frameOk and 'cinema.camera_unavailable' or nil)
+                return false
+            end
+            if run.waiting then Notify(); return false end
+            return true
+        end)
+    end
+
+    function service.Next()
+        if not service.IsWaiting() then return false, 'cinema.not_waiting' end
+        local run = active
+        local ok, message = Guard(function()
+            run.step, run.waiting, run.started = run.step + 1, false, clock()
+            StartFrames(run)
+        end)
+        if not ok then active = nil; EndFlight(run) end
+        Notify(message)
+        return ok, message
+    end
+
     function service.Play(tab, preview)
         local entry = tabs[tab]
         if tab == 'move' and not entry.target then return false, 'cinema.no_target' end
@@ -293,13 +391,14 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
                 run.previous = CopyPose(run.camera:SaveSettings())
                 run.start = CopyPose(entry.useOrigin and entry.origin or run.previous)
                 local legCount = table.getn(waypoints) + 1
-                run.duration = entry.seconds * legCount
+                if entry.stepped and not preview then run.step, run.waiting = 0, true end
+                run.duration = entry.seconds * (run.waiting and 1 or legCount)
                 run.curveFirst, run.curveSecond = curve.first, curve.second
                 run.started = clock()
                 run.legs = {}
                 local start, previous = run.start, nil
                 for index = 1, legCount do
-                    local target = CopyPose(index == 1 and entry.target or waypoints[index - 1])
+                    local target = CopyPose(service.Point(index + 1))
                     local delta = LegDelta(start, target)
                     local slope = previous and JoinSlope(previous.delta, delta) or delta
                     local leg = {start = start, target = target, delta = delta, inSlope = slope, outSlope = delta}
@@ -310,35 +409,13 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
             end)
             if not ok then return false, message end
             if flightChange then
-                local started, startError = flightChange(true)
+                local started, startError = flightChange(true, run.waiting)
                 if startError then return false, startError end
                 run.hudOwned = started == true
             end
             active = run
             local setupOk, setupError = Guard(function()
-                startFrames(function()
-                    if active ~= run then return false end
-                    local done = false
-                    local frameOk = Guard(function()
-                        if run.returnNext then
-                            Snap(run.camera, run.previous)
-                            done = true
-                            return
-                        end
-                        local pose, finished = RoutePose(run, math.max(0, clock() - run.started))
-                        Snap(run.camera, pose)
-                        if finished then
-                            if run.preview then run.returnNext = true else done = true end
-                        end
-                    end)
-                    if not frameOk or done then
-                        active = nil
-                        EndFlight(run)
-                        Notify(not frameOk and 'cinema.camera_unavailable' or nil)
-                        return false
-                    end
-                    return true
-                end)
+                if not run.waiting then StartFrames(run) end
                 if entry.useOrigin and entry.origin then Snap(run.camera, run.start) end
             end)
             if not setupOk then active = nil; EndFlight(run); return false, setupError end
