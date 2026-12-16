@@ -67,7 +67,7 @@ local function Option(value)
     function option:Set(v) value=v; depthScope.bindings[self.OnChanged]() end
     return option
 end
-local options = { mexNumbers=Option(false), upgradeFactories=Option(false),
+local options = { mexNumbers=Option(false), upgradeFactories=Option(false), upgradeMarkerScale=Option(100),
     upgradeShields=Option(false), upgradeRadar=Option(false), upgradeSonar=Option(false) }
 
 local root = Control()
@@ -237,6 +237,14 @@ visible, n = Visible()
 local custom = visible[125]
 assert(n == 2 and custom and custom.parent == world.viewLeft and custom.Width() == 21 and custom.Height() == 22
     and custom.Top() == 111 and observations == checked, 'view replacement projects the saved offset at fractional scale without sampling')
+options.upgradeMarkerScale:Set(200)
+driver:OnFrame(0.15)
+assert(custom.Width() == 42 and custom.Height() == 45 and custom.Left() == 115 and custom.Top() == 99
+    and observations == checked, 'live arrow resizing keeps the saved centre and does not rescan units')
+options.upgradeMarkerScale:Set(0/0)
+driver:OnFrame(0.15)
+assert(custom.Width() == 21 and custom.Top() == 111, 'invalid arrow scale uses the default')
+options.upgradeMarkerScale:Set(100)
 world.viewLeft:Hide()
 driver:OnFrame(0.15)
 assert(select(2, Visible()) == 0, 'hiding the view removes its arrows')

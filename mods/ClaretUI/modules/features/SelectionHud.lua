@@ -9,9 +9,19 @@ local CreateText = import('/lua/ui/uiutil.lua').CreateText
 local fields = import('/mods/ClaretUI/modules/SelectionHudFields.lua').Fields
 
 local C, M, F = Theme.Colors, Theme.Metrics, Theme.Fonts
-local TOP, PAD, ROW, HEADING = 76, 8, 32, 20
+local TOP, PAD, ROW, SUMMARY = 76, 12, 22, M.buttonHeight
+local COLUMN_GAP, VALUE_GAP = 22, 10
 local PREFIX = 'claretui.selection.'
-local columns = { { 'resources', 'units' }, { 'cost', 'results' }, { 'combat' } }
+
+local function FormatValue(value, rate)
+    local text = string.format(rate and '%+.1f' or '%.0f', value)
+    while string.len(text) > 3 do
+        local grouped = string.gsub(text, '^([+-]?%d+)(%d%d%d)', '%1 %2')
+        if grouped == text then break end
+        text = grouped
+    end
+    return text
+end
 
 local function Stat(unit, key)
     local stat = unit:GetStat(key, 0)
@@ -84,7 +94,7 @@ local function ReadSelection(units)
     return totals
 end
 
-local function BindPlacement(scope, panel, backdrop, frame, layout, positionScale, options)
+local function BindPlacement(scope, panel, frame, layout, positionScale, options)
     local position, locked = options.selectionPosition, options.selectionLocked
     local pendingDrag
 
@@ -155,16 +165,9 @@ local function BindPlacement(scope, panel, backdrop, frame, layout, positionScal
             panel:EnableHitTest()
         end
     end
-    local function ApplyTransparency()
-        local value = options.selectionTransparency:Get()
-        if type(value) ~= 'number' or value ~= value then value = 0 end
-        backdrop:SetAlpha(1 - math.max(0, math.min(100, value)) / 100)
-    end
     scope:Defer(CancelDrag)
     scope:Bind(locked.OnChanged, ApplyLock)
-    scope:Bind(options.selectionTransparency.OnChanged, ApplyTransparency)
     ApplyLock()
-    ApplyTransparency()
     return Restore, CancelDrag
 end
 
@@ -172,7 +175,7 @@ local function CreateHud(scope, options)
     local parent = Game.GetStatusCluster()
     local frame = GetFrame(0)
     local pixel = GetPixelScaleFactor()
-    local maxHeight = 4 * ROW + 2 * (HEADING + PAD) + PAD * 2
+    local maxHeight = SUMMARY + 2 * ROW + 8
     local maxScale = math.min(frame.Width() / 480, frame.Height() / (TOP + maxHeight + PAD))
     local positionScale = math.min(pixel, maxScale)
     local function ReadScale()
@@ -192,12 +195,22 @@ local function CreateHud(scope, options)
     backdrop.Depth:Set(function() return panel.Depth() + 1 end)
     backdrop:DisableHitTest()
     layout(backdrop):Fill(panel)
-    local RestorePosition, CancelDrag = BindPlacement(scope, panel, backdrop, frame, layout, positionScale, options)
+    local divider = Bitmap(panel)
+    divider:SetSolidColor(C.border)
+    divider.Depth:Set(function() return panel.Depth() + 2 end)
+    divider:DisableHitTest()
+    layout(divider):AtLeftTopIn(panel, PAD, SUMMARY - 1):Width(0)
+    divider.Height:Set(1)
+    divider:Hide()
+    local RestorePosition, CancelDrag = BindPlacement(scope, panel, frame, layout, positionScale, options)
     panel:Hide()
 
     local fonts = {}
     local function Text(size, font, color)
         local text = CreateText(panel, '', size * scale / pixel, font)
+        -- MAUI can evaluate hidden children before the first selection.
+        layout(text):AtLeftTopIn(panel, PAD, 0)
+        text:Hide()
         table.insert(fonts, { control = text, size = size, font = font })
         text:SetColor(color)
         text:DisableHitTest()
@@ -205,18 +218,64 @@ local function CreateHud(scope, options)
         return text
     end
 
-    local groups = {}
-    for _, column in ipairs(columns) do
-        for _, key in ipairs(column) do
-            groups[key] = { rows = {}, heading = key ~= 'units' and Text(M.secondaryText, F.heading, C.muted) }
-        end
-    end
     local rows = {}
     for _, field in ipairs(fields) do
+        local size = field.group == 'summary' and M.heading or M.text
         local row = { field = field, option = options['selection_' .. field.key],
-            label = Text(M.secondaryText, F.body, C.muted), value = Text(M.title + 4, F.heading, C[field.color]) }
+            label = Text(M.secondaryText, F.body, C.muted), value = Text(size, F.heading, C[field.color]) }
         table.insert(rows, row)
-        table.insert(groups[field.group].rows, row)
+    end
+
+    local function ApplyTransparency()
+        local value = options.selectionTransparency:Get()
+        if type(value) ~= 'number' or value ~= value then value = 0 end
+        local alpha = 1 - math.max(0, math.min(100, value)) / 100
+        backdrop:SetAlpha(alpha)
+        divider:SetAlpha(alpha)
+        for _, row in ipairs(rows) do
+            row.label:SetColor(value >= 35 and C.text or C.muted)
+            row.label:SetDropShadow(value >= 35)
+            row.value:SetDropShadow(value >= 35)
+        end
+    end
+    scope:Bind(options.selectionTransparency.OnChanged, ApplyTransparency)
+    ApplyTransparency()
+
+    local function Measure(columns)
+        local width, depth = 0, 0
+        for index, column in ipairs(columns) do
+            column.width = 0
+            for _, row in ipairs(column) do
+                column.width = math.max(column.width, row.width)
+            end
+            width = width + column.width + (index > 1 and COLUMN_GAP or 0)
+            depth = math.max(depth, table.getn(column))
+        end
+        return width, depth
+    end
+
+    local function PlaceColumns(columns, width, used, y, height, labels)
+        local count = table.getn(columns)
+        local gap = count > 1 and COLUMN_GAP + (width - used) / (count - 1) or 0
+        local x = PAD + (count == 1 and (width - used) / 2 or 0)
+        for _, column in ipairs(columns) do
+            for index, row in ipairs(column) do
+                local center = y + (index - 0.5) * height
+                if labels then
+                    layout(row.label):AtLeftTopIn(panel, x, center - row.label.Height() / (2 * scale))
+                    row.label:Show()
+                end
+                layout(row.value):AtLeftTopIn(panel, x + column.width - row.valueWidth,
+                    center - row.value.Height() / (2 * scale))
+                row.value:Show()
+            end
+            x = x + column.width + gap
+        end
+    end
+
+    local function ClearText(text)
+        text:SetText('')
+        text:Hide()
     end
 
     local totals
@@ -226,82 +285,67 @@ local function CreateHud(scope, options)
             panel:Hide()
             return
         end
+        -- Apply per-field visibility after showing the parent. A previous
+        -- selection may have used the same coordinates for a different stat.
+        panel:Show()
         local labels = options.selectionLabels:Get()
         local dynamic = options.selectionDynamic:Get()
-        local function PaintGroup(key, x, y)
-            local group = groups[key]
-            local valueWidth, labelWidth, count = 0, 0, 0
-            for _, row in ipairs(group.rows) do
-                local field = row.field
-                local value = totals[field.key]
-                row.visible = row.option:Get() and (not dynamic or totals.available[field.key] or value ~= 0)
-                if row.visible then
-                    local text = field.rate and string.format('%+.1f', value) or string.format('%.0f', value)
-                    row.value:SetText(text)
-                    valueWidth = math.max(valueWidth, row.value:GetStringAdvance(text) / scale)
-                    if labels then
-                        local label = localization.Text(PREFIX .. (field.caption or field.key))
-                        row.label:SetText(label)
-                        labelWidth = math.max(labelWidth, PAD + row.label:GetStringAdvance(label) / scale)
-                    end
-                    count = count + 1
-                end
-            end
-            local width = valueWidth + labelWidth
-            if group.heading then
-                if labels and count > 0 then
-                    local text = localization.Text(PREFIX .. key)
-                    group.heading:SetText(text)
-                    layout(group.heading):AtLeftTopIn(panel, x, y)
-                    group.heading:Show()
-                    width = math.max(width, group.heading:GetStringAdvance(text) / scale)
-                    y = y + HEADING
+        local summary, details, groups = {}, {}, {}
+        for _, row in ipairs(rows) do
+            local field = row.field
+            local value = totals[field.key]
+            if row.option:Get() and (not dynamic or totals.available[field.key] or value ~= 0) then
+                local text = FormatValue(value, field.rate)
+                row.value:SetText(text)
+                row.valueWidth = math.ceil(row.value:GetStringAdvance(text) / scale)
+                row.width = row.valueWidth
+                if labels then
+                    local label = localization.Text(PREFIX .. (field.caption or field.key))
+                    row.label:SetText(label)
+                    row.width = row.width + VALUE_GAP + math.ceil(row.label:GetStringAdvance(label) / scale)
                 else
-                    group.heading:Hide()
+                    ClearText(row.label)
                 end
-            end
-            for _, row in ipairs(group.rows) do
-                if row.visible then
-                    layout(row.value):AtLeftTopIn(panel, x, y)
-                    row.value:Show()
-                    if labels then
-                        layout(row.label):AtLeftTopIn(panel, x + valueWidth + PAD, y + 11)
-                        row.label:Show()
-                    else
-                        row.label:Hide()
-                    end
-                    y = y + ROW
+                if field.group == 'summary' then
+                    table.insert(summary, { row })
                 else
-                    row.label:Hide()
-                    row.value:Hide()
+                    if not groups[field.group] then
+                        groups[field.group] = {}
+                        table.insert(details, groups[field.group])
+                    end
+                    table.insert(groups[field.group], row)
                 end
-            end
-            return math.ceil(width), y
-        end
-
-        panel:Show()
-        local x, height = PAD, 0
-        for _, column in ipairs(columns) do
-            local y, width = PAD, 0
-            for _, key in ipairs(column) do
-                local groupWidth, bottom = PaintGroup(key, x, y)
-                if groupWidth > 0 then
-                    width = math.max(width, groupWidth)
-                    y = bottom + PAD
-                end
-            end
-            if width > 0 then
-                x = x + width + PAD * 2
-                height = math.max(height, y)
+            else
+                ClearText(row.label)
+                ClearText(row.value)
             end
         end
-        if height == 0 then
+        -- A single pair of costs or rates fits on one line.
+        if table.getn(details) == 1 and details[1][2] then
+            details = { { details[1][1] }, { details[1][2] } }
+        end
+        local topWidth = Measure(summary)
+        local bottomWidth, lines = Measure(details)
+        local width = math.max(topWidth, bottomWidth)
+        if width == 0 then
             CancelDrag()
             panel:Hide()
-        else
-            layout(panel):Width(x - PAD):Height(height)
-            RestorePosition()
+            return
         end
+        local y = topWidth > 0 and SUMMARY + 2 or 6
+        local height = lines > 0 and y + lines * ROW + 6 or SUMMARY
+        layout(panel):Width(width + PAD * 2):Height(height)
+        if topWidth > 0 and lines > 0 then
+            layout(divider):Width(width)
+            divider.Height:Set(math.max(1, math.floor(scale)))
+            divider:Show()
+        else
+            layout(divider):Width(0)
+            divider:Hide()
+        end
+        PlaceColumns(summary, width, topWidth, 0, SUMMARY, labels)
+        PlaceColumns(details, width, bottomWidth, y, ROW, labels)
+        RestorePosition()
     end
 
     localization.Subscribe(panel, Paint)

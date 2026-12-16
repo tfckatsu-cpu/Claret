@@ -54,6 +54,7 @@ local options = {
     mexOverlay = ReUI.Options.OptionValue(true),
     mexOverlayScale = ReUI.Options.OptionValue(100),
     mexNumbers = ReUI.Options.OptionValue(false), -- Existing mex-arrow profile key.
+    upgradeMarkerScale = ReUI.Options.OptionValue(100),
     upgradeFactories = ReUI.Options.OptionValue(false),
     upgradeShields = ReUI.Options.OptionValue(false),
     upgradeRadar = ReUI.Options.OptionValue(false),

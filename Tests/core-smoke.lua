@@ -46,6 +46,7 @@ local function control(parent)
     function self:DisableHitTest() self.hitTest = false end
     function self:EnableHitTest() self.hitTest = true end
     function self:SetAlpha(alpha) self.alpha = alpha end
+    function self:SetDropShadow(enabled) self.shadow = enabled end
     function self:SetColor(color) self.color = color end
     function self:SetFont(_, size) self.fontSize = size end
     function self:GetStringAdvance(text) return string.len(text) * (self.fontSize or 14) * 0.5 end
@@ -358,8 +359,18 @@ uiOptions.selectionHud:Set(true)
 local panel = assert(hudPanel(), warnings[#warnings])
 assert(core.Localization.Text('claretui.selection.title') == 'Selection Info')
 assert(not panel.hidden)
+for _, item in ipairs(controls) do
+    if item.parent == panel and item.fontSize then
+        assert(item.x and item.y, 'even unused HUD text needs valid geometry on the first frame')
+    end
+end
 assert(not hudText(panel, 'Tank') and hudText(panel, 'Units') and not hudText(panel, 'Types') and hudText(panel, '1'))
 assert(hudText(panel, '52') and hudText(panel, '270') and hudText(panel, '41') and hudText(panel, '205'))
+assert(hudText(panel, '1').y == hudText(panel, '205').y and hudText(panel, '205').y < hudText(panel, '52').y)
+changeSelection(nil, {hudUnit(tank, 300, 0, 0)})
+assert(hudText(panel, '52').y == hudText(panel, '270').y and panel.logicalHeight == 66,
+    'a single cost pair shares a line below the summary')
+changeSelection(nil, {firstTank})
 assert(not hudText(panel, 'Build power') and not hudText(panel, 'Reclaimed') and not hudText(panel, 'Shield'))
 assert(uiOptions.selectionDynamic:Get() and not hudText(panel, 'Resources'))
 local staticReads = samples
@@ -375,7 +386,7 @@ local generator = {Economy = {ProductionPerSecondEnergy = 5}}
 local consumer = {Economy = {MaintenanceConsumptionPerSecondEnergy = 5}}
 changeSelection(nil, {hudUnit(generator, 100, 0, 0)})
 assert(hudText(panel, 'Energy/s') and hudText(panel, '+0.0') and not hudText(panel, 'Mass/s'))
-assert(not hudText(panel, 'Destroyed') and not hudText(panel, 'Cost'))
+assert(not hudText(panel, 'Destroyed') and not hudText(panel, 'Mass'))
 changeSelection(nil, {hudUnit(generator, 100, 0, 0, {energyProduced = 5, massProduced = 3}),
     hudUnit(consumer, 100, 0, 0, {energyRequested = 5, massRequested = 3})})
 assert(hudText(panel, 'Energy/s') and hudText(panel, '+0.0') and hudText(panel, 'Mass/s'))
@@ -394,32 +405,73 @@ assert(hudText(panel, '104') and hudText(panel, '2'), 'ignored engine selection 
 
 changeSelection(nil, {firstTank, builder, commander})
 assert(not hudText(panel, 'Tank') and hudText(panel, '3'))
-for _, text in ipairs({'-3.5', '+1.2', '17', '592', '4530', '41', '14', '1274', '500'}) do
+for _, text in ipairs({'-3.5', '+1.2', '17', '592', '4 530', '41', '14', '1 274', '500'}) do
     assert(hudText(panel, text), 'missing mixed selection value: ' .. text)
 end
 assert(hudText(panel, 'Shield') and hudText(panel, 'Reclaimed'))
+-- A parent visibility change can expose children at their last coordinates.
+-- Reproduce the reported switch to eight units with just one resource rate.
+do
+    local originalShow = panel.Show
+    function panel:Show()
+        if self.hidden then
+            for _, item in ipairs(controls) do
+                if item.parent == self and not item.destroyed then item:Show() end
+            end
+        end
+        originalShow(self)
+    end
+    local group = {}
+    local bp = { Economy = { BuildCostMass = 20000, BuildCostEnergy = 260000 } }
+    for i = 1, 8 do group[i] = hudUnit(bp, 25000, 0, 0, { energyRequested = 400 }) end
+    changeSelection(nil, nil)
+    changeSelection(nil, group)
+    assert(hudText(panel, '8') and hudText(panel, '200 000') and hudText(panel, '-3 200.0')
+        and hudText(panel, '160 000') and hudText(panel, '2 080 000'))
+    assert(not hudText(panel, 'Build power') and not hudText(panel, 'Shield') and not hudText(panel, 'Mass/s'),
+        'hidden stats must not reappear on top of HP and Energy/s when the panel reopens')
+    local expected = { Units=true, HP=true, ['Energy/s']=true, Mass=true, Energy=true, ['8']=true,
+        ['200 000']=true, ['-3 200.0']=true, ['160 000']=true, ['2 080 000']=true }
+    for _, item in ipairs(controls) do
+        if item.parent == panel and item.text and item.text ~= '' and not item.destroyed then
+            assert(expected[item.text], 'stale text retained after selection change: ' .. item.text)
+        end
+    end
+    panel.Show = originalShow
+    changeSelection(nil, {firstTank, builder, commander})
+end
 local captionSize = game.import('/mods/ClaretCore/modules/Theme.lua').Metrics.secondaryText
 for _, caption in ipairs({'Destroyed', 'Reclaimed', 'HP', 'Shield'}) do
     assert(hudText(panel, caption).fontSize == captionSize)
 end
 assert(hudText(panel, '500').fontSize > captionSize)
 local colors = game.import('/mods/ClaretCore/modules/Theme.lua').Colors
-assert(hudText(panel, '500').color == colors.hudShield and hudText(panel, '1274').color == colors.hudHealth)
-assert(hudText(panel, '592').color == colors.hudMass and hudText(panel, '4530').color == colors.hudEnergy)
+assert(hudText(panel, '500').color == colors.hudShield and hudText(panel, '1 274').color == colors.hudHealth)
+assert(hudText(panel, '592').color == colors.hudMass and hudText(panel, '4 530').color == colors.hudEnergy)
 assert(hudText(panel, '17').color == colors.hudValue and hudText(panel, '41').color == colors.hudDamage)
-assert(hudText(panel, 'Shield').color == colors.muted and hudText(panel, 'Cost').color == colors.muted)
-local cost, massCost, energyCost = hudText(panel, 'Cost'), hudText(panel, '592'), hudText(panel, '4530')
-assert(cost.x == massCost.x and cost.x == energyCost.x and cost.y < massCost.y and massCost.y < energyCost.y)
+assert(hudText(panel, 'Shield').color == colors.muted and hudText(panel, 'Mass').color == colors.muted)
+assert(not hudText(panel, 'Cost') and not hudText(panel, 'Combat') and not hudText(panel, 'Mass cost'))
+local massCost, energyCost = hudText(panel, '592'), hudText(panel, '4 530')
+assert(hudText(panel, 'Mass').x == hudText(panel, 'Energy').x and massCost.y < energyCost.y)
+assert(math.abs((massCost.x - energyCost.x) * 1.25 + massCost:GetStringAdvance(massCost.text)
+    - energyCost:GetStringAdvance(energyCost.text)) < 1.25, 'cost values share a right edge')
+local lastX = -1
+for _, value in ipairs({'3', '1 274', '500', '17'}) do
+    local item = hudText(panel, value)
+    assert(item.x > lastX and item.y == hudText(panel, '3').y and item.y < massCost.y)
+    lastX = item.x
+end
 local fullWidth, fullHeight = panel.logicalWidth, panel.logicalHeight
+assert(fullHeight == 88 and hudText(panel, '14').y == energyCost.y and hudText(panel, '41').y == massCost.y)
 uiOptions.selectionLabels:Set(false)
-assert(not hudText(panel, 'Cost') and not hudText(panel, 'Shield') and hudText(panel, '500'))
-assert(panel.logicalWidth < fullWidth and panel.logicalHeight < fullHeight)
+assert(not hudText(panel, 'Mass') and not hudText(panel, 'Shield') and hudText(panel, '500'))
+assert(panel.logicalWidth < fullWidth and panel.logicalHeight <= fullHeight)
 uiOptions.selectionLabels:Set(true)
 local backdrop
 for _, item in ipairs(controls) do if item.parent == panel and item.alpha then backdrop = item end end
 assert(backdrop and backdrop.alpha == 1)
 uiOptions.selectionTransparency:Set(100)
-assert(backdrop.alpha == 0 and not hudText(panel, '500').alpha and panel.hitTest)
+assert(backdrop.alpha == 0 and not hudText(panel, '500').alpha and panel.hitTest and hudText(panel, '500').shadow)
 assert(not panel:HandleEvent({Type='ButtonPress', Modifiers={Middle=true}, MouseX=20, MouseY=20}))
 local press = {Type='ButtonPress', Modifiers={Left=true}, MouseX=20, MouseY=20}
 assert(panel:HandleEvent(press) and activeDrag)
@@ -433,6 +485,8 @@ assert(not activeDrag and not panel.hitTest and panel.Left() == 125 and panel.To
 assert(not panel:HandleEvent(press) and uiOptions.selectionPosition.saves == 1)
 local readCount = samples
 local initialFont, initialHeight = hudText(panel, '500').fontSize, panel.Height()
+local detailFont = hudText(panel, '-3.5').fontSize
+assert(initialFont > detailFont and detailFont > captionSize, 'summary values stand out above detail values')
 for _, percent in ipairs({50, 200, 150}) do
     uiOptions.selectionScale:Set(percent)
     assert(hudText(panel, '500').fontSize == initialFont * percent / 100)
@@ -443,6 +497,7 @@ core.Localization.SetLanguage('ru')
 assert(core.Localization.Text('claretui.selection.title') == 'Данные выделения')
 assert(hudText(panel, 'Юниты') and hudText(panel, 'Масса/с') and hudText(panel, 'Энергия/с')
     and hudText(panel, 'БП') and samples == readCount)
+assert(hudText(panel, 'Масса') and hudText(panel, 'Энергия') and not hudText(panel, 'Цена'))
 assert(hudText(panel, 'Уничтожено') and hudText(panel, 'Собрано') and hudText(panel, 'ХП'))
 core.Localization.SetLanguage('en')
 uiOptions.selection_massRate:Set(false)
@@ -464,7 +519,7 @@ for _, item in ipairs(controls) do
 end
 assert(shieldZero == '0')
 assert(not hudText(panel, 'Reclaimed'), 'dynamic results hide zero reclaim even on a commander')
-local title = assert(hudText(panel, 'Combat'))
+local title = assert(hudText(panel, 'Shield'))
 local titleWrites = title.textWrites
 uiOptions.selectionHud:Set(false)
 assert(panel.destroyed and not hudPanel())
@@ -478,7 +533,7 @@ changeSelection(nil, {builder}); assert(samples == readCount)
 assert(next(selectionEvent.callbacks) == nil, 'disabled HUD and Core leave no selection subscribers')
 uiOptions.selectionHud:Set(true)
 panel = assert(hudPanel())
-assert(hudText(panel, '-3.5').fontSize == initialFont * 1.5 and panel.Left() == 125 and panel.Top() == 145 and not panel.hitTest,
+assert(hudText(panel, '-3.5').fontSize == detailFont * 1.5 and panel.Left() == 125 and panel.Top() == 145 and not panel.hitTest,
     'reenabling restores position, lock and the newest selection')
 uiOptions.enabled:Set(false)
 assert(not hudPanel() and next(selectionEvent.callbacks) == nil)
