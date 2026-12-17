@@ -24,6 +24,12 @@ ui_only = true                     -- client UI only
 - That registration appends to a list. Don't append another closure on each feature toggle. Stop subscriptions and threads on disable; tolerate already-destroyed controls on session teardown. See [feature lifecycle](architecture.md#feature-lifecycle).
 - **Only with ReUI:** [loader and hooks](reui.md#loader) for `Main.lua`, `ReUI.Require` and UI phases; [options](reui.md#options) for `Options.lua`. These are not stock entry points.
 
+### Native hook order
+
+If two mods hook the same native script, avoid relying on incidental order. If a provider must be present and apply its hook first, list its UID in both `requires` (presence) and `after` (order when active). For ordering against an optional mod, use `after` without `requires`; use `before` for the reverse relationship.
+
+The manifest comments for [3840](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/MODS.LUA#L105-L139) conflict about whether `requires` supplies an implicit `after`. The loader does not fill that default, and the sorter reads only explicit `before` and `after` for active mods in its filtered list: [3840 loader](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/MODS.LUA#L538-L562), [3840 sorter](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/MODS.LUA#L605-L632), [3841 loader](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/MODS.LUA#L538-L562), [3841 sorter](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/MODS.LUA#L605-L632). A cycle logs `Inconsistent mod order lists, load order will be arbitrary` and falls back to the unsorted list ([3841](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/MODS.LUA#L654-L702)). Check both mods enabled in the target game: does each wrapper call the function it captured exactly once? ReUI registration phases are a separate contract.
+
 ## Globals and helpers
 
 - `import(path)` — [module environment, load failures and lazy imports](luaplus.md#module-system).
@@ -40,6 +46,15 @@ ui_only = true                     -- client UI only
 - “One selected unit can build X” does **not** mean “every selected unit can.” For per-unit checks use the third result of `GetUnitCommandDataOfUnit(unit)` or query a singleton list. Check the [dispatch path](#issuing-orders) separately.
 - `GetCurrentTechTab()` is a [construction module function](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/game/construction.lua#L2875), not a bare global.
 - Unit categories used in tests and code: `ENGINEER`, `MOBILE`, `FACTORY`, `STRUCTURE`, `COMMAND`, `SUBCOMMANDER`, `BUILTBY...FACTORY`.
+
+## Economy readouts
+
+**Why does my unit panel disagree with the army bar when storage runs out?** Separate demand, actual use and production before comparing values. For an available UI-side `UserUnit`, the [3840 `GetEconData()` contract](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/engine/User/UserUnit.lua#L146-L149) describes [requested, consumed and produced fields](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/engine/User/UserUnit.lua#L91-L97) for mass and energy. [3841 uses the same fields](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/engine/User/UserUnit.lua#L91-L97). It does not expose a per-unit debt field; blueprint maintenance alone does not measure live build or upgrade demand.
+
+- The stock [3840 rollover](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/game/unitview.lua#L138-L179) computes net from its own data as production minus the larger of requested and consumed.
+- The stock army bar uses aggregate actual expense above 0.5 stored, and aggregate requested expense otherwise; it multiplies by ticks per second ([3840](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/game/economy.lua#L418-L424), [3841](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/economy.lua#L425-L431)). Do not apply that conversion to per-unit values without checking their units in the game.
+
+If you only have a symbol from [HardlySoftly's April 2021 Moho dump](https://gist.github.com/HardlySoftly/fc4945cf6fb99e1f8f0e1b8fbb023971), use it to find the matching UI declaration and stock caller in your build. The dump mixes simulation and UI calls and does not establish access, units or behavior for a current build. Check the same unit while idle, building and resource-starved before labeling what your panel displays.
 
 ## Issuing orders
 
