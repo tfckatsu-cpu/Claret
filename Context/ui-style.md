@@ -1,6 +1,6 @@
 # Claret Visual Style
 
-Required reference for Claret windows. Implementation patterns (scale, depth, lifecycle, dialogs) are in `ui-rules.md`. The shared source of colors and shell dimensions is `../mods/ClaretCore/modules/Theme.lua`; code values take precedence over examples. Reference: [claret-ui-reference.png](claret-ui-reference.png). Decisions made on 2026-11-11 replace the earlier single-window geometry; verified against Core 0.10.16 / Hotbuild 0.10.41 on 2026-11-19.
+Required reference for Claret windows. Implementation patterns (scale, depth, lifecycle, dialogs) are in `ui-rules.md`. The shared source of colors and shell dimensions is `../mods/ClaretCore/modules/Theme.lua`; code values take precedence over examples. Decisions made on 2026-11-11 replace the earlier single-window geometry; verified against Core 0.10.16 / Hotbuild 0.10.41 on 2026-11-19.
 
 ## Principles and architecture
 

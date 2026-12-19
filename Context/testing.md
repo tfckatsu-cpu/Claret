@@ -76,6 +76,7 @@ Use the [verification gaps](known-limitations.md#verification-gaps) to choose th
 ## Static checks (fail before any test runs)
 
 - `#` length operator in production Lua: rejected by the AST check. This does not refer to text in strings or comments. Follow all [Claret dialect rules](ui-rules.md#luaplus-dialect) regardless of local parser coverage.
+- `^` in production expressions: rejected because FAF LuaPlus treats it as XOR, while the Lua 5.1 test runner treats it as exponentiation. Use `math.pow` for powers.
 - `continue` as an identifier — reserved by the project.
 - `checkUpvalues` compiles each module without running it and checks all nested function prototypes against the LuaPlus limit of 32 captured locals, excluding Fengari's implicit `_ENV`. Recheck the prototype format when updating Fengari. This catches temporary functions that disappear before UI tests can inspect their callbacks.
 - `checkModuleExports` catches a final file-level `return` without a visible global export. It does not check the name or type a caller expects.

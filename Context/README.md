@@ -29,7 +29,7 @@ Pick one row. Follow the feature owner before shared UI rules. Check the named s
 | ClaretUI: HUD, notifications, InfoShare, indicators | `ClaretUI/README.md` → owning overlay · [ACU position vs scale](reference/architecture.md#data-ownership) |
 | ClaretCinema: shortcuts, drawer, flight, HUD | [Cinema](menu-rules.md#cinema) · [saved layout](reference/architecture.md#data-ownership) · `ClaretCinema/modules/Director.lua` |
 | ClaretHardcore: eligibility or quotas | [Hardcore](menu-rules.md#hardcore) · `modules/Session.lua` and `modules/DefenseQuota.lua` in Hardcore |
-| Layout, scale, depth, lifecycle, styling | [UI rules](ui-rules.md) · [visual rules](ui-style.md) · Core `modules/Theme.lua` · [UI reference](claret-ui-reference.png) |
+| Layout, scale, depth, lifecycle, styling | [UI rules](ui-rules.md) · [visual rules](ui-style.md) · Core `modules/Theme.lua` |
 | LuaPlus, hooks, options, engine versions | [Engine findings](tech-findings.md) · [ReUI notes](reui-notes.md) |
 | Log warning or optional provider missing | [Find the log text](reference/pitfalls.md#find-a-failure-by-log-text) · [conflicts](dependency-map.md#optional-features-and-conflicts) |
 | Verify a change | [Clean clone](testing.md#run-from-a-clean-clone) · [first regression test](testing.md#find-the-first-regression-test) · [docs gate](testing.md#documentation-checks) |
