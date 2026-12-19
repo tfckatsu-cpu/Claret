@@ -29,6 +29,7 @@ For a ReUI mod, add `ReUI = 'ExampleOverlay=0.1.0'` to the mod's `mod_info.lua`.
 
 - [`ReUI.Core.Hook`](https://github.com/4z0t/FAF-UI-Mods/blob/a9d9e2e6ce1dcd96a5cec11fc5eb1f1cea0f781b/mods/ReUI/Core/Core.lua#L15-L64) queues a factory. During pre-create it reads the **raw** field and calls the factory with `(previous, module)`. Its return value replaces that field. Verify the target field exists; a missing return can erase it.
 - **Registration after UI creation is prohibited.**
+- [Check the construction input provider](ui-code.md#construction-input-depends-on-the-active-provider) before wrapping a stock button handler.
 - No automatic conflict resolution and no hook removal. A chain works only if every participant calls the previous function and preserves its contract. Another mod can break the chain.
 - Use for: engine functions (`/lua/ui/game/minimap.lua#ToggleMinimap`), mod module fields, painting brush subclassing (ReUI passes the previous value, which may be a class — subclass it with `Class(previousBrush){...}`).
 

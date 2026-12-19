@@ -46,6 +46,12 @@ end
 - Use `DisableHitTest()` on decorative layers such as fills and shadows. Keep it enabled on interactive controls, including a modal blocker that deliberately intercepts input. Test clicks inside and outside the visible panel.
 - Hit areas must stay inside the visible window. When a panel shrinks (collapsed section, inline editor), resize the scroll viewport with it: a container taller than the panel keeps its rect, bubbles the press to the panel and swallows clicks in the empty band below the window.
 - Do not assume clipping. Child Maui controls can draw outside a smaller parent; verify or clip manually.
+- On FAF 3841, [`EnableHitTest()`](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/engine/User/CMauiControl.lua#L34-L46) defaults to recursive. Use `EnableHitTest(false)` to re-enable just the surface without re-enabling its decorative children. In [`HandleEvent`](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/maui/control.lua#L55-L63), returning `false` passes the event to the parent, not necessarily through to a sibling behind the control.
+
+### Construction input depends on the active provider
+
+- **Stock 3841:** [construction buttons capture `OnClickHandler` during creation](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/construction.lua#L745-L757). [MAUI invokes that handler on eligible release](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/maui/button.lua#L122-L151), but keyboard [`BuildTemplate`](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/construction.lua#L2911-L2927) calls it directly. Hooking after the buttons were created can miss their captured handler. Intercepting the shared handler can also affect keyboard input.
+- **ReUI.Construction 1.3.0:** [replaces the stock entry points with warning stubs](https://github.com/4z0t/FAF-UI-Mods/blob/a9d9e2e6ce1dcd96a5cec11fc5eb1f1cea0f781b/mods/ReUI.Construction/Construction.lua#L1643-L1675); its [building-choice tiles enter placement mode on press or double-click](https://github.com/4z0t/FAF-UI-Mods/blob/a9d9e2e6ce1dcd96a5cec11fc5eb1f1cea0f781b/mods/ReUI.Construction/Modules/Components/BuildOptions.lua#L346-L364). Check which panel actually supplies the controls. Test mouse and keyboard paths separately; do not assume one interception covers both.
 
 ## Input and focus
 
