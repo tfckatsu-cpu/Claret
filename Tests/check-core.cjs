@@ -116,6 +116,9 @@ function check(dir) {
         if (node.type === 'UnaryExpression' && node.operator === '#') {
           throw new Error(`${file}: FAF LuaPlus does not support the # length operator`);
         }
+        if (node.type === 'BinaryExpression' && node.operator === '^') {
+          throw new Error(`${file}: ^ is XOR in FAF but exponentiation in local tests; use math.pow for powers`);
+        }
         for (const value of Object.values(node)) {
           if (Array.isArray(value)) pending.push(...value);
           else if (value && typeof value === 'object') pending.push(value);
