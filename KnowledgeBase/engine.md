@@ -58,6 +58,10 @@ The manifest comments for [3840](https://github.com/FAForever/fa/blob/d0f37b8a19
 
 If you only have a symbol from [HardlySoftly's April 2021 Moho dump](https://gist.github.com/HardlySoftly/fc4945cf6fb99e1f8f0e1b8fbb023971), use it to find the matching UI declaration and stock caller in your build. The dump mixes simulation and UI calls and does not establish access, units or behavior for a current build. Check the same unit while idle, building and resource-starved before labeling what your panel displays.
 
+## Read a factory queue for display
+
+To **inspect**, start with [stock unit rollover, FAF 3841](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/unitview.lua#L642-L656). It resolves the factory it wants, then passes that unit to `PeekCurrentFactoryForQueueDisplay`. The [3841 helper](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/userInit.lua#L469-L484) temporarily switches the queue, restores the previous factory or clears it on the normal return path, and returns the queue; [3840 also defines it](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/userInit.lua#L466-L481). This isn't an order or a saved template. Don't add a second switch-and-restore or change selection just to read one known factory. These source checks (2026-12-21) do not establish atomic cleanup on errors, how to discover every factory, or how often to poll. In game, select A, show queues for A and B, and check that selection, active queue and orders remain unchanged.
+
 ## Issuing orders
 
 - [Stock construction](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/ui/game/construction.lua#L1395-L1473) separates upgrades, placement and production. Placement clears the active template and starts a command mode with `name = blueprintId`; entering that mode is **not** issuing the player's placement order.

@@ -1,6 +1,6 @@
 # Claret — agent instructions
 
-Claret is a set of client-side FAF UI mods. For a different mod use the standalone [public guide](KnowledgeBase/README.md) and that project's rules.
+Claret is a set of client-side FAF UI mods. Building a different mod? Start at the [standalone entry](KnowledgeBase/README.md) and follow that project's rules. The maintainer instructions below are for changes to Claret itself.
 
 ## Start
 - Reply in Russian. Keep project docs, skills, READMEs and internal work in English. Local `Stage/` notes are Russian. Give subagents English briefs and require English replies.
