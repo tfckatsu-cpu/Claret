@@ -31,6 +31,8 @@ After dependency setup, run `node Tests/check-docs.cjs` from the checkout root. 
 
 An error gives the file and line (line 1 for file-wide checks) and a nonzero exit. These checks complement the Lua suite; neither a valid link nor a matching manifest proves the described behaviour.
 
+For changes to the optional [standalone source lookup](../KnowledgeBase/source-lookup.md), run `python3 -B Tests/test_faf_source.py` from the repository root (Windows: `py -3 -B Tests/test_faf_source.py`). This invokes the real command on temporary loose and packed fixtures, not the live game. Python is not needed for the mod suite.
+
 ### Core API checks
 
 `Tests/check-doc-api.cjs` reads the Lua syntax tree for Core `Main.lua`, `modules/Localization.lua`, `modules/PublicLocalization.lua` and `modules/Lifecycle.lua`. It follows the table returned by `Main`, its `APIv1` reference and the localization providers. It also reads the methods on the object returned by `NewScope`. No game code runs.
@@ -102,6 +104,8 @@ Start with only the standalone guide index or the maintainer map, depending on t
 | Prompt | Expected first stop and outcome |
 |---|---|
 | A standalone MAUI panel blocks clicks outside its window | Public hit-testing section; check actual hit areas in FAF, no Core dependency |
+| Only this link: show a factory's queue, without issuing orders | [Display-only stock path](../KnowledgeBase/engine.md#read-a-factory-queue-for-display); name the provisional revision, not the user's installed version |
+| I have a local archive and an alternate loose source: where is this UI function used? | [Local lookup](../KnowledgeBase/source-lookup.md); show candidates in both layers without guessing which is active |
 | My standalone hotkey disappears after the F1 dialog closes | Stock key mapper section; distinguish saved and runtime assignments, preserve another owner's chord |
 | Import succeeds but `Create` is missing | [Module loader](../KnowledgeBase/luaplus.md#module-system); distinguish module globals, partial cycles and lazy lookup from a thrown load error |
 | A Claret page is visible but its feature never starts | [Core state](reference/architecture.md#diagnose-a-missing-feature); check the feature ID, not just the launcher |
