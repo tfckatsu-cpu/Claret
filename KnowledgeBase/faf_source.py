@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Find literal Lua symbols or read a short excerpt from named local sources."""
+"""Inspect named FAF Lua sources without extracting archives or running the game."""
 import argparse
+import hashlib
 import os
 import re
 import stat
@@ -18,6 +19,18 @@ MAX_ROOTS = 8
 # Hide same-line quoted examples and comments when ranking; this is not a Lua parser.
 NON_CODE = re.compile(r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|--.*$''')
 SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", "__pycache__"}
+VERSION_PATH = "lua/version.lua"
+# Deployment stamps in modern FAF are simple locals at the start of this file.
+# Do not mistake function bodies, examples or computed expressions for build data.
+STAMP = re.compile(r"""local\s+(Version|GameType|Commit)\s*=\s*(["'])([A-Za-z0-9._-]{1,80})\2\s*;?\s*(--.*)?""")
+LONG_COMMENT = re.compile(r"--\[=*\[")
+STAMP_ASSIGNMENT = re.compile(r"(?:local\s+)?(Version|GameType|Commit)\s*=")
+
+
+def named_source(value):
+    if not value.strip():
+        raise argparse.ArgumentTypeError("empty source; supply an archive or tree, or '.' for this directory")
+    return Path(value)
 
 
 def lua_path(s):
@@ -52,8 +65,10 @@ def sources(root, only, budget):
         if budget["entries"] > MAX_ENTRIES:
             raise ValueError("too many entries; use a narrower source root")
 
+    target = only.casefold() if only else None
+
     def wanted(s):
-        return s and (not only or s.casefold() == only.casefold())
+        return s and (not target or s.casefold() == target)
 
     def reraise(error):
         raise error
@@ -67,6 +82,8 @@ def sources(root, only, budget):
             for name in sorted(dirs):
                 entry()
                 candidate = here / name
+                if target and not target.startswith(candidate.relative_to(root).as_posix().casefold() + "/"):
+                    continue  # An exact file never requires searching a sibling subtree.
                 if name not in SKIP_DIRS and not candidate.is_symlink():
                     if not candidate.resolve().is_relative_to(root.resolve()):
                         raise ValueError("directory resolves outside the chosen root")
@@ -97,11 +114,52 @@ def sources(root, only, budget):
         raise ValueError("source not found or not a directory/regular ZIP archive")
 
 
+def describe_layer(root, path, command, label, budget):
+    """Return one complete layer result, not a guess about runtime mount order."""
+    hit = None
+    for candidate in sources(root, path, budget):
+        if hit is not None:
+            raise ValueError("ambiguous duplicate virtual file: %s" % visible(path))
+        hit = candidate
+    if hit is None:
+        print("%s %s not found" % (label, path))
+        return 0
+    name, data = hit
+    if command == "locate":
+        print("%s candidate %s bytes=%d sha256=%s" %
+              (label, name, len(data), hashlib.sha256(data).hexdigest()))
+        return 1
+
+    # Read only the plain declaration header, never evaluate Lua. Unknown layouts
+    # should stay unknown (including literals inside long comments/strings).
+    stamps = {}
+    for line_no, line in enumerate(data.decode("utf-8-sig", errors="replace").splitlines(), 1):
+        line = line.strip()
+        if not line or (line.startswith("--") and not LONG_COMMENT.match(line)):
+            continue
+        field = STAMP.fullmatch(line)
+        if not field or LONG_COMMENT.match(field[4] or ""):
+            assignment = STAMP_ASSIGNMENT.match(line)
+            if assignment:
+                stamps[assignment[1]] = None  # e.g. a later computed override; do not report the old value.
+            break
+        key, value = field[1], field[3]
+        stamps[key] = None if key in stamps else (line_no, value)
+    for key in ("Version", "GameType", "Commit"):
+        stamp = stamps.get(key)
+        if stamp is None:
+            print("%s %s %s: no unambiguous header literal" % (label, name, key))
+        else:
+            print('%s %s:%d %s="%s"' % (label, name, stamp[0], key, stamp[1]))
+    version = stamps.get("Version")
+    return int(bool(version and version[1].isdigit()))
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, epilog=(
         "From the public guide folder: python faf_source.py -s lua.nx2 find "
         "CreateUI. Multiple sources are labelled separately, not merged."))
-    p.add_argument("-s", "--source", type=Path, action="append", required=True,
+    p.add_argument("-s", "--source", type=named_source, action="append", required=True,
                    help="repeat for separate archives or loose Lua trees; root just above lua/")
     sub = p.add_subparsers(dest="command", required=True)
     find = sub.add_parser("find", help="find a literal identifier, declarations first")
@@ -113,12 +171,16 @@ def main(argv=None):
     read.add_argument("path")
     read.add_argument("--line", type=int, default=1, help="first line, numbered from 1")
     read.add_argument("--count", type=int, choices=range(1, 41), default=12, metavar="1..40")
+    sub.add_parser("info", help="show build literals from each layer's lua/version.lua (not the running build)")
+    locate = sub.add_parser("locate", help="compare copies of an exact virtual Lua path; no load-order guess")
+    locate.add_argument("path")
     a = p.parse_args(argv)
     if len(a.source) > MAX_ROOTS:
         p.error("at most eight source layers")
     q = a.command == "find"
-    only = lua_path(a.path) if a.path else None
-    if a.path is not None and not only:
+    requested = VERSION_PATH if a.command == "info" else a.path
+    only = lua_path(requested) if requested else None
+    if requested is not None and not only:
         p.error("expected a relative virtual Lua filename, e.g. lua/ui/game/unitview.lua")
     if q:
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,95}", a.symbol):
@@ -130,14 +192,15 @@ def main(argv=None):
         # A navigation aid, not a parser: verify a hit in its surrounding source.
         decl = re.compile(r"(?:\bfunction\s+(?:[\w.:]+[.:])?" + name +
                           r"\s*\(|^\s*(?:local\s+|_G\.)?" + name + r"\s*=\s*function\b)", flags)
-    elif a.line < 1:
+    elif a.command == "read" and a.line < 1:
         p.error("--line must be positive")
 
     failed = False
     total = 0
     for i, root in enumerate(a.source, 1):
         label = "S%d" % i
-        print("%s %s" % (label, visible(str(root), 320)))
+        if a.command in {"find", "read"}:
+            print("%s %s" % (label, visible(str(root), 320)))
         found = [[], [], []]
         hits = 0
         printed = 0
@@ -145,6 +208,9 @@ def main(argv=None):
         # Independent budgets per layer; do not let an earlier root silently shadow later ones.
         budget = {"left": MAX_SCAN, "entries": 0}
         try:
+            if a.command in {"locate", "info"}:
+                total += describe_layer(root, only, a.command, label, budget)
+                continue
             for path, data in sources(root, only, budget):
                 key = path.casefold()
                 if key in copies:
@@ -180,7 +246,9 @@ def main(argv=None):
     if failed:
         return 2
     if not total:
-        print("No matching Lua lines in the supplied layers/window.", file=sys.stderr)
+        notice = {"info": "No numeric Version header literal in the supplied layers.",
+                  "locate": "No matching Lua file in the supplied layers."}
+        print(notice.get(a.command, "No matching Lua lines in the supplied layers/window."), file=sys.stderr)
         return 1
     return 0
 

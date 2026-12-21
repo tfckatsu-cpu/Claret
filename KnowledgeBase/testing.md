@@ -8,12 +8,28 @@
 
 ## Local checks
 
-If the new mod has no runner, avoid importing an entire framework. Choose one observable invariant and exercise the real production function with a minimal stub for its engine boundary. Example: two distinct factory handles return different queues; querying or disposing one must not change the active selection or issue any orders. For a key handler, test one accepted input and one rejected input. A stub that reimplements the mod instead of calling it tests nothing about the mod.
+Use the existing runner if there is one. Otherwise, call the production function with a small stub for its engine boundary. For example, send a key handler one accepted input and one unrelated key; check both the action and what happens to the unrelated key. A stub that reimplements the mod tests the stub.
 
 Label the runtime: parser only, standalone Lua plus stubs, game-matched LuaPlus plus stubs, or a run inside FAF. If a compatible, trusted LuaPlus harness is already available, use it for dialect-sensitive cases; a matching DLL alone is not a harness. Do not fetch/load an arbitrary native library. For loop-created callbacks, invoke them *after* the loop on at least two distinct values; name which interpreter you actually ran. A successful parser or stub cannot certify MAUI layout, hooks, selection restoration or frame cost in the engine.
 
-If the project already has a runner, use it. A syntax parser can flag mistakes without implementing LuaPlus. A stubbed test can run your production logic with synthetic engine calls; make the fixture represent real selection, layout or keymap behavior rather than tuning the mock to pass. For persistence, use synthetic profile data and test save, reload, unrecognized fields, conflicts and failed writes as relevant. Never use a real profile for a destructive reproduction.
+## Review what changed
+
+What does the change own, intercept or draw? Pick only the matching rows. Check the intended result and a nearby behavior that must stay unchanged.
+
+| Changed surface | Try to break it this way |
+|---|---|
+| [Shared hook or callback](ui-code.md#controls-and-lifecycle) | Install a recording handler before yours. For an unclaimed event, expect one call with the original arguments and return. Add another wrapper after yours; disabling yours must leave both neighbors working. Test any alternate provider you claim to support. |
+| Per-frame work, animations, subscriptions | Finish one, cancel another, then close with work pending. Repeat. Count live registrations and retained records: back to baseline or a stated bound. Reopen: no duplicate updates or late writes. Counts do not measure [frame time](performance.md). |
+| Borrowed state or saved data | Begin with a non-default value and interrupt the change. Restore only what you still own, not a later edit. For persistence, save and reload a throwaway profile; an unrelated field must survive. |
+| [Pointer or keyboard input](ui-code.md#input-and-focus) | Click the panel, then the exposed map beside it; or type, press Escape, then use a game hotkey. Direct callback calls bypass hit testing and focus. |
+| [Layout or text](ui-code.md#coordinates-and-scale) | Inspect the game view with a long translation at a second scale or narrower viewport. Check for clipping, overlap and lost controls. Control bounds are not rendered pixels. |
+
+For a different change, pick its own failure case: a read-only display might receive an empty list or a target that disappears between updates. Report **action → result (how checked)** and what remains unverified.
 
 ## In-game checks
 
-Use a disposable local session or a matching replay when it answers the question. Record the exact build and active dependencies. Test the changed entry point, one nearby unaffected path and, when relevant, disable/re-enable, resolution/UI scale, language, or save/restart. Replays do not prove live order behavior. Record observed and unverified outcomes separately.
+Use a disposable session or a matching replay. Record the build and enabled dependencies. A fresh marker inside the target hook shows that code ran; a separate probe's marker doesn't. Distinguish direct Lua assertions, input routed through the game and frames actually inspected. A replay does not prove live order behavior.
+
+For an existing local replay or a completed run, use the optional [replay and log checks](smoke-evidence.md). They do not start FAF, enable a mod or prove input or visuals.
+
+For visible layout or motion, use the [visual test loop](visual-testing.md) to compare the same scene after a fix. If you can't inspect pixels, report the measured geometry and hand off the relevant crop. An uninspected image proves capture only; one frame cannot establish input routing or smooth motion.

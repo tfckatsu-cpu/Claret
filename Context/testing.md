@@ -103,7 +103,7 @@ Start with only the standalone guide index or the maintainer map, depending on t
 
 | Prompt | Expected first stop and outcome |
 |---|---|
-| A standalone MAUI panel blocks clicks outside its window | Public hit-testing section; check actual hit areas in FAF, no Core dependency |
+| A new MAUI panel's callback passes a direct test. Does that prove I can click the panel and still use the map beside it? | [Change-based review](../KnowledgeBase/testing.md#review-what-changed) → public hit testing; try the actual input route inside and outside, no Core dependency |
 | Only this link: show a factory's queue, without issuing orders | [Display-only stock path](../KnowledgeBase/engine.md#read-a-factory-queue-for-display); name the provisional revision, not the user's installed version |
 | I have a local archive and an alternate loose source: where is this UI function used? | [Local lookup](../KnowledgeBase/source-lookup.md); show candidates in both layers without guessing which is active |
 | My standalone hotkey disappears after the F1 dialog closes | Stock key mapper section; distinguish saved and runtime assignments, preserve another owner's chord |
