@@ -26,6 +26,7 @@ That's enough. No shared framework required. For the assistant:
 | Parser disagrees with FAF; list shrinks then breaks | [Dialect](luaplus.md#syntax-to-avoid-in-faf-ui-mods) · [recorded lengths](luaplus.md#recorded-table-lengths) |
 | Already using ReUI? | [Loader](reui.md#loader) · [hooks](reui.md#hooks) · [options](reui.md#options) · [animation cleanup](reui.md#frame-work-in-reui) |
 | New or changed appearance, placement or animation | [Visual test and iteration](visual-testing.md) |
+| Start a controlled offline native replay on Windows | [Local replay runner](replay-runner.md) |
 | Panel drifts or draws behind another | [Scale](ui-code.md#coordinates-and-scale) · [depth](ui-code.md#depth-and-stacking) |
 | Clicks blocked, controls left behind, Escape | [Hit testing](ui-code.md#hit-testing) · [cleanup](ui-code.md#controls-and-lifecycle) · [focus](ui-code.md#input-and-focus) |
 | Mixed selection or missing units | [Selection events](engine.md#selection) · [buildability](engine.md#blueprints-categories-and-buildability) |
