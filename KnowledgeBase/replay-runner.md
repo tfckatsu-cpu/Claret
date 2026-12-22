@@ -1,46 +1,81 @@
-# Run a local FAF UI smoke test on Windows
+# Test a UI mod in a local FAF skirmish or replay
 
-Use this route only for an owner-approved **offline replay** with a trusted game install, replay, map and UI-mod sources. It requires a working interactive Windows desktop, retail Forged Alliance, the audited stock **32-bit FAF 3841** layout and Python 3.9 or later. It does not install software, log in, update FAF or join a match. If any inputs are untrusted or stronger isolation is required, use an approved disposable guest instead.
+Use [faf_run.py](faf_run.py) with trusted local inputs and an owner-approved Windows desktop session. Requires Python 3.9+, retail Forged Alliance and the audited **FAF 3841 x86** install. The runner uses Python's standard library. Any command-line agent can run it without a vision model, desktop driver, VM or client login.
 
-The runner stages copies of the game runtime and selected mods into a fresh private job. It uses a new preferences basename and profile, never switches the live profile, and does not stage anything in the ordinary mod vault. **This is separation of test files, not a sandbox.** Stock FAF 3841 [mounts the preferences directory and can clear its shader cache](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/init_faf.lua#L608-L665); even a separate profile does not prevent [a stock blueprint read of ordinary Game.prefs](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/system/Blueprints.lua#L124-L153) or OS access by trusted code. The runner does not firewall the process. Do not select network modes. Avoid concurrent gameplay, update or vault writes. A successful hash comparison proves matching final contents for the listed paths, not absence of reads or transient writes.
+## Start without a replay
 
-## Resolve inputs before launch
+For player UI, use an existing private output directory and a stock skirmish map. This example starts a local sandbox, checks for a player army, captures the client and quits. Include `--allow-shared-cache` only with approval for normal shader cache changes.
 
-1. Locate the installed FAF root containing bin and gamedata, the retail game root, and the actual FAF preferences folder under the Local AppData known folder. Check effective paths if an agent shell redirects environment variables. Do not edit the installed init or fa_path.lua. The launcher accepts only an audited build/init pair. For this build, compare the installed init with the linked stock source and use the exact audited SHA-256 below. A custom build, x64, or a different init is not supported by this runner.
-2. Use a matching native .scfareplay with no simulation mods and a trusted, already installed map. For a .fafreplay wrapper, first unpack a scratch copy with a trusted available tool, [then check the native header](smoke-evidence.md#is-this-replay-worth-trying). Do not invoke the regular client just to prepare the replay; it may update game assets and live preferences. Confirm offline replay provenance and map trust; file-format checks do not certify either.
-3. Identify each exact UI-only UID and its dependency folders from mod_info.lua. Preserve literal mounted mod folder names expected by imports. Supply only the intended test mod and necessary dependencies. For a custom loose map, pass its matching map directory with --map-dir; do not shadow a retail map. Add the normal saves, existing vault mods and replays to the protected paths. The snapshot covers file contents and presence, excluding repository .git metadata. Keep output outside the checkout, game install, preferences, and vault.
-4. Choose start state, actions and expected results, one baseline window size and scale, and a time limit large enough for those actions. Let the agent resolve existing paths and build numbers; ask the owner only if trust, permission, or a required fixture cannot be established.
+```powershell
+py -3 -B KnowledgeBase/faf_run.py run --discover --skirmish SCMP_036 --capture --output-root C:\QA\results --allow-shared-cache --qualified-test-session
+```
 
-From the repository root in PowerShell, fill the placeholders with **verified** paths and the init digest. The same arguments drive the read-only preflight and the run:
+The runner uses [FAF's single-player launcher](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/SinglePlayerLaunch.lua#L271-L392) with UEF, seed 42 and no bots. It checks the retail `SCMP_NNN` scenario type and map path. The game records into the private job. Check `observed_mode`, positive `focus_army` and `replay_redirected`. For observer UI omit `--skirmish` and use replay discovery or an explicit `--replay`. Keep replay arguments and custom maps out of skirmish runs.
 
-~~~powershell
+## One scenario
+
+Save this as `panel.lua` outside the mod. Replace the example import and methods with the target's actual entry points. For a private control, temporarily observe its creation in the disposable scenario and restore the observer immediately. Keep any [probe](faf_probe.lua) out of published files.
+
+```lua
+-- checks: visible contained closed
+-- frames: open closed
+function Run(qa)
+    local panel = import('/mods/ExampleUI/panel.lua')
+    panel.Open()
+    WaitFrames(4)
+    local control = panel.GetControl()
+    qa.check('visible', control and not control:IsHidden() and control:GetAlpha() > 0)
+    local bounds = qa.rect('panel', control)
+    qa.check('contained', qa.layout.CheckInside(bounds, qa.layout.ReadRect(qa.frame)))
+    qa.capture('open', bounds)
+    panel.Close()
+    WaitFrames(4)
+    qa.check('closed', IsDestroyed(control) or control:IsHidden())
+    qa.capture('closed', bounds)
+end
+```
+
+From the repository root in PowerShell, substitute the UID from `mod_info.lua`, absolute mod directory and an existing private output directory outside the checkout and game data. Repeat `--ui-mod UID DIR` for dependencies. Use the same Lua file in either mode when the UI supports both.
+
+```powershell
 $qa = @(
-  '--faf-root', '<installed FAF root>',
-  '--retail-root', '<retail FA root>',
-  '--replay', '<native .scfareplay>',
-  '--expect-build', '3841',
-  '--expect-init-sha256', 'ee450165b1870ca596c5f0997a299e1362d9915f9de17d0bd0275bb664eb236a',
-  '--prefs-dir', '<actual FAF preferences directory>',
-  '--output-root', '<existing private output directory>',
-  '--ui-mod', '<ui-only uid>', '<mod source folder>',
-  '--protect', '<ordinary saves directory>',
-  '--protect', '<ordinary mods directory>',
-  '--protect', '<ordinary replays directory>',
-  '--window', '1280', '800',
-  '--ui-scale', '1.0',
-  '--seconds', '180'
+  '--discover', '--skirmish', 'SCMP_036', '--output-root', 'C:\QA\results',
+  '--ui-mod', 'example-ui-1', 'C:\Projects\ExampleUI',
+  '--scenario', 'panel.lua', '--capture', '--allow-shared-cache',
+  '--window', '1280', '800', '--ui-scale', '1.0', '--seconds', '90'
 )
 py -3 -B KnowledgeBase/faf_run.py preflight @qa
-# Only with owner approval for the desktop test and after preflight passes:
 py -3 -B KnowledgeBase/faf_run.py run @qa --qualified-test-session
-~~~
+```
 
-Repeat --ui-mod for each dependency. If the stock init uses a nonempty ordinary shader cache, the runner refuses by default; only use --allow-shared-cache when the owner accepts normal shared cache churn. Never clear or move the cache to make preflight pass. Use the runner's --help for supported bounds, --map-dir and other options. The engine requires ordinary local paths; this runner currently restricts generated init paths to ASCII.
+The second command repeats preflight and runs the entire cycle. Omit `--capture` for state-only tests. Omit both `--scenario` and `--skirmish` for the original timed replay observation. Review the selected inputs before first use.
 
-## Verify the run
+## Read the result and iterate
 
-- Expect a single visible target window owned by the launched process. Confirm the actual client area before clicking; the requested size is not proof of the real size. A maximized, occluded or wrong window invalidates coordinate evidence. Re-observe rather than sending repeated blind input.
-- Check that the fresh log shows replay progress, intended UIDs and the target hook. Verify the unique QA profile and applied scale separately. The [engine's relative /prefs lookup](https://github.com/FAForeverRustClient/FAForeverRustClient/blob/c942e414e2d8ea4d66126ef3592cf8b8d8611f68/crates/faf-app/src/infra/paths.rs#L53-L104) is why the sidecar is a simple basename in the known prefs directory, not an absolute path. Boot and activation are not UI assertions.
-- Test real open, click or shortcut, effect, close and repeat. Follow the [visual matrix and evidence rules](visual-testing.md#reproduce-observe-fix-repeat) to vary window size and scale independently. An agent without input control can run a test-only scenario that samples real controls, but must label that as direct execution, not routed input.
-- Prefer the game's ordinary quit flow. On deadline, the runner closes only its own game process, with bounded forced termination if close is not acknowledged. During a run, stderr identifies the new process and its private job folder. Read the final JSON on stdout and verify actual exit and the protected-file comparison. The observation deadline starts after staging. Each run retains a full private staged copy; after confirmed exit, retain only the evidence needed and clean that exact job directory. If protected data changed, stop, keep any versions you have and tell the owner; never restore over a newer user write.
-- Keep screenshots, logs and replays private and out of Git. The default checks the primary profile hash without copying its contents; use --backup-prefs only when the owner wants a backup and the output location is private. Share only relevant, reviewed crops. Report source/build, scene, window size and applied scale, what real input and pixels verified, and what remains untested. Do not publish a replay, cache, absolute path, backup, or session log.
+1. Read the single JSON object on stdout. Stderr identifies the owned process. Exit 0 means the requested checks succeeded, 1 means missing or failed evidence, 2 means blocked or invalid input. Preflight only reports a candidate.
+2. In a scenario require `PASS`, exact session UIDs, the expected `required_hooks`, `probe_create_ui`, `ui_ready`, the requested client size and applied scale. The probe wraps `CreateUI` and waits in a separate thread for the [loading overlay to release the HUD](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/gamemain.lua#L474-L551). A loaded hook file alone cannot prove a particular target callback ran. Check its effect explicitly.
+3. Inspect `assertions`, `geometry` (left, top, right, bottom in client pixels, alpha and local hidden flag), then `frames` under `private_artifact_dir`. Open only the relevant PNG and crop. Without vision, give the user the images with measured results. `frames_saved_unreviewed` still needs [visual review](visual-testing.md). Calling a handler directly leaves `native_input` unchecked.
+4. For a failure, read the indicated `lua_fault_lines` in the local `game.log` and the last `FAF-QA/1` or `FAF-SMOKE/1` event. A missing check differs from a negative assertion. Recognized Lua failures and explicit errors fail a scenario. Inspect other warnings too, including separately reported stock icon lookup failures before session start. Fix the source or fixture, rerun with identical arguments, then change one of `--window` or `--ui-scale`. Each run gets a new directory and `result.json`.
+
+## Scenario contract
+
+- Declare 1–13 unique checks and up to 32 ordered frame names in the header comments. Use short ASCII identifiers as in [smoke evidence](smoke-evidence.md). The runner adds `profile`, `scale` and `window`. Call `qa.check(name, condition)` once per check. Missing, duplicated or unexpected assertions fail. In LuaPlus, keep waits **outside** `pcall` to avoid a yield across the C-call boundary.
+- Sample settled controls with `qa.rect(name, control)` using unique names. Use [qa.layout](visual_layout.lua) for bounds and separation. Pass the returned rectangle or a hand-picked pixel region to `qa.capture(name, rect, seconds)`. Omit the rectangle for the whole client. Record the old rectangle before hiding. The full PNG accompanies each crop.
+- For motion, use distinct frame names and shorten the default two-second hold between states. Check the recorded game times and missing frames. These are discrete samples with capture overhead. For quick transitions vary the sample delay in separate runs. Each capture adds a temporary 16×8 marker at the upper left. A stale marker, blank frame, wrong size or missing window fails capture.
+- The runner checks staged `gamemain.lua` UI hooks automatically. Repeat `--require-hook /mods/ExampleUI/hook/lua/ui/game/chat.lua` for other required loaded hooks. Hook-only mods can use their normal in-game effects as assertions.
+
+## Installation and data boundaries
+
+`--discover` reads ProgramData's FAF build metadata, literal paths from `fa_path.lua`, the Windows preferences folder and, in replay mode, native replay headers. Replay discovery prefers a cached retail-map replay with an empty sim-mod block. Both modes check map files, x86 engine stamps, Lua archive and pinned init. Use `--faf-root`, `--retail-root`, `--replay` and optional `--map-dir` to override. For manual mode supply the install paths, either `--skirmish` or `--replay`, `--prefs-dir`, `--expect-build 3841` and `--expect-init-sha256 ee450165b1870ca596c5f0997a299e1362d9915f9de17d0bd0275bb664eb236a`. Generated mount paths require ASCII.
+
+A native `.scfareplay` carries a build number without a wrapper signature. With discovery and an explicit native file, `--replay-metadata` checks the matching `.fafreplay` header for completion, game, sim mods, map if named and `build_signature`. The caller must establish that both files represent the same payload. For a wrapper alone, [prepare a native copy](smoke-evidence.md#is-this-replay-worth-trying).
+
+The test uses a private copy of the runtime, map overlay and selected mods, plus a fresh [preferences basename](https://github.com/FAForeverRustClient/FAForeverRustClient/blob/c942e414e2d8ea4d66126ef3592cf8b8d8611f68/crates/faf-app/src/infra/paths.rs#L53-L104). In a 3841 control run an absolute `/prefs` path was appended to the profile directory. The map loaded with an empty active-mod list and no probe hook. Check both the session list and the hook when diagnosing a missing UI. Trusted code retains account permissions. Stock 3841 [mounts preferences and clears shader caches](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/init_faf.lua#L608-L665) and [reads ordinary Game.prefs for icons](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/system/Blueprints.lua#L124-L153). Avoid concurrent play or updates.
+
+Scenario runs back up Game.prefs if present and hash it, the map, mod sources and any selected replay. Repeat `--protect PATH` for saves, vault directories or other data (excludes descendant Git metadata). Timed observation requires `--backup-prefs` for a backup. Check `protected_inputs`, both hashes and cleanup flags. A changed snapshot requires investigation. Preserve both versions. Exit uses the stock quit path with an owned-process deadline and close/terminate fallback. After confirmed exit the runner removes the disposable preferences and runtime copies. Keep the remaining backup, test profile, images, JSON and log private.
+
+## Capture choice
+
+Checked on Windows with FAF 3841 [f643861](https://github.com/FAForever/fa/tree/f643861f1a37c4f7d72d66582d7cd495c442a515), 2026-12-21 and 2026-12-22. The engine's [Dump_Frame](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/keymap/keyactions.lua#L1871-L1874) uses the game's screenshot route. [PrintWindow](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-printwindow) gives a specific client area without desktop capture. A bounded worker handles blocking calls. The runner requests a non-activating launch and posts WM_NULL to wake the owned window after capture. FAF can take focus. Use a visible, unminimized window in an interactive session. If the driver cannot return fresh frames, repeat without capture and mark visuals unverified.
+
+[Windows Graphics Capture](https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture) offers window frame streams with more interop setup. [DXcam](https://github.com/ra1nty/DXcam) targets high-rate capture with additional packages. [Airtest](https://github.com/AirtestProject/Airtest) adds image matching and template maintenance across scales. [PyDirectInput](https://github.com/learncodebygaming/pydirectinput) sends system input that depends on focus. Direct UI actions and occasional PNGs keep this route usable without these dependencies.

@@ -14,7 +14,7 @@ That's enough. No shared framework required. For the assistant:
 
    Use your task's symbol. Drop `--path` if its file is unknown. If sources overlap, [compare exact paths and read a short excerpt](source-lookup.md) before assuming which one loaded.
 3. **Link only?** Follow the topic's pinned example or use the [FAF 3841 tree](https://github.com/FAForever/fa/tree/f643861f1a37c4f7d72d66582d7cd495c442a515). Use GitHub's Raw view if needed. Name the revision you could read. If both code and docs are inaccessible, mark the API unverified; ask for one build or source excerpt only if blocked.
-4. Implement the smallest working mod; check licences before copying. Exercise its production entry, [review only what changed](testing.md#review-what-changed), and give one [in-game check](testing.md#in-game-checks). Say what actually ran. For a real replay run, the optional [replay and log checks](smoke-evidence.md) distinguish preflight from in-game evidence.
+4. Implement the smallest working mod; check licences before copying. Exercise its production entry, [review only what changed](testing.md#review-what-changed), and give one [in-game check](testing.md#in-game-checks). Say what actually ran. For a real Windows run, [test a local skirmish or replay](replay-runner.md) and inspect the JSON and crops. [Replay and log checks](smoke-evidence.md) also work offline on existing files.
 
 ## Task routes
 
@@ -26,7 +26,7 @@ That's enough. No shared framework required. For the assistant:
 | Parser disagrees with FAF; list shrinks then breaks | [Dialect](luaplus.md#syntax-to-avoid-in-faf-ui-mods) · [recorded lengths](luaplus.md#recorded-table-lengths) |
 | Already using ReUI? | [Loader](reui.md#loader) · [hooks](reui.md#hooks) · [options](reui.md#options) · [animation cleanup](reui.md#frame-work-in-reui) |
 | New or changed appearance, placement or animation | [Visual test and iteration](visual-testing.md) |
-| Start a controlled offline native replay on Windows | [Local replay runner](replay-runner.md) |
+| Collect JSON, geometry and screenshots in a local skirmish or replay | [Windows CLI and scenario](replay-runner.md) |
 | Panel drifts or draws behind another | [Scale](ui-code.md#coordinates-and-scale) · [depth](ui-code.md#depth-and-stacking) |
 | Clicks blocked, controls left behind, Escape | [Hit testing](ui-code.md#hit-testing) · [cleanup](ui-code.md#controls-and-lifecycle) · [focus](ui-code.md#input-and-focus) |
 | Mixed selection or missing units | [Selection events](engine.md#selection) · [buildability](engine.md#blueprints-categories-and-buildability) |

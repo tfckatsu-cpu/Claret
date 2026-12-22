@@ -20,7 +20,7 @@ BUILD = 3841
 UID = "fixture-target"
 PRIVATE = b"synthetic unfaked profile witness"
 MAP = "SCMP_007"
-REPLAY = b"Supreme Commander v1.50.3841\x00\r\n\x00Replay v1.9\r\n/maps/SCMP_007/SCMP_007.scmap\x00\r\n\x00"
+REPLAY = b"Supreme Commander v1.50.3841\x00\r\n\x00Replay v1.9\r\n/maps/SCMP_007/SCMP_007.scmap\x00\r\n\x00\x02\x00\x00\x00\x04\x05"
 LOG = b"""info: Supreme Commander: Forged Alliance Lua version 3841 at faf (fixture)
 info: Active mods in session:
 info:     "Test candidate"                    v1 (fixture-target)                       by Fixture
@@ -104,6 +104,38 @@ class Runner(unittest.TestCase):
         self.assertEqual(p["uids"], [UID])
         self.assertFalse(any(self.out.iterdir()))
         self.assertEqual(list(self.primary.parent.iterdir()), [self.primary])
+
+    def test_skirmish_has_no_input_replay_or_network_and_redirects_recording(self):
+        Path(self.a.replay).unlink()
+        self.a.skirmish, self.a.replay, self.a.replay_metadata = MAP, None, None
+        self.a.scenario, self.a.capture = None, True
+        scenario = Path(self.a.retail_root) / "maps" / MAP / (MAP + "_scenario.lua")
+        scenario.write_text(f"type = 'skirmish',\nmap = '/maps/{MAP}/{MAP}.scmap',\n")
+        plan = self.preflight()
+        self.assertTrue(plan["scenario"].skirmish)
+        self.assertNotIn(Path("fixture.scfareplay"), plan["sizes"])
+        job = self.out / "local"
+        job.mkdir()
+        r.stage(self.a, plan, job)
+        argv = r.command(job, self.primary.parent / "temporary.prefs", "profile", (1280, 800), MAP)
+        self.assertEqual(argv[argv.index("/map") + 1], MAP)
+        self.assertEqual(argv[argv.index("/prefs") + 1], "temporary.prefs")
+        self.assertEqual(argv[argv.index("/savereplay") + 1], str(job / "local.scfareplay"))
+        self.assertIn("/noAi", argv)
+        self.assertFalse(set(argv).intersection({"/replay", "/join", "/host", "/gpgnet", "/players"}))
+        scenario.write_text("type = 'campaign',\n")
+        with self.assertRaisesRegex(r.Invalid, "unsupported_skirmish_map"):
+            self.preflight()
+
+    def test_skirmish_rejects_replay_inputs_and_untrusted_map_names(self):
+        self.a.skirmish = MAP
+        with self.assertRaisesRegex(r.Invalid, "skirmish_replay_conflict"):
+            self.preflight()
+        self.a.replay, self.a.replay_metadata = None, None
+        for name in ("", "SCMP_007/../x", "/gpgnet", "campaign"):
+            self.a.skirmish = name
+            with self.assertRaisesRegex(r.Invalid, "invalid_retail_skirmish"):
+                self.preflight()
 
     def test_no_decoding_wrapped_replay_or_fake_compatible_build(self):
         path = Path(self.a.replay)
@@ -278,7 +310,7 @@ class Runner(unittest.TestCase):
 
     def simulate(self, effect=None, log=LOG):
         result = {}
-        def fake(a, host, job, argv, cancelled):
+        def fake(a, host, job, argv, cancelled, scenario=None):
             qa = self.primary.parent / argv[argv.index("/prefs") + 1]
             text = qa.read_bytes()
             self.assertNotIn(PRIVATE, text)

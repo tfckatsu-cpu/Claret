@@ -1,4 +1,4 @@
-"""Bounded stock FAF 3841 x86 replay QA for a qualified Windows session. Not a sandbox."""
+"""Bounded stock FAF 3841 x86 offline QA for a qualified Windows session. Not a sandbox."""
 import argparse
 from contextlib import contextmanager
 import ctypes
@@ -19,6 +19,8 @@ import time
 from uuid import UUID
 import zipfile
 
+import faf_discover
+import faf_scenario
 from faf_smoke import HEADER_LIMIT, LOG_LIMIT, MAP, NAME, VERSION, Invalid, input_file, local_path, safe_segment
 
 EXE = "ForgedAlliance.exe"
@@ -63,9 +65,15 @@ class Windows:
         self.close_handle = api(self.kernel, "CloseHandle", W.BOOL, W.HANDLE)
 
     def prefs_dir(self):
+        return self.known_folder("f1b32785-6fba-4fcf-9d55-7b8e7f157091") / FA_USER
+
+    def program_data(self):
+        return self.known_folder("62ab5d82-fdc1-4dc3-a9dd-070d1d495d97")
+
+    def known_folder(self, folder):
         class Guid(ctypes.Structure):
             _fields_ = [("a", W.DWORD), ("b", W.WORD), ("c", W.WORD), ("d", W.BYTE * 8)]
-        local = Guid.from_buffer_copy(UUID("f1b32785-6fba-4fcf-9d55-7b8e7f157091").bytes_le)
+        local = Guid.from_buffer_copy(UUID(folder).bytes_le)
         init_com = api(self.ole, "CoInitializeEx", ctypes.c_long, ctypes.c_void_p, W.DWORD)
         uninit_com = api(self.ole, "CoUninitialize", None)
         free = api(self.ole, "CoTaskMemFree", None, ctypes.c_void_p)
@@ -78,7 +86,7 @@ class Windows:
             # even if this Python is packaged. This grants no file permissions.
             require(locate(ctypes.byref(local), 0x10000, None, ctypes.byref(ptr)) == 0 and ptr.value,
                     "known_folder_unavailable")
-            return Path(ctypes.wstring_at(ptr.value)) / FA_USER
+            return Path(ctypes.wstring_at(ptr.value))
         finally:
             if ptr.value:
                 free(ptr)
@@ -125,6 +133,9 @@ class Windows:
             self.close_handle(handle)
 
     def request_close(self, process):
+        self.post_owned(process, 0x10)  # WM_CLOSE
+
+    def post_owned(self, process, message):
         callback = ctypes.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
         enumerate_windows = api(self.user, "EnumWindows", W.BOOL, callback, W.LPARAM)
         window_pid = api(self.user, "GetWindowThreadProcessId", W.DWORD, W.HWND, ctypes.POINTER(W.DWORD))
@@ -132,14 +143,14 @@ class Windows:
         post = api(self.user, "PostMessageW", W.BOOL, W.HWND, W.UINT, W.WPARAM, W.LPARAM)
 
         @callback
-        def close_owned(hwnd, _):
+        def notify_owned(hwnd, _):
             pid = W.DWORD()
             if (visible(hwnd) and process.poll() is None
                     and window_pid(hwnd, ctypes.byref(pid)) and pid.value == process.pid):
-                post(hwnd, 0x10, 0, 0)  # WM_CLOSE, never focus or send global input
+                post(hwnd, message, 0, 0)
             return True
 
-        enumerate_windows(close_owned, 0)
+        enumerate_windows(notify_owned, 0)
 
 
 def plain(path, kind=None):
@@ -247,6 +258,9 @@ def native_header(replay_file, build):
     m = re.fullmatch(MAP, parts[2].replace(b"\\", b"/"), re.I | re.ASCII)
     require(v and m, "unsupported_replay_header")
     require(int(v[1]) == build, "replay_build_mismatch")
+    # Native 3841: CRLF, optional DOS EOF, NUL, then length-prefixed Lua sim mods.
+    require(re.match(rb"^\r\n\x1a?\x00\x02\x00\x00\x00\x04\x05", parts[3]),
+            "missing_or_nonempty_sim_mods")
     names = tuple(part.decode("ascii", "replace") for part in m.groups())
     require(all(safe_segment(p) for p in names), "unsafe_replay_map_path")
     return names
@@ -329,6 +343,15 @@ def no_retail_collision(retail, names):
                 "custom_map_collides_with_retail")
 
 
+def check_skirmish(folder, name):
+    # Only stock loose skirmishes with unambiguous scenario and map filenames.
+    data = bounded_bytes(folder / (name + "_scenario.lua"), MIB)
+    types = re.findall(rb"""(?mi)^\s*type\s*=\s*['"]([^'"]+)['"]""", data)
+    maps = re.findall(rb"""(?mi)^\s*map\s*=\s*['"]([^'"]+)['"]""", data.lower())
+    expected = f"/maps/{name}/{name}.scmap".lower().encode()
+    require(types == [b"skirmish"] and maps == [expected], "unsupported_skirmish_map")
+
+
 def preflight(a, host):
     require(a.expect_build == AUDITED_BUILD, "unsupported_build")
     require(a.expect_init_sha256.lower() == AUDITED_INIT_SHA256, "unsupported_init_digest")
@@ -339,7 +362,15 @@ def preflight(a, host):
             and all(re.fullmatch(NAME, u) for u, _ in a.ui_mod), "invalid_or_duplicate_mod_uid")
     directory = lambda p: checked_path(p, host, stat.S_ISDIR)
     root, retail, out, prefs = map(directory, (a.faf_root, a.retail_root, a.output_root, a.prefs_dir))
-    game_replay = checked_path(a.replay, host, stat.S_ISREG)
+    skirmish = getattr(a, "skirmish", None)
+    if skirmish is not None:
+        require(not a.replay and not a.map_dir and not a.replay_metadata, "skirmish_replay_conflict")
+        require(re.fullmatch(r"SCMP_[0-9]{3}", skirmish), "invalid_retail_skirmish")
+        game_replay = None
+        map_names = (skirmish, skirmish + ".scmap")
+    else:
+        game_replay = checked_path(a.replay, host, stat.S_ISREG)
+        map_names = native_header(game_replay, a.expect_build)
     primary = checked_path(prefs / PREFS, host, stat.S_ISREG, missing=True)
     require(prefs == directory(host.prefs_dir()), "preferences_do_not_match_known_folder")
     cache_status = check_cache(prefs, a)
@@ -353,7 +384,16 @@ def preflight(a, host):
         names.add(mod.name.lower())
         mod_manifest(mod, uid)
         mods.append((uid, mod))
-    map_names = native_header(game_replay, a.expect_build)
+    scenario = None
+    if getattr(a, "scenario", None) or skirmish:
+        data = faf_scenario.PLAYER_SMOKE
+        if a.scenario:
+            path = checked_path(Path(a.scenario).absolute(), host, stat.S_ISREG)
+            require(path.suffix.lower() == ".lua", "lua_scenario_required")
+            data = bounded_bytes(path, HEADER_LIMIT)
+        require(faf_scenario.UID not in {u.lower() for u, _ in mods}
+                and faf_scenario.FOLDER.lower() not in names, "reserved_probe_identity")
+        scenario = faf_scenario.Scenario(data, a.capture, skirmish=bool(skirmish))
     custom_map = directory(a.map_dir) if a.map_dir else None
     if custom_map:
         require(custom_map.name.casefold() == map_names[0].casefold(), "wrong_custom_map_folder")
@@ -363,9 +403,14 @@ def preflight(a, host):
         plain(map_dir / (stem + suffix), stat.S_ISREG)
     if custom_map:
         no_retail_collision(retail, map_names)
-    distinct = [root, retail, prefs, game_replay, *guards, *(m for _, m in mods)]
-    if custom_map:
-        distinct.append(custom_map)
+    if skirmish:
+        check_skirmish(map_dir, skirmish)
+    fixtures = [map_dir, *(m for _, m in mods)]
+    if game_replay:
+        fixtures.append(game_replay)
+    if scenario:
+        guards = tuple(dict.fromkeys((*guards, *fixtures)))
+    distinct = [root, retail, prefs, *fixtures, *guards]
     require(not any(same_root(out, p) for p in distinct)
             and not any(g == prefs or g in prefs.parents for g in guards),
             "output_or_guard_overlaps_inputs")
@@ -390,8 +435,9 @@ def preflight(a, host):
     packs = [p for p in data_dir.iterdir() if p.name.lower() in PACKS]
     require(len({p.name.lower() for p in packs}) == len(packs), "ambiguous_gamedata")
     check_archives(packs, a.expect_build)
-    files = [(engine, Path("bin") / EXE), (stock_init, Path("bin") / INIT),
-             (game_replay, Path("fixture.scfareplay"))]
+    files = [(engine, Path("bin") / EXE), (stock_init, Path("bin") / INIT)]
+    if game_replay:
+        files.append((game_replay, Path("fixture.scfareplay")))
     files += [(p, Path("bin") / p.name) for p in libraries]
     files += [(p, Path("gamedata") / p.name) for p in packs]
     overlays = [(p, Path("vault/mods") / p.name) for _, p in mods]
@@ -410,9 +456,21 @@ def preflight(a, host):
     require(shutil.disk_usage(out).free >= sum(sizes.values()) + 64 * MIB, "insufficient_scratch_space")
     require(all(len(str(out / ("faf-qa-" + "0" * 24) / d)) < 240 for _, d in files),
             "stage_path_too_long")
-    return dict(out=out, prefs=prefs, retail=retail, primary=primary, guards=guards, files=files,
+    staged_hooks = {"/" + dst.relative_to("vault").as_posix().lower() for dst in sizes
+                    if dst.parts[:2] == ("vault", "mods") and dst.parts[3].lower() == "hook"}
+    hooks = {p for p in staged_hooks if p.endswith("/hook/lua/ui/game/gamemain.lua")}
+    for value in getattr(a, "require_hook", []):
+        path = value.lower()
+        require(path in staged_hooks and path.endswith(".lua"), "expected_hook_not_staged")
+        hooks.add(path)
+    uids = [uid for uid, _ in mods]
+    if scenario:
+        hooks.add("/mods/fafqaprobe/hook/lua/ui/game/gamemain.lua")
+        uids.append(faf_scenario.UID)
+    return dict(scenario=scenario, skirmish=skirmish, hooks=sorted(hooks), out=out, prefs=prefs,
+                retail=retail, primary=primary, guards=guards, files=files,
                 sizes=sizes, file_keys=file_keys, cache_status=cache_status,
-                map_names=map_names, custom_map=bool(custom_map), uids=[uid for uid, _ in mods])
+                map_names=map_names, custom_map=bool(custom_map), uids=uids)
 
 
 def write_new(path, data):
@@ -452,7 +510,8 @@ def stage(a, plan, job):
             "staged_init_hash_mismatch")
     check_exe(job / "bin" / EXE, a.expect_build)
     check_archives((job / "gamedata").iterdir(), a.expect_build)
-    require(native_header(job / "fixture.scfareplay", a.expect_build) == plan["map_names"], "staged_replay_changed")
+    if not plan["skirmish"]:
+        require(native_header(job / "fixture.scfareplay", a.expect_build) == plan["map_names"], "staged_replay_changed")
     for mod_uid, old in a.ui_mod:
         mod_manifest(job / "vault" / "mods" / Path(old).name, mod_uid)
 
@@ -469,9 +528,15 @@ def prefs_bytes(profile, uids, scale):
     ).encode("ascii")
 
 
-def command(job, qa_prefs, profile, window):
+def command(job, qa_prefs, profile, window, skirmish=None):
+    if skirmish:
+        require(re.fullmatch(r"SCMP_[0-9]{3}", skirmish), "invalid_retail_skirmish")
+        session = ["/map", skirmish, "/noAi", "/faction", "1", "/seed", "42",
+                   "/savereplay", str(job / "local.scfareplay")]
+    else:
+        session = ["/replay", str(job / "fixture.scfareplay")]
     return [str(job / "bin" / EXE), "/init", INIT, "/prefs", qa_prefs.name, "/profile", profile,
-            "/log", str(job / "game.log"), "/replay", str(job / "fixture.scfareplay"), "/nobugreport",
+            "/log", str(job / "game.log"), *session, "/nobugreport",
             "/windowed", str(window[0]), str(window[1])]
 
 
@@ -505,9 +570,14 @@ def stop_owned(child, host):
         return "terminated"
 
 
-def play(a, host, job, argv, cancelled):
+def play(a, host, job, argv, cancelled, scenario=None):
     require(not cancelled[0], "cancelled")
-    child = subprocess.Popen(argv, executable=argv[0], cwd=job / "bin", shell=False,
+    startup = None
+    if os.name == "nt" and scenario:
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = 4  # SW_SHOWNOACTIVATE is a request, FAF can still activate itself.
+    child = subprocess.Popen(argv, executable=argv[0], cwd=job / "bin", shell=False, startupinfo=startup,
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
     reason = "window_elapsed"
@@ -519,15 +589,28 @@ def play(a, host, job, argv, cancelled):
         except OSError:
             pass  # A disconnected reporter does not own the original child.
         deadline = time.monotonic() + a.seconds
+        next_wake = 0
         while child.poll() is None and time.monotonic() < deadline and not cancelled[0]:
             try:
                 s = plain(job / "game.log", stat.S_ISREG)
                 if s.st_size > LOG_LIMIT:
                     reason = "log_size_limit"
                     break
+                if scenario and scenario.poll(job, child.pid, deadline):
+                    reason = "scenario_complete"
+                    try:
+                        child.wait(max(0, min(5, deadline - time.monotonic())))
+                    except subprocess.TimeoutExpired:
+                        pass
+                    break
             except FileNotFoundError:
                 pass
-            time.sleep(0.20)
+            # On 3841 the D3D window can wait for a message after PrintWindow.
+            # WM_NULL wakes the owned window without focus, keyboard or pointer input.
+            if scenario and scenario.images and time.monotonic() >= next_wake:
+                host.post_owned(child, 0)
+                next_wake = time.monotonic() + 0.25
+            time.sleep(0.05 if scenario else 0.20)
         if cancelled[0]:
             reason = "cancelled"
         elif child.poll() is not None and reason == "window_elapsed":
@@ -545,6 +628,10 @@ def log_summary(job, plan, build):
     data = bounded_bytes(job / "game.log", LOG_LIMIT)
     archive_build = re.compile(rb"[ \t]*info:[ \t]+Supreme Commander: Forged Alliance Lua version "
                                + str(build).encode() + rb" at faf \([^)]+\)[ \t]*", re.I)
+    # Stock userInit prints this even when no mod happens to call version.GetVersion().
+    user_build = re.compile(rb"[ \t]*debug:[ \t]+Lua user environment initialized with game version "
+                            + str(build).encode() + rb", game type FAF and at commit hash ([0-9a-f]{40})", re.I)
+    revision = None
     heading = re.compile(rb"[ \t]*info:[ \t]+Active mods in session:[ \t]*", re.I)
     mod_line = re.compile(rb'[ \t]*info:[ \t]+"[^"\r\n]*"[ \t]+v[ \t]*[^ \t]{1,24}'
                           rb"[ \t]+\((" + NAME.encode() + rb")\)[ \t]+by[ \t]+.*", re.I)
@@ -553,14 +640,41 @@ def log_summary(job, plan, build):
     sessions = 0
     active_uids = set()
     counts = {"warning": 0, "error": 0}
-    for row in data.splitlines(keepends=True):
+    hooks = set()
+    local_replay = ('info: Saving replay to "' + str(job / "local.scfareplay") + '"').encode("ascii")
+    replay_redirected = False
+    faults = []
+    stock_icons = []
+    icon_header = -10
+    for number, row in enumerate(data.splitlines(keepends=True), 1):
         line = row.rstrip(b"\r\n")
         level = re.match(rb"[ \t]*(warning|error):", line, re.I)
         if level:
             counts[level[1].decode().lower()] += 1
+            # Stock Blueprints.lua:318-338 reads icon settings from ordinary Game.prefs.
+            # Only classify its two caught, pre-session missing-vault diagnostics.
+            if not sessions and line.startswith(b"warning: Blueprints.lua - Unable to load icons from mod "):
+                icon_header = number
+            if (not sessions and number == icon_header + 1 and
+                    (re.fullmatch(rb"warning: Unable to find file /mods/.+/mod_icons\.lua", line)
+                     or line.lower().endswith(b'blueprints.lua(338): access to nonexistent global variable "scriptediconassignments"'))):
+                stock_icons.append(number)
+            elif stock_icons and number == stock_icons[-1] + 1 and line.strip() == b"warning: stack traceback:":
+                pass
+            elif re.search(rb"(?i)(?:error running|lua error|stack traceback|attempt to |nonexistent global|"
+                         rb"error importing|error loading|syntax error|cannot yield|yield across)", line):
+                faults.append(number)
         if not row.endswith(b"\n"):
             continue  # never accept a positive marker from a partial line
-        runtime_build = runtime_build or bool(archive_build.fullmatch(line))
+        hook = re.fullmatch(rb"[ \t]*info:[ \t]+Hooked (/[^ ]+) with (/mods/[^ ]+/hook/[^ ]+)", line, re.I)
+        if hook and hook[2].lower().endswith(b"/hook" + hook[1].lower()):
+            hooks.add(hook[2].decode("ascii", "replace").lower())
+        if line == local_replay:
+            replay_redirected = True
+        stamp = user_build.fullmatch(line)
+        if stamp:
+            revision = stamp[1].decode("ascii")
+        runtime_build = runtime_build or bool(stamp or archive_build.fullmatch(line))
         info = re.match(rb"[ 	]*info:[ 	]+(.*)", line, re.I)
         map_loaded = map_loaded or bool(info and info[1].lower().rstrip() == wanted.lower())
         if heading.fullmatch(line):
@@ -579,7 +693,9 @@ def log_summary(job, plan, build):
             else:
                 active = False
     expected = set(plan["uids"])
-    return dict(lua_build_stamp_seen=runtime_build, map_loader_line_seen=map_loaded,
+    return dict(lua_revision=revision, replay_redirected=replay_redirected, required_hooks={p: p in hooks for p in plan.get("hooks", [])},
+                stock_icon_warning_lines=stock_icons[:20], lua_fault_lines=faults[:20], lua_fault_count=len(faults),
+                lua_build_stamp_seen=runtime_build, map_loader_line_seen=map_loaded,
                 session_mod_list_seen=sessions >= 1, session_mod_list_malformed=malformed or sessions > 1,
                 active_mod_set_matches=sessions == 1 and not malformed and active_uids == expected,
                 unexpected_active_mods=len(active_uids - expected),
@@ -589,13 +705,32 @@ def log_summary(job, plan, build):
                 assertions="not_checked")
 
 
+def cleanup_stage(job):
+    # Only the fresh job's runtime copies. Keep log, images and profile evidence.
+    try:
+        for name in ("bin", "gamedata", "vault"):
+            root = job / name
+            if root.exists():
+                for _ in tree(root):
+                    pass
+                shutil.rmtree(root)
+        for name in ("fixture.scfareplay", "local.scfareplay", "fa_path.lua"):
+            (job / name).unlink(missing_ok=True)
+        return True
+    except (OSError, Invalid):
+        return False
+
+
 def run(a, host, plan, result):
     require(a.qualified_test_session, "qualified_test_session_confirmation_required")
     job = Path(tempfile.mkdtemp(prefix="faf-qa-", dir=plan["out"]))
     result["private_artifact_dir"] = str(job)
+    result["log"] = str(job / "game.log")
+    scenario = plan["scenario"]
     baseline = snapshot(plan["guards"])
     require(all(baseline[p] is not None for p in plan["guards"][1:]), "protected_input_missing")
-    if a.backup_prefs and baseline[plan["primary"]] is not None:
+    result["prefs_before_sha256"] = baseline[plan["primary"]]
+    if (scenario or a.backup_prefs) and baseline[plan["primary"]] is not None:
         data = bounded_bytes(plan["primary"], 16 * MIB)
         require(hashlib.sha256(data).hexdigest() == baseline[plan["primary"]], "primary_changed_before_backup")
         write_new(job / "private-original-prefs.backup", data)
@@ -608,6 +743,8 @@ def run(a, host, plan, result):
     with cancel_flag() as cancelled:
         try:
             stage(a, plan, job)
+            if scenario:
+                faf_scenario.stage(job, scenario, profile, a.ui_scale, a.window)
             require(snapshot(plan["guards"]) == baseline, "protected_input_changed_before_launch")
             result["stock_cache_check"] = check_cache(plan["prefs"], a)
             if plan["custom_map"]:
@@ -617,14 +754,17 @@ def run(a, host, plan, result):
             with qa_prefs.open("xb") as f:
                 created = True
                 f.write(prefs_bytes(profile, plan["uids"], a.ui_scale))
-            result.update(play(a, host, job, command(job, qa_prefs, profile, a.window), cancelled))
+            argv = command(job, qa_prefs, profile, a.window, plan["skirmish"])
+            result.update(play(a, host, job, argv, cancelled, scenario=scenario))
         except Invalid as e:
             if str(e) == "owned_process_exit_unconfirmed":
                 safe_to_clean = False
             raise
         finally:
             try:
-                result["protected_inputs"] = ("unchanged" if snapshot(plan["guards"]) == baseline else "changed")
+                after = snapshot(plan["guards"])
+                result["prefs_after_sha256"] = after[plan["primary"]]
+                result["protected_inputs"] = "unchanged" if after == baseline else "changed"
             except (Invalid, OSError):
                 result["protected_inputs"] = "unverified"
             if created:
@@ -637,28 +777,47 @@ def run(a, host, plan, result):
                         result["disposable_prefs_removed"] = True
                     except (Invalid, OSError):
                         pass
+            if safe_to_clean:
+                result["stage_removed"] = cleanup_stage(job)
     require(result["protected_inputs"] != "changed", "protected_input_changed_no_restore")
     require(result["protected_inputs"] == "unchanged", "protected_input_unverified_no_restore")
     require(result.get("disposable_prefs_removed"), "disposable_cleanup_unverified")
     result.update(log_summary(job, plan, a.expect_build))
-    good = (result["stop"] not in ("cancelled", "log_size_limit")
+    good = (result["stage_removed"] and all(result["required_hooks"].values())
+            and result["stop"] not in ("cancelled", "log_size_limit")
             and (result["shutdown"] == "terminated" or result["process_exit_code"] == 0)
             and result["lua_build_stamp_seen"] and result["map_loader_line_seen"]
             and result["active_mod_set_matches"] and not result["incomplete_log_tail"]
             and result["whole_log_severity_lines"]["error"] == 0)
-    result["status"] = "replay_log_observed" if good else "runtime_unverified_or_failed"
+    if scenario:
+        if scenario.poll(job, None, time.monotonic()) and result["stop"] == "exited":
+            result["stop"] = "scenario_complete"
+        passed = scenario.report(job, result)
+        good = (good and passed and result["stop"] == "scenario_complete"
+                and (not plan["skirmish"] or result["replay_redirected"])
+                and not result["lua_fault_count"] and result["process_exit_code"] == 0)
+        result["status"] = "PASS" if good else "FAIL"
+    else:
+        result["status"] = "replay_log_observed" if good else "runtime_unverified_or_failed"
     return 0 if good else 1
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("preflight", "run"))
-    parser.add_argument("--faf-root", required=True, help="trusted installed stock FAF root (bin and gamedata)")
-    parser.add_argument("--retail-root", required=True, help="trusted retail Forged Alliance root")
-    parser.add_argument("--replay", required=True, help="trusted local native stock .scfareplay")
-    parser.add_argument("--expect-build", required=True, type=int)
-    parser.add_argument("--expect-init-sha256", required=True, help="pinned SHA-256 for the reviewed stock 3841 init_faf.lua")
-    parser.add_argument("--prefs-dir", required=True, help="actual Windows known-folder FA preferences directory")
+    parser.add_argument("--faf-root", help="trusted installed stock FAF root (bin and gamedata)")
+    parser.add_argument("--retail-root", help="trusted retail Forged Alliance root")
+    parser.add_argument("--skirmish", type=str.upper, metavar="SCMP_NNN",
+                        help="offline single-player sandbox on a retail map, no replay input or bots")
+    parser.add_argument("--replay", help="trusted local native stock .scfareplay")
+    parser.add_argument("--expect-build", type=int)
+    parser.add_argument("--expect-init-sha256", help="pinned SHA-256 for the reviewed stock 3841 init_faf.lua")
+    parser.add_argument("--prefs-dir", help="actual Windows known-folder FA preferences directory")
+    parser.add_argument("--discover", action="store_true", help="resolve omitted installed paths and retail replay")
+    parser.add_argument("--replay-metadata", help="check a companion .fafreplay header during discovery")
+    parser.add_argument("--scenario", help="trusted local QA Lua file run inside a disposable probe")
+    parser.add_argument("--capture", action="store_true", help="require fresh window PNGs for declared frames")
+    parser.add_argument("--require-hook", action="append", default=[], help="additional /mods/.../hook/... path")
     parser.add_argument("--output-root", required=True, help="private existing local directory, outside all inputs")
     parser.add_argument("--protect", action="append", default=[], metavar="PATH", help="extra existing path to hash (excludes descendant .git metadata)")
     parser.add_argument("--map-dir", help="trusted unpacked fixture map directory; omit for a retail map")
@@ -678,9 +837,18 @@ def main():
     try:
         host = Windows()
         host.ensure_idle()
+        require(a.scenario or a.skirmish or not a.capture, "capture_requires_scenario")
+        result["mode"] = "skirmish" if a.skirmish else "replay"
+        if a.discover:
+            result["discovery"] = faf_discover.resolve(a, host, sys.modules[__name__])
+        else:
+            require(not a.replay_metadata, "metadata_requires_discovery")
+            require(all((a.faf_root, a.retail_root, a.replay or a.skirmish, a.expect_build, a.expect_init_sha256,
+                         a.prefs_dir)), "supply_paths_or_use_discover")
         plan = preflight(a, host)
-        result["build"] = a.expect_build
+        result.update(build=a.expect_build, map=list(plan["map_names"]))
         if a.command == "preflight":
+            result.update(expected_uids=plan["uids"], required_hooks=plan["hooks"])
             baseline = snapshot(plan["guards"])
             require(all(baseline[p] is not None for p in plan["guards"][1:]), "protected_input_missing")
             result.update(status="candidate", stock_cache_check=plan["cache_status"],
@@ -693,12 +861,21 @@ def main():
     except Invalid as e:
         result.update(status="blocked", reason=str(e))
         code = 2
-    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile):
-        result.update(status="blocked", reason="filesystem_launch_or_format_error")
+    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as exc:
+        result.update(status="blocked", reason="filesystem_launch_or_format_error", detail=type(exc).__name__)
+        if isinstance(exc, OSError):
+            result.update(errno=exc.errno, path=exc.filename)
         code = 2
     except KeyboardInterrupt:
         result.update(status="blocked", reason="cancelled")
         code = 2
+    if "private_artifact_dir" in result:
+        try:
+            write_new(Path(result["private_artifact_dir"]) / "result.json",
+                      json.dumps(result, sort_keys=True, indent=2).encode("ascii"))
+        except OSError:
+            result.update(status="blocked", reason="report_write_failed")
+            code = 2
     print(json.dumps(result, sort_keys=True, separators=(",", ":")))
     return code
 

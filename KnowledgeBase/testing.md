@@ -30,6 +30,6 @@ For a different change, pick its own failure case: a read-only display might rec
 
 Use a disposable session or a matching replay. Record the build and enabled dependencies. A fresh marker inside the target hook shows that code ran; a separate probe's marker doesn't. Distinguish direct Lua assertions, input routed through the game and frames actually inspected. A replay does not prove live order behavior.
 
-For an existing local replay or a completed run, use the optional [replay and log checks](smoke-evidence.md). They do not start FAF, enable a mod or prove input or visuals.
+On Windows, run [one offline scenario](replay-runner.md) in a local skirmish for player UI or a replay for observer UI. For an existing local replay or a completed run, use the optional [replay and log checks](smoke-evidence.md). They do not start FAF, enable a mod or prove input or visuals.
 
 For visible layout or motion, use the [visual test loop](visual-testing.md) to compare the same scene after a fix. If you can't inspect pixels, report the measured geometry and hand off the relevant crop. An uninspected image proves capture only; one frame cannot establish input routing or smooth motion.

@@ -1,0 +1,216 @@
+"""Disposable UI scenario and frame evidence for an owned offline session."""
+import argparse
+import multiprocessing
+from pathlib import Path
+import re
+import secrets
+import time
+
+import faf_frame
+from faf_smoke import Invalid, NAME, check_log, input_file
+
+UID = "faf-qa-probe"
+FOLDER = "FafQaProbe"
+HERE = Path(__file__).parent
+PLAYER_SMOKE = b"""-- checks: player
+-- frames: game
+function Run(qa)
+    qa.check('player', SessionIsActive() and GetFocusArmy() > 0)
+    qa.capture('game')
+end
+"""
+BUILTINS = ["profile", "scale", "window"]
+
+
+def declared(data, key, limit):
+    rows = re.findall(rb"(?m)^-- " + key + rb":[ \t]*([^\r\n]*)", data)
+    names = rows[0].decode("ascii", "replace").split() if rows else []
+    if (len(rows) != 1 or not 1 <= len(names) <= limit or len(set(names)) != len(names)
+            or not all(re.fullmatch(NAME, name) for name in names)):
+        raise Invalid("invalid_scenario_" + key.decode())
+    return names
+
+
+def frame_tag(nonce, index):
+    # Seven RGB cells carry 15 random bits and a six-bit frame index. Cyan anchors the tag.
+    digits = f"{nonce:05o}{index:02o}"
+    palette = ("000000", "0000ff", "00ff00", "00ffff", "ff0000", "ff00ff", "ffff00", "ffffff")
+    return ["00ffff"] + [palette[int(digit)] for digit in digits]
+
+
+def stage(job, scenario, profile, scale, window):
+    root = job / "vault" / "mods" / FOLDER
+    hook = root / "hook/lua/ui/game"
+    hook.mkdir(parents=True)
+    tags = []
+    for tag in scenario.tags:
+        tags.append("{" + ",".join('"ff' + color + '"' for color in tag) + "}")
+    config = (f'run = "{scenario.run}"\nprofile = "{profile}"\nscale = {scale:g}\n'
+              f'width = {window[0]}\nheight = {window[1]}\n'
+              f'skirmish = {str(scenario.skirmish).lower()}\n'
+              f'capture = {str(scenario.capture).lower()}\ntags = {{{",".join(tags)}}}\n')
+    manifest = f'name = "FAF QA Probe"\nuid = "{UID}"\nversion = 1\nauthor = "QA"\nui_only = true\n'
+    for path, data in [(root / "mod_info.lua", manifest.encode()), (root / "config.lua", config.encode()),
+                       (root / "scenario.lua", scenario.data),
+                       (root / "visual_layout.lua", (HERE / "visual_layout.lua").read_bytes()),
+                       (hook / "gamemain.lua", (HERE / "faf_probe.lua").read_bytes())]:
+        with path.open("xb") as out:
+            out.write(data)
+
+
+def marked(pixels, width, tag):
+    for index, color in enumerate(tag):
+        row, column = divmod(index, 4)
+        offset = 4 * (width * (row * 4 + 2) + column * 4 + 2)
+        rgb = pixels[offset:offset + 3][::-1]
+        expected = bytes.fromhex(color)
+        if len(rgb) != 3 or any(abs(a - b) > 48 for a, b in zip(rgb, expected)):
+            return False
+    return True
+
+
+def capture_frame(pipe, pid, size, tag, destination, bounds):
+    # PrintWindow is synchronous and may block. Do not let it own the game deadline.
+    try:
+        width, height = size
+        deadline = time.monotonic() + 1
+        while True:
+            try:
+                pixels = faf_frame.grab(pid, width, height)
+            except Invalid as exc:
+                if str(exc) != "frame_window_not_unique" or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.06)
+                continue
+            if not faf_frame.nonblank(pixels):
+                reason = "blank_frame"
+            elif not marked(pixels, width, tag):
+                reason = "stale_or_wrong_frame"
+            else:
+                faf_frame.save_png(destination, pixels, width, height)
+                if bounds != [0, 0, width, height]:
+                    faf_frame.save_png(destination.with_suffix(".crop.png"), pixels, width, height, bounds)
+                pipe.send("saved")
+                return
+            if time.monotonic() >= deadline:
+                raise Invalid(reason)
+            time.sleep(0.04)
+    except Invalid as exc:
+        pipe.send(str(exc))
+    finally:
+        pipe.close()
+
+
+def bounded_capture(pid, size, tag, destination, bounds, deadline):
+    reader, writer = multiprocessing.Pipe(duplex=False)
+    worker = multiprocessing.Process(target=capture_frame, args=(writer, pid, size, tag, destination, bounds))
+    with reader, writer:
+        worker.start()
+        try:
+            worker.join(max(0, min(3, deadline - time.monotonic())))
+            if worker.is_alive():
+                return "capture_timeout"
+            return reader.recv() if worker.exitcode == 0 and reader.poll() else "capture_worker_failed"
+        finally:
+            if worker.is_alive():
+                worker.terminate()
+                worker.join(1)
+            worker.close()
+
+
+class Scenario:
+    def __init__(self, data, capture, skirmish=False):
+        self.skirmish = skirmish
+        self.mode = None
+        self.focus = None
+        self.data = data
+        self.checks = BUILTINS + declared(data, b"checks", 13)
+        if len(set(self.checks)) != len(self.checks):
+            raise Invalid("reserved_check")
+        self.capture = capture
+        self.frames = declared(data, b"frames", 32) if capture else []
+        self.run = secrets.token_hex(16)
+        nonce = secrets.randbits(15)
+        self.tags = [frame_tag(nonce, i + 1) for i in range(len(self.frames))]
+        self.prefix = "FAF-QA/1 " + self.run + " "
+        self.end = f"FAF-SMOKE/1 {self.run} {UID} end"
+        self.offset = 0
+        self.size = None
+        self.geometry = {}
+        self.images = []
+        self.done = False
+        self.invalid = False
+
+    def poll(self, job, pid, deadline):
+        with input_file(job / "game.log") as log:
+            log.seek(self.offset)
+            for line in log:
+                if not line.endswith(b"\n"):
+                    break
+                self.offset += len(line)
+                m = re.fullmatch(rb"[ \t]*info:[ \t]+(FAF-(?:QA|SMOKE)/1 [^\r\n]+)\r?\n", line)
+                if not m:
+                    continue
+                message = m[1].decode("ascii", "replace")
+                if message == self.end:
+                    self.done = True
+                elif message.startswith(self.prefix):
+                    try:
+                        self.event(message[len(self.prefix):].split(), job, pid, deadline)
+                    except (ValueError, IndexError, OverflowError):
+                        self.invalid = True
+        return self.done
+
+    def event(self, fields, job, pid, deadline):
+        kind, *args = fields
+        if self.done:
+            raise ValueError()
+        if kind == "ready" and self.size is None:
+            width, height, scale, mode, focus = args
+            size = [int(width), int(height)]
+            if not (1 <= size[0] <= 3840 and 1 <= size[1] <= 2160 and 0 < float(scale) <= 4):
+                raise ValueError()
+            self.focus = int(focus)
+            self.mode = mode
+            self.size = size
+            self.scale = float(scale)
+            if mode != ("skirmish" if self.skirmish else "replay") or (self.skirmish and self.focus <= 0):
+                raise ValueError()
+        elif kind == "rect" and self.size:
+            name, left, top, right, bottom, alpha, hidden = args
+            if (not re.fullmatch(NAME, name) or name in self.geometry or len(self.geometry) >= 128
+                    or hidden not in ("0", "1") or not 0 <= float(alpha) <= 1):
+                raise ValueError()
+            self.geometry[name] = dict(bounds=list(map(int, (left, top, right, bottom))),
+                                       alpha=float(alpha), hidden=hidden == "1")
+        elif kind == "capture" and self.size:
+            name, index, left, top, right, bottom, timestamp = args
+            i = len(self.images)
+            if self.frames[i] != name or int(index) != i + 1 or not 0 <= float(timestamp) < 1e12:
+                raise ValueError()
+            bounds = list(map(int, (left, top, right, bottom)))
+            path = job / f"{i + 1:02d}-{name}.png"
+            status = (bounded_capture(pid, self.size, self.tags[i], path, bounds, deadline)
+                      if pid else "process_already_exited")
+            image = dict(name=name, status=status, bounds=bounds, game_seconds=float(timestamp))
+            if status == "saved":
+                image["file"] = path.name
+                if bounds != [0, 0, *self.size]:
+                    image["crop"] = path.with_suffix(".crop.png").name
+            self.images.append(image)
+        else:
+            raise ValueError()
+
+    def report(self, job, result):
+        code, smoke = check_log(argparse.Namespace(file=str(job / "game.log"), run=self.run,
+                                                  uid=UID, expect=self.checks))
+        images_ok = len(self.images) == len(self.frames) and all(f["status"] == "saved" for f in self.images)
+        result.update(assertions=smoke["assertions"], scenario_status=smoke["status"],
+                      probe_create_ui=smoke["target_hook_seen"], ui_ready=bool(self.size),
+                      observed_mode=self.mode, focus_army=self.focus, client=self.size,
+                      applied_scale=getattr(self, "scale", None), geometry=self.geometry,
+                      frames=self.images, invalid_events=self.invalid, run_id=self.run)
+        if self.capture:
+            result["visual"] = "frames_saved_unreviewed" if images_ok else "capture_failed"
+        return (not code and smoke["probe_seen"] and self.done and bool(self.size)
+                and not self.invalid and images_ok)

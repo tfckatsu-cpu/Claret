@@ -33,6 +33,8 @@ An error gives the file and line (line 1 for file-wide checks) and a nonzero exi
 
 For changes to the optional [standalone source lookup](../KnowledgeBase/source-lookup.md), run `python3 -B Tests/test_faf_source.py` from the repository root (Windows: `py -3 -B Tests/test_faf_source.py`). This invokes the real command on temporary loose and packed fixtures, not the live game. Python is not needed for the mod suite.
 
+For the [offline skirmish and replay runner](../KnowledgeBase/replay-runner.md), run `python3 -B -m unittest discover -s Tests -p "test_faf*.py"` (Windows `py -3 -B`). These checks use synthetic files and window mocks. For the live Notifications example, pass `--scenario Tests/fixtures/faf-notifications.lua --capture` with the installed ReUI, ClaretCore and ClaretUI manifests and folders. Add `--skirmish SCMP_036` for player UI or leave it out to check the observer UI in a replay. The fixture targets the Claret UI 0.2.159 preview controls and a fresh profile with the welcome dialog. It calls MenuKey.Open and row handlers directly. Check the three cards against the visible HUD as well as their bounds.
+
 ### Core API checks
 
 `Tests/check-doc-api.cjs` reads the Lua syntax tree for Core `Main.lua`, `modules/Localization.lua`, `modules/PublicLocalization.lua` and `modules/Lifecycle.lua`. It follows the table returned by `Main`, its `APIv1` reference and the localization providers. It also reads the methods on the object returned by `NewScope`. No game code runs.
