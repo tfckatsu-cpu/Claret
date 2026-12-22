@@ -25,18 +25,9 @@ frame.Depth:Set(function() return parent.Depth() + 80 end)
 ## Controls and lifecycle
 
 - Track controls at creation and destroy them when their feature or owning view is removed.
-- If wrapping `OnDestroy`, chain the previous handler. Keep cleanup idempotent and safe if the parent is [already gone](engine.md#mod-loading-and-ui-lifecycle):
-
-```lua
-local previousDestroy = control.OnDestroy
-control.OnDestroy = function(self)
-    cleanup()
-    if previousDestroy then previousDestroy(self) end
-end
-```
-
-- Replacing `OnFrame`, `OnHide`, `OnTextChanged`, `OnClick` follows the same rule: save and call the previous handler, or restore it. Otherwise menu focus, hover and animations break.
-- Unregister subscriptions using the matching API. Disable frame updates (for example with `SetNeedsFrameUpdate(false)` when that control exposes it) or detach the update handler when no active work remains.
+- Preserve the contract of a shared control while your feature is active, not just after disabling it. Forward unhandled events once with the original receiver and arguments; return the previous handler’s result. For example, [FAF 3841’s `OnHide` contract](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/maui/control.lua#L109-L114) specifies that returning true suppresses child `OnHide` callbacks. Preserve existing teardown too: [stock `Edit.OnDestroy`](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/maui/edit.lua#L120-L133) releases resources. Keep your cleanup idempotent and safe with an [already-destroyed parent](engine.md#mod-loading-and-ui-lifecycle).
+- When detaching, restore a previous handler only if your wrapper still occupies that slot. If a later wrapper has captured yours, leave its chain intact. While inactive, pass through without retaining disposed controls; repeated toggles must not stack new wrappers.
+- If adding work to a shared `OnFrame(self, elapsedTime)`, keep the previous callback running once per delivered frame. Prefer an owned control for animation instead: [a stock fade](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/uiutil.lua#L1203-L1231) stops frame updates on its own bitmap. Do not stop a shared control's frame updates to finish your own animation. Unregister only your subscriptions and clear owned records on completion, cancellation and teardown.
 - Remove tooltips using the matching helper before destroying their owner; a tooltip that still references it may fail on hover.
 - For replaceable settings pages, keep one live detail subtree. Destroy the outgoing page on switch or collapse and rebuild the incoming page from current settings. Keep any unsaved draft outside the controls. Apply the same pattern to transient warnings that can remain visible after being hidden.
 - A `Hide()` call in a mock does not prove that descendants stopped drawing or receiving input. In the actual game, switch pages, collapse and reopen, and check both render and hit-test behavior.
@@ -124,4 +115,4 @@ At 1.5 pixels per logical unit, 30 pixels of drag should move the stored positio
 
 ## Before calling it done
 
-Use [in-game checks](testing.md#in-game-checks). Exercise the behavior you changed: clicks inside and outside, closing/reopening, focus release, or scale changes as applicable. A layout stub cannot show which layer receives real input.
+[Review what changed](testing.md#review-what-changed). A layout stub cannot show which layer received a real click.

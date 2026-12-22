@@ -1,4 +1,5 @@
-"""Portable end-to-end checks for the optional local stock-source lookup."""
+"""End-to-end checks for the public local stock-source lookup."""
+import hashlib
 import os
 import subprocess
 import sys
@@ -77,6 +78,70 @@ class Lookup(unittest.TestCase):
         self.assertIn("S2 lua/x.lua:2 two", out)
         self.assertNotIn("lua/x.lua:3", out)
         self.assertFalse((self.base / "lua").exists())
+
+    def test_info_reports_only_each_layers_declared_identity(self):
+        sha = "0123456789abcdef" * 2 + "01234567"
+        packed = self.archive([("LUA\\version.lua",
+                                ("\ufeff-- header\r\nlocal GameType = 'FAF' -- deploy\r\n"
+                                 "local Commit = '%s'\r\nlocal Version = \"3841\"\r\n" % sha).encode())])
+        self.write("lua/version.lua", "local Commit = 'unknown'\nlocal Version = '3840'\n")
+        empty = self.base / "overlay"
+        empty.mkdir()
+        out = self.run_cli("info", roots=[packed, self.tree, empty])
+        self.assertIn('S1 LUA/version.lua:4 Version="3841"', out)
+        self.assertIn('S1 LUA/version.lua:2 GameType="FAF"', out)
+        self.assertIn('S1 LUA/version.lua:3 Commit="%s"' % sha, out)
+        self.assertIn('S2 lua/version.lua:2 Version="3840"', out)
+        self.assertIn('S2 lua/version.lua:1 Commit="unknown"', out)
+        self.assertIn('S3 lua/version.lua not found', out)
+        self.assertNotIn(str(self.base), out)
+
+    def test_info_leaves_unknown_dynamic_and_ambiguous_stamps_unverified(self):
+        self.run_cli("info", status=1)
+        for header in ("local Version = FormatBuild()\n",
+                       "-- local Version = '1111'\nlocal Version = 'unknown'\n",
+                       "local Version = '1111'\nlocal Version = '2222'\n",
+                       "local Version = '1111'\nVersion = FormatBuild()\n",
+                       "--[==[\nlocal Version = '1111'\n]==]\n",
+                       "local Example = [[\nlocal Version = '1111'\n]]\n",
+                       "local Commit = 'unknown' --[[\nlocal Version = '1111'\n]]\n"):
+            with self.subTest(header=header):
+                self.write("lua/version.lua", header)
+                out = self.run_cli("info", status=1)
+                self.assertIn("No numeric Version header literal", out)
+                self.assertNotIn('Version="1111"', out)
+
+    def test_empty_source_is_not_the_current_working_directory(self):
+        self.assertIn("empty source", self.run_cli("find", "Any", roots=[""], status=2))
+
+    def test_locate_compare_then_read_one_minimap_callback(self):
+        virtual = "lua/ui/game/minimap.lua"
+        stock = b"function SetMinimapZoom(level)\r\nend\r\nSetMinimapZoom(1)\r\n"
+        packed = self.archive([(virtual.replace("/", "\\"), stock)])
+        self.write(virtual, "function SetMinimapZoom(scale)\nend")
+        out = self.run_cli("locate", virtual.upper(), roots=[packed, self.tree])
+        self.assertIn("S1 candidate %s bytes=%d sha256=%s" %
+                      (virtual, len(stock), hashlib.sha256(stock).hexdigest()), out)
+        self.assertIn("S2 candidate " + virtual, out)
+        self.assertNotIn("SetMinimapZoom", out)  # No file dump and no implied winner
+        out = self.run_cli("find", "SetMinimapZoom", "--path", virtual, "--limit", "2", roots=[packed])
+        self.assertIn("minimap.lua:1 def?", out)
+        self.assertIn("minimap.lua:3 call?", out)
+        out = self.run_cli("read", virtual, "--line", "3", "--count", "1", roots=[packed])
+        self.assertIn("minimap.lua:3 SetMinimapZoom(1)", out)
+        self.assertFalse((self.base / "lua").exists())
+        self.run_cli("locate", "lua/absent.lua", status=1)
+        self.run_cli("locate", "../escaped.lua", status=2)
+
+    def test_introspection_never_reports_a_winner_for_duplicate_matches(self):
+        packed = self.archive([("LUA/version.lua", "local Version = '1111'"),
+                               ("lua/version.lua", "local Version = '2222'")])
+        for command in (("locate", "Lua/version.lua"), ("info",)):
+            with self.subTest(command=command):
+                out = self.run_cli(*command, roots=[packed], status=2)
+                self.assertIn("ambiguous duplicate", out)
+                self.assertNotIn("S1 candidate", out)
+                self.assertNotIn('Version="', out)
 
     def test_path_filter_and_binary_names(self):
         self.write("lua/s.lua", "local Any = 1")

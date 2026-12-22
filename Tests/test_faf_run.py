@@ -1,0 +1,543 @@
+"""Synthetic runner checks. They do not execute the game, including on Windows."""
+import argparse
+from contextlib import redirect_stderr
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "KnowledgeBase"))
+import faf_run as r
+
+BUILD = 3841
+UID = "fixture-target"
+PRIVATE = b"synthetic unfaked profile witness"
+MAP = "SCMP_007"
+REPLAY = b"Supreme Commander v1.50.3841\x00\r\n\x00Replay v1.9\r\n/maps/SCMP_007/SCMP_007.scmap\x00\r\n\x00\x02\x00\x00\x00\x04\x05"
+LOG = b"""info: Supreme Commander: Forged Alliance Lua version 3841 at faf (fixture)
+info: Active mods in session:
+info:     "Test candidate"                    v1 (fixture-target)                       by Fixture
+info:     Background task "Map loader /maps/SCMP_007/SCMP_007.scmap" finished.
+warning: only a fixture warning
+"""
+
+
+class FakeHost:
+    def __init__(self, path):
+        self.prefs = path
+        self.idle_checks = 0
+
+    def prefs_dir(self):
+        return self.prefs
+
+    def fixed(self, path):
+        return path.is_absolute()
+
+    def ensure_idle(self):
+        self.idle_checks += 1
+
+
+class Runner(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        faf = self.root / "installed-faf"
+        retail = self.root / "retail-fa"
+        prefs = self.root / "real-settings"
+        out = self.root / "private-results"
+        mod = self.root / "KnownUI"
+        for d in (faf / "bin", faf / "gamedata", prefs, out, mod, retail / "maps" / MAP,
+                  retail / "gamedata", retail / "fonts", retail / "movies", retail / "sounds"):
+            d.mkdir(parents=True, exist_ok=True)
+        for suffix in (".scmap", "_scenario.lua", "_save.lua", "_script.lua"):
+            (retail / "maps" / MAP / (MAP + suffix)).write_bytes(b"fixture")
+        (retail / "gamedata" / "lua.scd").write_bytes(b"fixture")
+        self.exe = faf / "bin" / r.EXE
+        with self.exe.open("wb") as f:
+            f.write(b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b"PE\0\0\x4c\x01")
+            for offset in r.ENGINE_STAMPS:
+                f.seek(offset)
+                f.write(BUILD.to_bytes(4, "little"))
+        init = faf / "bin" / r.INIT
+        init.write_bytes(b"-- test fixture, never execute\n")
+        (faf / "bin" / "BugSplat.dll").write_bytes(b"never loaded")
+        self.pack = faf / "gamedata" / "lua.nx2"
+        self.pack_version(BUILD)
+        replay = self.root / "Fixture.SCFAreplay"
+        replay.write_bytes(REPLAY)
+        self.primary = prefs / r.PREFS
+        self.primary.write_bytes(PRIVATE)
+        self.guard = self.root / "protected-directory"
+        self.guard.mkdir()
+        (self.guard / "witness").write_bytes(b"original")
+        (mod / "mod_info.lua").write_text(f'uid = "{UID}"\nui_only = true\n', encoding="ascii")
+        (mod / "Main.lua").write_bytes(b"-- trusted fixture")
+        self.host = FakeHost(prefs)
+        self.a = argparse.Namespace(expect_build=BUILD, expect_init_sha256=hashlib.sha256(init.read_bytes()).hexdigest(),
+                                    seconds=7, window=(1280, 800), ui_scale=1.5, ui_mod=[(UID, str(mod))],
+                                    protect=[str(self.guard)], faf_root=str(faf), retail_root=str(retail),
+                                    output_root=str(out), prefs_dir=str(prefs), replay=str(replay),
+                                    map_dir=None, qualified_test_session=True, allow_shared_cache=False, backup_prefs=False)
+        audited = patch.object(r, "AUDITED_INIT_SHA256", self.a.expect_init_sha256)
+        audited.start()
+        self.addCleanup(audited.stop)
+        self.out, self.mod = out, mod
+
+    def pack_version(self, version, name="lua/version.lua"):
+        with zipfile.ZipFile(self.pack, "w") as z:
+            z.writestr(name, f"local Version = '{version}'\nlocal GameType = 'FAF' -- fixture\n")
+
+    def preflight(self):
+        return r.preflight(self.a, self.host)
+
+    def test_preflight_has_no_side_effects(self):
+        p = self.preflight()
+        self.assertEqual(p["map_names"], (MAP, MAP + ".scmap"))
+        self.assertEqual(p["uids"], [UID])
+        self.assertFalse(any(self.out.iterdir()))
+        self.assertEqual(list(self.primary.parent.iterdir()), [self.primary])
+
+    def test_skirmish_has_no_input_replay_or_network_and_redirects_recording(self):
+        Path(self.a.replay).unlink()
+        self.a.skirmish, self.a.replay, self.a.replay_metadata = MAP, None, None
+        self.a.scenario, self.a.capture = None, True
+        scenario = Path(self.a.retail_root) / "maps" / MAP / (MAP + "_scenario.lua")
+        scenario.write_text(f"type = 'skirmish',\nmap = '/maps/{MAP}/{MAP}.scmap',\n")
+        plan = self.preflight()
+        self.assertTrue(plan["scenario"].skirmish)
+        self.assertNotIn(Path("fixture.scfareplay"), plan["sizes"])
+        job = self.out / "local"
+        job.mkdir()
+        r.stage(self.a, plan, job)
+        argv = r.command(job, self.primary.parent / "temporary.prefs", "profile", (1280, 800), MAP)
+        self.assertEqual(argv[argv.index("/map") + 1], MAP)
+        self.assertEqual(argv[argv.index("/prefs") + 1], "temporary.prefs")
+        self.assertEqual(argv[argv.index("/savereplay") + 1], str(job / "local.scfareplay"))
+        self.assertIn("/noAi", argv)
+        self.assertNotIn("/predeployed", argv)
+        base = r.command(job, self.primary.parent / "temporary.prefs", "profile", (1280, 800), MAP, True)
+        self.assertEqual(base.count("/predeployed"), 1)
+        self.assertEqual([arg for arg in base if arg != "/predeployed"], argv)
+        self.assertFalse(set(argv).intersection({"/replay", "/join", "/host", "/gpgnet", "/players"}))
+        scenario.write_text("type = 'campaign',\n")
+        with self.assertRaisesRegex(r.Invalid, "unsupported_skirmish_map"):
+            self.preflight()
+
+    def test_predeployed_rejects_replay(self):
+        self.a.predeployed = True
+        with self.assertRaisesRegex(r.Invalid, "predeployed_requires_skirmish"):
+            self.preflight()
+
+    def fixture_setup(self):
+        base = r.faf_fixture.BASE
+        self.a.skirmish, self.a.replay, self.a.replay_metadata = base, None, None
+        self.a.fixture = "damaged-engineer"
+        self.a.scenario = [r.faf_fixture.HERE / "scenarios/engineer.lua"]
+        self.a.capture = False
+        folder = Path(self.a.retail_root) / "maps" / base
+        folder.mkdir()
+        for suffix in (".scmap", "_save.lua", "_script.lua"):
+            (folder / (base + suffix)).write_bytes(b"synthetic retail")
+        (folder / (base + "_scenario.lua")).write_text(f"type = 'skirmish',\nmap = '/maps/{base}/{base}.scmap',\n")
+        with zipfile.ZipFile(self.pack, "w") as z:
+            z.writestr("lua/version.lua", f"local Version = '3841'\nlocal GameType = 'FAF'\n"
+                                         f"local Commit = '{r.faf_fixture.REVISION}'\n")
+        with zipfile.ZipFile(self.pack.parent / "units.nx2", "w") as z:
+            z.writestr("units/UEL0105/UEL0105_unit.bp", b"fixture")
+        return folder
+
+    def test_fixture_refuses_unreviewed_base_and_conflicting_modes(self):
+        self.fixture_setup()
+        with self.assertRaisesRegex(r.Invalid, "fixture_base_mismatch"):
+            self.preflight()
+        for changes in (dict(skirmish=MAP), dict(skirmish=None), dict(predeployed=True), dict(scenario=[]),
+                        dict(replay="test"), dict(map_dir="test"), dict(replay_metadata="test")):
+            with self.subTest(changes=changes), patch.dict(vars(self.a), changes), self.assertRaises(r.Invalid):
+                self.preflight()
+
+    def test_fixture_requires_matching_revision_and_stock_blueprints(self):
+        self.fixture_setup()
+        with zipfile.ZipFile(self.pack.parent / "units.nx2", "w"):
+            pass
+        with self.assertRaisesRegex(r.Invalid, "unknown_fixture_unit"):
+            self.preflight()
+        self.pack_version(BUILD)
+        with self.assertRaisesRegex(r.Invalid, "fixture_revision_mismatch"):
+            self.preflight()
+
+    def test_changed_json_or_corrupt_map_copy_never_launches(self):
+        self.fixture_setup()
+        path = self.root / "recipe.json"
+        path.write_bytes(r.faf_fixture.source(self.a.fixture).read_bytes())
+        self.a.fixture = str(path)
+        pins = dict.fromkeys(r.faf_fixture.RETAIL, hashlib.sha256(b"synthetic retail").hexdigest())
+        copy = r.copy_new
+
+        def corrupt(src, dst, key):
+            copy(src, dst, key)
+            if dst.name.endswith("_save.lua"):
+                dst.write_bytes(b"not the approved save")
+
+        with patch.object(r.faf_fixture, "RETAIL", pins), patch.object(r, "play") as play:
+            p = self.preflight()
+            path.write_bytes(path.read_bytes() + b"\n")
+            with self.assertRaisesRegex(r.Invalid, "fixture_changed_before_stage"):
+                r.run(self.a, self.host, p, {})
+            result = {}
+            with patch.object(r, "copy_new", corrupt), self.assertRaisesRegex(r.Invalid, "staged_fixture_base_mismatch"):
+                r.run(self.a, self.host, self.preflight(), result)
+            self.assertTrue(result["stage_removed"])
+            self.assertEqual(result["protected_inputs"], "unchanged")
+            play.assert_not_called()
+            self.assertEqual(list(self.primary.parent.iterdir()), [self.primary])
+
+    def test_fixture_stages_only_pinned_pair_and_generated_files(self):
+        source = self.fixture_setup()
+        pins = dict.fromkeys(r.faf_fixture.RETAIL, hashlib.sha256(b"synthetic retail").hexdigest())
+        with patch.object(r.faf_fixture, "RETAIL", pins):
+            p = self.preflight()
+            f = p["fixture"]
+            self.assertFalse(any(self.out.iterdir()))
+            self.assertIn(f.path, p["guards"])
+            self.assertIn(source, p["guards"])
+            self.assertEqual(p["map_names"], (f.name, f.name + ".scmap"))
+            profile = p["profile"]
+            job = self.out / "fresh"
+            job.mkdir()
+            r.stage(self.a, p, job)
+            self.assertEqual({x.name for x in (job / f.folder).iterdir()},
+                             {f.name + s for s in (".scmap", "_save.lua", "_scenario.lua", "_script.lua")})
+            script = (job / f.folder / (f.name + "_script.lua")).read_text()
+            self.assertIn(profile, script)
+            self.assertIn(p["scenario"].run, script)
+            self.assertNotIn("synthetic retail", script)
+            self.assertIn(b"gui_enhanced_unitview = 1", r.prefs_bytes(profile, [], 1, f.selected_info))
+            self.assertNotIn(b"gui_enhanced_unitview", r.prefs_bytes(profile, [], 1))
+            argv = r.command(job, self.primary, profile, (1280, 800), self.a.skirmish, fixture=f)
+            self.assertEqual(argv[argv.index("/map") + 1], f.name)
+            self.assertFalse(set(argv).intersection({"/replay", "/join", "/host", "/gpgnet", "/predeployed"}))
+            self.assertTrue(r.cleanup_stage(job))
+            self.assertFalse((job / f.folder).exists())
+            self.assertTrue(source.is_dir())
+
+    def test_skirmish_rejects_replay_inputs_and_untrusted_map_names(self):
+        self.a.skirmish = MAP
+        with self.assertRaisesRegex(r.Invalid, "skirmish_replay_conflict"):
+            self.preflight()
+        self.a.replay, self.a.replay_metadata = None, None
+        for name in ("", "SCMP_007/../x", "/gpgnet", "campaign"):
+            self.a.skirmish = name
+            with self.assertRaisesRegex(r.Invalid, "invalid_retail_skirmish"):
+                self.preflight()
+
+    def test_no_decoding_wrapped_replay_or_fake_compatible_build(self):
+        path = Path(self.a.replay)
+        content = path.read_bytes()
+        path.write_bytes(content.replace(b"3841", b"3840"))
+        with self.assertRaisesRegex(r.Invalid, "replay_build_mismatch"):
+            self.preflight()
+        self.a.replay = str(path.with_suffix(".fafreplay"))
+        Path(self.a.replay).write_bytes(b'{"version":2}\n' + content)
+        with self.assertRaisesRegex(r.Invalid, "native_replay_required"):
+            self.preflight()
+
+    def test_engine_lua_and_vetted_init_have_independent_checks(self):
+        with self.exe.open("r+b") as f:
+            f.seek(r.ENGINE_STAMPS[1])
+            f.write((3840).to_bytes(4, "little"))
+        with self.assertRaisesRegex(r.Invalid, "engine_build_mismatch"):
+            self.preflight()
+        with self.exe.open("r+b") as f:
+            f.seek(r.ENGINE_STAMPS[1])
+            f.write(BUILD.to_bytes(4, "little"))
+        self.pack_version(3840)
+        with self.assertRaisesRegex(r.Invalid, "lua_build_or_game_type_mismatch"):
+            self.preflight()
+        self.pack_version(BUILD)
+        init = Path(self.a.faf_root) / "bin" / r.INIT
+        init.write_bytes(b"changed")
+        with self.assertRaisesRegex(r.Invalid, "stock_init_hash_mismatch"):
+            self.preflight()
+
+    def test_only_audited_build_and_init_pair_is_supported(self):
+        self.a.expect_build = 3840
+        with self.assertRaisesRegex(r.Invalid, "unsupported_build"):
+            self.preflight()
+        self.a.expect_build = BUILD
+        self.a.expect_init_sha256 = "0" * 64
+        with self.assertRaisesRegex(r.Invalid, "unsupported_init_digest"):
+            self.preflight()
+
+    def test_two_stock_archives_cannot_claim_lua_version(self):
+        with zipfile.ZipFile(self.pack.with_name("env.nx2"), "w") as z:
+            z.writestr("LUA\\version.lua", "local Version = '3841'")
+        with self.assertRaisesRegex(r.Invalid, "ambiguous_lua_version"):
+            self.preflight()
+
+    def test_actual_known_prefs_and_shader_cache_are_guarded(self):
+        self.host.prefs = self.out
+        with self.assertRaisesRegex(r.Invalid, "preferences_do_not_match_known_folder"):
+            self.preflight()
+        self.host.prefs = self.primary.parent
+        cache = self.primary.parent / "cache"
+        cache.mkdir()
+        (cache / "sentinel").write_bytes(b"must remain")
+        with self.assertRaisesRegex(r.Invalid, "stock_shader_cache_not_empty"):
+            self.preflight()
+        self.assertEqual((cache / "sentinel").read_bytes(), b"must remain")
+
+    def test_cache_opt_in_requires_exact_stock_init_and_names(self):
+        cache = self.primary.parent / "cache"
+        cache.mkdir()
+        (cache / "cartographic.1.5.3841").write_bytes(b"fixture")
+        self.a.allow_shared_cache = True
+        self.a.expect_init_sha256 = "0" * 64
+        with self.assertRaisesRegex(r.Invalid, "stock_shader_cache_not_empty"):
+            r.check_cache(self.primary.parent, self.a)
+        self.a.expect_init_sha256 = r.AUDITED_INIT_SHA256
+        self.assertEqual(r.check_cache(self.primary.parent, self.a), "accepted_stock_churn")
+        (cache / "unrelated.dat").write_bytes(b"also must remain")
+        with self.assertRaisesRegex(r.Invalid, "unsupported_shader_cache"):
+            r.check_cache(self.primary.parent, self.a)
+        self.assertEqual((cache / "unrelated.dat").read_bytes(), b"also must remain")
+
+    def test_output_must_be_disjoint_and_guard_must_not_own_temp_prefs(self):
+        original = self.a.output_root
+        self.a.output_root = self.a.faf_root
+        with self.assertRaisesRegex(r.Invalid, "output_or_guard_overlaps_inputs"):
+            self.preflight()
+        self.a.output_root = original
+        self.a.protect = [self.a.prefs_dir]
+        with self.assertRaisesRegex(r.Invalid, "output_or_guard_overlaps_inputs"):
+            self.preflight()
+
+    def test_invalid_UI_manifest_or_out_of_scope_settings_aborts(self):
+        first = self.preflight()
+        (self.mod / "Game.prefs").write_bytes(b"never copy")
+        with self.assertRaisesRegex(r.Invalid, "non_fixture_file_in_overlay"):
+            self.preflight()
+        (self.mod / "Game.prefs").unlink()
+        (self.mod / "mod_info.lua").write_bytes(b"ui_only = true\nuid = 'wrong'\n")
+        with self.assertRaisesRegex(r.Invalid, "ui_mod_manifest_mismatch"):
+            self.preflight()
+        self.assertEqual(first["uids"], [UID])
+
+    def test_protected_snapshot_ignores_only_git_metadata_never_staged(self):
+        git = self.guard / "nested" / ".GiT" / "refs"
+        git.mkdir(parents=True)
+        (git / "changes").write_bytes(b"one")
+        other = self.guard / "nested" / ".github"
+        other.mkdir()
+        (other / "content").write_bytes(b"must track")
+        before = r.snapshot([self.guard])
+        (git / "changes").write_bytes(b"two")
+        self.assertEqual(r.snapshot([self.guard]), before)
+        (other / "content").write_bytes(b"changed")
+        self.assertNotEqual(r.snapshot([self.guard]), before)
+        (self.mod / ".GiT").mkdir()
+        with self.assertRaisesRegex(r.Invalid, "non_fixture_file_in_overlay"):
+            self.preflight()
+
+    def test_linked_inputs_are_not_followed(self):
+        target = self.mod / "linked.lua"
+        try:
+            target.symlink_to(self.primary)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable")
+        with self.assertRaisesRegex(r.Invalid, "linked_or_offline_path|non_plain_path"):
+            self.preflight()
+
+    def test_custom_map_must_name_and_contain_the_exact_fixture(self):
+        wrong = self.root / "not-the-map"
+        wrong.mkdir()
+        self.a.map_dir = str(wrong)
+        with self.assertRaisesRegex(r.Invalid, "wrong_custom_map_folder"):
+            self.preflight()
+        custom = self.root / MAP
+        custom.mkdir()
+        self.a.map_dir = str(custom)
+        with self.assertRaises(FileNotFoundError):
+            self.preflight()
+        stock = Path(self.a.retail_root) / "maps" / MAP
+        for file in stock.iterdir():
+            (custom / file.name).write_bytes(file.read_bytes())
+        with self.assertRaisesRegex(r.Invalid, "custom_map_collides_with_retail"):
+            self.preflight()
+        stock.rename(self.root / "no-longer-mounted")
+        alias = stock.parent / MAP.lower()
+        alias.mkdir()
+        with self.assertRaisesRegex(r.Invalid, "custom_map_collides_with_retail"):
+            self.preflight()
+        alias.rmdir()
+        self.assertIn(Path("vault/maps") / MAP / (MAP + ".scmap"), self.preflight()["sizes"])
+
+    def test_new_retail_mount_collision_blocks_spawn(self):
+        stock = Path(self.a.retail_root) / "maps" / MAP
+        custom = self.root / MAP
+        stock.rename(custom)
+        self.a.map_dir = str(custom)
+        p = self.preflight()
+
+        def vessel(a, plan, job):
+            stock.mkdir()
+
+        with patch.object(r, "stage", vessel), patch.object(r, "play") as play:
+            with self.assertRaisesRegex(r.Invalid, "custom_map_collides_with_retail"):
+                r.run(self.a, self.host, p, {})
+        play.assert_not_called()
+
+    def test_stage_has_only_copies_and_new_config(self):
+        # Original client fa_path and an unrelated copy of Game.prefs never propagate.
+        (Path(self.a.faf_root) / "fa_path.lua").write_bytes(b"would be unsafe to re-use")
+        (Path(self.a.faf_root) / "bin" / "old.prefs").write_bytes(b"would be unsafe to re-use")
+        plan = self.preflight()
+        job = self.out / "fresh"
+        job.mkdir()
+        r.stage(self.a, plan, job)
+        self.assertNotEqual((job / "fa_path.lua").read_bytes(), b"would be unsafe to re-use")
+        self.assertFalse((job / "bin" / "old.prefs").exists())
+        self.assertEqual((job / "fixture.scfareplay").read_bytes(), REPLAY)
+        cloned = job / "vault" / "mods" / self.mod.name / "Main.lua"
+        cloned.write_bytes(b"updated copy")
+        self.assertEqual((self.mod / "Main.lua").read_bytes(), b"-- trusted fixture")
+
+    def simulate(self, effect=None, log=LOG):
+        result = {}
+        def fake(a, host, job, argv, cancelled, scenario=None):
+            qa = self.primary.parent / argv[argv.index("/prefs") + 1]
+            text = qa.read_bytes()
+            self.assertNotIn(PRIVATE, text)
+            self.assertIn(b'["fixture-target"] = true', text)
+            self.assertIn(b'Name = "FAFQA-', text)
+            self.assertIn(b"ui_scale = 1.5", text)
+            self.assertEqual(Path(argv[0]), job / "bin" / r.EXE)
+            self.assertEqual(argv[argv.index("/replay") + 1], str(job / "fixture.scfareplay"))
+            if effect:
+                effect()
+            (job / "game.log").write_bytes(log)
+            return dict(stop="window_elapsed", shutdown="closed", process_exit_code=0,
+                        exit_before_requested_close=False)
+        return result, fake
+
+    def test_run_preserves_real_prefs_and_keeps_only_private_artifacts(self):
+        result, fake = self.simulate()
+        with patch.object(r, "play", fake):
+            self.assertEqual(r.run(self.a, self.host, self.preflight(), result), 0)
+        self.assertEqual(result["protected_inputs"], "unchanged")
+        self.assertEqual(result["status"], "replay_log_observed")
+        self.assertEqual((result["native_input"], result["visual"]), ("not_checked", "not_checked"))
+        self.assertEqual(list(self.primary.parent.iterdir()), [self.primary])
+        job = Path(result["private_artifact_dir"])
+        self.assertFalse((job / "private-original-prefs.backup").exists())
+        self.assertEqual(self.primary.read_bytes(), PRIVATE)
+        self.assertNotIn(PRIVATE, (job / "test-profile.prefs").read_bytes())
+
+    def test_private_primary_backup_is_opt_in(self):
+        result, fake = self.simulate()
+        self.a.backup_prefs = True
+        with patch.object(r, "play", fake):
+            self.assertEqual(r.run(self.a, self.host, self.preflight(), result), 0)
+        job = Path(result["private_artifact_dir"])
+        self.assertTrue(result["original_prefs_backup_written"])
+        self.assertEqual((job / "private-original-prefs.backup").read_bytes(), PRIVATE)
+        self.assertNotIn(PRIVATE, (job / "test-profile.prefs").read_bytes())
+
+    def test_game_and_confirmation_block_before_launch(self):
+        self.a.qualified_test_session = False
+        with patch.object(r, "play") as play:
+            with self.assertRaisesRegex(r.Invalid, "qualified_test_session_confirmation_required"):
+                r.run(self.a, self.host, self.preflight(), {})
+        play.assert_not_called()
+        self.assertFalse(any(self.out.iterdir()))
+        self.a.qualified_test_session = True
+        with patch.object(self.host, "ensure_idle", side_effect=r.Invalid("game_already_running")), \
+                patch.object(r, "play") as play:
+            with self.assertRaisesRegex(r.Invalid, "game_already_running"):
+                r.run(self.a, self.host, self.preflight(), {})
+        play.assert_not_called()
+        self.assertEqual(list(self.primary.parent.iterdir()), [self.primary])
+
+    def test_changed_protected_file_not_restored(self):
+        result, fake = self.simulate(lambda: (self.guard / "witness").write_bytes(b"changed"))
+        with patch.object(r, "play", fake):
+            with self.assertRaisesRegex(r.Invalid, "protected_input_changed_no_restore"):
+                r.run(self.a, self.host, self.preflight(), result)
+        self.assertEqual(result["protected_inputs"], "changed")
+        self.assertEqual((self.guard / "witness").read_bytes(), b"changed")
+        self.assertEqual(list(self.primary.parent.iterdir()), [self.primary])
+
+    def test_log_cannot_greenlight_missing_map_wrong_uid_or_error(self):
+        for log in (LOG.replace(b"SCMP_007", b"SCMP_000"), LOG.replace(UID.encode(), b"wrong-uid"),
+                    LOG + b"error: fixture error\n", LOG.replace(b"at faf", b"at nomads")):
+            result, fake = self.simulate(log=log)
+            with self.subTest(log=log), patch.object(r, "play", fake):
+                self.assertEqual(r.run(self.a, self.host, self.preflight(), result), 1)
+        self.assertEqual(result["whole_log_severity_lines"]["warning"], 1)
+
+    def test_partial_tail_cannot_hide_error_or_supply_positive_evidence(self):
+        for tail, errors in ((b"error: partial", 1), (b"partial anything", 0)):
+            result, fake = self.simulate(log=LOG+tail)
+            with self.subTest(tail=tail), patch.object(r, "play", fake):
+                self.assertEqual(r.run(self.a, self.host, self.preflight(), result), 1)
+            self.assertTrue(result["incomplete_log_tail"])
+            self.assertEqual(result["whole_log_severity_lines"]["error"], errors)
+
+    def test_active_mod_list_must_match_exactly_and_be_well_formed(self):
+        line = next(part for part in LOG.splitlines(keepends=True) if UID.encode() in part)
+        variants = (line + line.replace(UID.encode(), b"other-uid"),
+                    line + b'info:     "ill-formed UID row" v1 missing-uid\n',
+                    line + line,
+                    line + b"info: unrelated line\n" + line.replace(UID.encode(), b"other-uid"))
+        job = self.out / "fresh"
+        job.mkdir()
+        for replacement in variants:
+            with self.subTest(replacement=replacement):
+                (job / "game.log").write_bytes(LOG.replace(line, replacement))
+                a = r.log_summary(job, self.preflight(), BUILD)
+                self.assertFalse(a["active_mod_set_matches"])
+                self.assertTrue(a["session_mod_list_malformed"] or a["unexpected_active_mods"])
+
+    def test_owned_launch_notice_is_separate_json_on_stderr(self):
+        child = Mock(pid=1234, returncode=0)
+        child.poll.return_value = 0
+        err = io.StringIO()
+        with patch.object(r.subprocess, "Popen", return_value=child) as popen, redirect_stderr(err):
+            out = r.play(self.a, self.host, self.out, ["explicit-engine.exe"], [False])
+        msg = json.loads(err.getvalue())
+        self.assertEqual(msg["process_id"], 1234)
+        self.assertEqual(msg["event"], "owned_process_started")
+        self.assertFalse(popen.call_args.kwargs["shell"])
+        self.assertEqual(out["shutdown"], "exited")
+
+    def test_timeout_shutdown_uses_same_owned_object(self):
+        child, windows = Mock(), Mock()
+        child.poll.return_value = None
+        child.wait.side_effect = [subprocess.TimeoutExpired("owned", 7), 1]
+        self.assertEqual(r.stop_owned(child, windows), "terminated")
+        windows.request_close.assert_called_once_with(child)
+        child.terminate.assert_called_once_with()
+        self.assertEqual(child.wait.call_count, 2)
+
+    @unittest.skipIf(os.name == "nt", "Windows CLI gate tested without launching in the Linux suite")
+    def test_actual_cli_rejects_non_windows_without_writes(self):
+        p = subprocess.run([sys.executable, "-B", str(Path(r.__file__)), "preflight",
+                            "--faf-root", self.a.faf_root, "--retail-root", self.a.retail_root,
+                            "--expect-build", str(BUILD), "--expect-init-sha256", self.a.expect_init_sha256,
+                            "--replay", self.a.replay, "--prefs-dir", self.a.prefs_dir,
+                            "--output-root", self.a.output_root], capture_output=True, timeout=10)
+        self.assertEqual(p.returncode, 2, p.stderr)
+        self.assertEqual(json.loads(p.stdout)["reason"], "windows_required")
+        self.assertNotIn(str(self.root).encode(), p.stdout + p.stderr)
+        self.assertFalse(any(self.out.iterdir()))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -33,6 +33,8 @@ An error gives the file and line (line 1 for file-wide checks) and a nonzero exi
 
 For changes to the optional [standalone source lookup](../KnowledgeBase/source-lookup.md), run `python3 -B Tests/test_faf_source.py` from the repository root (Windows: `py -3 -B Tests/test_faf_source.py`). This invokes the real command on temporary loose and packed fixtures, not the live game. Python is not needed for the mod suite.
 
+For the [offline skirmish and replay runner](../KnowledgeBase/replay-runner.md), run `python3 -B -m unittest discover -s Tests -p "test_faf*.py"` (Windows `py -3 -B`). These checks use synthetic files and window mocks. For the live Notifications example, pass `--scenario Tests/fixtures/faf-notifications.lua --capture` with the installed ReUI, ClaretCore and ClaretUI manifests and folders. Add `--skirmish SCMP_036` for player UI or leave it out to check the observer UI in a replay. The fixture targets the Claret UI 0.2.159 preview controls and a fresh profile with the welcome dialog. It calls MenuKey.Open and row handlers directly. Check the three cards against the visible HUD as well as their bounds.
+
 ### Core API checks
 
 `Tests/check-doc-api.cjs` reads the Lua syntax tree for Core `Main.lua`, `modules/Localization.lua`, `modules/PublicLocalization.lua` and `modules/Lifecycle.lua`. It follows the table returned by `Main`, its `APIv1` reference and the localization providers. It also reads the methods on the object returned by `NewScope`. No game code runs.
@@ -103,7 +105,7 @@ Start with only the standalone guide index or the maintainer map, depending on t
 
 | Prompt | Expected first stop and outcome |
 |---|---|
-| A standalone MAUI panel blocks clicks outside its window | Public hit-testing section; check actual hit areas in FAF, no Core dependency |
+| A new MAUI panel's callback passes a direct test. Does that prove I can click the panel and still use the map beside it? | [Change-based review](../KnowledgeBase/testing.md#review-what-changed) → public hit testing; try the actual input route inside and outside, no Core dependency |
 | Only this link: show a factory's queue, without issuing orders | [Display-only stock path](../KnowledgeBase/engine.md#read-a-factory-queue-for-display); name the provisional revision, not the user's installed version |
 | I have a local archive and an alternate loose source: where is this UI function used? | [Local lookup](../KnowledgeBase/source-lookup.md); show candidates in both layers without guessing which is active |
 | My standalone hotkey disappears after the F1 dialog closes | Stock key mapper section; distinguish saved and runtime assignments, preserve another owner's chord |

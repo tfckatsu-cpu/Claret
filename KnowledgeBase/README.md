@@ -5,9 +5,16 @@
 That's enough. No shared framework required. For the assistant:
 
 1. Pick one observable result and one [topic](#task-routes). Don't load whole guides, catalogs or mods.
-2. **Local game source:** check the target build, a stock definition and one caller. Search loose Lua or [query a local archive](source-lookup.md). Inspect hooks only if they affect that path.
-3. **Link only:** follow the topic's pinned example or use the [FAF 3841 tree](https://github.com/FAForever/fa/tree/f643861f1a37c4f7d72d66582d7cd495c442a515). If the build is unknown, name your provisional revision. No accessible source? Mark the API unverified; request one build or excerpt only if blocked.
-4. Implement the smallest working mod. Check licences before copying. Test the production entry, then give one [game check](testing.md#in-game-checks). Say what actually ran.
+2. **Have local game source?** From this guide's folder, run the [source lookup](faf_source.py) on the target archive or loose tree above `lua/`. Replace `lua.nx2` with that path; on Windows use `py -3` instead of `python3`. Start with the build and one stock declaration/caller, for example:
+
+   ```text
+   python3 faf_source.py -s "lua.nx2" info
+   python3 faf_source.py -s "lua.nx2" find AddBeatFunction --path lua/ui/game/gamemain.lua --limit 3
+   ```
+
+   Use your task's symbol. Drop `--path` if its file is unknown. If sources overlap, [compare exact paths and read a short excerpt](source-lookup.md) before assuming which one loaded.
+3. **Link only?** Follow the topic's pinned example or use the [FAF 3841 tree](https://github.com/FAForever/fa/tree/f643861f1a37c4f7d72d66582d7cd495c442a515). Use GitHub's Raw view if needed. Name the revision you could read. If both code and docs are inaccessible, mark the API unverified; ask for one build or source excerpt only if blocked.
+4. Implement the smallest working mod; check licences before copying. Exercise its production entry, [review only what changed](testing.md#review-what-changed), and give one [in-game check](testing.md#in-game-checks). Say what actually ran. For a real Windows run, [test a local skirmish or replay](replay-runner.md) and inspect the JSON and crops. [Replay and log checks](smoke-evidence.md) also work offline on existing files.
 
 ## Task routes
 
@@ -18,6 +25,9 @@ That's enough. No shared framework required. For the assistant:
 | Module fails or export missing | [`import`](luaplus.md#module-system) · [exact error](pitfalls.md#faf-and-luaplus) |
 | Parser disagrees with FAF; list shrinks then breaks | [Dialect](luaplus.md#syntax-to-avoid-in-faf-ui-mods) · [recorded lengths](luaplus.md#recorded-table-lengths) |
 | Already using ReUI? | [Loader](reui.md#loader) · [hooks](reui.md#hooks) · [options](reui.md#options) · [animation cleanup](reui.md#frame-work-in-reui) |
+| New or changed appearance, placement or animation | [Visual test and iteration](visual-testing.md) |
+| Collect JSON, geometry and screenshots in a local skirmish or replay | [Windows CLI](replay-runner.md) · [Factory and chat scenarios](replay-runner.md#two-stock-scenarios-in-one-game) |
+| Set up units, health, economy and construction without editing a mod | [Offline JSON recipes](replay-runner.md#prepare-a-world-from-json) |
 | Panel drifts or draws behind another | [Scale](ui-code.md#coordinates-and-scale) · [depth](ui-code.md#depth-and-stacking) |
 | Clicks blocked, controls left behind, Escape | [Hit testing](ui-code.md#hit-testing) · [cleanup](ui-code.md#controls-and-lifecycle) · [focus](ui-code.md#input-and-focus) |
 | Mixed selection or missing units | [Selection events](engine.md#selection) · [buildability](engine.md#blueprints-categories-and-buildability) |
