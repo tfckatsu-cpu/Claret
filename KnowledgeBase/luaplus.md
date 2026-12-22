@@ -16,6 +16,23 @@ Distinguish a game incompatibility from a project rule or parser limitation. The
 | `f(x, ...)`, `return ...`, `{...}` | Expression-style varargs can break loading; don't infer support from a newer compiler. | pass fixed arguments or an explicit table |
 | `!=` | FAF alternative, not standard Lua | `~=`; use `and` and `or` for logic |
 | `a ^ b` | FAF bitwise XOR, not exponentiation | `math.pow(a, b)` for powers |
+| `a % b` | Modulo operator unavailable | `math.mod(a, b)` after checking the divisor |
+
+## Runtime traps
+
+These are conservative patterns for FAF 3841. Exercise them through the actual callback, including a second invocation. A newer interpreter can accept code the game rejects.
+
+| Symptom | Safer implementation and check |
+|---|---|
+| An unbounded maximum crashes arithmetic | Don't assume `math.huge`. Keep `nil` for “no limit” and test `limit == nil or value <= limit`. Include zero. |
+| `table.concat` fails on mixed rows | Render each present field into a string first. Supply a deliberate placeholder for missing values; append to a dense array. |
+| A replacement table fails in `string.gsub` | Use a function: `string.gsub(text, '$(%w+)', function(k) return names[k] or ('$' .. k) end)`. Test an unknown key. |
+| Missing bytes or damaged text | Read one byte at a time with `string.byte(s, i)`. Byte offsets are not character positions. For edit controls use the [Unicode and focus example](ui-code.md#input-and-focus). |
+| Arguments disappear after `nil` | Use `apply(first, optional, last)` instead of `unpack` on a sparse array. Check that the last value still arrives. |
+| Every button selects the last row | Bind a new local inside each iteration, e.g. `local id = row.id` then `button.OnClick = function() choose(id) end`. Click the first and last after the loop. |
+| Probing an optional name throws | Check `rawget` on the loaded module itself; see [lazy imports](#module-system). |
+
+Reference: [Lua 5.0 string library](https://www.lua.org/manual/5.0/manual.html#5.3) and [FAF dialect notes](https://faforever.github.io/fa/development/start-here/lua-syntax). Verify individual extensions on the target build.
 
 ## Recorded table lengths
 
@@ -61,7 +78,6 @@ Source: [3840 loader](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edb
 
 - Budget [32 upvalues per function](https://www.lua.org/source/5.0/llimits.h.html). Newer tools may count `_ENV`; LuaPlus has no such upvalue.
 - `io` and `os` are unavailable to normal in-game UI code. Use `DiskGetFileInfo(path)` for an existence check in the game's virtual filesystem.
-- Check constants such as `math.huge` in the target runtime rather than assuming a test environment matches.
 - Handle expected failures at boundaries. Measure before adding repeated `pcall` calls in a frame or key loop.
 - Use `GetSystemTimeSeconds()` in UI; don't assume `GetSystemTimeSecondsOnlyForProfileUse()` is available.
 

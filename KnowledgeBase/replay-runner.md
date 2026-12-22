@@ -1,5 +1,7 @@
 # Test a UI mod in a local FAF skirmish or replay
 
+**First run?** [Check Python and test your mod or the included panel](first-check.md). `--quick` and `--discover --skirmish` never search user replays. The examples below run from the **repository root**; `.\KnowledgeBase\faf.ps1` can replace `py -3 -B KnowledgeBase/faf_run.py`.
+
 Use [faf_run.py](faf_run.py) with trusted local inputs and an owner-approved Windows desktop session. Requires Python 3.9+, retail Forged Alliance and the audited **FAF 3841 x86** install. The runner uses Python's standard library. Any command-line agent can run it without a vision model, desktop driver, VM or client login.
 
 ## Start without a replay
@@ -86,26 +88,7 @@ The runner pins the 3841 revision and hashes of the local `.scmap` and executabl
 
 ## One scenario
 
-Save this as `panel.lua` outside the mod. Replace the example import and methods with the target's actual entry points. For a private control, temporarily observe its creation in the disposable scenario and restore the observer immediately. Keep any [probe](faf_probe.lua) out of published files.
-
-```lua
--- checks: visible contained closed
--- frames: open closed
-function Run(qa)
-    local panel = import('/mods/ExampleUI/panel.lua')
-    panel.Open()
-    WaitFrames(4)
-    local control = panel.GetControl()
-    qa.check('visible', control and not control:IsHidden() and control:GetAlpha() > 0)
-    local bounds = qa.rect('panel', control)
-    qa.check('contained', qa.layout.CheckInside(bounds, qa.layout.ReadRect(qa.frame)))
-    qa.capture('open', bounds)
-    panel.Close()
-    WaitFrames(4)
-    qa.check('closed', IsDestroyed(control) or control:IsHidden())
-    qa.capture('closed', bounds)
-end
-```
+Start with the [runnable panel scenario](scenarios/panel.lua) and [example mod](examples/ExampleUI/panel.lua). Copy the scenario outside the mod as `panel.lua`. Replace the import, actions and expected results with your target's actual entry points and [independent expectations](testing.md#check-a-displayed-value). For a private control, temporarily observe its creation in the disposable scenario and restore the observer immediately. Keep any [probe](faf_probe.lua) out of published files.
 
 From the repository root in PowerShell, substitute the UID from `mod_info.lua`, absolute mod directory and an existing private output directory outside the checkout and game data. Repeat `--ui-mod UID DIR` for dependencies. Use the same Lua file in either mode when the UI supports both.
 
@@ -128,6 +111,15 @@ The second command repeats preflight and runs the entire cycle. Omit `--capture`
 2. In a scenario require `PASS`, exact session UIDs, the expected `required_hooks`, `probe_create_ui`, `ui_ready`, the requested client size and applied scale. The probe wraps `CreateUI` and waits in a separate thread for the [loading overlay to release the HUD](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/gamemain.lua#L474-L551). A loaded hook file alone cannot prove a particular target callback ran. Check its effect explicitly.
 3. Inspect `assertions`, `geometry` (left, top, right, bottom in client pixels, alpha and local hidden flag), then `frames` under `private_artifact_dir`. Open only the relevant PNG and crop. Without vision, give the user the images with measured results. `frames_saved_unreviewed` still needs [visual review](visual-testing.md). Calling a handler directly leaves `native_input` unchecked.
 4. For a failure, read the indicated `lua_fault_lines` in the local `game.log` and the last `FAF-QA/1` or `FAF-SMOKE/1` event. A missing check differs from a negative assertion. Recognized Lua failures and explicit errors fail a scenario. Inspect other warnings too, including separately reported stock icon lookup failures before session start. Fix the source or fixture, rerun with identical arguments, then change one of `--window` or `--ui-scale`. Each run gets a new directory and `result.json`.
+
+Keep the original frames in each job, even when later runs reuse the same names. To start a review ledger from the [first check](first-check.md), record the exact revision and mark **only** images actually opened. `saved` means capture succeeded. It says nothing about readability.
+
+```powershell
+$result.frames | ForEach-Object {
+    [pscustomobject]@{ Run = $result.run_id; File = $_.file; Capture = $_.status
+                       Checks = $result.scenario_status; Reviewed = 'no'; Notes = '' }
+} | Export-Csv (Join-Path $result.private_artifact_dir 'review.csv') -NoTypeInformation -NoClobber
+```
 
 ## Scenario contract
 

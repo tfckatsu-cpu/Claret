@@ -19,6 +19,11 @@ import time
 from uuid import UUID
 import zipfile
 
+# Isolated (-I) and embeddable Windows Python omit the script directory.
+# Add only this trusted bundle, never the caller's working directory.
+if __name__ == "__main__":
+    sys.path.append(str(Path(__file__).resolve().parent))
+
 import faf_discover
 import faf_fixture
 import faf_scenario
@@ -356,7 +361,18 @@ def check_skirmish(folder, name):
     require(types == [b"skirmish"] and maps == [expected], "unsupported_skirmish_map")
 
 
+def check_mode(a):
+    # Reject mixed or empty player options before discovery can touch replay paths.
+    skirmish = getattr(a, "skirmish", None)
+    if skirmish is not None:
+        require(re.fullmatch(r"SCMP_[0-9]{3}", skirmish), "invalid_retail_skirmish")
+        require(a.replay is None and a.map_dir is None and a.replay_metadata is None,
+                "skirmish_replay_conflict")
+    require(not getattr(a, "predeployed", False) or skirmish, "predeployed_requires_skirmish")
+
+
 def preflight(a, host):
+    check_mode(a)
     require(a.expect_build == AUDITED_BUILD, "unsupported_build")
     require(a.expect_init_sha256.lower() == AUDITED_INIT_SHA256, "unsupported_init_digest")
     require(5 <= a.seconds <= 300 and 640 <= a.window[0] <= 3840 and 480 <= a.window[1] <= 2160,
@@ -371,10 +387,7 @@ def preflight(a, host):
     if recipe is not None:
         require(skirmish == faf_fixture.BASE and not getattr(a, "predeployed", False)
                 and getattr(a, "scenario", None), "fixture_requires_stock_036_and_scenario")
-    require(not getattr(a, "predeployed", False) or skirmish, "predeployed_requires_skirmish")
     if skirmish is not None:
-        require(not a.replay and not a.map_dir and not a.replay_metadata, "skirmish_replay_conflict")
-        require(re.fullmatch(r"SCMP_[0-9]{3}", skirmish), "invalid_retail_skirmish")
         game_replay = None
         map_names = (skirmish, skirmish + ".scmap")
     else:
@@ -860,7 +873,10 @@ def main():
     parser.add_argument("--expect-build", type=int)
     parser.add_argument("--expect-init-sha256", help="pinned SHA-256 for the reviewed stock 3841 init_faf.lua")
     parser.add_argument("--prefs-dir", help="actual Windows known-folder FA preferences directory")
-    parser.add_argument("--discover", action="store_true", help="resolve omitted installed paths and retail replay")
+    parser.add_argument("--quick", action="store_true",
+                        help="shorthand for --discover --skirmish SCMP_036 --capture (no replay search)")
+    parser.add_argument("--discover", action="store_true",
+                        help="resolve installed paths; search replays only without --skirmish or --replay")
     parser.add_argument("--predeployed", action="store_true", help="start a local skirmish with a stock base")
     parser.add_argument("--fixture", metavar="NAME_OR_JSON",
                         help="private SCMP_036 world recipe; requires --scenario, excludes --predeployed")
@@ -886,11 +902,16 @@ def main():
     a = parser.parse_args()
     result = {"schema": 1, "command": a.command, "sandbox": False}
     try:
+        if a.quick:
+            require(a.skirmish is None, "quick_already_selects_SCMP_036")
+            a.discover, a.skirmish, a.capture = True, "SCMP_036", True
+        check_mode(a)
+        result["mode"] = "skirmish" if a.skirmish else "replay"
+        result["replay_search"] = a.discover and not a.skirmish and a.replay is None
         host = Windows()
         host.ensure_idle()
         require(a.fixture is None or a.skirmish, "fixture_requires_skirmish")
         require(a.scenario or a.skirmish or not a.capture, "capture_requires_scenario")
-        result["mode"] = "skirmish" if a.skirmish else "replay"
         if a.discover:
             result["discovery"] = faf_discover.resolve(a, host, sys.modules[__name__])
         else:
@@ -906,6 +927,8 @@ def main():
             result["predeployed"] = True
         if a.command == "preflight":
             result.update(expected_uids=plan["uids"], required_hooks=plan["hooks"])
+            if plan["scenario"]:
+                result.update(expected_checks=plan["scenario"].checks, expected_frames=plan["scenario"].frames)
             baseline = snapshot(plan["guards"])
             require(all(baseline[p] is not None for p in plan["guards"][1:]), "protected_input_missing")
             result.update(status="candidate", stock_cache_check=plan["cache_status"],
@@ -917,6 +940,16 @@ def main():
                 code = run(a, host, plan, result)
     except Invalid as e:
         result.update(status="blocked", reason=str(e))
+        hints = {
+            "stock_shader_cache_not_empty": "Use --allow-shared-cache only if normal stock shader cache changes are approved.",
+            "output_or_guard_overlaps_inputs": "Choose a separate private output folder outside all inputs and protected paths.",
+            "fixed_absolute_path_required": "Use absolute local paths for directories, including --ui-mod and --output-root.",
+            "required_path_missing": "Check the input paths and create the private --output-root directory first.",
+            "ui_mod_manifest_mismatch": "Match --ui-mod to the literal uid and ui_only = true in mod_info.lua.",
+            "qualified_test_session_confirmation_required": "Review first-check.md before confirming an exclusive test session.",
+        }
+        if str(e) in hints:
+            result["hint"] = hints[str(e)]
         code = 2
     except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as exc:
         result.update(status="blocked", reason="filesystem_launch_or_format_error", detail=type(exc).__name__)

@@ -1,6 +1,6 @@
 """Synthetic runner checks. They do not execute the game, including on Windows."""
 import argparse
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import io
 import json
@@ -104,6 +104,61 @@ class Runner(unittest.TestCase):
         self.assertEqual(p["uids"], [UID])
         self.assertFalse(any(self.out.iterdir()))
         self.assertEqual(list(self.primary.parent.iterdir()), [self.primary])
+
+    def test_quick_preflight_plans_example_without_replay_or_launch(self):
+        faf = Path(self.a.faf_root)
+        retail = Path(self.a.retail_root)
+        (faf / ".faf_build.json").write_text(json.dumps(
+            dict(resolvedVersion=BUILD, signature="a1b2c3d", featuredMod="faf")))
+        (faf / "fa_path.lua").write_text(f'fa_path = "{retail.as_posix()}"', encoding="utf-8")
+        folder = retail / "maps/SCMP_036"
+        folder.mkdir()
+        for suffix in (".scmap", "_save.lua", "_script.lua"):
+            (folder / ("SCMP_036" + suffix)).touch()
+        (folder / "SCMP_036_scenario.lua").write_text("type = 'skirmish',\nmap = '/maps/SCMP_036/SCMP_036.scmap',\n")
+        kb = Path(r.__file__).parent
+        argv = ["faf_run.py", "preflight", "--quick", "--faf-root", str(faf), "--output-root", str(self.out),
+                "--ui-mod", "example-ui-1", str(kb / "examples/ExampleUI"),
+                "--scenario", str(kb / "scenarios/panel.lua")]
+        output = io.StringIO()
+        with patch.object(sys, "argv", argv), patch.object(r, "Windows", return_value=self.host), \
+                patch.object(r.faf_discover, "_select", side_effect=AssertionError("replay search")), \
+                patch.object(r, "run", side_effect=AssertionError("game launch")), redirect_stdout(output):
+            self.assertEqual(r.main(), 0, output.getvalue())
+        plan = json.loads(output.getvalue())
+        self.assertEqual(plan["status"], "candidate")
+        self.assertFalse(plan["replay_search"])
+        self.assertEqual(plan["expected_uids"], ["example-ui-1", "faf-qa-probe"])
+        self.assertIn("/mods/exampleui/hook/lua/ui/game/gamemain.lua", plan["required_hooks"])
+        self.assertIn("content", plan["expected_checks"])
+        self.assertEqual(plan["expected_frames"], ["open", "closed"])
+        self.assertFalse(any(self.out.iterdir()))
+
+    def test_isolated_python_rejects_mixed_modes_before_discovery(self):
+        for options in (["--quick", "--replay", "unused"], ["--discover", "--skirmish", ""]):
+            result = subprocess.run([sys.executable, "-I", "-B", r.__file__, "preflight", *options,
+                                     "--output-root", "unused"], cwd=self.out, capture_output=True)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn(json.loads(result.stdout)["reason"], ("skirmish_replay_conflict", "invalid_retail_skirmish"))
+
+    @unittest.skipUnless(os.name == "nt", "Windows PowerShell entry point")
+    def test_powershell_interpreter_selection_and_exit_code(self):
+        script = Path(r.__file__).with_name("faf.ps1")
+        def invoke(python, *args):
+            env = dict(os.environ, FAF_PYTHON=python, PATH=str(Path(sys.executable).parent))
+            shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+            return subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", script, *args],
+                                  cwd=self.out, env=env, capture_output=True)
+
+        auto = invoke("", "doctor")
+        self.assertEqual(auto.returncode, 0, auto.stderr)
+        self.assertTrue(Path(json.loads(auto.stdout)["python"]).samefile(sys.executable))
+        missing = invoke(str(self.out / "no python.exe"), "doctor")
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn(b"FAF_PYTHON", missing.stderr)
+        conflict = invoke(sys.executable, "preflight", "--quick", "--replay", "a file", "--output-root", "unused")
+        self.assertEqual(conflict.returncode, 2)
+        self.assertEqual(json.loads(conflict.stdout)["reason"], "skirmish_replay_conflict")
 
     def test_skirmish_has_no_input_replay_or_network_and_redirects_recording(self):
         Path(self.a.replay).unlink()

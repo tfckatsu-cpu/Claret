@@ -2,19 +2,33 @@
 
 > I want a FAF UI mod that ____. Give me the mod and one simple in-game check.
 
-That's enough. No shared framework required. For the assistant:
+No shared framework required. Pick one observable result and start here:
 
-1. Pick one observable result and one [topic](#task-routes). Don't load whole guides, catalogs or mods.
-2. **Have local game source?** From this guide's folder, run the [source lookup](faf_source.py) on the target archive or loose tree above `lua/`. Replace `lua.nx2` with that path; on Windows use `py -3` instead of `python3`. Start with the build and one stock declaration/caller, for example:
+- **Build:** [mod skeleton](architecture.md#mod-skeleton) → [LuaPlus traps](luaplus.md#runtime-traps) → [one stock caller](#find-one-api). Check licences before copying.
+- **Test a mod on Windows:** [first check](first-check.md) → [working panel example](scenarios/panel.lua) → [custom scenarios](replay-runner.md#scenario-contract). Reuse the runner for profiles, activation, HUD waits, assertions, screenshots and cleanup.
+- **Verify a result:** [game data](testing.md#check-a-displayed-value) · [visuals](visual-testing.md) · [log or replay only](smoke-evidence.md). Report what ran and what still needs a player.
 
-   ```text
-   python3 faf_source.py -s "lua.nx2" info
-   python3 faf_source.py -s "lua.nx2" find AddBeatFunction --path lua/ui/game/gamemain.lua --limit 3
-   ```
+From this folder, with an existing private output directory and a trusted UI mod:
 
-   Use your task's symbol. Drop `--path` if its file is unknown. If sources overlap, [compare exact paths and read a short excerpt](source-lookup.md) before assuming which one loaded.
-3. **Link only?** Follow the topic's pinned example or use the [FAF 3841 tree](https://github.com/FAForever/fa/tree/f643861f1a37c4f7d72d66582d7cd495c442a515). Use GitHub's Raw view if needed. Name the revision you could read. If both code and docs are inaccessible, mark the API unverified; ask for one build or source excerpt only if blocked.
-4. Implement the smallest working mod; check licences before copying. Exercise its production entry, [review only what changed](testing.md#review-what-changed), and give one [in-game check](testing.md#in-game-checks). Say what actually ran. For a real Windows run, [test a local skirmish or replay](replay-runner.md) and inspect the JSON and crops. [Replay and log checks](smoke-evidence.md) also work offline on existing files.
+```powershell
+.\faf.ps1 doctor
+.\faf.ps1 preflight --quick --ui-mod example-ui-1 C:\Projects\ExampleUI --output-root C:\QA\results
+```
+
+`preflight` does **not** start the game. `--quick` and `--discover --skirmish SCMP_036` **do not search user replays**. See [what is read, written and mounted, manual paths and the run command](first-check.md). For other questions, use the [task routes](#task-routes).
+
+## Find one API
+
+**Have local game source?** From this folder, run the [source lookup](faf_source.py) on the target archive or loose tree above `lua/`. Replace `lua.nx2` with that path; on Windows use `py -3` or `& $env:FAF_PYTHON` instead of `python3`. Start with the build and one stock declaration/caller:
+
+```text
+python3 faf_source.py -s "lua.nx2" info
+python3 faf_source.py -s "lua.nx2" find AddBeatFunction --path lua/ui/game/gamemain.lua --limit 3
+```
+
+Use your task's symbol. Drop `--path` if its file is unknown. If sources overlap, [compare exact paths and read a short excerpt](source-lookup.md) before assuming which one loaded.
+
+**Link only?** Follow the topic's pinned example or use the [FAF 3841 tree](https://github.com/FAForever/fa/tree/f643861f1a37c4f7d72d66582d7cd495c442a515). Use GitHub's Raw view if needed. Name the revision you could read. If both code and docs are inaccessible, mark the API unverified; ask for one build or source excerpt only if blocked.
 
 ## Task routes
 
