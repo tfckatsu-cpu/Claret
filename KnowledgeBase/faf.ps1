@@ -7,36 +7,47 @@ function Get-PythonCandidates {
             Where-Object { !$_.PSIsContainer -and $_.Extension -eq '.exe' }
         return
     }
+    foreach ($path in "$env:VIRTUAL_ENV\Scripts\python.exe", "$env:CONDA_PREFIX\python.exe") {
+        if ($path -match '^[A-Za-z]:\\') {
+            Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+        }
+    }
     foreach ($name in 'py.exe', 'python.exe', 'python3.exe') {
         Get-Command $name -CommandType Application -All -ErrorAction SilentlyContinue |
-            Where-Object { $_.Path -notmatch '\\WindowsApps\\' } |
-            ForEach-Object { Get-Item -LiteralPath $_.Path }
+            ForEach-Object { Get-Item -LiteralPath $_.Path -ErrorAction SilentlyContinue }
     }
+    # Only the packaged Codex runtime already on PATH. Never scan app or user trees.
+    Get-Command node.exe -CommandType Application -All -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -like "$env:ProgramFiles\WindowsApps\OpenAI.CodexPrimaryRuntime.*\dependencies\node\bin\node.exe" } |
+        ForEach-Object {
+            Get-Item -LiteralPath (Join-Path (Split-Path $_.Path) '..\..\python\python.exe') -ErrorAction SilentlyContinue
+        }
 }
 
-$probe = @'
-import json, sys
-if sys.version_info < (3, 9):
-    sys.exit(2)
-import ctypes, multiprocessing, zipfile
-print(json.dumps(dict(python=sys.executable, version=sys.version.split()[0])))
-'@
+$reason = 'python_not_found'
+$skippedAlias = $false
 foreach ($candidate in Get-PythonCandidates) {
     $exe = $candidate.FullName
+    if (!$env:FAF_PYTHON -and $exe -match '\\Microsoft\\WindowsApps\\') {
+        $skippedAlias = $true
+        continue
+    }
     $prefix = @('-I', '-B')
     if ($candidate.Name -eq 'py.exe') { $prefix = @('-3') + $prefix }
     try {
-        $info = & $exe @prefix -c $probe 2>$null
-        if ($LASTEXITCODE -ne 0 -or !$info) { continue }
-    } catch { continue }
+        $info = & $exe @prefix $runner doctor 2>$null
+        if ($LASTEXITCODE -ne 0 -or !$info) {
+            if ($info) { $reason = $info } else { $reason = 'python_start_failed' }
+            continue
+        }
+    } catch { $reason = 'python_start_failed'; continue }
     if (!$args.Count -or ($args.Count -eq 1 -and $args[0] -eq 'doctor')) {
-        & $exe @prefix $runner --help >$null
-        if ($LASTEXITCODE -ne 0) { exit 2 }
         $info
         exit 0
     }
     & $exe @prefix $runner @args
     exit $LASTEXITCODE
 }
-[Console]::Error.WriteLine('No usable Python 3.9+. Set $env:FAF_PYTHON to an approved python.exe path. Automatic lookup skips WindowsApps aliases. See first-check.md.')
+if ($skippedAlias) { [Console]::Error.WriteLine('windowsapps_alias_skipped (Store shortcut, not a verified interpreter)') }
+[Console]::Error.WriteLine("$reason - Set FAF_PYTHON to an approved Python 3.9+ executable. See first-check.md.")
 exit 2

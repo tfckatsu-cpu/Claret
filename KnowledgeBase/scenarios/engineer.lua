@@ -1,5 +1,6 @@
 -- checks: engineer built damaged selected hp_label
 -- frames: engineer
+-- evidence: engineer selected damaged hp_label
 -- Run on the damaged-engineer recipe. Read the actual unit and stock HUD, not Sim's HP.
 function Run(qa)
     import('/lua/ui/dialogs/eschandler.lua').HandleEsc(false)

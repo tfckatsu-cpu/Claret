@@ -2,7 +2,7 @@
 
 **Want your own FAF UI mod?** Send an assistant this link and one sentence about what you want to see or do in game. No Claret install or project knowledge required.
 
-**Have a mod to test?** [First Windows check: UID + folder → JSON and a screenshot](KnowledgeBase/first-check.md). From `KnowledgeBase/`, start with `.\faf.ps1 doctor`. The built-in `--quick` skirmish checks activation and HUD readiness **without searching for replays**. Try the included panel before building a launcher or writing a scenario.
+**Have a mod to test?** [First Windows check: UID + folder → JSON and a screenshot](KnowledgeBase/first-check.md). From `KnowledgeBase/`, use `py -3 -I -B faf_run.py doctor` or [an approved bundled Python](KnowledgeBase/first-check.md#python-on-windows). The built-in `--quick` skirmish checks activation and HUD readiness **without searching for replays**. Try the included panel before building a launcher or writing a scenario.
 
 **For the assistant with local FAF source:** use the [source lookup](KnowledgeBase/faf_source.py) instead of extracting archives. From the repository root, replace `lua.nx2` with your archive or the directory above `lua/`. Windows (Python 3.9+):
 

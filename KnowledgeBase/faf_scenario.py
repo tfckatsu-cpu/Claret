@@ -1,9 +1,11 @@
 """Disposable UI scenario and frame evidence for an owned offline session."""
 import argparse
+import json
 import multiprocessing
 from pathlib import Path
 import re
 import secrets
+import sys
 import time
 
 import faf_frame
@@ -129,8 +131,11 @@ def bounded_capture(pid, size, tag, destination, bounds, deadline):
 
 
 class Scenario:
-    def __init__(self, data, capture, skirmish=False):
+    def __init__(self, data, capture, skirmish=False, locale=None):
         self.skirmish = skirmish
+        self.locale = locale
+        self.observed_locale = None
+        self.artifacts = None
         self.fixture = None
         self.fixture_ids = {}
         self.enemy_army = 0
@@ -154,6 +159,14 @@ class Scenario:
             raise Invalid("reserved_check")
         if len(set(self.frames)) != len(self.frames):
             raise Invalid("duplicate_frame")
+        self.links = {}
+        for source, step in zip(self.sources, self.steps):
+            for row in re.findall(rb"(?m)^-- evidence:[ \t]*([^\r\n]*)", source):
+                names = row.decode("ascii", "replace").split()
+                if (len(names) < 2 or names[0] in self.links or names[0] not in declared(source, b"frames", 32)
+                        or len(set(names[1:])) != len(names[1:]) or not set(names[1:]) <= set(step["checks"])):
+                    raise Invalid("invalid_frame_evidence")
+                self.links[names[0]] = names[1:]
         self.run = secrets.token_hex(16)
         nonce = secrets.randbits(15)
         self.tags = [frame_tag(nonce, i + 1) for i in range(len(self.frames))]
@@ -167,10 +180,12 @@ class Scenario:
         self.done = False
         self.invalid = False
 
-    def poll(self, job, pid, deadline):
+    def poll(self, job, pid, deadline, limit=None):
+        # Never dispatch a live event ahead of the active-mod check.
         with input_file(job / "game.log") as log:
             log.seek(self.offset)
-            for line in log:
+            while limit is None or self.offset < limit:
+                line = log.readline(-1 if limit is None else limit - self.offset)
                 if not line.endswith(b"\n"):
                     break
                 self.offset += len(line)
@@ -209,6 +224,11 @@ class Scenario:
             self.scale = float(scale)
             if mode != ("skirmish" if self.skirmish else "replay") or (self.skirmish and self.focus <= 0):
                 raise ValueError()
+        elif kind == "locale" and self.size and self.observed_locale is None:
+            language, = args
+            if not re.fullmatch("[A-Z]{2}", language):
+                raise ValueError()
+            self.observed_locale = language
         elif kind == "fixture" and self.size and self.fixture:
             name, count, enemy, *pairs = args
             if not re.fullmatch(r"[1-9][0-9]?", count) or not re.fullmatch(r"0|[1-9][0-9]?", enemy) or len(pairs) > 32:
@@ -257,14 +277,22 @@ class Scenario:
             if self.frames[i] != name or int(index) != i + 1 or not 0 <= float(timestamp) < 1e12:
                 raise ValueError()
             bounds = list(map(int, (left, top, right, bottom)))
-            path = job / f"{i + 1:02d}-{name}.png"
+            path = (self.artifacts or job) / f"{i + 1:02d}-{name}.png"
             status = (bounded_capture(pid, self.size, self.tags[i], path, bounds, deadline)
                       if pid else "process_already_exited")
-            image = dict(name=name, status=status, bounds=bounds, game_seconds=float(timestamp))
+            image = dict(name=name, status=status, bounds=bounds, game_seconds=float(timestamp),
+                         step=self.completed + 1)
             if status == "saved":
                 image["file"] = path.name
                 if bounds != [0, 0, *self.size]:
                     image["crop"] = path.with_suffix(".crop.png").name
+                if self.artifacts:
+                    try:
+                        print(json.dumps(dict(event="frame_saved", run_id=self.run, name=name, path=str(path),
+                                              step=image["step"], checks=self.links.get(name, []))),
+                              file=sys.stderr, flush=True)
+                    except OSError:
+                        pass  # Reporting is optional. Still finish the run and its cleanup.
             self.images.append(image)
         else:
             raise ValueError()
@@ -273,6 +301,10 @@ class Scenario:
         code, smoke = check_log(argparse.Namespace(file=str(job / "game.log"), run=self.run,
                                                   uid=UID, expect=self.checks))
         images_ok = len(self.images) == len(self.frames) and all(f["status"] == "saved" for f in self.images)
+        for image in self.images:
+            image["checks"] = {name: smoke["assertions"][name] for name in self.links.get(image["name"], [])}
+        result.update(requested_locale=self.locale, observed_locale=self.observed_locale,
+                      locale_matches=None if not self.locale else self.locale == self.observed_locale)
         result.update(assertions=smoke["assertions"], scenario_status=smoke["status"],
                       probe_create_ui=smoke["target_hook_seen"], ui_ready=bool(self.size),
                       observed_mode=self.mode, focus_army=self.focus, client=self.size,
@@ -290,4 +322,4 @@ class Scenario:
                 return False
         return (not code and smoke["probe_seen"] and self.done and bool(self.size)
                 and (not self.fixture or self.fixture_completed == len(self.fixture.events))
-                and not self.invalid and images_ok)
+                and result["locale_matches"] is not False and not self.invalid and images_ok)

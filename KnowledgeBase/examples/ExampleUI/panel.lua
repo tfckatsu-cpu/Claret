@@ -19,13 +19,13 @@ function Create(parent)
     panel.Height:Set(54)
     panel.Left:Set(function() return math.floor(parent.Left() + (parent.Width() - 280) / 2) end)
     panel.Top:Set(function() return math.floor(parent.Top() + (parent.Height() - 54) / 2) end)
-    panel.Depth:Set(parent:GetTopmostDepth() + 10)
     panel:SetSolidColor('ff223344')
     panel:Hide()
 end
 
 function Open()
     if panel.input then return panel end
+    panel.Depth:Set(GetFrame(0):GetTopmostDepth() + 10)
     panel:Show()
     local input = Edit(panel)
     panel.input = input
@@ -38,8 +38,9 @@ function Open()
         Close()
         return true
     end
-    input:SetText('Ready: ')
-    input:SetCaretPosition(7)
+    local label = LOC('<LOC lobui_0218>Ready') .. ': '
+    input:SetText(label)
+    input:SetCaretPosition(STR_Utf8Len(label))
     input:AcquireFocus()
     return panel
 end

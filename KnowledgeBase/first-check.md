@@ -1,83 +1,83 @@
 # First Windows check
 
-Use PowerShell **in this folder**. You need a trusted UI-only mod, retail Forged Alliance and stock **FAF 3841 x86**. No lobby, replay, mod installation or custom launcher. `--quick` means `--discover --skirmish SCMP_036 --capture`. **It never searches for replays.** If the project restricts install discovery, use [manual paths](#manual-paths) instead.
-
-## Check, then run
-
-1. Check Python and runner imports. This does not inspect the game.
-
-   ```powershell
-   .\faf.ps1 doctor
-   ```
-
-2. Use the UID from `mod_info.lua`, the absolute folder containing it and a separate private output directory. Choose a short ASCII output path. Repeat `--ui-mod UID DIR` for required UI dependencies.
-
-   ```powershell
-   $out = (New-Item -ItemType Directory -Force "$env:TEMP\FafQA").FullName
-   $qa = @('--quick', '--output-root', $out, '--ui-mod', 'example-ui-1', 'C:\Projects\ExampleUI')
-   .\faf.ps1 preflight @qa
-   ```
-
-3. Expect `status: candidate`, `replay_search: false`, the mod and probe in `expected_uids`, plus the planned hooks, checks and frames. No game has started. On `blocked`, read `reason` and `hint`. If normal shared shader cache changes are approved, add `$qa += '--allow-shared-cache'` and repeat preflight. Never delete the cache to pass a check.
-4. On an authorized, exclusive interactive desktop with no match or update running, accept the [effects below](#access-by-mode) and run. Keep the game visible and unminimized.
-
-   ```powershell
-   $result = .\faf.ps1 run @qa --qualified-test-session | ConvertFrom-Json
-   $result | Select-Object status, reason, active_mod_set_matches, ui_ready, assertions, private_artifact_dir
-   $result.frames | Format-Table name, status, file, crop
-   ```
-
-Exit codes: `0` success, `1` failed or missing evidence, `2` blocked. Require `PASS`, open the PNG in `private_artifact_dir`, and inspect the relevant UI. The default checks activation, hooks, player session, HUD, size and scale. **It cannot know how to open your panel or what the values should be.** Add a scenario for that. [Read failures and iterate](replay-runner.md#read-the-result-and-iterate).
-
-## Try the included mod
-
-Use this **instead of step 2** for a complete example. No installation or edits:
-
-```powershell
-$out = (New-Item -ItemType Directory -Force "$env:TEMP\FafQA").FullName
-$qa = @('--quick', '--output-root', $out, '--ui-mod', 'example-ui-1',
-        (Resolve-Path .\examples\ExampleUI).Path, '--scenario', 'scenarios\panel.lua')
-.\faf.ps1 preflight @qa
-```
-
-Continue at step 3. The [hook](examples/ExampleUI/hook/lua/ui/game/gamemain.lua) creates a hidden [panel](examples/ExampleUI/panel.lua). The [scenario](scenarios/panel.lua) opens it after HUD readiness, checks bounds and `Ready: Ж`, captures it, invokes Escape, observes the focus-release call and edit destruction, then captures the closed state. Direct handlers do not prove physical typing or the next hotkey. Adapt the scenario outside the mod. Use a [world fixture](replay-runner.md#prepare-a-world-from-json) only when you need specific game state.
+Use PowerShell in this folder. For **archive-only** work, skip the runner and [query just the supplied archive](README.md#find-one-api). Game checks require trusted UI mods, retail Forged Alliance and stock FAF 3841 x86.
 
 ## Python on Windows
 
-The [helper](faf.ps1) tries `py -3`, `python.exe` and `python3.exe` on PATH, skipping WindowsApps aliases that may open the Store or deny access. It runs a version and library probe, not just a filename check. No downloads or package installs. A working Python 3.9+ with the standard library is required.
-
-For an approved portable interpreter or a bundled runtime exposed by your agent (including Codex), use the exact executable path supplied by that environment. No system Python or PATH change is needed. An explicit path disables fallback:
+Run these commands directly, even with Restricted execution policy. Set `$py` to an approved Python 3.9+ executable. Use `$env:FAF_PYTHON` for a portable or embedded Python. With the Windows Python launcher you can substitute `py -3` for `& $py` throughout.
 
 ```powershell
-$env:FAF_PYTHON = 'C:\Approved Tools\Python\python.exe'
-.\faf.ps1 doctor
+$py = $env:FAF_PYTHON
+if (!$py) {
+    $py = (Get-Command python.exe -CommandType Application -All -ErrorAction SilentlyContinue |
+        Where-Object Path -NotLike '*\Microsoft\WindowsApps\*' | Select-Object -First 1).Path
+}
+# Optional fallback for Codex with its packaged node.exe on PATH
+if (!$py) {
+    $node = Get-Command node.exe -All -ErrorAction SilentlyContinue |
+        Where-Object Path -Like "$env:ProgramFiles\WindowsApps\OpenAI.CodexPrimaryRuntime.*\dependencies\node\bin\node.exe" |
+        Select-Object -First 1
+    if ($node) { $py = (Resolve-Path (Join-Path (Split-Path $node.Path) '..\..\python\python.exe')).Path }
+}
+if (!$py) { throw 'Set $py to a trusted python.exe or use py -3' }
+& $py -I -B .\faf_run.py doctor
+& $py -I -B .\faf_run.py access --quick
 ```
 
-If PowerShell scripts are restricted, call the same runner directly: `& $env:FAF_PYTHON -I -B .\faf_run.py preflight @qa`. Substitute `run @qa --qualified-test-session` for the actual check. If no approved interpreter works, report that blocker; [inspect existing evidence](smoke-evidence.md) or give a [manual game check](testing.md#in-game-checks).
+Where scripts are allowed, `$py = (.\faf.ps1 doctor | ConvertFrom-Json).python` also checks the active venv, Conda, launcher, PATH and packaged Codex runtime. An explicit `FAF_PYTHON` disables fallback.
+
+| Symptom | Action |
+|---|---|
+| `PSSecurityException` | The helper was blocked before Python started. Use direct commands without changing policy. |
+| `windowsapps_alias_skipped`, Store prompt or access denied at a shortcut | Select an approved executable directly. The shortcut alone cannot establish that Python works. |
+| `python_not_found` or `python_start_failed` | Check interpreter availability, path and execution permission. |
+| `runner_import_failed` | Check the named import, interpreter and complete KnowledgeBase bundle. |
 
 ## Access by mode
 
-| Mode | Additional reads |
-|---|---|
-| `--quick` or `--discover --skirmish SCMP_036` | Windows known folders, FAF `.faf_build.json`, and literal `fa_path` from `fa_path.lua` if `--retail-root` is omitted. No replay or user mod search. |
-| `--discover --replay FILE` | Checks the supplied native replay, optionally its specified wrapper metadata. No replay search. |
-| `--discover` without a skirmish or replay | Searches native replay headers in the local FAF client cache, FAF `replays` and configured vault `replays`. Use only when those locations are in scope. |
-| Manual | No client config or replay discovery. The installed files, Windows preferences location and normal checks below still apply. |
+`access` previews the requested mode without inspecting the game. With `--config` it reads that file. Stop before preflight if these effects exceed your permissions.
 
-**Both preflight and run** check running game processes, install paths, FAF `bin` and `gamedata`, retail `gamedata`, `maps`, `movies`, `fonts` and `sounds`, the selected map, supplied mods and scenario, output space, preferences and shader cache. Scenario checks hash `Game.prefs` if present and the selected inputs. The preferences directory must match Windows' actual known folder. If these reads exceed project permissions, stop before preflight.
+- `--quick` selects discovery, SCMP_036 and capture. It reads FAF `.faf_build.json` and, unless given `--retail-root`, literal paths from `fa_path.lua`. **No replay search.** [Manual paths](#manual-paths) skip both files.
+- Only `--discover` without a skirmish or explicit replay searches the client cache and replay folders. [Replay details](replay-runner.md#installation-and-data-boundaries).
+- Both preflight and run check processes, path ancestors, FAF `bin` and `gamedata`, retail `gamedata/*.scd`, selected map, inputs, output space, known preferences directory, `Game.prefs` and shader cache. The engine mounts retail `maps`, `movies`, `sounds` and `fonts` whole. Both modes check their trees for links and offline entries.
+- Run uses a fresh runtime, private vault, disposable probe and temporary profile in the real preferences directory. Stock FAF mounts that directory, can read ordinary settings and can change shared shader caches. Keep logs, screenshots and preferences backups private. The runner is not a sandbox.
 
-**Run only:** the runner stages a private runtime and vault with the selected mods and disposable probe. The game uses retail assets and a temporary preferences file in the real profile directory. Stock code can read ordinary `Game.prefs` and change shader caches. The runner is not a sandbox. After confirmed exit, check `stage_removed`, `disposable_prefs_removed` and `protected_inputs`. Keep the job directory private: JSON, game log, frames, local recording and possible preferences backup. [Full boundaries](replay-runner.md#installation-and-data-boundaries).
+## Check, then run
+
+Try the included [panel](examples/ExampleUI/panel.lua) and [focus handoff](scenarios/focus.lua) in one session. Store results outside mod sources in a private, Git-ignored project folder. Use short ASCII paths for retail and runtime mounts. For a Unicode project, add `'--scratch-root', 'C:\QA\Runtime'` to `$qa` with an existing private ASCII directory. This keeps the final log and images in the project.
+
+```powershell
+$out = (New-Item -ItemType Directory -Force "..\.cache\FAF QA").FullName
+$qa = @('--output-root', $out, '--ui-mod', 'example-ui-1',
+        (Resolve-Path .\examples\ExampleUI).Path, '--scenario', (Resolve-Path .\scenarios\panel.lua).Path,
+        '--scenario', (Resolve-Path .\scenarios\focus.lua).Path)
+$mode = @('--quick')
+& $py -I -B .\faf_run.py preflight @mode @qa
+```
+
+For your own mod replace the UID and absolute directory. Repeat `--ui-mod UID DIR` for dependencies. Remove the example scenarios for **load only**, then adapt [panel.lua](scenarios/panel.lua) outside the mod to check a real effect. Use `--require-hook /mods/MyUI/hook/lua/ui/game/chat.lua` for a specific lazy hook when the scenario should load it.
+
+Expect `candidate` with the planned UIDs, hooks, checks and frames. No game has started. On `blocked` read `reason` and `hint`. If ordinary cache changes are approved, use `$mode += '--allow-shared-cache'` and retry. Never clear the cache to pass.
+
+Only on an authorized exclusive desktop with no game or update running, keep the game visible and run the following. After an edit, repeat this command directly. It rechecks inputs and stages fresh copies.
+
+```powershell
+$result = & $py -I -B .\faf_run.py run @mode @qa --locale RU --qualified-test-session | ConvertFrom-Json
+$result | Select-Object status, reason, failed_checks, unverified_checks, mod_hooks_unverified, private_artifact_dir
+$result.frames | Format-Table name, status, checks, file, crop
+```
+
+`load_verified` confirms startup and required evidence only. `PASS` applies to the declared scenario checks. The example expects `Готов: Ж`, a closed panel and the next edit accepting `Ж` via a Lua handler. Open the PNGs and mark only files actually inspected in `review.csv`. [Save arguments, vary scale and diagnose failures](replay-runner.md#read-the-result-and-iterate).
 
 ## Manual paths
 
-Replace the example install paths. Use this **instead of** the quick arguments, then follow steps 3–4. Omit `--capture` for state-only checks. Do not add `--quick` or `--discover`.
+Replace `$mode` before preflight. Supply the actual Windows preferences folder even when an agent redirects `LOCALAPPDATA`. Omit `--capture` for state checks alone.
 
 ```powershell
-$out = (New-Item -ItemType Directory -Force "$env:TEMP\FafQA").FullName
-$qa = @('--faf-root', 'C:\ProgramData\FAForever', '--retail-root', 'D:\Games\Forged Alliance',
-        '--prefs-dir', "$env:LOCALAPPDATA\Gas Powered Games\Supreme Commander Forged Alliance",
-        '--expect-build', '3841', '--expect-init-sha256', 'ee450165b1870ca596c5f0997a299e1362d9915f9de17d0bd0275bb664eb236a',
-        '--skirmish', 'SCMP_036', '--capture', '--output-root', $out,
-        '--ui-mod', 'example-ui-1', 'C:\Projects\ExampleUI')
-.\faf.ps1 preflight @qa
+$mode = @('--faf-root', 'C:\ProgramData\FAForever', '--retail-root', 'D:\Games\Forged Alliance',
+          '--prefs-dir', "$HOME\AppData\Local\Gas Powered Games\Supreme Commander Forged Alliance",
+          '--expect-build', '3841', '--expect-init-sha256', 'ee450165b1870ca596c5f0997a299e1362d9915f9de17d0bd0275bb664eb236a',
+          '--skirmish', 'SCMP_036', '--capture')
+& $py -I -B .\faf_run.py access @mode @qa
+& $py -I -B .\faf_run.py preflight @mode @qa
 ```

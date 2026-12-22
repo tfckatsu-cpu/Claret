@@ -1,5 +1,7 @@
 -- checks: visible contained content closed release_called
 -- frames: open closed
+-- evidence: open visible contained content
+-- evidence: closed closed release_called
 function Run(qa)
     local ui = import('/mods/ExampleUI/panel.lua')
     local panel = ui.Open()
@@ -10,7 +12,9 @@ function Run(qa)
 
     local input = panel.input
     input:OnNonTextKeyPressed(0x0416, {}) -- Cyrillic capital Zhe through Maui's Unicode handler
-    qa.check('content', input:GetText() == 'Ready: \208\150')
+    local labels = {US = 'Ready', RU = 'Готов'}
+    local expected = labels[qa.locale] or LOC('<LOC lobui_0218>Ready')
+    qa.check('content', input:GetText() == expected .. ': Ж')
     qa.capture('open', bounds)
 
     local released = false

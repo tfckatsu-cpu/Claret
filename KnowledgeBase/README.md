@@ -8,18 +8,18 @@ No shared framework required. Pick one observable result and start here:
 - **Test a mod on Windows:** [first check](first-check.md) → [working panel example](scenarios/panel.lua) → [custom scenarios](replay-runner.md#scenario-contract). Reuse the runner for profiles, activation, HUD waits, assertions, screenshots and cleanup.
 - **Verify a result:** [game data](testing.md#check-a-displayed-value) · [visuals](visual-testing.md) · [log or replay only](smoke-evidence.md). Report what ran and what still needs a player.
 
-From this folder, with an existing private output directory and a trusted UI mod:
+**Windows, from this folder.** Use `py -3` or replace it with `& $env:FAF_PYTHON` for an approved portable interpreter. [No Python on PATH? Use a bundled runtime](first-check.md#python-on-windows). Neither command needs a PowerShell script or touches the installation.
 
 ```powershell
-.\faf.ps1 doctor
-.\faf.ps1 preflight --quick --ui-mod example-ui-1 C:\Projects\ExampleUI --output-root C:\QA\results
+py -3 -I -B .\faf_run.py doctor
+py -3 -I -B .\faf_run.py access --quick
 ```
 
-`preflight` does **not** start the game. `--quick` and `--discover --skirmish SCMP_036` **do not search user replays**. See [what is read, written and mounted, manual paths and the run command](first-check.md). For other questions, use the [task routes](#task-routes).
+[Run the panel or substitute your mod](first-check.md#check-then-run) · [manual paths](first-check.md#manual-paths) · [repeat after edits](replay-runner.md#read-the-result-and-iterate). `--quick` skips replay search. Without a scenario it verifies loading only.
 
 ## Find one API
 
-**Have local game source?** From this folder, run the [source lookup](faf_source.py) on the target archive or loose tree above `lua/`. Replace `lua.nx2` with that path; on Windows use `py -3` or `& $env:FAF_PYTHON` instead of `python3`. Start with the build and one stock declaration/caller:
+**Archive only or game launch forbidden?** From this folder, run the [source lookup](faf_source.py) on the target archive or loose tree above `lua/`. Replace `lua.nx2` with that path; on Windows use `py -3` or `& $env:FAF_PYTHON` instead of `python3`. Start with the build and one stock declaration/caller:
 
 ```text
 python3 faf_source.py -s "lua.nx2" info

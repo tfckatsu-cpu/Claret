@@ -1,6 +1,6 @@
 """Synthetic runner checks. They do not execute the game, including on Windows."""
 import argparse
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 import hashlib
 import io
 import json
@@ -141,6 +141,70 @@ class Runner(unittest.TestCase):
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertIn(json.loads(result.stdout)["reason"], ("skirmish_replay_conflict", "invalid_retail_skirmish"))
 
+    def cli(self, *args):
+        output = io.StringIO()
+        with patch.object(sys, "argv", ["faf_run.py", *args]), redirect_stdout(output):
+            return r.main(), json.loads(output.getvalue())
+
+    def test_preview_does_not_touch_install_or_known_folders(self):
+        with patch.object(r, "Windows", side_effect=AssertionError("host touched")):
+            code, quick = self.cli("access", "--quick")
+            self.assertEqual(code, 0)
+            self.assertEqual(quick["client_metadata"], [".faf_build.json", "fa_path.lua"])
+            self.assertFalse(quick["replay_search"])
+            self.assertEqual(self.cli("access", "--quick", "--retail-root", "unused")[1]["client_metadata"],
+                             [".faf_build.json"])
+            manual = self.cli("access", "--skirmish", MAP)[1]
+            self.assertFalse(manual["client_metadata"] or manual["replay_dirs"])
+            self.assertCountEqual(manual["retail_mounts_checked_recursively"], ["fonts", "maps", "movies", "sounds"])
+            self.assertTrue(self.cli("access", "--discover")[1]["replay_search"])
+            self.assertFalse(self.cli("access", "--discover", "--replay", "one")[1]["replay_search"])
+
+    def test_config_cannot_authorize_or_enable_discovery(self):
+        path = self.root / "параметры запуска.json"
+        with patch.object(r, "Windows", return_value=self.host), patch.object(r, "execute") as launch:
+            for flag in ("--qualified-test-session", "--allow-shared-cache", "--backup-prefs", "--quick",
+                         "--discover", "--config=more.json"):
+                path.write_text(json.dumps([flag]), encoding="utf-8-sig")
+                code, result = self.cli("run", "--config", str(path))
+                self.assertEqual((code, result["reason"]), (2, "config_requires_explicit_cli_option"))
+            path.write_text('{"options":[]}', encoding="utf-8")
+            self.assertEqual(self.cli("run", "--config", str(path))[1]["reason"], "invalid_config")
+            launch.assert_not_called()
+
+    def test_cases_are_validated_first_and_stop_on_failure(self):
+        path = self.root / "case.json"
+        args = ["run", "--quick", "--config", str(path), "--case", "1280x800@1:US", "--case", "1600x900@1.25:RU"]
+        path.write_text(json.dumps(["--ui-mod", UID, str(self.mod), "--scenario", "one.lua"]), encoding="utf-8-sig")
+        with patch.object(r, "Windows", return_value=self.host), patch.object(r, "execute") as launch:
+            for spec in ("wrong", "1600x900@3", "640x300@1", "640x480@1:xxx"):
+                self.assertEqual(self.cli(*args, "--case", spec)[1]["reason"], "invalid_case")
+            launch.assert_not_called()
+            launch.side_effect = [(0, dict(status="PASS")), (1, dict(status="FAIL"))]
+            code, result = self.cli(*args, "--case", "1024x768@1")
+            self.assertEqual((code, result["status"], result["skipped"]), (1, "stopped", 1))
+            first, second = [call.args[0] for call in launch.call_args_list]
+            self.assertIsNot(first, second)
+            self.assertEqual((first.locale, second.locale, second.ui_scale, second.window), ("US", "RU", 1.25, [1600, 900]))
+            self.assertEqual(first.ui_mod, [[UID, str(self.mod)]])
+
+    def test_doctor_isolated_from_cwd_reports_broken_bundle(self):
+        runner = self.out / "faf_run.py"
+        runner.write_bytes(Path(r.__file__).read_bytes())
+        result = subprocess.run([sys.executable, "-I", "-B", runner, "doctor"], cwd=self.out, capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(json.loads(result.stdout)["reason"], "runner_import_failed")
+
+    @unittest.skipUnless(os.name == "nt", "Windows PowerShell entry point")
+    def test_direct_command_under_restricted_policy_and_inherited_path(self):
+        shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        env = dict(os.environ, FAF_PYTHON=sys.executable, QA_RUNNER=r.__file__)
+        result = subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Restricted", "-Command",
+                                 "& $env:FAF_PYTHON -I -B $env:QA_RUNNER doctor"], env=env,
+                                cwd=self.out, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(Path(json.loads(result.stdout)["python"]).samefile(sys.executable))
+
     @unittest.skipUnless(os.name == "nt", "Windows PowerShell entry point")
     def test_powershell_interpreter_selection_and_exit_code(self):
         script = Path(r.__file__).with_name("faf.ps1")
@@ -190,6 +254,30 @@ class Runner(unittest.TestCase):
         self.a.predeployed = True
         with self.assertRaisesRegex(r.Invalid, "predeployed_requires_skirmish"):
             self.preflight()
+
+    def test_default_skirmish_success_is_only_load_evidence(self):
+        self.a.skirmish, self.a.replay, self.a.replay_metadata = MAP, None, None
+        self.a.scenario, self.a.capture = None, False
+        folder = Path(self.a.retail_root) / "maps" / MAP
+        (folder / (MAP + "_scenario.lua")).write_text(f"type = 'skirmish',\nmap = '/maps/{MAP}/{MAP}.scmap',\n")
+        def fake(a, host, job, argv, cancelled, scenario):
+            probe = b'info:     "Probe" v1 (faf-qa-probe) by QA\n'
+            log = LOG.replace(b"info:     Background", probe + b"info:     Background")
+            log += b"info: Hooked /lua/ui/game/gamemain.lua with /mods/fafqaprobe/hook/lua/ui/game/gamemain.lua\n"
+            smoke = "info: " + scenario.smoke
+            lines = [f'info: Saving replay to "{job / "local.scfareplay"}"', smoke + "probe", smoke + "hook",
+                     "info: " + scenario.prefix + "ready 1280 800 1.5 skirmish 1"]
+            lines.extend(smoke + "pass " + name for name in scenario.checks)
+            (job / "game.log").write_bytes(log + ("\n".join(lines + [smoke + "end", ""])).encode())
+            return dict(stop="exited", shutdown="exited", process_exit_code=0)
+        result = {}
+        with patch.object(r, "play", fake):
+            self.assertEqual(r.run(self.a, self.host, self.preflight(), result), 0)
+        self.assertEqual(result["status"], "load_verified")
+        self.assertEqual(result["scenario_checks"], {})
+        self.assertTrue(result["probe_hooks_seen"])
+        self.assertFalse(result["mod_hooks_seen"])
+        self.assertEqual(result["native_input"], "not_checked")
 
     def fixture_setup(self):
         base = r.faf_fixture.BASE
@@ -409,6 +497,114 @@ class Runner(unittest.TestCase):
             self.skipTest("symlinks unavailable")
         with self.assertRaisesRegex(r.Invalid, "linked_or_offline_path|non_plain_path"):
             self.preflight()
+
+    def test_retail_only_enumerates_mounted_trees(self):
+        root = Path(self.a.retail_root)
+        unused = root / "gamedata" / "unmounted"
+        unused.mkdir()
+        scan = os.scandir
+        visited = []
+        def watch(path):
+            visited.append(Path(path))
+            return scan(path)
+        with patch.object(os, "scandir", watch):
+            self.preflight()
+        self.assertNotIn(unused, visited)
+        self.assertIn(root / "maps" / MAP, visited)
+        (root / "gamedata/units.scd").mkdir()
+        with self.assertRaisesRegex(r.Invalid, "unexpected_path_type"):
+            self.preflight()
+
+    def test_mounted_reparse_and_offline_entries_are_rejected_without_descending(self):
+        movies = Path(self.a.retail_root) / "movies"
+        scan = os.scandir
+        for flag in (0x400, 0x1000):
+            item = Mock(path=str(movies / "forbidden"))
+            item.stat.return_value = argparse.Namespace(st_mode=r.stat.S_IFDIR, st_file_attributes=flag)
+            def watched(path):
+                if path == movies:
+                    return nullcontext([item])
+                self.assertNotEqual(path, Path(item.path))
+                return scan(path)
+            with patch.object(os, "scandir", watched), self.assertRaisesRegex(r.Invalid, "linked_or_offline_path"):
+                self.preflight()
+            item.stat.assert_called_once_with(follow_symlinks=False)
+
+    def test_non_gamemain_hook_is_reported_but_optional_until_requested(self):
+        hook = self.mod / "hook/lua/ui/dialogs/settings.lua"
+        hook.parent.mkdir(parents=True)
+        hook.touch()
+        name = "/mods/knownui/hook/lua/ui/dialogs/settings.lua"
+        self.assertEqual(self.preflight()["mod_hooks"], [name])
+        self.assertFalse(self.preflight()["hooks"])
+        self.a.require_hook = [name]
+        plan = self.preflight()
+        self.assertEqual(plan["hooks"], [name])
+        log = self.out / "game.log"
+        log.write_bytes(LOG)
+        summary = r.log_summary(self.out, plan, BUILD)
+        self.assertTrue(summary["game_loaded"] and summary["mod_activation"][UID])
+        self.assertEqual(summary["mod_hooks_unverified"], [name])
+        self.assertFalse(summary["required_hooks"][name])
+        log.write_bytes(LOG + f"info: Hooked /lua/ui/dialogs/settings.lua with {name}\n".encode())
+        self.assertEqual(r.log_summary(self.out, plan, BUILD)["mod_hooks_seen"], [name])
+        self.a.require_hook = [name + "x"]
+        with self.assertRaisesRegex(r.Invalid, "expected_hook_not_staged"):
+            self.preflight()
+
+    def test_unicode_project_and_separate_runtime_keep_two_distinct_versions(self):
+        project = self.root / "Проект QA"
+        project.mkdir()
+        self.mod = self.mod.rename(project / self.mod.name)
+        self.a.ui_mod = [(UID, str(self.mod))]
+        self.a.output_root = str(project / "Кадры 1")
+        Path(self.a.output_root).mkdir()
+        with self.assertRaisesRegex(r.Invalid, "ascii_scratch_root_required"):
+            self.preflight()
+        self.a.scratch_root = str(self.out)
+        reports = []
+        for data in (b"version one", b"version two"):
+            (self.mod / "Main.lua").write_bytes(data)
+            result, fake = self.simulate()
+            with patch.object(r, "play", fake):
+                self.assertEqual(r.run(self.a, self.host, self.preflight(), result), 0)
+            reports.append(result)
+            self.assertFalse(any(self.out.iterdir()))
+        for key in ("run_id", "private_artifact_dir", "mod_sha256"):
+            self.assertNotEqual(reports[0][key], reports[1][key])
+        self.assertEqual(Path(reports[0]["log"]).read_bytes(), LOG)
+        self.a.scratch_root = str(self.guard)
+        with self.assertRaisesRegex(r.Invalid, "output_or_guard_overlaps_inputs"):
+            self.preflight()
+
+    def test_source_edit_after_plan_prevents_older_scenario_from_running(self):
+        path = self.root / "check.lua"
+        path.write_bytes(b"-- checks: first\n")
+        self.a.scenario, self.a.capture = [path], False
+        plan = self.preflight()
+        path.write_bytes(b"-- checks: next\n")
+        with patch.object(r, "play") as play, self.assertRaisesRegex(r.Invalid, "scenario_changed_before_stage"):
+            r.run(self.a, self.host, plan, {})
+        play.assert_not_called()
+        self.assertIn("next", self.preflight()["scenario"].checks)
+
+    def test_split_foreign_uid_stops_owned_process_before_next_scenario_poll(self):
+        path = self.out / "game.log"
+        foreign = b'info:     "Foreign" v1 (unexpected-uid) by Someone'
+        prefix = LOG.split(b"info:     Background")[0]
+        path.write_bytes(foreign + b"\n" + prefix + foreign[:25])
+        child, host, scene = Mock(pid=482), Mock(), Mock(images=[], offset=0)
+        child.poll.return_value = None
+        scene.poll.return_value = False
+        def append(_):
+            with path.open("ab") as stream:
+                stream.write(foreign[25:] + b"\r\n")
+        with patch.object(r.subprocess, "Popen", return_value=child), patch.object(r.time, "sleep", append), \
+                redirect_stderr(io.StringIO()):
+            result = r.play(self.a, host, self.out, ["owned"], [False], scene)
+        self.assertEqual(result["stop"], "unexpected_active_mod")
+        scene.poll.assert_called_once()
+        host.request_close.assert_called_once_with(child)
 
     def test_custom_map_must_name_and_contain_the_exact_fixture(self):
         wrong = self.root / "not-the-map"

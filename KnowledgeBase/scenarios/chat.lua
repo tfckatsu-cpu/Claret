@@ -1,5 +1,8 @@
 -- checks: chat_open history newest scroll_up oldest scroll_back auto_hide history_kept
 -- frames: newest oldest hidden
+-- evidence: newest chat_open history newest
+-- evidence: oldest scroll_up oldest
+-- evidence: hidden auto_hide history_kept
 -- Stock FAF 3841 chat. Local system entries never enter the send path.
 local function message(index)
     return string.format('Local message %02d / 30', index)
