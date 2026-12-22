@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from uuid import UUID
 
@@ -152,6 +153,9 @@ class Windows:
     def request_close(self, process):
         self.post_owned(process, 0x10)  # WM_CLOSE
 
+    def foreground_guard(self):
+        return ForegroundGuard(self.user)
+
     def post_owned(self, process, message):
         callback = ctypes.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
         enumerate_windows = api(self.user, "EnumWindows", W.BOOL, callback, W.LPARAM)
@@ -168,6 +172,59 @@ class Windows:
             return True
 
         enumerate_windows(notify_owned, 0)
+
+
+class ForegroundGuard:
+    """Protect startup. Never refocus a window or reverse an intentional user switch."""
+
+    def __init__(self, user):
+        self.lock = api(user, "LockSetForegroundWindow", W.BOOL, W.UINT)
+        self.foreground = api(user, "GetForegroundWindow", W.HWND)
+        self.owner = api(user, "GetWindowThreadProcessId", W.DWORD, W.HWND, W.LPDWORD)
+        self.done = threading.Event()
+        self.thread = threading.Thread(target=self.watch)
+        self.pid = None
+        self.seen = False
+        self.samples = 0
+        self.released = None
+
+    def __enter__(self):
+        # A foreground launcher can pass activation rights to its child. A
+        # background launcher may itself be denied LSFW_LOCK. Report that case.
+        self.acquired = self.held = bool(self.lock(1))
+        try:
+            self.until = time.monotonic() + 2
+            self.thread.start()
+        except BaseException:
+            self.release()
+            raise
+        return self
+
+    def release(self):
+        if self.held:
+            self.held = False
+            self.released = bool(self.lock(2))  # LSFW_UNLOCK. Windows can also release on user action.
+
+    def watch(self):
+        # Keep the short startup lock independent of log and PrintWindow waits.
+        try:
+            while not self.done.is_set():
+                if self.held and time.monotonic() >= self.until:
+                    self.release()
+                if self.pid:
+                    hwnd = self.foreground()
+                    owner = W.DWORD()
+                    if hwnd and self.owner(hwnd, ctypes.byref(owner)):
+                        self.samples += 1
+                        if owner.value == self.pid:
+                            self.seen = True
+                self.done.wait(0.01)
+        finally:
+            self.release()
+
+    def __exit__(self, *_):
+        self.done.set()
+        self.thread.join()
 
 
 def plain_stat(s, kind=None):
@@ -723,20 +780,34 @@ class ActiveMods:
 
 def play(a, host, job, argv, cancelled, scenario=None):
     require(not cancelled[0], "cancelled")
+    with host.foreground_guard() as guard:
+        result = play_guarded(a, host, job, argv, cancelled, scenario, guard)
+    result.update(startup_foreground_lock=guard.acquired, startup_foreground_unlock=guard.released,
+                  foreground_samples=guard.samples,
+                  game_foreground_seen=guard.seen if guard.samples else None)
+    if guard.seen:
+        result["reason"] = "game_took_foreground"
+    elif not guard.samples:
+        result["reason"] = "game_foreground_unverified"
+    return result
+
+
+def play_guarded(a, host, job, argv, cancelled, scenario, guard):
     expected = {uid for uid, _ in a.ui_mod}
     if scenario:
         expected.add(faf_scenario.UID)
     active = ActiveMods()
     startup = None
-    if os.name == "nt" and scenario:
+    if os.name == "nt":
         startup = subprocess.STARTUPINFO()
         startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-        startup.wShowWindow = 4  # SW_SHOWNOACTIVATE is a request, FAF can still activate itself.
+        startup.wShowWindow = 4  # SW_SHOWNOACTIVATE
     child = subprocess.Popen(argv, executable=argv[0], cwd=job / "bin", shell=False, startupinfo=startup,
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
     reason = "window_elapsed"
     try:
+        guard.pid = child.pid
         try:
             print(json.dumps({"schema": 1, "event": "owned_process_started",
                               "process_id": child.pid, "private_artifact_dir": str(getattr(a, "artifacts", job))}),
@@ -984,6 +1055,7 @@ def run(a, host, plan, result):
     require(result.get("disposable_prefs_removed"), "disposable_cleanup_unverified")
     result.update(log_summary(evidence, plan, a.expect_build, runtime=job))
     good = (result["stage_removed"] and all(result["required_hooks"].values())
+            and result["game_foreground_seen"] is False
             and result["stop"] not in ("cancelled", "log_size_limit", "unexpected_active_mod")
             and (result["shutdown"] == "terminated" or result["process_exit_code"] == 0)
             and result["lua_build_stamp_seen"] and result["map_loader_line_seen"]

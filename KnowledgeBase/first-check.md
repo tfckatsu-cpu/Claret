@@ -59,7 +59,7 @@ For your own mod replace the UID and absolute directory. Repeat `--ui-mod UID DI
 
 Expect `candidate` with the planned UIDs, hooks, checks and frames. No game has started. On `blocked` read `reason` and `hint`. If ordinary cache changes are approved, use `$mode += '--allow-shared-cache'` and retry. Never clear the cache to pass.
 
-Only on an authorized exclusive desktop with no game or update running, keep the game visible and run the following. After an edit, repeat this command directly. It rechecks inputs and stages fresh copies.
+Use an authorized exclusive desktop with no game or update running. Keep FAF unminimized and avoid clicking it. The runner requests [temporary foreground protection](replay-runner.md#windows-foreground-focus) on startup. After an edit, repeat this command directly. It rechecks inputs and stages fresh copies.
 
 ```powershell
 $result = & $py -I -B .\faf_run.py run @mode @qa --locale RU --qualified-test-session | ConvertFrom-Json

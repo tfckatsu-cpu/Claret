@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "KnowledgeBase"))
@@ -42,6 +42,9 @@ class FakeHost:
 
     def ensure_idle(self):
         self.idle_checks += 1
+
+    def foreground_guard(self):
+        return nullcontext(argparse.Namespace(acquired=False, released=None, samples=0, seen=False))
 
 
 class Runner(unittest.TestCase):
@@ -269,7 +272,7 @@ class Runner(unittest.TestCase):
                      "info: " + scenario.prefix + "ready 1280 800 1.5 skirmish 1"]
             lines.extend(smoke + "pass " + name for name in scenario.checks)
             (job / "game.log").write_bytes(log + ("\n".join(lines + [smoke + "end", ""])).encode())
-            return dict(stop="exited", shutdown="exited", process_exit_code=0)
+            return dict(stop="exited", shutdown="exited", process_exit_code=0, game_foreground_seen=False)
         result = {}
         with patch.object(r, "play", fake):
             self.assertEqual(r.run(self.a, self.host, self.preflight(), result), 0)
@@ -594,6 +597,7 @@ class Runner(unittest.TestCase):
         prefix = LOG.split(b"info:     Background")[0]
         path.write_bytes(foreign + b"\n" + prefix + foreign[:25])
         child, host, scene = Mock(pid=482), Mock(), Mock(images=[], offset=0)
+        host.foreground_guard.return_value = self.host.foreground_guard()
         child.poll.return_value = None
         scene.poll.return_value = False
         def append(_):
@@ -660,7 +664,7 @@ class Runner(unittest.TestCase):
         cloned.write_bytes(b"updated copy")
         self.assertEqual((self.mod / "Main.lua").read_bytes(), b"-- trusted fixture")
 
-    def simulate(self, effect=None, log=LOG):
+    def simulate(self, effect=None, log=LOG, foreground=False):
         result = {}
         def fake(a, host, job, argv, cancelled, scenario=None):
             qa = self.primary.parent / argv[argv.index("/prefs") + 1]
@@ -674,7 +678,7 @@ class Runner(unittest.TestCase):
             if effect:
                 effect()
             (job / "game.log").write_bytes(log)
-            return dict(stop="window_elapsed", shutdown="closed", process_exit_code=0,
+            return dict(stop="window_elapsed", shutdown="closed", process_exit_code=0, game_foreground_seen=foreground,
                         exit_before_requested_close=False)
         return result, fake
 
@@ -767,6 +771,54 @@ class Runner(unittest.TestCase):
         self.assertEqual(msg["event"], "owned_process_started")
         self.assertFalse(popen.call_args.kwargs["shell"])
         self.assertEqual(out["shutdown"], "exited")
+        self.assertIsNone(out["game_foreground_seen"])
+        self.assertEqual(out["reason"], "game_foreground_unverified")
+        if os.name == "nt":
+            self.assertEqual(popen.call_args.kwargs["startupinfo"].wShowWindow, 4)
+
+    def test_foreground_guard_releases_only_its_own_lock_on_spawn_error(self):
+        for allowed in (False, True):
+            user = Mock()
+            user.LockSetForegroundWindow.return_value = allowed
+            guard = r.ForegroundGuard(user)
+            with patch.object(self.host, "foreground_guard", return_value=guard), \
+                    patch.object(r.subprocess, "Popen", side_effect=OSError("cannot start")), \
+                    self.assertRaisesRegex(OSError, "cannot start"):
+                r.play(self.a, self.host, self.out, ["unavailable"], [False])
+            self.assertEqual(user.LockSetForegroundWindow.call_args_list, [call(1), call(2)] if allowed else [call(1)])
+            self.assertFalse(guard.thread.is_alive())
+            self.assertEqual(guard.released, True if allowed else None)
+
+    def test_monitor_remembers_transient_game_activation_after_startup_unlock(self):
+        for owners, seen in (([44, 71, 44], True), ([44, 45, 44], False)):
+            user = Mock()
+            user.GetForegroundWindow.side_effect = [None, 101, 102, 103]
+            sequence = iter(owners)
+
+            def identify(hwnd, pid):
+                pid._obj.value = next(sequence)
+                return 1
+
+            user.GetWindowThreadProcessId.side_effect = identify
+            guard = r.ForegroundGuard(user)
+            guard.pid = 71
+            guard.held = True
+            guard.until = 2
+            guard.done = Mock()
+            guard.done.is_set.side_effect = [False] * 4 + [True]
+            with patch.object(r.time, "monotonic", side_effect=[1, 2]):
+                guard.watch()
+            user.LockSetForegroundWindow.assert_called_once_with(2)
+            self.assertEqual((guard.samples, guard.seen), (3, seen))
+            user.SetForegroundWindow.assert_not_called()
+
+    def test_foreground_theft_or_no_measurement_cannot_pass_a_good_game_log(self):
+        for seen in (True, None):
+            result, fake = self.simulate(foreground=seen)
+            with patch.object(r, "play", fake):
+                self.assertEqual(r.run(self.a, self.host, self.preflight(), result), 1)
+            self.assertTrue(result["stage_removed"] and result["disposable_prefs_removed"])
+            self.assertTrue(result["game_loaded"] and result["active_mod_set_matches"])
 
     def test_timeout_shutdown_uses_same_owned_object(self):
         child, windows = Mock(), Mock()
