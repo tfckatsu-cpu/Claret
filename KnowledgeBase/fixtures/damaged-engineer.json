@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "selected_info": true,
+  "events": [
+    {"tick": 0, "op": "spawn", "name": "engineer", "unit": "uel0105", "x": 214, "z": 80, "health_pct": 50}
+  ]
+}

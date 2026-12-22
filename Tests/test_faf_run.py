@@ -136,6 +136,98 @@ class Runner(unittest.TestCase):
         with self.assertRaisesRegex(r.Invalid, "predeployed_requires_skirmish"):
             self.preflight()
 
+    def fixture_setup(self):
+        base = r.faf_fixture.BASE
+        self.a.skirmish, self.a.replay, self.a.replay_metadata = base, None, None
+        self.a.fixture = "damaged-engineer"
+        self.a.scenario = [r.faf_fixture.HERE / "scenarios/engineer.lua"]
+        self.a.capture = False
+        folder = Path(self.a.retail_root) / "maps" / base
+        folder.mkdir()
+        for suffix in (".scmap", "_save.lua", "_script.lua"):
+            (folder / (base + suffix)).write_bytes(b"synthetic retail")
+        (folder / (base + "_scenario.lua")).write_text(f"type = 'skirmish',\nmap = '/maps/{base}/{base}.scmap',\n")
+        with zipfile.ZipFile(self.pack, "w") as z:
+            z.writestr("lua/version.lua", f"local Version = '3841'\nlocal GameType = 'FAF'\n"
+                                         f"local Commit = '{r.faf_fixture.REVISION}'\n")
+        with zipfile.ZipFile(self.pack.parent / "units.nx2", "w") as z:
+            z.writestr("units/UEL0105/UEL0105_unit.bp", b"fixture")
+        return folder
+
+    def test_fixture_refuses_unreviewed_base_and_conflicting_modes(self):
+        self.fixture_setup()
+        with self.assertRaisesRegex(r.Invalid, "fixture_base_mismatch"):
+            self.preflight()
+        for changes in (dict(skirmish=MAP), dict(skirmish=None), dict(predeployed=True), dict(scenario=[]),
+                        dict(replay="test"), dict(map_dir="test"), dict(replay_metadata="test")):
+            with self.subTest(changes=changes), patch.dict(vars(self.a), changes), self.assertRaises(r.Invalid):
+                self.preflight()
+
+    def test_fixture_requires_matching_revision_and_stock_blueprints(self):
+        self.fixture_setup()
+        with zipfile.ZipFile(self.pack.parent / "units.nx2", "w"):
+            pass
+        with self.assertRaisesRegex(r.Invalid, "unknown_fixture_unit"):
+            self.preflight()
+        self.pack_version(BUILD)
+        with self.assertRaisesRegex(r.Invalid, "fixture_revision_mismatch"):
+            self.preflight()
+
+    def test_changed_json_or_corrupt_map_copy_never_launches(self):
+        self.fixture_setup()
+        path = self.root / "recipe.json"
+        path.write_bytes(r.faf_fixture.source(self.a.fixture).read_bytes())
+        self.a.fixture = str(path)
+        pins = dict.fromkeys(r.faf_fixture.RETAIL, hashlib.sha256(b"synthetic retail").hexdigest())
+        copy = r.copy_new
+
+        def corrupt(src, dst, key):
+            copy(src, dst, key)
+            if dst.name.endswith("_save.lua"):
+                dst.write_bytes(b"not the approved save")
+
+        with patch.object(r.faf_fixture, "RETAIL", pins), patch.object(r, "play") as play:
+            p = self.preflight()
+            path.write_bytes(path.read_bytes() + b"\n")
+            with self.assertRaisesRegex(r.Invalid, "fixture_changed_before_stage"):
+                r.run(self.a, self.host, p, {})
+            result = {}
+            with patch.object(r, "copy_new", corrupt), self.assertRaisesRegex(r.Invalid, "staged_fixture_base_mismatch"):
+                r.run(self.a, self.host, self.preflight(), result)
+            self.assertTrue(result["stage_removed"])
+            self.assertEqual(result["protected_inputs"], "unchanged")
+            play.assert_not_called()
+            self.assertEqual(list(self.primary.parent.iterdir()), [self.primary])
+
+    def test_fixture_stages_only_pinned_pair_and_generated_files(self):
+        source = self.fixture_setup()
+        pins = dict.fromkeys(r.faf_fixture.RETAIL, hashlib.sha256(b"synthetic retail").hexdigest())
+        with patch.object(r.faf_fixture, "RETAIL", pins):
+            p = self.preflight()
+            f = p["fixture"]
+            self.assertFalse(any(self.out.iterdir()))
+            self.assertIn(f.path, p["guards"])
+            self.assertIn(source, p["guards"])
+            self.assertEqual(p["map_names"], (f.name, f.name + ".scmap"))
+            profile = p["profile"]
+            job = self.out / "fresh"
+            job.mkdir()
+            r.stage(self.a, p, job)
+            self.assertEqual({x.name for x in (job / f.folder).iterdir()},
+                             {f.name + s for s in (".scmap", "_save.lua", "_scenario.lua", "_script.lua")})
+            script = (job / f.folder / (f.name + "_script.lua")).read_text()
+            self.assertIn(profile, script)
+            self.assertIn(p["scenario"].run, script)
+            self.assertNotIn("synthetic retail", script)
+            self.assertIn(b"gui_enhanced_unitview = 1", r.prefs_bytes(profile, [], 1, f.selected_info))
+            self.assertNotIn(b"gui_enhanced_unitview", r.prefs_bytes(profile, [], 1))
+            argv = r.command(job, self.primary, profile, (1280, 800), self.a.skirmish, fixture=f)
+            self.assertEqual(argv[argv.index("/map") + 1], f.name)
+            self.assertFalse(set(argv).intersection({"/replay", "/join", "/host", "/gpgnet", "/predeployed"}))
+            self.assertTrue(r.cleanup_stage(job))
+            self.assertFalse((job / f.folder).exists())
+            self.assertTrue(source.is_dir())
+
     def test_skirmish_rejects_replay_inputs_and_untrusted_map_names(self):
         self.a.skirmish = MAP
         with self.assertRaisesRegex(r.Invalid, "skirmish_replay_conflict"):

@@ -4,6 +4,47 @@ local smoke = 'FAF-SMOKE/1 ' .. config.run .. ' faf-qa-probe '
 local prefix = 'FAF-QA/1 ' .. config.run .. ' '
 local previousCreateUI = CreateUI
 
+local function PrepareFixture(qa, record)
+    if not config.fixture then return true end
+    local name = config.fixture
+    if SessionIsReplay() or SessionIsMultiplayer() or GetFocusArmy() ~= 1
+        or SessionGetScenarioInfo().map ~= '/maps/' .. name .. '/' .. name .. '.scmap' then
+        return false
+    end
+    qa.completed = 0
+    function qa.awaitEvent(index, seconds)
+        assert(index >= 1 and index <= config.events, 'Invalid QA event index')
+        if qa.completed >= index then return true end
+        local packet
+        local deadline = GetSystemTimeSeconds() + (seconds or 10)
+        AddOnSyncHashedCallback(function(data)
+            if type(data) == 'table' and data.run == config.run and type(data.completed) == 'number'
+                and data.completed >= index then
+                packet = data
+            end
+        end, 'FafQaFixture', config.run)
+        repeat
+            WaitFrames(2)
+        until packet or GetSystemTimeSeconds() >= deadline
+        RemoveOnSyncHashedCallback('FafQaFixture', config.run)
+        if not packet or packet.completed > config.events or type(packet.ids) ~= 'table' then
+            qa.fixtureTimedOut = true
+            record('fixture_timeout', tostring(index))
+            return false
+        end
+        qa.ids = packet.ids
+        qa.enemyArmy = packet.enemyArmy
+        qa.completed = packet.completed
+        local entries = {}
+        for key, id in pairs(qa.ids) do
+            table.insert(entries, key .. ':' .. id)
+        end
+        record('fixture', name .. ' ' .. qa.completed .. ' ' .. qa.enemyArmy .. ' ' .. table.concat(entries, ' '))
+        return true
+    end
+    return qa.awaitEvent(config.initial)
+end
+
 local function Sample()
     local frame = GetFrame(0)
     local geometry = import('/mods/FafQaProbe/visual_layout.lua')
@@ -68,11 +109,19 @@ local function Sample()
     qa.check('scale', math.abs(scale - config.scale) < 0.0001)
     qa.check('window', frame.Width() == config.width and frame.Height() == config.height)
     -- Each file has its own module scope. The session, UI and simulation persist.
-    for index, script in ipairs(config.scripts) do
-        import('/mods/FafQaProbe/' .. script).Run(qa)
-        if table.getn(config.scripts) > 1 then
-            record('step', tostring(index))
+    if PrepareFixture(qa, record) then
+        for index, script in ipairs(config.scripts) do
+            import('/mods/FafQaProbe/' .. script).Run(qa)
+            if table.getn(config.scripts) > 1 then
+                record('step', tostring(index))
+            end
+            if qa.fixtureTimedOut then break end
         end
+        if config.fixture and not qa.fixtureTimedOut and qa.completed < config.events then
+            qa.awaitEvent(config.events)
+        end
+    else
+        WARN('FAF QA fixture unavailable')
     end
     LOG(smoke .. 'end')
     WaitFrames(2)

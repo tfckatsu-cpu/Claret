@@ -54,6 +54,11 @@ def stage(job, scenario, profile, scale, window):
               f'width = {window[0]}\nheight = {window[1]}\n'
               f'skirmish = {str(scenario.skirmish).lower()}\n'
               f'capture = {str(scenario.capture).lower()}\ntags = {{{",".join(tags)}}}\n')
+    if scenario.fixture:
+        config += (f'fixture = "{scenario.fixture.name}"\nevents = {len(scenario.fixture.events)}\n'
+                   f'initial = {scenario.fixture.initial}\n')
+    else:
+        config += 'fixture = false\n'
     manifest = f'name = "FAF QA Probe"\nuid = "{UID}"\nversion = 1\nauthor = "QA"\nui_only = true\n'
     for path, data in [(root / "mod_info.lua", manifest.encode()), (root / "config.lua", config.encode()),
                        *scripts,
@@ -126,6 +131,11 @@ def bounded_capture(pid, size, tag, destination, bounds, deadline):
 class Scenario:
     def __init__(self, data, capture, skirmish=False):
         self.skirmish = skirmish
+        self.fixture = None
+        self.fixture_ids = {}
+        self.enemy_army = 0
+        self.fixture_completed = 0
+        self.fixture_timeout = None
         self.mode = None
         self.focus = None
         self.sources = [data] if isinstance(data, bytes) else data
@@ -170,9 +180,11 @@ class Scenario:
                 message = m[1].decode("ascii", "replace")
                 if message == self.end:
                     self.done = True
-                elif len(self.steps) > 1 and message.startswith(self.smoke):
+                elif message.startswith(self.smoke):
                     fields = message[len(self.smoke):].split()
                     if len(fields) == 2 and fields[0] in ("pass", "fail") and fields[1] not in BUILTINS:
+                        if self.fixture and self.fixture_completed < self.fixture.initial:
+                            self.invalid = True
                         if self.completed >= len(self.steps) or fields[1] not in self.steps[self.completed]["checks"]:
                             self.invalid = True
                 elif message.startswith(self.prefix):
@@ -197,6 +209,35 @@ class Scenario:
             self.scale = float(scale)
             if mode != ("skirmish" if self.skirmish else "replay") or (self.skirmish and self.focus <= 0):
                 raise ValueError()
+        elif kind == "fixture" and self.size and self.fixture:
+            name, count, enemy, *pairs = args
+            if not re.fullmatch(r"[1-9][0-9]?", count) or not re.fullmatch(r"0|[1-9][0-9]?", enemy) or len(pairs) > 32:
+                raise ValueError()
+            count, enemy = int(count), int(enemy)
+            ids = {}
+            for entry in pairs:
+                key, value = entry.split(":")
+                if key in ids or not re.fullmatch(r"[1-9][0-9]{0,9}", value):
+                    raise ValueError()
+                entity = int(value)
+                if entity > 0xffffffff or entity in ids.values():
+                    raise ValueError()
+                ids[key] = entity
+            if (self.focus != 1 or name != self.fixture.name or not self.fixture_completed < count <= len(self.fixture.events)
+                    or count < self.fixture.initial or set(ids) != self.fixture.names_at(count)
+                    or (enemy != 0) != self.fixture.enemy_at(count) or (enemy and not 2 <= enemy <= 18)
+                    or (self.enemy_army and self.enemy_army != enemy)
+                    or not self.fixture_ids.items() <= ids.items()):
+                raise ValueError()
+            self.fixture_ids = ids
+            self.enemy_army = enemy
+            self.fixture_completed = count
+        elif kind == "fixture_timeout" and self.fixture:
+            index, = args
+            self.fixture_timeout = int(index)
+            self.invalid = True
+        elif self.fixture and self.fixture_completed < self.fixture.initial:
+            raise ValueError()
         elif kind == "step" and self.size and len(self.steps) > 1:
             if self.completed >= len(self.steps) or args != [str(self.completed + 1)]:
                 raise ValueError()
@@ -239,9 +280,14 @@ class Scenario:
                       frames=self.images, invalid_events=self.invalid, run_id=self.run)
         if self.capture:
             result["visual"] = "frames_saved_unreviewed" if images_ok else "capture_failed"
+        if self.fixture:
+            result.update(fixture_ready=self.fixture_completed >= self.fixture.initial, fixture_ids=self.fixture_ids,
+                          fixture_enemy_army=self.enemy_army or None,
+                          fixture_completed=self.fixture_completed, fixture_timeout=self.fixture_timeout)
         if len(self.steps) > 1:
             result["steps"] = [dict(step, returned=i <= self.completed) for i, step in enumerate(self.steps, 1)]
             if self.completed != len(self.steps):
                 return False
         return (not code and smoke["probe_seen"] and self.done and bool(self.size)
+                and (not self.fixture or self.fixture_completed == len(self.fixture.events))
                 and not self.invalid and images_ok)

@@ -32,7 +32,57 @@ Repeat `--scenario` in execution order. Each file has its own Lua module. The pr
 
 Checked on Windows, FAF 3841 x86, 2026-12-22. Both orders passed in a single session per order. The factory-first run captured four frames and the reverse run used state checks alone. The stock sandbox reported `CheatsEnabled = 'true'`, yet the engine rejected a [spawn request](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/SimCallbacks.lua#L1092-L1104) and no factory appeared. [Sim checks permission](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/SimCallbacks.lua#L967-L971) independently. Verify observable results after commands.
 
-For a new test, prefer stock start options, legal player orders and bounded waits for engine readback. For a state those cannot create, a possible extension is a separate offline test map with a reviewed Sim setup script. It would create a fixed set of units at known positions and publish their IDs and readiness via Sync before the UI starts checking. Keep it out of shipped UI mods, multiplayer and replay runs. This runner currently accepts only stock retail skirmish maps and does not install Sim code.
+Prefer stock start options, legal player orders and bounded waits for engine readback. When those cannot set up a state, use a temporary map as described below. A fixture is test setup, not evidence that a player can produce the same state through the UI.
+
+## Prepare a world from JSON
+
+`--fixture` describes the world. `--scenario` describes how to test the UI. A recipe needs at least one scenario, `--skirmish SCMP_036` and the reviewed retail map files. Do not combine it with `--predeployed`, `--map-dir` or replay arguments. Run from the checkout root, with the same desktop and cache permissions as above.
+
+```powershell
+$qa = @('--discover', '--skirmish', 'SCMP_036', '--output-root', 'C:\QA\results',
+        '--allow-shared-cache', '--window', '1280', '800', '--capture', '--seconds', '115')
+$one = @('--fixture', 'damaged-engineer', '--scenario', 'KnowledgeBase/scenarios/engineer.lua')
+py -3 -B KnowledgeBase/faf_run.py preflight @qa @one
+py -3 -B KnowledgeBase/faf_run.py run @qa @one --qualified-test-session
+```
+
+The [first recipe](fixtures/damaged-engineer.json) places a UEF T1 engineer with 50% health. The [UI check](scenarios/engineer.lua) waits for the opening selection, looks up the entity, reads its owner, blueprint, completion and HP, selects it and checks the stock `75 / 150` label. Compare the panel crop with the full frame. Hovering another unit can override the selection panel.
+
+To keep the engineer and run a second check in **the same game**, use the [worksite recipe](fixtures/worksite.json) and repeat `--scenario`:
+
+```powershell
+py -3 -B KnowledgeBase/faf_run.py run @qa --fixture KnowledgeBase/fixtures/worksite.json `
+  --scenario KnowledgeBase/scenarios/engineer.lua --scenario KnowledgeBase/scenarios/worksite.lua `
+  --qualified-test-session
+```
+
+The [second check](scenarios/worksite.lua) observes a two-unit group, a hostile army, healing, stored resources, damage and construction of a generator. The hostile engineer is a civilian test actor, not a skirmish AI. Sim checks its creation and type. UI checks the relationship and the effect of damage on the player's unit. Review the left side of the `worksite` frame for the actual opponent. Neither an army index nor Sim's readiness proves visibility.
+
+Checked on Windows, FAF 3841 x86 (`f643861`), 2026-12-22: the single engineer passed 8 checks. The worksite run passed 15 checks with four fresh captures at 1280×800 and scale 1. UI observed the engineer at 75, 120 and 90 HP, approximately 200 mass and 1,802 energy, then the same generator under construction and complete. At 1600×900 and scale 1.25, `damaged-engineer` with `engineer.lua` then `chat.lua` passed 16 checks. These runs exercised the stock UI with only the disposable probe.
+
+### Write a recipe
+
+Copy either JSON file and pass its path instead of a built-in name. No runner edit is needed. Use UTF-8, up to 64 KiB, `version: 1` and an `events` array. Optional `selected_info: true` enables the [single-selection panel](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/unitview.lua#L906-L921) with plain HP text in the disposable profile only. Duplicate keys, unknown fields, code, invalid references, non-integer numbers and out-of-range values are rejected.
+
+Every event needs `op` and `tick`. Use 1–32 events, starting at tick 0, in nondecreasing order through 2800. Ticks are relative to the end of map initialization, normally 10 per game second. Events run serially; a waiting build can delay the next one. Equal ticks keep file order. Allow time for HUD startup, captures and readback before the next change. The clock does **not** wait for the UI.
+
+| `op` | Fields and effect |
+|---|---|
+| `spawn` | `name`, `unit`, `x`, `z`. Optional `army` (`player` by default, or `enemy`), `health_pct` (1–100), `count` (1–32), `dx`, `dz`. For groups give a nonzero step; `crew` with count 2 creates `crew_1`, `crew_2`. |
+| `health` | `target`, `health_pct`. Set HP directly, rounding down to at least 1. This is not a damage event. |
+| `damage` | `source`, `target`, `amount` (1–1,000,000). Apply normal Sim damage. Check actual HP; shields and other mechanics can alter the result. |
+| `resources` | `mass`, `energy` (0–1,000,000 each, within player capacity). Adjust current storage once, not income. Allow for [production and tick latency](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/SimUtils.lua#L1566-L1580). |
+| `build` | `builder`, `name`, `unit`, `x`, `z`. An existing player builder must be able to [build at the site](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ScenarioFramework.lua#L2253-L2268). Wait up to 100 ticks for the matching construction to start. Check completion separately. |
+
+Use unique names starting with a lowercase ASCII letter, then lowercase letters, digits or `_` (24 characters total before group suffixes). Refer to earlier units by name. Limit the entire recipe to 32 units, including constructions. Use lowercase stock blueprint IDs like `uel0105` from `units.nx2` and map coordinates 4–252 on both axes, including every group member. The step is added once per member after the first. Choose suitable terrain and free space; preflight checks data, not physical placement or builder capabilities.
+
+### Read the result
+
+The probe waits for all tick-zero events before calling the first `Run(qa)`. `qa.ids` maps **player** names to entity IDs; read live units with `GetUnitById(qa.ids.engineer)`. `qa.enemyArmy` is the hostile army index or zero. `qa.awaitEvent(5, 25)` waits up to 25 real seconds for at least five events and refreshes the snapshot. Check its return value and `qa.completed`. A later snapshot cannot prove an earlier transient state. The default wait is 10 seconds, including the final catch-up after the last scenario. Use an explicit wait for longer timelines. Keep waits outside `pcall`.
+
+Inspect `fixture_sha256`, the generated `map`, `fixture_ready`, `fixture_completed` versus `fixture_events`, `fixture_ids`, `fixture_enemy_army`, `fixture_timeout` and each scenario assertion. Missing, stale, inconsistent or incomplete evidence cannot pass. Read the last `FAF fixture` lines on failure. The [recipe validator](faf_fixture.py) generates data for a fixed [map script](faf_fixture.lua), not arbitrary Lua from JSON. The `--scenario` files and mods are still trusted code.
+
+The runner pins the 3841 revision and hashes of the local `.scmap` and executable `_save.lua`, copies only that pair into an unshared, uniquely named [vault map](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/init_faf.lua#L269-L339), and writes new scenario and script files. It does not publish game assets or install a Sim mod. [Map setup](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/simInit.lua#L422-L432) uses a separate Sim thread because the callbacks run under `pcall`. Readiness travels one way: [Sync resets each beat](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/SimSync.lua#L45-L62), so Sim repeats its snapshot and UI [subscribes only while waiting](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/UserSync.lua#L34-L52). No network, cheat or fog changes are needed.
 
 ## One scenario
 

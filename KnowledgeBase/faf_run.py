@@ -20,6 +20,7 @@ from uuid import UUID
 import zipfile
 
 import faf_discover
+import faf_fixture
 import faf_scenario
 from faf_smoke import HEADER_LIMIT, LOG_LIMIT, MAP, NAME, VERSION, Invalid, input_file, local_path, safe_segment
 
@@ -280,7 +281,7 @@ def check_exe(path, build):
             require(len(stamp) == 4 and int.from_bytes(stamp, "little") == build, "engine_build_mismatch")
 
 
-def check_archives(archives, build):
+def check_archives(archives, build, revision=None):
     # Read a literal stock version, not package filenames or the init banner.
     stamp = None
     for p in archives:
@@ -300,6 +301,9 @@ def check_archives(archives, build):
     version = re.findall(rb"""(?m)^\s*local Version\s*=\s*["']([0-9]{1,9})["'][ \t]*(?:--[^\r\n]*)?\r?$""", stamp)
     game = re.findall(rb"""(?m)^\s*local GameType\s*=\s*["']([A-Za-z]+)["'][ \t]*(?:--[^\r\n]*)?\r?$""", stamp)
     require(version == [str(build).encode()] and [g.lower() for g in game] == [b"faf"], "lua_build_or_game_type_mismatch")
+    if revision:
+        commits = re.findall(rb"""(?m)^\s*local Commit\s*=\s*["']([0-9a-f]{40})["']""", stamp)
+        require(commits == [revision.encode("ascii")], "fixture_revision_mismatch")
 
 
 def mod_manifest(path, uid):
@@ -363,6 +367,10 @@ def preflight(a, host):
     directory = lambda p: checked_path(p, host, stat.S_ISDIR)
     root, retail, out, prefs = map(directory, (a.faf_root, a.retail_root, a.output_root, a.prefs_dir))
     skirmish = getattr(a, "skirmish", None)
+    recipe = getattr(a, "fixture", None)
+    if recipe is not None:
+        require(skirmish == faf_fixture.BASE and not getattr(a, "predeployed", False)
+                and getattr(a, "scenario", None), "fixture_requires_stock_036_and_scenario")
     require(not getattr(a, "predeployed", False) or skirmish, "predeployed_requires_skirmish")
     if skirmish is not None:
         require(not a.replay and not a.map_dir and not a.replay_metadata, "skirmish_replay_conflict")
@@ -409,6 +417,17 @@ def preflight(a, host):
     if skirmish:
         check_skirmish(map_dir, skirmish)
     fixtures = [map_dir, *(m for _, m in mods)]
+    fixture = None
+    generated = {}
+    profile = "FAFQA-" + secrets.token_hex(12)
+    if recipe is not None:
+        path = checked_path(faf_fixture.source(recipe), host, stat.S_ISREG)
+        fixture = faf_fixture.Fixture(path, bounded_bytes(path, HEADER_LIMIT), scenario.run)
+        generated = fixture.generated(profile)
+        scenario.fixture = fixture
+        fixtures.append(path)
+        map_names = (fixture.name, fixture.name + ".scmap")
+        no_retail_collision(retail, map_names)
     if game_replay:
         fixtures.append(game_replay)
     if scenario:
@@ -437,12 +456,18 @@ def preflight(a, host):
     require(any(p.name.lower() == "bugsplat.dll" for p in libraries), "stock_libraries_missing")
     packs = [p for p in data_dir.iterdir() if p.name.lower() in PACKS]
     require(len({p.name.lower() for p in packs}) == len(packs), "ambiguous_gamedata")
-    check_archives(packs, a.expect_build)
+    check_archives(packs, a.expect_build, faf_fixture.REVISION if fixture else None)
     files = [(engine, Path("bin") / EXE), (stock_init, Path("bin") / INIT)]
     if game_replay:
         files.append((game_replay, Path("fixture.scfareplay")))
     files += [(p, Path("bin") / p.name) for p in libraries]
     files += [(p, Path("gamedata") / p.name) for p in packs]
+    if fixture:
+        fixture.check_units(data_dir / "units.nx2")
+        for suffix, expected in faf_fixture.RETAIL.items():
+            path = map_dir / (skirmish + suffix)
+            require(digest(path, path.stat().st_size) == expected, "fixture_base_mismatch")
+            files.append((path, fixture.folder / (fixture.name + suffix)))
     overlays = [(p, Path("vault/mods") / p.name) for _, p in mods]
     if custom_map:
         overlays.append((custom_map, Path("vault/maps") / custom_map.name))
@@ -452,12 +477,13 @@ def preflight(a, host):
                             for n in p.relative_to(src).parts), "non_fixture_file_in_overlay")
             if stat.S_ISREG(s.st_mode):
                 files.append((p, dst / p.relative_to(src)))
-    require(len(files) <= MAX_ENTRIES, "stage_entry_limit")
+    require(len(files) + len(generated) <= MAX_ENTRIES, "stage_entry_limit")
     file_keys = {dst: stable_key(plain(src, stat.S_ISREG)) for src, dst in files}
     sizes = {dst: v[2] for dst, v in file_keys.items()}
-    require(len(sizes) == len(files) and sum(sizes.values()) <= MAX_BYTES, "stage_collision_or_byte_limit")
+    sizes.update({dst: len(data) for dst, data in generated.items()})
+    require(len(sizes) == len(files) + len(generated) and sum(sizes.values()) <= MAX_BYTES, "stage_collision_or_byte_limit")
     require(shutil.disk_usage(out).free >= sum(sizes.values()) + 64 * MIB, "insufficient_scratch_space")
-    require(all(len(str(out / ("faf-qa-" + "0" * 24) / d)) < 240 for _, d in files),
+    require(all(len(str(out / ("faf-qa-" + "0" * 24) / d)) < 240 for d in sizes),
             "stage_path_too_long")
     staged_hooks = {"/" + dst.relative_to("vault").as_posix().lower() for dst in sizes
                     if dst.parts[:2] == ("vault", "mods") and dst.parts[3].lower() == "hook"}
@@ -470,7 +496,8 @@ def preflight(a, host):
     if scenario:
         hooks.add("/mods/fafqaprobe/hook/lua/ui/game/gamemain.lua")
         uids.append(faf_scenario.UID)
-    return dict(scenario=scenario, skirmish=skirmish, hooks=sorted(hooks), out=out, prefs=prefs,
+    return dict(scenario=scenario, skirmish=skirmish, fixture=fixture, profile=profile, generated=generated,
+                hooks=sorted(hooks), out=out, prefs=prefs,
                 retail=retail, primary=primary, guards=guards, files=files,
                 sizes=sizes, file_keys=file_keys, cache_status=cache_status,
                 map_names=map_names, custom_map=bool(custom_map), uids=uids)
@@ -512,29 +539,42 @@ def stage(a, plan, job):
     require(hashlib.sha256(bounded_bytes(job / "bin" / INIT, MIB)).hexdigest() == a.expect_init_sha256.lower(),
             "staged_init_hash_mismatch")
     check_exe(job / "bin" / EXE, a.expect_build)
-    check_archives((job / "gamedata").iterdir(), a.expect_build)
+    fixture = plan["fixture"]
+    check_archives((job / "gamedata").iterdir(), a.expect_build, faf_fixture.REVISION if fixture else None)
+    if fixture:
+        folder = job / fixture.folder
+        for suffix, expected in faf_fixture.RETAIL.items():
+            dest = folder / (fixture.name + suffix)
+            require(digest(dest, dest.stat().st_size) == expected, "staged_fixture_base_mismatch")
+        for dest, data in plan["generated"].items():
+            write_new(job / dest, data)
     if not plan["skirmish"]:
         require(native_header(job / "fixture.scfareplay", a.expect_build) == plan["map_names"], "staged_replay_changed")
     for mod_uid, old in a.ui_mod:
         mod_manifest(job / "vault" / "mods" / Path(old).name, mod_uid)
 
 
-def prefs_bytes(profile, uids, scale):
+def prefs_bytes(profile, uids, scale, selected_info=False):
     active = "".join(f'    ["{uid}"] = true,\n' for uid in uids)
+    selection = '    gui_enhanced_unitview = 1, gui_detailed_unitview = 0,\n' if selected_info else ''
     return (
         'version = {major = 1}\n'
         f'profile = {{current = 1, profiles = {{{{Name = "{profile}", options = {{\n'
         '    primary_adapter = "windowed", secondary_adapter = "disabled",\n'
         f'    ui_scale = {scale:g}, ui_scale_auto = false, master_volume = 0,\n'
+        f'{selection}'
         '} } } }\n'
         'active_mods = {\n' + active + '}\n'
     ).encode("ascii")
 
 
-def command(job, qa_prefs, profile, window, skirmish=None, predeployed=False):
+def command(job, qa_prefs, profile, window, skirmish=None, predeployed=False, fixture=None):
+    if fixture:
+        require(skirmish == faf_fixture.BASE and not predeployed and re.fullmatch(r"fafqa_[0-9a-f]{16}", fixture.name),
+                "invalid_fixture_launch")
     if skirmish:
         require(re.fullmatch(r"SCMP_[0-9]{3}", skirmish), "invalid_retail_skirmish")
-        session = ["/map", skirmish, "/noAi", "/faction", "1", "/seed", "42",
+        session = ["/map", fixture.name if fixture else skirmish, "/noAi", "/faction", "1", "/seed", "42",
                    *(["/predeployed"] if predeployed else []),
                    "/savereplay", str(job / "local.scfareplay")]
     else:
@@ -731,7 +771,10 @@ def run(a, host, plan, result):
     result["private_artifact_dir"] = str(job)
     result["log"] = str(job / "game.log")
     scenario = plan["scenario"]
+    fixture = plan["fixture"]
     baseline = snapshot(plan["guards"])
+    if fixture:
+        require(baseline[fixture.path] == fixture.sha256, "fixture_changed_before_stage")
     require(all(baseline[p] is not None for p in plan["guards"][1:]), "protected_input_missing")
     result["prefs_before_sha256"] = baseline[plan["primary"]]
     if (scenario or a.backup_prefs) and baseline[plan["primary"]] is not None:
@@ -739,8 +782,7 @@ def run(a, host, plan, result):
         require(hashlib.sha256(data).hexdigest() == baseline[plan["primary"]], "primary_changed_before_backup")
         write_new(job / "private-original-prefs.backup", data)
         result["original_prefs_backup_written"] = True
-    nonce = secrets.token_hex(12)
-    profile = "FAFQA-" + nonce
+    profile = plan["profile"]
     qa_prefs = plan["prefs"] / (profile + ".prefs")
     created = False
     safe_to_clean = True
@@ -751,14 +793,14 @@ def run(a, host, plan, result):
                 faf_scenario.stage(job, scenario, profile, a.ui_scale, a.window)
             require(snapshot(plan["guards"]) == baseline, "protected_input_changed_before_launch")
             result["stock_cache_check"] = check_cache(plan["prefs"], a)
-            if plan["custom_map"]:
+            if plan["custom_map"] or fixture:
                 no_retail_collision(plan["retail"], plan["map_names"])
             host.ensure_idle()
             require(not cancelled[0], "cancelled")
             with qa_prefs.open("xb") as f:
                 created = True
-                f.write(prefs_bytes(profile, plan["uids"], a.ui_scale))
-            argv = command(job, qa_prefs, profile, a.window, plan["skirmish"], getattr(a, "predeployed", False))
+                f.write(prefs_bytes(profile, plan["uids"], a.ui_scale, fixture and fixture.selected_info))
+            argv = command(job, qa_prefs, profile, a.window, plan["skirmish"], getattr(a, "predeployed", False), fixture)
             result.update(play(a, host, job, argv, cancelled, scenario=scenario))
         except Invalid as e:
             if str(e) == "owned_process_exit_unconfirmed":
@@ -798,6 +840,7 @@ def run(a, host, plan, result):
             result["stop"] = "scenario_complete"
         passed = scenario.report(job, result)
         good = (good and passed and result["stop"] == "scenario_complete"
+                and (not fixture or result["lua_revision"] == faf_fixture.REVISION)
                 and (not plan["skirmish"] or result["replay_redirected"])
                 and not result["lua_fault_count"] and result["process_exit_code"] == 0)
         result["status"] = "PASS" if good else "FAIL"
@@ -819,6 +862,8 @@ def main():
     parser.add_argument("--prefs-dir", help="actual Windows known-folder FA preferences directory")
     parser.add_argument("--discover", action="store_true", help="resolve omitted installed paths and retail replay")
     parser.add_argument("--predeployed", action="store_true", help="start a local skirmish with a stock base")
+    parser.add_argument("--fixture", metavar="NAME_OR_JSON",
+                        help="private SCMP_036 world recipe; requires --scenario, excludes --predeployed")
     parser.add_argument("--replay-metadata", help="check a companion .fafreplay header during discovery")
     parser.add_argument("--scenario", action="append", metavar="FILE",
                         help="trusted Lua scenario, repeat to run in order in the same game")
@@ -843,6 +888,7 @@ def main():
     try:
         host = Windows()
         host.ensure_idle()
+        require(a.fixture is None or a.skirmish, "fixture_requires_skirmish")
         require(a.scenario or a.skirmish or not a.capture, "capture_requires_scenario")
         result["mode"] = "skirmish" if a.skirmish else "replay"
         if a.discover:
@@ -853,6 +899,9 @@ def main():
                          a.prefs_dir)), "supply_paths_or_use_discover")
         plan = preflight(a, host)
         result.update(build=a.expect_build, map=list(plan["map_names"]))
+        if plan["fixture"]:
+            result.update(fixture_base=a.skirmish, fixture_sha256=plan["fixture"].sha256,
+                          fixture_events=len(plan["fixture"].events))
         if a.predeployed:
             result["predeployed"] = True
         if a.command == "preflight":

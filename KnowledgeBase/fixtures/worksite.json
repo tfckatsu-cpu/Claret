@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "selected_info": true,
+  "events": [
+    {"tick": 0, "op": "spawn", "name": "engineer", "unit": "uel0105", "x": 214, "z": 80, "health_pct": 50},
+    {"tick": 0, "op": "spawn", "name": "crew", "unit": "uel0105", "x": 200, "z": 80, "count": 2, "dz": 4},
+    {"tick": 0, "op": "spawn", "name": "opponent", "unit": "uel0105", "x": 190, "z": 80, "army": "enemy"},
+    {"tick": 210, "op": "health", "target": "engineer", "health_pct": 80},
+    {"tick": 210, "op": "resources", "mass": 200, "energy": 1800},
+    {"tick": 270, "op": "damage", "source": "opponent", "target": "engineer", "amount": 30},
+    {"tick": 280, "op": "build", "builder": "engineer", "name": "generator", "unit": "ueb1101", "x": 214, "z": 85}
+  ]
+}
