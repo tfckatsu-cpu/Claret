@@ -10,6 +10,7 @@ import faf_run as runner
 import faf_scenario as qa
 
 SOURCE = b"-- checks: opened\n-- frames: open\nfunction Run(qa) end\n"
+SECOND = b"-- checks: closed\n-- frames: close\nfunction Run(qa) end\n"
 
 
 class ScenarioTest(unittest.TestCase):
@@ -71,6 +72,68 @@ class ScenarioTest(unittest.TestCase):
             self.log.write_bytes(data.replace("replay -1", f"{mode} {focus}").encode())
             scene.poll(self.job, 42, 100)
             self.assertEqual(scene.report(self.job, {}), mode == "skirmish" and focus > 0)
+
+    def test_stock_examples_fit_the_session_budget_in_both_orders(self):
+        folder = qa.HERE / "scenarios"
+        factory, chat = [(folder / name).read_bytes() for name in ("factory.lua", "chat.lua")]
+        scene = qa.Scenario([factory, chat], True, skirmish=True)
+        self.assertEqual(scene.frames, ["factory", "newest", "oldest", "hidden"])
+        self.assertIn("retained", scene.steps[0]["checks"])
+        self.assertIn("auto_hide", scene.steps[1]["checks"])
+        reverse = qa.Scenario([chat, factory], False, skirmish=True)
+        self.assertEqual(reverse.frames, [])
+        self.assertEqual(set(scene.checks), set(reverse.checks))
+
+    def test_sequence_stages_independent_modules_and_preserves_order(self):
+        scene = qa.Scenario([SOURCE, SECOND], True)
+        qa.stage(self.job, scene, "FAFQA-test", 1, (1280, 800))
+        folder = self.job / "vault/mods" / qa.FOLDER
+        self.assertIn('scripts = {"scenario.lua","scenario2.lua"}', (folder / "config.lua").read_text())
+        self.assertEqual((folder / "scenario.lua").read_bytes(), SOURCE)
+        self.assertEqual((folder / "scenario2.lua").read_bytes(), SECOND)
+        self.assertEqual(scene.frames, ["open", "close"])
+        self.assertEqual(scene.checks, qa.BUILTINS + ["opened", "closed"])
+
+    def test_sequence_requires_ordered_returns_and_step_ownership(self):
+        cases = [
+            ("opened 1 closed 2", True),
+            ("opened 1 closed", False),
+            ("opened closed 1 2", False),
+            ("closed 1 opened 2", False),
+            ("opened 2 closed 1", False),
+            ("opened 1 1 closed 2", False),
+            ("opened 1 2", False),
+        ]
+        for order, expected in cases:
+            with self.subTest(order=order):
+                scene = qa.Scenario([SOURCE, SECOND], False)
+                log = self.start.replace(self.scene.run, scene.run)
+                log += "".join("info: " + scene.smoke + "pass " + name + "\n" for name in qa.BUILTINS)
+                for item in order.split():
+                    event = scene.prefix + "step " + item if item.isdigit() else scene.smoke + "pass " + item
+                    log += "info: " + event + "\n"
+                self.log.write_bytes((log + "info: " + scene.end + "\n").encode())
+                self.assertTrue(scene.poll(self.job, 42, 100))
+                result = {}
+                self.assertEqual(scene.report(self.job, result), expected)
+                if expected:
+                    self.assertTrue(all(step["returned"] for step in result["steps"]))
+
+    def test_sequence_rejects_duplicate_names_oversized_plans_and_wrong_capture_step(self):
+        with self.assertRaisesRegex(qa.Invalid, "reserved_check"):
+            qa.Scenario([SOURCE, SOURCE], False)
+        with self.assertRaisesRegex(qa.Invalid, "duplicate_frame"):
+            qa.Scenario([SOURCE, SOURCE.replace(b"opened", b"closed")], True)
+        for field, names in [(b"opened", 14), (b"open\n", 33)]:
+            first = b" ".join(str(i).encode() for i in range(names - 1))
+            source = SOURCE.replace(field, first + b"\n")
+            with self.assertRaisesRegex(qa.Invalid, "scenario_sequence_too_large"):
+                qa.Scenario([source, SECOND], True)
+        scene = qa.Scenario([SOURCE, SECOND], True)
+        scene.event("ready 1280 800 1 replay -1".split(), self.job, 42, 100)
+        scene.event(["step", "1"], self.job, 42, 100)
+        with self.assertRaises(ValueError):
+            scene.event("capture open 1 4 5 84 65 12.60".split(), self.job, 42, 100)
 
     def test_reject_unsafe_names_and_collisions(self):
         for source in (b"", SOURCE.replace(b"open\n", b"../crop\n"), SOURCE.replace(b"opened", b"profile"),

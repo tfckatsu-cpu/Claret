@@ -20,6 +20,7 @@ function Run(qa)
 end
 """
 BUILTINS = ["profile", "scale", "window"]
+MAX_CHECKS = 16 - len(BUILTINS)  # faf_smoke.check_log contract
 
 
 def declared(data, key, limit):
@@ -45,13 +46,17 @@ def stage(job, scenario, profile, scale, window):
     tags = []
     for tag in scenario.tags:
         tags.append("{" + ",".join('"ff' + color + '"' for color in tag) + "}")
-    config = (f'run = "{scenario.run}"\nprofile = "{profile}"\nscale = {scale:g}\n'
+    scripts = [(root / ("scenario.lua" if i == 1 else f"scenario{i}.lua"), data)
+               for i, data in enumerate(scenario.sources, 1)]
+    names = ",".join(f'"{path.name}"' for path, _ in scripts)
+    config = (f'scripts = {{{names}}}\n'
+              f'run = "{scenario.run}"\nprofile = "{profile}"\nscale = {scale:g}\n'
               f'width = {window[0]}\nheight = {window[1]}\n'
               f'skirmish = {str(scenario.skirmish).lower()}\n'
               f'capture = {str(scenario.capture).lower()}\ntags = {{{",".join(tags)}}}\n')
     manifest = f'name = "FAF QA Probe"\nuid = "{UID}"\nversion = 1\nauthor = "QA"\nui_only = true\n'
     for path, data in [(root / "mod_info.lua", manifest.encode()), (root / "config.lua", config.encode()),
-                       (root / "scenario.lua", scenario.data),
+                       *scripts,
                        (root / "visual_layout.lua", (HERE / "visual_layout.lua").read_bytes()),
                        (hook / "gamemain.lua", (HERE / "faf_probe.lua").read_bytes())]:
         with path.open("xb") as out:
@@ -123,17 +128,28 @@ class Scenario:
         self.skirmish = skirmish
         self.mode = None
         self.focus = None
-        self.data = data
-        self.checks = BUILTINS + declared(data, b"checks", 13)
+        self.sources = [data] if isinstance(data, bytes) else data
+        if not 1 <= len(self.sources) <= MAX_CHECKS:
+            raise Invalid("invalid_scenario_count")
+        self.capture = capture
+        self.completed = 0
+        self.steps = [dict(checks=declared(source, b"checks", MAX_CHECKS),
+                           frames=declared(source, b"frames", 32) if capture else [])
+                      for source in self.sources]
+        self.checks = BUILTINS + [name for step in self.steps for name in step["checks"]]
+        self.frames = [name for step in self.steps for name in step["frames"]]
+        if len(self.checks) > 16 or len(self.frames) > 32:
+            raise Invalid("scenario_sequence_too_large")
         if len(set(self.checks)) != len(self.checks):
             raise Invalid("reserved_check")
-        self.capture = capture
-        self.frames = declared(data, b"frames", 32) if capture else []
+        if len(set(self.frames)) != len(self.frames):
+            raise Invalid("duplicate_frame")
         self.run = secrets.token_hex(16)
         nonce = secrets.randbits(15)
         self.tags = [frame_tag(nonce, i + 1) for i in range(len(self.frames))]
         self.prefix = "FAF-QA/1 " + self.run + " "
-        self.end = f"FAF-SMOKE/1 {self.run} {UID} end"
+        self.smoke = f"FAF-SMOKE/1 {self.run} {UID} "
+        self.end = self.smoke + "end"
         self.offset = 0
         self.size = None
         self.geometry = {}
@@ -154,6 +170,11 @@ class Scenario:
                 message = m[1].decode("ascii", "replace")
                 if message == self.end:
                     self.done = True
+                elif len(self.steps) > 1 and message.startswith(self.smoke):
+                    fields = message[len(self.smoke):].split()
+                    if len(fields) == 2 and fields[0] in ("pass", "fail") and fields[1] not in BUILTINS:
+                        if self.completed >= len(self.steps) or fields[1] not in self.steps[self.completed]["checks"]:
+                            self.invalid = True
                 elif message.startswith(self.prefix):
                     try:
                         self.event(message[len(self.prefix):].split(), job, pid, deadline)
@@ -176,6 +197,10 @@ class Scenario:
             self.scale = float(scale)
             if mode != ("skirmish" if self.skirmish else "replay") or (self.skirmish and self.focus <= 0):
                 raise ValueError()
+        elif kind == "step" and self.size and len(self.steps) > 1:
+            if self.completed >= len(self.steps) or args != [str(self.completed + 1)]:
+                raise ValueError()
+            self.completed += 1
         elif kind == "rect" and self.size:
             name, left, top, right, bottom, alpha, hidden = args
             if (not re.fullmatch(NAME, name) or name in self.geometry or len(self.geometry) >= 128
@@ -185,6 +210,8 @@ class Scenario:
                                        alpha=float(alpha), hidden=hidden == "1")
         elif kind == "capture" and self.size:
             name, index, left, top, right, bottom, timestamp = args
+            if name not in self.steps[self.completed]["frames"]:
+                raise ValueError()
             i = len(self.images)
             if self.frames[i] != name or int(index) != i + 1 or not 0 <= float(timestamp) < 1e12:
                 raise ValueError()
@@ -212,5 +239,9 @@ class Scenario:
                       frames=self.images, invalid_events=self.invalid, run_id=self.run)
         if self.capture:
             result["visual"] = "frames_saved_unreviewed" if images_ok else "capture_failed"
+        if len(self.steps) > 1:
+            result["steps"] = [dict(step, returned=i <= self.completed) for i, step in enumerate(self.steps, 1)]
+            if self.completed != len(self.steps):
+                return False
         return (not code and smoke["probe_seen"] and self.done and bool(self.size)
                 and not self.invalid and images_ok)

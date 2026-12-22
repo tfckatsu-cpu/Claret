@@ -67,7 +67,13 @@ local function Sample()
     qa.check('profile', profile and profile.Name == config.profile)
     qa.check('scale', math.abs(scale - config.scale) < 0.0001)
     qa.check('window', frame.Width() == config.width and frame.Height() == config.height)
-    import('/mods/FafQaProbe/scenario.lua').Run(qa)
+    -- Each file has its own module scope. The session, UI and simulation persist.
+    for index, script in ipairs(config.scripts) do
+        import('/mods/FafQaProbe/' .. script).Run(qa)
+        if table.getn(config.scripts) > 1 then
+            record('step', tostring(index))
+        end
+    end
     LOG(smoke .. 'end')
     WaitFrames(2)
     import('/lua/ui/dialogs/eschandler.lua').SafeQuit()

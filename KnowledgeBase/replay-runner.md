@@ -12,6 +12,28 @@ py -3 -B KnowledgeBase/faf_run.py run --discover --skirmish SCMP_036 --capture -
 
 The runner uses [FAF's single-player launcher](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/SinglePlayerLaunch.lua#L271-L392) with UEF, seed 42 and no bots. It checks the retail `SCMP_NNN` scenario type and map path. The game records into the private job. Check `observed_mode`, positive `focus_army` and `replay_redirected`. For observer UI omit `--skirmish` and use replay discovery or an explicit `--replay`. Keep replay arguments and custom maps out of skirmish runs.
 
+## Two stock scenarios in one game
+
+Use an existing private output directory. Only the disposable probe is active.
+
+```powershell
+py -3 -B KnowledgeBase/faf_run.py run --discover --skirmish SCMP_036 --predeployed `
+  --scenario KnowledgeBase/scenarios/factory.lua --scenario KnowledgeBase/scenarios/chat.lua `
+  --window 1280 800 --ui-scale 1 --capture --seconds 90 --output-root C:\QA\results `
+  --allow-shared-cache --qualified-test-session
+```
+
+- [Factory](scenarios/factory.lua) needs `--predeployed`. The [stock launcher](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/SinglePlayerLaunch.lua#L197-L199) requests a [UEF starting base](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/aibrain.lua#L148-L182). Wait for the opening commander selection. Find a completed idle `ueb0101`, give it [normal factory orders](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/construction.lua#L1445-L1461) and pause production. Read the [engine queue](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/unitview.lua#L642-L654) twice and check the exact order and counts (2 engineers, 3 tanks, 1 scout). An idle factory may return `nil`. Resume production and restore selection. Commander construction and completed production are outside this check.
+- [Chat](scenarios/chat.lua) also works alone without `--predeployed`. Open the stock window, append 30 [local system messages](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/chat/ChatController.lua#L55-L78), verify history, scroll one page, jump to the oldest and return to the newest. Release edit focus and let the [idle timer](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/chat/ChatInterface.lua#L317-L335) close the window. Keep the pointer outside chat. Hover, focus or pinning prevents auto-close. Compare history exactly. [Maui](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/maui/text.lua#L235-L262) can pad the displayed line with a trailing space.
+
+Repeat `--scenario` in execution order. Each file has its own Lua module. The profile, clock, world, UI and deadline are shared. Use distinct check, rectangle and capture names across files. The session budget is 13 scenario checks and 32 frames. Each file needs a frame declaration when capturing. In JSON, `steps` lists checks and frames per file for a sequence. `returned` only indicates that its `Run` returned. Inspect the individual assertions and overall status. A failed assertion can leave later steps runnable. A Lua exception can stop the sequence. Start a fresh run for a clean world or history.
+
+### Where UI control ends
+
+Checked on Windows, FAF 3841 x86, 2026-12-22. Both orders passed in a single session per order. The factory-first run captured four frames and the reverse run used state checks alone. The stock sandbox reported `CheatsEnabled = 'true'`, yet the engine rejected a [spawn request](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/SimCallbacks.lua#L1092-L1104) and no factory appeared. [Sim checks permission](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/SimCallbacks.lua#L967-L971) independently. Verify observable results after commands.
+
+For a new test, prefer stock start options, legal player orders and bounded waits for engine readback. For a state those cannot create, a possible extension is a separate offline test map with a reviewed Sim setup script. It would create a fixed set of units at known positions and publish their IDs and readiness via Sync before the UI starts checking. Keep it out of shipped UI mods, multiplayer and replay runs. This runner currently accepts only stock retail skirmish maps and does not install Sim code.
+
 ## One scenario
 
 Save this as `panel.lua` outside the mod. Replace the example import and methods with the target's actual entry points. For a private control, temporarily observe its creation in the disposable scenario and restore the observer immediately. Keep any [probe](faf_probe.lua) out of published files.

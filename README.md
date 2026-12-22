@@ -13,7 +13,7 @@ On Linux/macOS use `python3`. Use your task's symbol and file; omit `--path` and
 
 **Only a browser?** Open one [task route](KnowledgeBase/README.md#task-routes). If that's blocked, here is the same lookup without Python: the [FAF 3841 definition](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/gamemain.lua#L820) and [caller](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/gamemain.lua#L337) of `AddBeatFunction` ([raw file](https://raw.githubusercontent.com/FAForever/fa/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/gamemain.lua)). Name the revision you could read, not an assumed installed build.
 
-**Test the mod in game** with an approved [offline skirmish or replay](KnowledgeBase/replay-runner.md). The Windows CLI stages a disposable profile and returns JSON checks, geometry and real screenshots. Start with `py -3 -B KnowledgeBase/faf_run.py --help`. Use `--skirmish SCMP_036` for player UI or [check a replay](KnowledgeBase/smoke-evidence.md) for observer UI. [Inspect the rendered result](KnowledgeBase/visual-testing.md) or give the user the crops.
+**Test the mod in game** with an approved [offline skirmish or replay](KnowledgeBase/replay-runner.md). The Windows CLI stages a disposable profile and returns JSON checks, geometry and real screenshots. Start with `py -3 -B KnowledgeBase/faf_run.py --help`. Use `--skirmish SCMP_036` for player UI, try the [factory and chat scenarios in one game](KnowledgeBase/replay-runner.md#two-stock-scenarios-in-one-game) or [check a replay](KnowledgeBase/smoke-evidence.md) for observer UI. [Inspect the rendered result](KnowledgeBase/visual-testing.md) or give the user the crops.
 
 | Start here | What you’ll find |
 |---|---|

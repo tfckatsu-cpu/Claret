@@ -122,9 +122,18 @@ class Runner(unittest.TestCase):
         self.assertEqual(argv[argv.index("/prefs") + 1], "temporary.prefs")
         self.assertEqual(argv[argv.index("/savereplay") + 1], str(job / "local.scfareplay"))
         self.assertIn("/noAi", argv)
+        self.assertNotIn("/predeployed", argv)
+        base = r.command(job, self.primary.parent / "temporary.prefs", "profile", (1280, 800), MAP, True)
+        self.assertEqual(base.count("/predeployed"), 1)
+        self.assertEqual([arg for arg in base if arg != "/predeployed"], argv)
         self.assertFalse(set(argv).intersection({"/replay", "/join", "/host", "/gpgnet", "/players"}))
         scenario.write_text("type = 'campaign',\n")
         with self.assertRaisesRegex(r.Invalid, "unsupported_skirmish_map"):
+            self.preflight()
+
+    def test_predeployed_rejects_replay(self):
+        self.a.predeployed = True
+        with self.assertRaisesRegex(r.Invalid, "predeployed_requires_skirmish"):
             self.preflight()
 
     def test_skirmish_rejects_replay_inputs_and_untrusted_map_names(self):

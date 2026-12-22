@@ -363,6 +363,7 @@ def preflight(a, host):
     directory = lambda p: checked_path(p, host, stat.S_ISDIR)
     root, retail, out, prefs = map(directory, (a.faf_root, a.retail_root, a.output_root, a.prefs_dir))
     skirmish = getattr(a, "skirmish", None)
+    require(not getattr(a, "predeployed", False) or skirmish, "predeployed_requires_skirmish")
     if skirmish is not None:
         require(not a.replay and not a.map_dir and not a.replay_metadata, "skirmish_replay_conflict")
         require(re.fullmatch(r"SCMP_[0-9]{3}", skirmish), "invalid_retail_skirmish")
@@ -386,14 +387,16 @@ def preflight(a, host):
         mods.append((uid, mod))
     scenario = None
     if getattr(a, "scenario", None) or skirmish:
-        data = faf_scenario.PLAYER_SMOKE
-        if a.scenario:
-            path = checked_path(Path(a.scenario).absolute(), host, stat.S_ISREG)
+        scripts = getattr(a, "scenario", None) or []
+        require(len(scripts) <= faf_scenario.MAX_CHECKS, "too_many_scenarios")
+        data = []
+        for script in scripts:
+            path = checked_path(Path(script).absolute(), host, stat.S_ISREG)
             require(path.suffix.lower() == ".lua", "lua_scenario_required")
-            data = bounded_bytes(path, HEADER_LIMIT)
+            data.append(bounded_bytes(path, HEADER_LIMIT))
         require(faf_scenario.UID not in {u.lower() for u, _ in mods}
                 and faf_scenario.FOLDER.lower() not in names, "reserved_probe_identity")
-        scenario = faf_scenario.Scenario(data, a.capture, skirmish=bool(skirmish))
+        scenario = faf_scenario.Scenario(data or faf_scenario.PLAYER_SMOKE, a.capture, skirmish=bool(skirmish))
     custom_map = directory(a.map_dir) if a.map_dir else None
     if custom_map:
         require(custom_map.name.casefold() == map_names[0].casefold(), "wrong_custom_map_folder")
@@ -528,10 +531,11 @@ def prefs_bytes(profile, uids, scale):
     ).encode("ascii")
 
 
-def command(job, qa_prefs, profile, window, skirmish=None):
+def command(job, qa_prefs, profile, window, skirmish=None, predeployed=False):
     if skirmish:
         require(re.fullmatch(r"SCMP_[0-9]{3}", skirmish), "invalid_retail_skirmish")
         session = ["/map", skirmish, "/noAi", "/faction", "1", "/seed", "42",
+                   *(["/predeployed"] if predeployed else []),
                    "/savereplay", str(job / "local.scfareplay")]
     else:
         session = ["/replay", str(job / "fixture.scfareplay")]
@@ -754,7 +758,7 @@ def run(a, host, plan, result):
             with qa_prefs.open("xb") as f:
                 created = True
                 f.write(prefs_bytes(profile, plan["uids"], a.ui_scale))
-            argv = command(job, qa_prefs, profile, a.window, plan["skirmish"])
+            argv = command(job, qa_prefs, profile, a.window, plan["skirmish"], getattr(a, "predeployed", False))
             result.update(play(a, host, job, argv, cancelled, scenario=scenario))
         except Invalid as e:
             if str(e) == "owned_process_exit_unconfirmed":
@@ -814,8 +818,10 @@ def main():
     parser.add_argument("--expect-init-sha256", help="pinned SHA-256 for the reviewed stock 3841 init_faf.lua")
     parser.add_argument("--prefs-dir", help="actual Windows known-folder FA preferences directory")
     parser.add_argument("--discover", action="store_true", help="resolve omitted installed paths and retail replay")
+    parser.add_argument("--predeployed", action="store_true", help="start a local skirmish with a stock base")
     parser.add_argument("--replay-metadata", help="check a companion .fafreplay header during discovery")
-    parser.add_argument("--scenario", help="trusted local QA Lua file run inside a disposable probe")
+    parser.add_argument("--scenario", action="append", metavar="FILE",
+                        help="trusted Lua scenario, repeat to run in order in the same game")
     parser.add_argument("--capture", action="store_true", help="require fresh window PNGs for declared frames")
     parser.add_argument("--require-hook", action="append", default=[], help="additional /mods/.../hook/... path")
     parser.add_argument("--output-root", required=True, help="private existing local directory, outside all inputs")
@@ -847,6 +853,8 @@ def main():
                          a.prefs_dir)), "supply_paths_or_use_discover")
         plan = preflight(a, host)
         result.update(build=a.expect_build, map=list(plan["map_names"]))
+        if a.predeployed:
+            result["predeployed"] = True
         if a.command == "preflight":
             result.update(expected_uids=plan["uids"], required_hooks=plan["hooks"])
             baseline = snapshot(plan["guards"])
