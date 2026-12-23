@@ -74,12 +74,6 @@ local env = setmetatable({ReUI={
     ClaretCore={Localization={Text=function(key) return key end}},
 }, import=function(path)
     if path == '/mods/ClaretCore/modules/Theme.lua' then return theme end
-    if path == '/mods/ClaretCore/modules/HelpBadge.lua' then
-        local badge = setmetatable({}, {__index=theme})
-        assert(loadfile('..' .. path, 't', badge))()
-        return badge
-    end
-    if path == '/lua/maui/text.lua' then return {WrapText=function(text) return {text} end} end
     if path == '/mods/ClaretUI/modules/features/AcuHealth.lua' then
         return {ResetPosition=function() positionResets = positionResets + 1 end}
     end

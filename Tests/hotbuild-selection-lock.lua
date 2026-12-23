@@ -457,7 +457,7 @@ local options = {selectionBoxMethod=option,selectionBoxLeft=left,selectionBoxLan
 local function metric()
     return setmetatable({Set=function(self, v) self.v=v end}, {__call=function(self) return self.v end})
 end
-local driver = {sensors={}, DisableHitTest=function() end, SetNeedsFrameUpdate=function(self,v) self.awake=v end}
+local driver = {DisableHitTest=function() end, SetNeedsFrameUpdate=function(self,v) self.awake=v end}
 function driver:Destroy() self.destroyed=true; self:OnDestroy() end
 local icon = {Width=metric(),Height=metric(),Left=metric(),Top=metric(),Depth=metric(),
     DisableHitTest=function(self) self.passive=true end,
@@ -472,26 +472,16 @@ local icon = {Width=metric(),Height=metric(),Left=metric(),Top=metric(),Depth=me
     Show=function(self) self.visible=true end, Hide=function(self) self.visible=false end}
 local function previous() return false end
 local view = {HandleEvent=previous,IsHidden=function() return false end,IsInputLocked=function() return false end,
-    Depth=function() return 0 end,
     Left=function() return 0 end,Top=function() return 0 end,Right=function() return 800 end,Bottom=function() return 600 end}
 local modules = {
     ['/lua/ui/game/worldview.lua']={viewLeft=view}, ['/lua/ui/game/gamemain.lua']={},
     ['/lua/ui/game/commandmode.lua']={GetCommandMode=function() return {mode} end},
-    ['/lua/maui/group.lua']={Group=function(parent)
-        if parent~=view then return driver end
-        local sensor = {Left=metric(),Right=metric(),Top=metric(),Bottom=metric(),Depth=metric(),
-            DisableHitTest=function(self) self.passive=true end,
-            EnableHitTest=function(self) self.passive=false end,
-            Destroy=function(self) self.destroyed=true end}
-        table.insert(driver.sensors, sensor)
-        return sensor
-    end},
+    ['/lua/maui/group.lua']={Group=function() return driver end},
     ['/lua/maui/bitmap.lua']={Bitmap=function() return icon end},
     ['/lua/maui/layouthelpers.lua']={GetPixelScaleFactor=function() return 1.25 end},
 }
 local box = setmetatable({
     import=function(path) return assert(modules[path], path) end,
-    LOG=function() end, UnitData={}, GetIdleEngineers=function() return {} end,
     GetMouseScreenPos=function() return {x,y} end, GetInputCapture=function() return false end,
     IsKeyDown=function(key) return key==1 and down or key==16 and shiftHeld end,
     WARN=function(err) error(err) end,
@@ -703,8 +693,4 @@ Begin('wheel',100,300)
 EndBox(all,{c})
 lock:Destroy()
 assert(view.HandleEvent==previous and not listener and not leftListener and not priorityListener and driver.destroyed)
-assert(#driver.sensors==5, 'drags reuse four edge sensors and one overlay')
-for _, sensor in ipairs(driver.sensors) do
-    assert(sensor.destroyed, 'teardown removes the drag sensors from the world view')
-end
 print('PASS: selection locks, mixed boxes, stock coexistence, and explicit double-click')

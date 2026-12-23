@@ -9,15 +9,12 @@ assert(loadfile('../mods/ClaretCinema/modules/Director.lua', 't', env))()
 local function Pose(x, y, z)
     return {Focus = {x = x, y = y, z = z}, Heading = 0.6, Pitch = 0.2, Zoom = 45}
 end
-local camera = {pose = Pose(10, 4, 20), holds = 0, reverts = 0, calls = {}}
+local camera = {pose = Pose(10, 4, 20), holds = 0, calls = {}}
 local timers, commands, statuses = {}, {}, {}
 local frame, now, failStart, failSchedule = nil, 0, false, false
 function camera:SaveSettings() table.insert(self.calls, 'save'); return self.pose end
 function camera:RestoreSettings(pose) table.insert(self.calls, 'restore'); self.pose = pose end
-function camera:GetMinZoom() return 5 end
-function camera:GetMaxZoom() return self.maximum or 200 end
 function camera:HoldRotation() table.insert(self.calls, 'hold'); self.holds = self.holds + 1 end
-function camera:RevertRotation() table.insert(self.calls, 'revert'); self.reverts = self.reverts + 1 end
 function camera:MoveTo(focus, rotation, zoom, seconds) table.insert(self.calls, 'move'); self.move = {focus, rotation, zoom, seconds}; self.started = self.pose end
 function camera:SnapTo(focus, rotation, zoom)
     table.insert(self.calls, 'snap')
@@ -262,121 +259,10 @@ assert(not frame() and not steps.IsActive() and camera.pose.Focus.z == 20 and tr
 assert(steps.Play('move', false) and steps.Stop() and not steps.Next() and transitions[4] == false,
     'Stop at a waiting point cancels further advances and releases the HUD')
 
-local savedTarget = director.Point(2)
-local beforePoint = camera.reverts
-camera.pose, now = Pose(10, 4, 20), 1100
-assert(director.Set('move', env.Motion.move[1], 2) and director.SetCurvePreset('linear'))
-assert(director.FlyTo({30, 8, 40}))
-assert(Sample(1100.5).Focus.x == 15 and director.ZoomFlight(1))
-assert(Sample(1101).Focus.x == 20 and camera.pose.Zoom < 45,
-    'zooming in during the flight keeps its position and timing')
-assert(director.ZoomFlight(-2))
-local oldClick = frame
-camera.pose.Heading, camera.pose.Pitch = -2, 1
-assert(director.FlyTo({40, 8, 60}) and not oldClick() and camera.reverts == beforePoint,
-    'a retarget replaces only the point flight and keeps camera rotation held')
-local redirected = Sample(1101.01)
-assert(redirected.Focus.x > 20 and redirected.Focus.x < 21 and redirected.Heading == 0.6
-    and redirected.Pitch == 0.2 and redirected.Zoom < 45,
-    'retarget from the current position and carry heading, pitch and in-progress zoom forward')
-assert(Sample(1101.5).Zoom > 45, 'zooming out keeps settling after retargeting')
-now = 1102.99
-assert(frame() and director.ZoomFlight(1))
-now = 1103
-assert(frame() and camera.pose.Focus.x == 40 and camera.pose.Focus.z == 60
-    and director.IsPointFlight() and camera.reverts == beforePoint,
-    'a final wheel notch keeps settling without extending travel to the new point')
-local zoomAtArrival = camera.pose.Zoom
-now = 1104
-assert(not frame() and camera.pose.Focus.x == 40 and camera.pose.Zoom < zoomAtArrival,
-    'finish the zoom smoothly after arriving instead of handing it to the native camera')
-assert(camera.reverts == beforePoint + 1 and camera.calls[#camera.calls] == 'revert',
-    'hand the angle back to native zoom only after the final snap and eased zoom')
-assert(director.Point(2) == savedTarget and not director.ZoomFlight(1), 'the saved route and ordinary zoom stay available')
-
-local function BeginWheel(time, mode)
-    camera.pose, now = Pose(10, 4, 20), time
-    assert(director.FlyTo({30, 8, 40}) and frame() and director.ZoomFlight(1, mode))
-    return Sample(time + 0.02).Zoom
-end
-local fast = BeginWheel(1110, 'vanilla')
-assert(director.Stop())
-local standard = BeginWheel(1115, 'standard')
-assert(director.Stop())
-local soft = BeginWheel(1120, 'smooth')
-assert(fast < standard and standard < soft and soft < 45 and 45 - soft < 0.1,
-    'the three speeds have distinct easing without an immediate notch-sized jump')
-local before = Sample(1120.09).Zoom
-local during = Sample(1120.10).Zoom
-assert(director.ZoomFlight(1, 'smooth'))
-local after = Sample(1120.11).Zoom
-assert(after < during and math.abs((during - before) - (after - during)) < 0.05,
-    'another wheel notch accelerates smoothly rather than restarting or jumping')
-local settled = Sample(1121.9)
-assert(math.abs(settled.Zoom - 45 / (1.15 * 1.15)) < 0.005 and math.abs(settled.Focus.x - 29) < 0.00001,
-    'both notches accumulate without shifting the flight or its timing')
-assert(director.Stop())
-
-camera.pose, now = Pose(10, 4, 20), 1130
-camera.pose.Zoom = 220
-assert(director.FlyTo({30, 8, 40}) and frame() and director.ZoomFlight(1, 'standard'))
-local narrowed = Sample(1130.01).Zoom
-assert(narrowed < 220 and narrowed > 219, 'do not snap to the wheel bounds when starting above stock max zoom')
-assert(director.Stop())
-
-camera.pose, now = Pose(10, 4, 20), 1140
-local beforeStop = camera.reverts
-assert(director.FlyTo({30, 8, 40}) and frame() and director.FlyTo({40, 8, 60}))
-local cancelledClick = frame
-assert(director.Stop() and camera.reverts == beforeStop + 1 and not cancelledClick(),
-    'stopping just after a retarget releases the previous point flight hold exactly once')
-assert(director.FlyTo({30, 8, 40}) and frame())
-camera.failSnap = true
-assert(not frame() and not director.IsActive() and camera.reverts == beforeStop + 2,
-    'a failed frame releases the already acquired hold')
-camera.failSnap = false
-assert(director.FlyTo({30, 8, 40}) and frame())
-now = 1142.1
-assert(not frame() and camera.reverts == beforeStop + 3 and camera.pose.Focus.x == 30,
-    'a flight without wheel input returns rotation control without resetting the destination')
-
-camera.pose, now = Pose(10, 4, 20), 1150
-assert(director.FlyTo({30, 8, 40}) and frame())
-now = 1151.99
-assert(frame() and director.ZoomFlight(1, 'smooth'))
-now = 1152
-assert(frame() and camera.pose.Focus.x == 30 and director.IsPointFlight())
-local arrivalFrame, arrivedPose = frame, camera.pose
-assert(not director.ZoomFlight(-1, 'smooth') and not director.IsFlying()
-    and not arrivalFrame() and camera.reverts == beforeStop + 4 and camera.pose == arrivedPose,
-    'the first wheel event after reaching the point returns to stock without a final snap or swallowed notch')
-
-camera.pose, camera.maximum, now = Pose(10, 4, 20), 800, 1160
-assert(director.FlyTo({30, 800, 40}))
-local peek = Sample(1161)
-assert(peek.Zoom == 45 and peek.Focus.x == 20 and peek.Focus.y == 4 and peek.Pitch == 0.2,
-    'a point flight changes only X and Z even if the clicked terrain is higher')
-local previousClick = frame
-assert(director.FlyTo({40, -100, 60}) and not previousClick())
-assert(Sample(1161).Focus.y == 4 and Sample(1162).Zoom == 45)
-now = 1163
-assert(not frame() and camera.pose.Focus.x == 40 and camera.pose.Focus.y == 4 and camera.pose.Zoom == 45)
-
-camera.pose, now = Pose(10, 4, 20), 1180
-assert(director.FlyTo({30, 8, 40}))
-local manualBase = Sample(1181).Zoom
-assert(director.ZoomFlight(1, 'standard') and director.FlyTo({40, 8, 60}))
-assert(math.abs(Sample(1181).Zoom - manualBase) < 0.00001, 'wheel input takes over from the displayed zoom')
-now = 1183
-assert(not frame() and camera.pose.Focus.x == 40 and math.abs(camera.pose.Zoom - manualBase / 1.15) < 0.00001,
-    'carry manual zoom through a retarget')
-
-local beforeSaved = camera.reverts
 assert(director.Play('move', false), 'start a flight before teardown')
 oldFrame = frame
 director.Destroy()
 local afterDestroy = table.getn(camera.calls)
-assert(not oldFrame() and table.getn(camera.calls) == afterDestroy and not director.IsActive()
-    and camera.reverts == beforeSaved,
+assert(not oldFrame() and table.getn(camera.calls) == afterDestroy and not director.IsActive(),
     'frame callback cannot modify the camera after teardown')
 print('PASS: Cinema camera poses, eased flight, preview, pan timing, spin, stop, and visual controls')

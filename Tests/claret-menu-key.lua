@@ -38,8 +38,7 @@ local env=setmetatable({
         if path=='/lua/keymap/keymapper.lua' then return mapper end
         if path=='/lua/keymap/keydescriptions.lua' then return {keyDescriptions=descriptions} end
         assert(path=='/lua/user/prefs.lua')
-        return {GetCurrentProfile=function() return profile end,
-            GetFromCurrentProfile=function(key) return profile[key] end,
+        return {GetFromCurrentProfile=function(key) return profile[key] end,
             SetToCurrentProfile=function(key,value) profile[key]=value end}
     end,
     SavePreferences=function() if failSave then error('disk error') end; saveCount=saveCount+1 end,

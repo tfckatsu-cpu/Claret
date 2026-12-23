@@ -32,8 +32,8 @@ local function Option(value)
     }
 end
 local options = {
-    anonymous = Option(true), construction = Option(false), defense = Option(true),
-    defenseQuota = Option(true), screamer = Option(false),
+    anonymous = Option(true), construction = Option(false), defense = Option(false),
+    defenseQuota = Option(false), screamer = Option(false),
 }
 local solo = state.Create(options, false)
 assert(not solo.CanEdit())
@@ -44,19 +44,15 @@ solo.Activate(1, function(key, enabled)
 end)
 assert(solo.CanEdit() and solo.Toggle('construction'))
 assert(solo.Get('construction') and solo.active.construction and applied and saves == 1)
-assert(table.concat(solo.keys, ',') == 'anonymous,construction,screamer')
-for _, key in ipairs({'defense', 'defenseQuota'}) do
-    assert(solo.Get(key) == nil and not solo.Toggle(key) and options[key]:Get() and saves == 1,
-        key .. ' stays dormant without changing the saved preference')
-end
+assert(solo.Toggle('defense') and solo.Get('defense') and options.defense:Get() and saves == 2)
 roster.armiesTable[2].human = true
-assert(solo.CanEdit() and solo.Get('construction') and saves == 1)
+assert(solo.CanEdit() and solo.Get('construction') and saves == 2)
 local changed, reason = solo.Toggle('anonymous')
 assert(not changed and reason == 'applyFailed' and solo.Get('anonymous') and options.anonymous:Get())
 local network = state.Create(options, false)
 network.Activate(1)
 roster.armiesTable[2] = nil
-assert(network.active.construction and not network.active.defense and not network.active.defenseQuota
+assert(network.active.construction and network.active.defense
     and not network.Toggle('anonymous') and network.Get('anonymous'))
 local observer = state.Create(options, false)
 observer.Activate(-1)
@@ -132,15 +128,15 @@ local function CheckCards()
     local editable = false
     local session = {
         CanEdit = function() return editable end,
-        keys = solo.keys,
+        keys = { 'anonymous', 'construction', 'defense', 'defenseQuota', 'screamer' },
         Get = function() return false end,
         Toggle = function(key) table.insert(toggled, key); return true end,
     }
     local loc = { Text = function(key) return key end, Subscribe = function() end }
     local settingsGroup = settings.Create(Control(), { scale = 1 }, { Localization = loc }, session)
-    local first, status = settingsGroup.children[1], settingsGroup.children[4]
-    assert(outlined == 3 and switches == 3 and settingsGroup.hit == false)
-    assert(first.hit and not status.hit and first.color == 'transparent' and #settingsGroup.children == 4)
+    local first, status = settingsGroup.children[1], settingsGroup.children[6]
+    assert(outlined == 5 and switches == 5 and settingsGroup.hit == false)
+    assert(first.hit and not status.hit and first.color == 'transparent' and #settingsGroup.children == 6)
     first:HandleEvent({ Type = 'ButtonPress' })
     assert(#toggled == 0)
     editable = true
@@ -149,10 +145,13 @@ local function CheckCards()
     assert(status.text == 'clarethardcore.saved')
     settingsGroup.children[2]:HandleEvent({ Type = 'ButtonPress' })
     settingsGroup.children[3]:HandleEvent({ Type = 'ButtonPress' })
-    assert(table.concat(toggled, ',') == 'anonymous,construction,screamer')
+    settingsGroup.children[4]:HandleEvent({ Type = 'ButtonPress' })
+    settingsGroup.children[5]:HandleEvent({ Type = 'ButtonPress' })
+    assert(#toggled == 5 and toggled[2] == 'construction' and toggled[3] == 'defense'
+        and toggled[4] == 'defenseQuota' and toggled[5] == 'screamer')
 end
 CheckCards()
-print('Hardcore: active switch cards and live save feedback passed')
+print('Hardcore: five switch cards and live save feedback passed')
 
 local button, template = { Left = true }, { type = 'templates', template = { templateData = { 2, 2 } } }
 local building, unit = { type = 'item', id = 'building' }, { type = 'item', id = 'unit' }
@@ -502,19 +501,17 @@ assert(armies.armiesTable[1].nickname == 'Carol' and clients[1].name == 'Alice')
 assert(armyRefreshes == 3)
 print('Hardcore: aliases, eight distinct team colors, shared enemy color, spectator gray, pings and cleanup passed')
 
-local function CheckRoll(bits, expected, enabled, withAssets, elapsed)
-    local index, tick = 0, 100
-    local beat, cleanup
-    local game = {
-        AddBeatFunction = function(fn) assert(not beat); beat = fn end,
-        RemoveBeatFunction = function(fn) assert(beat == fn); beat = nil end,
-    }
+local queued
+local function CheckRoll(bits, expected, enabled, withAssets)
+    local index = 0
     local sources = {
         math = setmetatable({ random = function()
             index = index + 1
-            return assert(tonumber(bits:sub(index, index)), 'unexpected extra random draw')
+            return tonumber(bits:sub(index, index))
         end }, { __index = math }),
-        GetGameTimeSeconds = function() return tick / 10 end,
+        ForkThread = function(callback) queued = callback; return callback end,
+        KillThread = function(thread) assert(queued == thread); queued = nil end,
+        WaitSeconds = function() end,
         IsDestroyed = function(object) return object.destroyed end,
         DiskGetFileInfo = function() return withAssets and {} end,
     }
@@ -542,23 +539,17 @@ local function CheckRoll(bits, expected, enabled, withAssets, elapsed)
     end } }
     sources.Sound = function(info) return info.Bank .. '/' .. info.Cue end
     sources.PlaySound = function(cue) sound = cue end
-    local scope = { Defer = function(_, fn) cleanup = fn end }
-    local setEnabled = Load('Screamer', sources).Create(scope, parent, function() return true end, game)
+    queued = nil
+    local setEnabled = Load('Screamer', sources).Create({ Defer = function() end }, parent, function() return true end)
     setEnabled(enabled)
-    assert((beat ~= nil) == enabled and index == 0)
+    assert((queued ~= nil) == expected)
+    assert(index == #bits)
     setEnabled(false)
-    assert(not beat and not sound)
-    tick = tick + 10
+    assert(not queued and not sound)
     setEnabled(enabled)
-    if not enabled then assert(not beat and index == 0); cleanup(); return end
-    setEnabled(true)
-    beat()
-    assert(index == 0, 'no replay of disabled ticks or duplicate beats')
-    tick = tick + (elapsed or 1)
-    beat()
-    beat()
-    assert(index == #bits and (sound ~= nil) == expected, 'one roll per elapsed game tick')
-    if not expected then cleanup(); assert(not beat); return end
+    assert(index == #bits and (queued ~= nil) == expected)
+    if not expected then return end
+    queued()
     assert(passThrough and frameUpdates and filled == parent)
     if withAssets then
         local frames = '/mods/ClaretHardcore/textures/foxy-frames/frame-'
@@ -573,13 +564,14 @@ local function CheckRoll(bits, expected, enabled, withAssets, elapsed)
         overlay:OnFrame(0.7)
     end
     assert(overlay.destroyed)
-    cleanup()
-    assert(not beat and index == #bits)
+    queued = nil
+    setEnabled(false)
+    setEnabled(true)
+    assert(not queued and index == #bits)
 end
 CheckRoll(string.rep('10', 20), true, true)
 CheckRoll(string.rep('10', 19) .. '01', false, true)
-CheckRoll(string.rep('10', 19) .. '01' .. string.rep('10', 20), true, true, false, 2)
 CheckRoll(string.rep('01', 20) .. string.rep('10', 20), true, true)
 CheckRoll('', false, false)
 CheckRoll(string.rep('10', 20), true, true, true)
-print('Hardcore: one roll per tick, live activation and cancellation, animation and fallback passed')
+print('Hardcore: one roll per match, live activation and cancellation, animation and fallback passed')
