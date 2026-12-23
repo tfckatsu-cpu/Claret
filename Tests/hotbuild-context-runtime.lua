@@ -1082,22 +1082,35 @@ do
             if case[6] then rows[#rows+1]={context=case[6],action=id} end
             assert(service.contextModel:Put({id='refresh_selection',name='Refresh',selectionOverride=screen,rows=rows}),
                 id..' can be assigned both with and without a selection')
-            local presses=0
+            local presses,subQueries=0,0
             local reinforcement=setmetatable({categories=units[1].categories,entityId=124},getmetatable(units[1]))
             commandModule.selectFixture=function(category)
+                if kind=='land' and category==(screen and '+inview ' or '')..'SUBCOMMANDER' then
+                    subQueries=subQueries+1
+                    assert(subQueries==presses,'one supplemental SACU query per land selection')
+                    selected={sacu}
+                    return
+                end
                 presses=presses+1
                 assert(category==expected and #selected==(presses==1 and 0 or #units),
                     id..' uses the correct range without clearing the current selection on the second press')
                 selected={}
-                for _,unit in ipairs(units) do selected[#selected+1]=unit end
+                -- The primary land query can omit SACUs or overlap the supplemental query.
+                for _,unit in ipairs(units) do
+                    if unit~=sacu or presses==2 then selected[#selected+1]=unit end
+                end
                 if presses==2 then selected[#selected+1]=reinforcement end
             end
             selected={}
-            assert(service:ExecuteKeyboardComposite('refresh_selection') and #selected==#units,
+            assert(service:ExecuteKeyboardComposite('refresh_selection') and #selected==#units
+                and (kind~='land' or selected[2]==sacu),
                 id..' initially selects the group')
             assert(service:ExecuteKeyboardComposite('refresh_selection') and presses==2
                 and #selected==#units+1 and selected[#selected]==reinforcement,
                 id..' refreshes the group on the next press')
+            if kind=='land' then
+                assert(subQueries==2 and selected[2]==sacu,'merge both ranges without duplicate SACUs')
+            end
             commandModule.selectFixture=nil
         end
     end

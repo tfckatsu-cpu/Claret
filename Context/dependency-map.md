@@ -10,7 +10,7 @@ This table describes **repository mirrors**. For [working originals](README.md#p
 | ClaretHotbuild | Core, UI, Options | 0.10.45 | No |
 | ClaretUI | Core, UI, Options | 0.10.42 | No |
 | ClaretQoL | UI, Options, Units | 0.10.41 | No |
-| ClaretCinema | UI | 0.10.43 | Yes |
+| ClaretCinema | UI | 0.10.46 | Yes |
 | ClaretHardcore | Core, UI, Options | 0.10.43 | Yes |
 
 This is not a list of all runtime calls: Cinema declares ReUI.UI and calls ReUI.Core through the Claret Core requirement. Minimum component versions in this set: `ReUI.Core` 1.7.0, `ReUI.Options` 1.2.0, `ReUI.Core.Events`, `ReUI.UI` and `ReUI.Units` 1.0.0 each. These are component versions, not the ReUI package version.

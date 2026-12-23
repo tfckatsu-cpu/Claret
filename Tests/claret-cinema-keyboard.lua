@@ -59,6 +59,7 @@ local function Control(parent, label)
         focus = self
         if previous and previous.OnLoseKeyboardFocus then previous:OnLoseKeyboardFocus() end
     end
+    function c:AcquireFocus() self:AcquireKeyboardFocus(true) end
     function c:AbandonKeyboardFocus()
         if focus == self then focus = nil end
     end
@@ -123,14 +124,22 @@ local choices = {}
 for _, choice in ipairs(commands.Choices) do table.insert(choices, choice) end
 table.insert(choices, {id = 'faf:debug_bones', label = 'cinema.bone_names', reason = 'cinema.needs_local_view', group = 'debug'})
 table.insert(choices, {id = 'faf:pause', name = 'Pause game', group = 'replay'})
-for index = 1, 12 do
+-- Leave enough entries to scroll the first command off a twelve-row viewport.
+for index = 1, 18 do
     table.insert(choices, {id = 'faf:camera' .. index, name = 'Camera test ' .. index, group = 'camera'})
 end
 local runtime = {
     GetState = function() return active, toggle end,
     GetChoices = function() return choices end,
-    IsMenuChord = function(key) return key == 'Ctrl-M' end,
-    GetAssignment = function(key) if key == toggle then return 'mode' elseif key == hud then return 'hud' end end,
+    CanCast = function() return false end,
+    Reservation = function(key)
+        if key == 'Ctrl-M' then return 'cinema.menu_reserved' end
+    end,
+    GetAssignment = function(key)
+        if key == toggle then return 'mode' end
+        if key == hud then return 'hud' end
+        if key == debugChord then return 'faf:debug_bones' end
+    end,
     GetNormalAction = function(chord) if chord == 'Ctrl-G' then return 'stock order', true end end,
     GetChord = function(id)
         if id == 'mode' then return toggle end
@@ -147,7 +156,13 @@ local runtime = {
         changed()
         return true
     end,
-    Clear = function() hud = ''; changed(); return true end,
+    Clear = function(key)
+        if key == hud then hud = ''
+        elseif key == debugChord then debugChord = nil
+        else error('unexpected clear: ' .. key) end
+        changed()
+        return true
+    end,
     Subscribe = function(owner, callback) changed = callback end,
     Unsubscribe = function() changed = nil end,
     GetDockSettings = GetDock, SetDockSettings = SetDock,
@@ -167,6 +182,7 @@ local tooltip, waypoints
 waypoints = 0
 local demoCamera = {SaveSettings = function() return {Focus = {x = 1, y = 2, z = 3}, Zoom = 45} end}
 local drawerRuntime = {
+    CanCast = runtime.CanCast,
     GetState = runtime.GetState,
     GetAutoHideHud = function() return drawerAuto end,
     GetCommandChanged = function() return false end,
@@ -207,7 +223,12 @@ local drawerDirector = {
     Listen = function(callback) motionListener = callback end,
     Play = function() return true end,
 }
+local profile = {}
 local stubs = {
+    ['/lua/user/prefs.lua'] = {
+        GetFromCurrentProfile = function(key) return profile[key] end,
+        SetToCurrentProfile = function(key, value) profile[key] = value end,
+    },
     ['/mods/ClaretCinema/modules/Runtime.lua'] = runtime,
     ['/mods/ClaretCinema/modules/KeyboardLayout.lua'] = layout,
     ['/mods/ClaretCinema/modules/Localization.lua'] = strings,
@@ -218,6 +239,7 @@ local stubs = {
         Metrics = {buttonText = 15, title = 22, heading = 18, secondaryText = 14, text = 16, label = 13,
             buttonHeight = 36, rowHeight = 40, panelGap = 16, padding = 24, caption = 12},
         Fonts = {body = 'b', heading = 'h'},
+        AnimateCentered = function(box, overlay, layout) layout(box):AtCenterIn(overlay) end,
         Outline = function() return function() end, function() end end,
         RoundedPanel = function(control, layout, width, height, fill, border)
             assert(fill and border, 'supply the shared palette to RoundedPanel')
@@ -270,6 +292,7 @@ local stubs = {
     end},
     ['/lua/ui/uiutil.lua'] = {
         CreateText = Control, SetupEditStd = function() end, SkinnableFile = function(path) return path end,
+        CreateVertScrollbarFor = function(list) return Control(list) end,
         GetAnimationPrefs = function() return animations end,
     },
     ['/lua/ui/game/tooltip.lua'] = {
@@ -289,6 +312,9 @@ local stubs = {
     },
 }
 local function Import(path) return assert(stubs[path], 'unexpected import: ' .. path) end
+local palette = setmetatable({import = Import, SavePreferences = function() end}, {__index = _G})
+assert(loadfile(root .. 'modules/KeyboardPalette.lua', 't', palette))()
+stubs['/mods/ClaretCinema/modules/KeyboardPalette.lua'] = palette
 local editor = {ReUI = reui, import = Import, IsKeyDown = function() return false end}
 local styledSlider = {import = Import}
 Load('modules/Slider.lua', styledSlider)()
@@ -304,7 +330,7 @@ assert(loadfile(root .. 'modules/KeyboardEditor.lua', 't', setmetatable(editor, 
     end,
 })))()
 stubs['/mods/ClaretCinema/modules/KeyboardEditor.lua'] = editor
-local picker = {}
+local picker = {import = Import}
 Load('modules/ActionPicker.lua', picker)()
 stubs['/mods/ClaretCinema/modules/ActionPicker.lua'] = picker
 local main = {ReUI = reui, import = Import, LOG = function() end}
@@ -316,36 +342,35 @@ local height, width
 local page = section.inline(Control(), {scale = 1, setSize = function(w, h) width, height = w, h end})
 assert(not changed, 'defer keyboard construction until Core shows its host')
 page:AfterParentShow()
-assert(width == 1014 and height <= 984 and Find('● Shortcuts') and Find('Hide / restore the HUD') and Find('Show NumPad'),
-    'show the keyboard and assignments together in the settings host')
+local function T(key, value) return locale.Text('cinema.' .. key, value) end
+local function Row(id, prior)
+    return T(id) .. (prior and '   ·   ' .. T('pick_rebind', prior) or '')
+end
+assert(width == 1014 and height <= 984 and Find('● Shortcuts') and Find('Show NumPad')
+    and not Find('Cinema controls'), 'show the keyboard until a chord opens the picker')
+Click('Color by command')
+assert(profile.ClaretCinemaKeyboardColors and palette.Read(), 'save and re-read the color option')
 Click('Show NumPad')
 assert(Find('Num7') and Find('Hide NumPad'), 'expand the number pad')
 Click('Hide NumPad')
 assert(not Find('Num7'), 'collapse the number pad')
 Click('Ctrl')
 Click('J')
-Click('H')
-assert(hud == 'Ctrl-J' and not focus, 'pick a chord from the grid and assign it to a command')
+assert(Find(T('assigned', T('unassigned'))) and height == 920, 'show the selected chord in a modal')
+Click(Row('hud', 'H'))
+assert(hud == 'Ctrl-J' and not focus and not Find('Cinema controls'), 'assign from the grid and close')
 Click('J', true)
 assert(hud == '', 'right click clears the Cinema assignment on a modified key')
 Click('Ctrl')
-local hudTitle = assert(Find('Hide / restore the HUD'))
-for _, label in ipairs(controls) do
-    if label.label == 'Unassigned' and label.parent.parent == hudTitle.parent and label.parent.layoutY == hudTitle.layoutY then
-        label.parent:HandleEvent({Type = 'ButtonPress'})
-    end
-end
-assert(focus, 'start capture for the cleared HUD command')
 Click('H')
-assert(hud == 'H' and not focus, 'capture an on-screen key after selecting a command')
+Click(T('hud'))
+assert(hud == 'H' and not focus, 'assign the cleared HUD command again')
 language = 'ru'
 page:OnLanguageChanged()
-local shortened
+assert(Find('● Горячие клавиши'), 'show the complete Russian shortcuts tab')
 for _, label in ipairs(controls) do
-    local value = label.label
-    if value and string.find(value, '● Управ', 1, true) and string.sub(value, -3) == '…' then shortened = value end
+    if label.label then assert(utf8.len(label.label), 'keep Russian labels valid UTF-8') end
 end
-assert((not shortened or utf8.len(shortened)) and Find('● Горячие клавиши'), 'keep Russian tabs valid UTF-8')
 language = 'en'
 page:OnLanguageChanged()
 Click('Drawer button')
@@ -421,75 +446,79 @@ assert(Find('● Кнопка шторки') and Find('Закрепить пол
 language = 'en'
 page:OnLanguageChanged()
 Click('Shortcuts')
-assert(width == 1014 and height <= 984 and Find('Cinema: OFF · Ctrl-Alt-F9'), 'fit the inline keyboard')
-escape[1] = function() assert(not page.CanLeave(), 'the shell consumes the first Escape while capture is active') end
-local function Press(raw, modifiers)
-    assert(focus and focus:HandleEvent({Type = 'KeyDown', RawKeyCode = raw, Modifiers = modifiers}),
-        'consume the captured key event')
-end
-Click('H')
-Press(17)
-assert(hud == 'H' and focus, 'a bare modifier does not save')
-Press(77, {Ctrl = true})
-assert(Find('This combination opens the Claret menu in both modes.') and focus, 'explain the reserved menu chord and keep listening')
-Press(27)
-assert(not focus and escape[1], 'cancel with the existing shell Escape handler without popping it')
-Click('H')
-Press(71, {Ctrl = true})
-assert(hud == 'Ctrl-G' and not focus, 'save a Cinema chord and release focus immediately')
-Click('FAF commands')
+local function Mode() return T(active and 'mode_on' or 'mode_off') .. ' · ' .. toggle end
+assert(width == 1014 and height <= 984 and Find(Mode()), 'fit the inline keyboard')
+escape[1] = function() assert(not page.CanLeave(), 'the shell consumes Escape while the picker is open') end
+Click('Ctrl')
+Click('M')
+assert(Find(T('menu_reserved')) and not Find('Cinema controls'), 'preserve the Claret menu chord')
+Click('G')
+assert(Find(T('normal', 'stock order')), 'show a normal binding before changing the Cinema layout')
+local field = fields[#fields]
+field.parent:HandleEvent({Type='ButtonPress', Modifiers={Left=true}})
+assert(focus == field)
+field:OnEscPressed()
+assert(not focus and escape[1] and page.CanLeave(), 'close search without changing the shell Escape handler')
+Click('G')
+Click(Row('hud', 'H'))
+assert(hud == 'Ctrl-G' and not focus, 'save a Cinema chord in the alternate layout')
+Click('Ctrl')
+Click('Shift')
+Click('D')
+Click('FAF')
 assert(Find('Pause game'), 'offer game controls without a replay-only warning')
-Click('›')
-assert(Find('Camera test 12') and not Find('Camera test 1'), 'page native actions without expanding the panel')
+local firstCamera = assert(Find('Camera test 1'))
+firstCamera.parent.parent:ScrollPages('Vert', 1)
+assert(Find('Camera test 18') and not Find('Camera test 1'), 'scroll native actions within the panel')
 Click('Debug')
-assert(Find('Show bone names') and Find('Replay or offline game only'), 'explain unavailable debug commands')
-Click('Shift-D')
-assert(not focus, 'unavailable commands cannot start capture')
+local unavailable = 'Show bone names   ·   ' .. T('needs_local_view')
+Click('● ' .. unavailable)
+assert(debugChord == 'Shift-D' and Find('● ' .. unavailable), 'block unavailable actions while showing the reason')
 Click('Clear')
 assert(not debugChord, 'allow clearing the saved chord of an unavailable action')
+Click('Cinema')
 Click('Motion')
-local field = fields[table.getn(fields)]
+field = fields[#fields]
 field:OnTextChanged('bone')
-assert(Find('Show bone names') and not Find('Flight: play'), 'search across groups')
+assert(Find(unavailable) and not Find('Flight: play'), 'search across groups')
 field:OnTextChanged('spin')
-assert(Find('Spin: play') and not Find('Show bone names'), 'find the existing motion actions')
-Click('Cinema controls')
-Click('Ctrl-Alt-F9')
-Press(74, {Ctrl = true})
-assert(Find('Cinema: OFF · Ctrl-J'), 'the picker can rebind the mode switch itself')
-Click('Cinema: OFF · Ctrl-J')
-assert(active and Find('Cinema: ON · Ctrl-J'), 'switch mode and refresh the visible status')
-Click('Ctrl-G')
-Press(74, {Ctrl = true})
-assert(focus and Find('This combination is reserved.'), 'the active mode switch is not assignable as a Cinema action')
-Press(71)
-assert(hud == 'G' and not focus, 'Cinema commands remain editable while Cinema is on')
-Click('G')
+assert(Find('Spin: play') and not Find(unavailable), 'find motion actions')
+Click('Close')
+Click('Shift')
+Click('Ctrl')
+Click('J')
+Click(Row('toggle', 'Ctrl-Alt-F9'))
+assert(toggle == 'Ctrl-J' and Find(Mode()), 'rebind the switch itself')
+Click(Mode())
+assert(active and Find(Mode()), 'refresh the mode after toggling')
+Click('J')
+assert(Find(T('turn_off_to_edit')) and not Find(T('auto')), 'an active switch cannot be cleared')
+Click('Close')
+Click('Ctrl')
 Click('Mouse 4')
-assert(hud == 'XButton1' and not focus, 'the capture row can also bind a mouse side button')
-Click('XButton1')
-local hudEdit = assert(Find('Press keys…'), 'show capture on the selected row')
-local y = hudEdit.parent.layoutY
-for _, label in ipairs(controls) do
-    if label.label == 'Clear' and label.parent.parent == hudEdit.parent.parent and label.parent.layoutY == y then
-        label.parent:HandleEvent({Type = 'ButtonPress'})
-    end
-end
-assert(hud == '', 'the explicit Clear button removes only the Cinema chord')
-Click('Ctrl-J')
-assert(not focus, 'the mode row cannot take focus while Cinema is active')
-Click('Cinema: ON · Ctrl-J')
-Click('Ctrl-J')
+Click(Row('hud', 'Ctrl-G'))
+assert(hud == 'XButton1', 'bind a mouse side button while Cinema is on')
+Click('Mouse 4')
+Click('Clear')
+assert(hud == '' and toggle == 'Ctrl-J', 'clear only the Cinema chord')
+Click('Close')
+Click(Mode())
+Click('H')
+field = fields[#fields]
+field:AcquireFocus()
 local nested = Control()
 nested:AcquireKeyboardFocus(true)
-assert(focus == nested, 'losing capture focus does not abandon a nested dialog or modify the Escape stack')
+escape[1]()
+assert(focus == nested, 'closing the picker leaves a nested dialog in focus')
 nested:AbandonKeyboardFocus()
-Click('Ctrl-J')
+Click('H')
+fields[#fields]:AcquireFocus()
 page:BeforeParentHide()
-assert(not focus, 'hiding the host releases capture focus')
-Click('Ctrl-J')
+assert(not focus and page.CanLeave(), 'hiding the host releases picker focus')
+Click('H')
+fields[#fields]:AcquireFocus()
 page:Destroy()
-assert(not changed and not focus and escape[1], 'destroying the editor releases focus without changing the Escape stack')
+assert(not changed and not focus and escape[1], 'destroying the editor releases focus and subscriptions')
 
 local drawer = {ReUI = reui, import = Import, WARN = function(message) error(message) end,
     PostDragger = function(root, key, drag) postedDrag = drag end}

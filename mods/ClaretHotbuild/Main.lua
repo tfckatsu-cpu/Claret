@@ -1,6 +1,6 @@
-Version = '0.10.100'
+Version = '0.10.104'
 -- Bump for every Hotbuild code change so the loaded build is identifiable.
-local BuildStamp = '20261216-3'
+local BuildStamp = '20261216-7'
 LOG('[Claret][build] hotbuild='..Version..' stamp='..BuildStamp)
 
 ReUI.Require {
@@ -156,6 +156,8 @@ function Main(isReplay)
     end)
 
     local core = ReUI.ClaretCore
+    local options = ReUI.Options.Mods['ClaretHotbuild']
+    local lockScale = options and options.selectionLockScale
     local markerLayout = rawget(core, 'MarkerLayoutV1')
     if markerLayout then markerLayout.Register('hotbuild:lock') end
     local capability = rawget(core, 'HasCapability')
@@ -290,7 +292,16 @@ function Main(isReplay)
                     end,
                     Notify = Notify,
                     IsIgnored = ignored,
-                    Schedule = function(callback) ForkThread(callback) end,
+                    Schedule = function(callback, nextFrame)
+                        if nextFrame then
+                            ForkThread(function()
+                                WaitFrames(1)
+                                callback()
+                            end)
+                        else
+                            ForkThread(callback)
+                        end
+                    end,
                     Fail = Fail,
                     CanHover = function()
                         if gameMain.gameUIHidden then return false end
@@ -310,7 +321,7 @@ function Main(isReplay)
                     end,
                 })
                 local view = import('/mods/ClaretHotbuild/modules/SelectionLockView.lua')
-                lockView = view.Create(owner, gameMain, selectionLock, Fail, selectionGate and RevokeGate, markerLayout)
+                lockView = view.Create(owner, gameMain, selectionLock, Fail, selectionGate and RevokeGate, markerLayout, lockScale)
                 runtime.selectionLock, runtime.selectionLockView, runtime.selectionLockFail = selectionLock, lockView, Fail
             end)
             if not ok then Fail(err) end
@@ -351,6 +362,7 @@ function Main(isReplay)
     end
 
     return {
+        SelectionLockScaleV1 = lockScale,
         RegisterAction = function(definition)
             if not service then return false, 'Claret Hotbuild session is not ready' end
             return service:RegisterAction(definition)

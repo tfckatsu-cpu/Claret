@@ -358,11 +358,6 @@ local function PopulateGeneral(page, layout, api, options, available, reason, ct
     end
 end
 
-local detailSizes = {
-    general = generalSize,
-    smart_selection = { width = 384, height = 984, top = 36 },
-}
-
 function Create(parent, layout, api, options, available, reason, ctrlAvailable, ctrlReason)
     local Group = import('/lua/maui/group.lua').Group
     local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
@@ -371,6 +366,21 @@ function Create(parent, layout, api, options, available, reason, ctrlAvailable, 
     local pixel = import('/lua/maui/layouthelpers.lua').GetPixelScaleFactor()
     local tokens = api.GetTheme()
     local layouter = ReUI.UI.FloorLayouter(layout.scale)
+    local detailSizes = {
+        general = generalSize,
+        smart_selection = { width = controlsWidth, height = 920, top = 36 },
+    }
+    local pages = {'general', 'smart_selection'}
+    -- Check the running UI's menu capability, not its installation or HUD switch.
+    local loaded, hosted = pcall(function() return rawget(ReUI.ClaretUI, 'MarkerScalePageV1') end)
+    local lockScale
+    if not loaded or not hosted then
+        local ok, lock = pcall(function() return rawget(ReUI.ClaretHotbuild, 'SelectionLockScaleV1') end)
+        if ok then lockScale = lock end
+        table.insert(pages, 'marker_scale')
+        detailSizes.marker_scale = { width = controlsWidth, height = lockScale and 188 or 124, top = 36 }
+    end
+    local listHeight = table.getn(pages) * 48 - 8
     local root = Group(parent)
     root:DisableHitTest()
     root.Depth:Set(function() return parent.Depth() + 1 end)
@@ -378,16 +388,17 @@ function Create(parent, layout, api, options, available, reason, ctrlAvailable, 
     local list = Group(root)
     list:DisableHitTest()
     list.Depth:Set(function() return root.Depth() + 1 end)
-    layouter(list):AtLeftTopIn(root, 0, 0):Width(224):Height(88)
+    layouter(list):AtLeftTopIn(root, 0, 0):Width(224):Height(listHeight)
 
     local active
     local rows = {}
     local function ApplySize()
         if not active then
-            layout.setSize(224, 88)
+            layout.setSize(224, listHeight)
         else
             local height = active.size.height
-            layout.setSize(240 + active.size.width, height, { split = 232, left = 88, right = height })
+            layout.setSize(240 + active.size.width, math.max(listHeight, height),
+                { split = 232, left = listHeight, right = height })
         end
     end
     local function PaintRows()
@@ -424,6 +435,10 @@ function Create(parent, layout, api, options, available, reason, ctrlAvailable, 
             content.Depth:Set(function() return detail.Depth() + 1 end)
             layouter(content):AtLeftTopIn(detail, 0, size.top):Width(size.width):Height(size.height - size.top)
             PopulateGeneral(content, layout, api, options, available, reason, ctrlAvailable, ctrlReason)
+        elseif id == 'marker_scale' then
+            content = import('/mods/ClaretQoL/modules/MarkerScaleSettings.lua').Create(
+                detail, layout, api, options.selectionAssistStarScale, lockScale)
+            layouter(content):AtLeftTopIn(detail, 0, size.top):Width(size.width):Height(size.height - size.top)
         else
             content = import('/mods/ClaretQoL/modules/SmartSelectionSettings.lua').Create(detail, layout, api, options)
             layouter(content):AtLeftTopIn(detail, 0, size.top):Width(size.width):Height(size.height - size.top)
@@ -443,7 +458,7 @@ function Create(parent, layout, api, options, available, reason, ctrlAvailable, 
         end
         ApplySize()
     end
-    for index, id in ipairs({'general', 'smart_selection'}) do
+    for index, id in ipairs(pages) do
         local navId = id
         local control = Group(list)
         control.Depth:Set(function() return list.Depth() + 1 end)

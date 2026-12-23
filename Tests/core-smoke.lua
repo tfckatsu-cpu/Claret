@@ -27,6 +27,7 @@ broken:Destroy()
 
 -- Integration: ReUI startup, option changes, probe callbacks and session destruction.
 local controls, posts, modules, warnings, hooks, pres = {}, {}, {}, {}, {}, {}
+local syncCallbacks = {}
 local failMinimapStart=false
 local cargoSelections, cargoDestroyed, cargoResets = {}, false, 0
 local cargoApiResult = true
@@ -134,6 +135,10 @@ local game = {
     SavePreferences = function() end,
     IsDestroyed = function(c) return c.destroyed end,
     GetSelectedUnits = function() selectionReads = selectionReads + 1; return selected end,
+    GetFocusArmy = function() return 1 end,
+    IsObserver = function() return false end,
+    AddOnSyncHashedCallback = function(fn, event, id) syncCallbacks[id] = fn end,
+    RemoveOnSyncHashedCallback = function(event, id) syncCallbacks[id] = nil end,
     LOC = function(value) return value end,
     LOG = function() end,
     WARN = function(message) warnings[#warnings + 1] = message end,
@@ -143,7 +148,7 @@ game.import = function(path)
     if path == '/lua/maui/dragger.lua' then return {Dragger = function() return {
         Destroy = function(self) self.destroyed = true; activeDrag = nil end,
     } end} end
-    if path == '/lua/ui/game/gamemain.lua' then return { GetStatusCluster = function() return root end,
+    if path == '/lua/ui/game/gamemain.lua' then return { OriginalFocusArmy = 1, GetStatusCluster = function() return root end,
         ObserveSelection = { AddObserver = function(_, callback, name) selectionObservers[name] = callback end } }
     end
     if path == '/lua/ui/game/commandmode.lua' then return { GetCommandMode = function() return { false } end } end
@@ -152,7 +157,11 @@ game.import = function(path)
     if path == '/lua/enhancementcommon.lua' then return {GetEnhancements = function(id)
         if id == 'acu' then return {Shield = 'ShieldUpgrade'} end
     end} end
+    -- Keep this integration focused on SelectionHud. Chat and notification
+    -- rendering have their own fixtures with the corresponding engine APIs.
     if path == '/mods/ClaretUI/modules/features/AcuHealth.lua'
+        or path == '/mods/ClaretUI/modules/features/InfoShare.lua'
+        or path == '/mods/ClaretUI/modules/features/Notifications.lua'
         or path == '/mods/ClaretUI/modules/features/AllRings.lua'
         or path == '/mods/ClaretUI/modules/features/Mexes.lua'
         or path == '/mods/ClaretUI/modules/features/RevealPositions.lua' then
@@ -180,6 +189,7 @@ game.import = function(path)
     if path == '/mods/ClaretCore/modules/ReUICargoIndicator.lua' then return {Mark=function(unit)
         if indicatorFails then error('indicator unavailable') end
         indicatedPassenger=unit
+        return true
     end} end
     if path == '/mods/ClaretCore/modules/MenuKey.lua' then return {Create=function(open)
         game.openMenu=open
@@ -356,7 +366,7 @@ changeSelection(nil, {firstTank})
 assert(samples == 0, 'disabled HUD does not sample units')
 local warningsBeforeHud = #warnings
 uiOptions.selectionHud:Set(true)
-local panel = assert(hudPanel(), warnings[#warnings])
+local panel = assert(hudPanel(), 'selection HUD should start for the focused player')
 assert(core.Localization.Text('claretui.selection.title') == 'Selection Info')
 assert(not panel.hidden)
 for _, item in ipairs(controls) do
@@ -556,6 +566,7 @@ assert(not core.RegisterFeature('afterDispose', function() end, lateOption))
 assert(not core.RegisterSettingsSection({id='afterDispose',title='Disposed'}))
 assert(driverCount() == 0 and next(option.OnChanged.callbacks) == nil)
 assert(panel.destroyed and next(selectionObservers) == nil and next(selectionEvent.callbacks) == nil)
+assert(next(syncCallbacks) == nil, 'HUD teardown releases focus callbacks')
 assert(next(uiOptions.selectionHud.OnChanged.callbacks) == nil)
 previousReads = selectionReads; changeSelection(nil, selected)
 assert(selectionReads == previousReads)

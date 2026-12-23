@@ -1,4 +1,4 @@
-# Claret QoL 0.1.16
+# Claret QoL 0.1.23
 
 Client-only Claret module requiring Claret Core 0.10.41 and ReUI. Its settings
 page is registered through Core API v1 and currently appears among extensions.
@@ -23,6 +23,8 @@ deferred; it does not delay orders.
 an active Claret Hotbuild 0.10.91 or later. Drag with the left mouse button
 in the main view without modifiers. Hover over any method for an animated
 example that reflects the current priority setting.
+
+With Hotbuild 0.10.104 and land priority enabled, a land box can include completed SACUs skipped by native selection. QoL leaves the click area around the press to the game. It tracks the opposite corner when the pointer moves 12 pixels along either axis, even if the drag started on a unit or building. QoL checks synced units and idle engineers and remembers previously found SACUs while they work. Recovery requires a nonempty selection and both screen corners. Selection locks still apply.
 
 **Prioritize land units** works with all three methods. Off keeps unit types
 together. On selects land units first, ships if there are no land units, or
@@ -61,10 +63,12 @@ The same Smart Selection page also offers an optional assist filter:
   **Show assist** is off by default. Under it, **Assist targets** and **Assist
   helpers** can be switched independently and default to on. A gold star marks
   a target, a silver star marks a helper, and a unit in both roles gets both
-  stars when both roles are enabled. Both stars have a black outline and use the same
-  **Star size** slider (50–200% in steps of 5%, 100% by default). Both stars
-  resize while dragging; the slider saves on release or track click. Turning off the parent
-  hides the stars and locks its nested settings without resetting them. The stars
+  stars when both roles are enabled. Both stars have a black outline. Adjust them
+  together under **UI → Indicators → Markers**, or **QoL → Marker size**
+  without Claret UI. Hotbuild adds a separate slider for the selection padlock.
+  Both sliders use 50–200% in steps of 5% and default to 100%. They save on
+  release or track click. You can resize markers while they are off. Turning off
+  **Show assist** hides the stars and preserves the nested settings. The stars
   are independent of the factory/engineer selection exemptions. In live
    games they show active Guard relationships reported by FAF for known owned
    units (from unit sync and selection); they do not display queued Guard or
@@ -76,7 +80,7 @@ The same Smart Selection page also offers an optional assist filter:
    Status is read in batches of at most 128 units per
    0.2 seconds by default, so a large roster can take longer to update.
    With a compatible Claret UI build active, position the two stars separately
-   in **UI → Indicators → Marker layout**. Stars fade in and out independently
+    in **UI → Indicators → Markers**. Stars fade in and out independently
    as assist roles change. By default, visible stars follow units every UI frame.
    When many units come into view at once, stars appear in batches of up to
    12 per type per frame until all visible units are marked.
@@ -179,8 +183,10 @@ or a changed selection. It cannot distinguish every early player selection from
 stock's own selection. UI Party's alternative startup has its own placement.
 
 The FPS selector offers separate off, 90, 120 and 144 FPS buttons. It sets `sc_FrameTimeClamp`
-to 11.111111, 8.333333 or 6.944444 milliseconds respectively, then
-resets it to `0` on disable or session teardown, including a value set by
+to 11.111111, 8.333333 or 6.944444 milliseconds respectively. At startup,
+QoL reapplies the selected limit after FAF loads its frame time setting
+without changing the FAF profile. It resets the clamp to `0` on disable
+or session teardown, including a value set by
 another mod. This was explicitly requested; VSync and driver limits are not
 reset. The inferred timing behavior is based on the recovered engine implementation
 ([PR 18](https://github.com/Draiget/scfa-re/pull/18)) and an earlier FAF log

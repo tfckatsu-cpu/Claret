@@ -122,11 +122,11 @@ function Create(config)
         return filterMixed(selection, Locked, GetFocusArmy())
     end
 
-    local function Schedule(work)
+    local function Schedule(work, nextFrame)
         config.Schedule(function()
             local ok, err = pcall(work)
             if not ok then config.Fail(err) end
-        end)
+        end, nextFrame)
     end
 
     local function CaptureBuilder(frame, old, added)
@@ -164,11 +164,29 @@ function Create(config)
     local function ApplyBox(frame, source)
         if not box or frame.builderEpoch ~= builderEpoch or frame.boxArmy ~= GetFocusArmy()
             or not config.CanBuildSelection() then return end
-        local input = CopyRoster(source)
-        if input then
-            local result = box.Apply(input, frame.box)
-            return OrderedSubset(source, result)
+        local input, members = CopyRoster(source)
+        if not input then return end
+        local recover = rawget(box, 'MissingSACUs')
+        if recover and (frame.box.dy or frame.box.retryEnd) then
+            local ok, extra = pcall(recover, frame.box, frame.candidate)
+            if not ok then WARN('[ClaretHotbuild] SACU box recovery: ' .. tostring(extra)) end
+            if ok and extra then
+                for _, unit in ipairs(frame.candidate) do members[unit] = true end
+                for _, unit in ipairs(extra) do
+                    if not members[unit] and Valid(unit, frame.boxArmy) and not Locked(unit, frame.boxArmy)
+                        and (unit:IsInCategory('SUBCOMMANDER') or unit:IsInCategory('SACU_BEHAVIOR')) then
+                        table.insert(input, unit)
+                        members[unit] = true
+                    end
+                end
+            end
         end
+        local expanded = table.getn(input) > table.getn(source)
+        local baseline = expanded and CopyRoster(input) or source
+        local result = box.Apply(input, frame.box)
+        local narrowed = OrderedSubset(baseline, result)
+        if expanded and not narrowed and result and SameSelection(baseline, result) then narrowed = baseline end
+        if narrowed and not SameSelection(source, narrowed) then return narrowed end
     end
 
     local function Finish(frame)
@@ -184,7 +202,15 @@ function Create(config)
         end
         local lockPending = hasLocks and not frame.restoring and count >= 2 and not not Mixed(candidate)
         local builderPending = frame.builder and frame.builderEpoch == builderEpoch and frame.stockChecked and count >= 2
-        local boxPending = frame.box and frame.builderEpoch == builderEpoch and frame.stockChecked and count >= 2
+        local boxPending = frame.box and frame.builderEpoch == builderEpoch and frame.stockChecked and count > 0
+        if boxPending then
+            local needsEnd = rawget(box, 'NeedsEnd')
+            if needsEnd then
+                local ok, retry = pcall(needsEnd, frame.box, candidate)
+                frame.box.retryEnd = ok and retry
+            end
+            boxPending = count >= 2 or frame.box.retryEnd or frame.box.dy and frame.box.landFirst
+        end
         -- Builder-only work must not hide a selection change from quick repeat.
         if not lockPending then config.Notify(candidate) end
         if not lockPending and not builderPending and not boxPending then return end
@@ -237,7 +263,7 @@ function Create(config)
                 if settled and SameSelection(settled, filtered) then config.Notify(settled); return true end
             end
             if not NotifyIfSettled() then Schedule(NotifyIfSettled) end
-        end)
+        end, boxPending and frame.box.retryEnd)
     end
 
     function service:ObserveFilter(original, selection)

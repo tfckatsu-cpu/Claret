@@ -1,9 +1,3 @@
-local tabs = {
-    {'general', 'cinema.drawer_general'},
-    {'move', 'cinema.drawer_move'},
-    {'pan', 'cinema.drawer_pan'},
-    {'spin', 'cinema.drawer_spin'},
-}
 local texture = '/mods/ClaretCinema/textures/ui/'
 
 function PixelSpan(origin, first, last, scale)
@@ -13,6 +7,14 @@ function PixelSpan(origin, first, last, scale)
 end
 
 function Create(parent, director, runtime)
+    local tabs = {
+        {'general', 'cinema.drawer_general'},
+        {'move', 'cinema.drawer_move'},
+        {'pan', 'cinema.drawer_pan'},
+        {'spin', 'cinema.drawer_spin'},
+    }
+    local canCast = runtime.CanCast()
+    if canCast then table.insert(tabs, {'casters', 'cinema.drawer_casters'}) end
     local Group = import('/lua/maui/group.lua').Group
     local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
     local UI = import('/lua/ui/uiutil.lua')
@@ -29,7 +31,7 @@ function Create(parent, director, runtime)
     local sliderStep, buttonStep = 44, 40
     local generalActionsTop = table.getn(specs.Visual) * sliderStep + 8
     local generalHeight = generalActionsTop + 3 * buttonStep + 36 + 2 * M.buttonHeight + 8
-    local maxHeight = pageTop + math.max(generalHeight, 656) + footerHeight
+    local maxHeight = pageTop + math.max(generalHeight, canCast and 700 or 656) + footerHeight
     local groupWidth = width + dockWidth + dockGap
     local scale = math.min(pixel, (parent.Height() - inset) / (maxHeight + top + inset),
         (parent.Width() - inset) / (groupWidth + inset))
@@ -38,6 +40,8 @@ function Create(parent, director, runtime)
     local state = {tab = 'general', opened = false, slide = 0}
     local activeDrag, activeDragIcon
     local function CancelDrag()
+        if state.cancelLayoutDrag then state.cancelLayoutDrag() end
+        if state.cancelPreview then state.cancelPreview() end
         if activeDrag then
             local drag = activeDrag
             activeDrag = nil
@@ -87,7 +91,7 @@ function Create(parent, director, runtime)
         local button = {control = control}
         button.Resize = resizeEdge
         if value ~= nil then
-            button.label = Text(control, value, 0, 0, M.buttonText)
+            button.label = Text(control, value, 0, 0, tab and table.getn(tabs) > 4 and M.label or M.buttonText)
             L(button.label):AtCenterIn(control)
         end
         local function Paint()
@@ -166,7 +170,7 @@ function Create(parent, director, runtime)
         if status then
             status:SetColor(state.error and C.danger or C.muted)
             local key = state.error or state.motion
-            status:SetText(key and T(key) or '')
+            status:SetText(key and T(key) or state.fitText or '')
         end
     end
 
@@ -175,9 +179,10 @@ function Create(parent, director, runtime)
         local active, chord = runtime.GetState()
         local text = T(active and 'cinema.state_on' or 'cinema.state_off')
         local full = chord and text .. ' · ' .. chord or text
-        mode.tooltip = full
-        if mode.label:GetStringAdvance(full) > 152 * scale then
-            full = chord and text .. ' · …' or text
+        mode.tooltip = T(active and 'cinema.mode_on' or 'cinema.mode_off') .. (chord and ' · ' .. chord or '')
+        if chord and mode.label:GetStringAdvance(full) > 152 * scale then
+            full = T('cinema.layout_short') .. ' · ' .. chord
+            if mode.label:GetStringAdvance(full) > 152 * scale then full = text .. ' · …' end
         end
         mode.label:SetText(full)
         mode.Select(active)
@@ -263,6 +268,316 @@ function Create(parent, director, runtime)
         end)
         refreshPage = function() for _, update in ipairs(refresh) do update() end end
         return generalHeight
+    end
+
+    local function CasterSizes(page, top, resizeSample)
+        local sliders, buttons = {}, {}
+        local spec = runtime.CardSize
+        local preview, shown, pinned, dragging
+        local function Clear()
+            if preview then preview.Destroy(); preview, shown = nil, nil end
+        end
+        local function HidePreview()
+            Clear()
+            pinned = nil
+            if dragging then
+                local slider = sliders[dragging]
+                slider.canceled = true
+                dragging = nil
+                slider:SetValue(runtime.GetCardScale(slider.kind))
+            end
+            for _, button in pairs(buttons) do button.Select(false) end
+            state.cancelPreview = nil
+            state.fitText = nil
+            Report(not state.error, state.error)
+        end
+        local function Preview(kind)
+            if not kind then HidePreview(); return end
+            local player, team, matchup = sliders.player:GetValue(), sliders.team:GetValue(), sliders.matchup:GetValue()
+            local classic = runtime.GetClassicVS()
+            local key = kind .. ':' .. player .. ':' .. team .. ':' .. matchup .. ':' .. tostring(classic)
+            local showSpawnCards = kind == 'matchup' and runtime.GetShowSpawnCards()
+            if kind == 'matchup' then key = key .. ':' .. tostring(showSpawnCards) end
+            if shown == key then return end
+            Clear()
+            state.cancelPreview = HidePreview
+            for id, button in pairs(buttons) do button.Select(id == kind) end
+            preview = import('/mods/ClaretCinema/modules/CasterCard.lua').Preview(parent, player, pane, team, matchup, kind,
+                classic, runtime.GetCardPosition('player'), runtime.GetCardPosition('team'), showSpawnCards)
+            state.fitText = preview.fitted and T('cinema.preview_fit') .. ' ' .. preview.fitted .. '%' or nil
+            Report(not state.error, state.error)
+            shown = key
+        end
+        local function SizeRow(kind, label, top)
+            local width = contentWidth - 104
+            Text(page, T(label), 0, top, M.secondaryText)
+            local value = Text(page, '', 0, top, M.buttonText, C.accentText, true)
+            value.Left:Set(function() return page.Left() + math.floor(width * scale) - value.Width() end)
+            local slider = Slider.Create(page, L, 0, top + 18, width, spec.min, spec.max, spec.step)
+            sliders[kind], slider.kind = slider, kind
+            buttons[kind] = Button(page, T('cinema.sample'), width + 8, top + 6, 96, M.buttonHeight, function()
+                if pinned == kind then HidePreview() else pinned = kind; Preview(kind) end
+            end)
+            slider.OnBeginChange = function(self)
+                self.canceled, dragging = false, kind
+                if pinned then pinned = kind end
+                Preview(kind)
+            end
+            slider.OnValueChanged = function(self, percent)
+                if state.page ~= page then return end
+                value:SetText(percent .. '%')
+                if kind ~= 'matchup' then resizeSample(kind, percent) end
+                if dragging == kind then Preview(kind) end
+            end
+            slider.OnValueSet = function(self, percent)
+                if state.page ~= page then return end
+                if self.canceled then self:SetValue(runtime.GetCardScale(kind)); return end
+                -- A track click commits immediately, without a thumb release event.
+                if not dragging then pinned = kind end
+                dragging = nil
+                Report(runtime.SetCardScale(percent, kind))
+                self:SetValue(runtime.GetCardScale(kind))
+                Preview(pinned)
+            end
+            local finish = slider.OnEndChange
+            slider.OnEndChange = function(self)
+                self.canceled = false
+                finish(self)
+            end
+        end
+        local row = sliderStep + 12
+        SizeRow('player', 'cinema.card_scale', top)
+        SizeRow('team', 'cinema.team_scale', top + row)
+        SizeRow('matchup', 'cinema.matchup_scale', top + 2 * row)
+        local style = Group(page)
+        L(style):AtLeftTopIn(page, 0, top + 3 * row):Width(contentWidth):Height(M.rowHeight)
+        style.Depth:Set(function() return page.Depth() + 1 end)
+        Text(style, T('cinema.classic_vs'), 0, 10, M.secondaryText)
+        local paint = Theme.SettingsSwitch(style, L, contentWidth, M.rowHeight, ratio, true)
+        style.HandleEvent = function(self, event)
+            if event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right) then
+                Report(runtime.SetClassicVS(not runtime.GetClassicVS()))
+                if pinned == 'matchup' then Preview(pinned) end
+            end
+            return true
+        end
+        local spawnY = top + 3 * row + M.rowHeight
+        local spawn = Group(page)
+        L(spawn):AtLeftTopIn(page, 0, spawnY):Width(contentWidth):Height(M.rowHeight)
+        spawn.Depth:Set(function() return page.Depth() + 1 end)
+        Text(spawn, T('cinema.spawn_cards'), 0, 10, M.secondaryText)
+        local paintSpawn = Theme.SettingsSwitch(spawn, L, contentWidth, M.rowHeight, ratio, true)
+        spawn.HandleEvent = function(_, event)
+            if event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right) then
+                local ok, reason = runtime.SetShowSpawnCards(not runtime.GetShowSpawnCards())
+                Report(ok, reason)
+                if ok then
+                    paintSpawn(runtime.GetShowSpawnCards())
+                    pinned = 'matchup'
+                    Preview(pinned)
+                end
+            end
+            return true
+        end
+        local hintY = spawnY + M.rowHeight + 4
+        Text(page, T('cinema.spawn_cards_hint'), 0, hintY, M.label, C.muted)
+        refreshPage = function()
+            paint(runtime.GetClassicVS())
+            paintSpawn(runtime.GetShowSpawnCards())
+            for kind, slider in pairs(sliders) do
+                if dragging ~= kind then slider:SetValue(runtime.GetCardScale(kind)) end
+            end
+        end
+        refreshPage()
+        return hintY + M.label + 3, function()
+            shown = nil
+            if pinned then Preview(pinned) end
+        end
+    end
+
+    local function Casters(page)
+        local positionsY = 0
+        Button(page, T('cinema.caster_layout'), 0, positionsY, contentWidth, M.buttonHeight, function()
+            state.casterLayout = true
+            Report(true)
+            buildPage()
+        end)
+        local easeY = positionsY + M.buttonHeight + 12
+        Text(page, T('cinema.caster_zoom'), 0, easeY, M.secondaryText)
+        local zoomButtons = {}
+        local cell = (contentWidth - 16) / 3
+        for index, option in ipairs({'vanilla', 'standard', 'smooth'}) do
+            local mode = option
+            zoomButtons[mode] = Button(page, T('cinema.caster_zoom_' .. mode),
+                (index - 1) * (cell + 8), easeY + 22, cell, M.buttonHeight,
+                function() Report(runtime.SetZoomMode(mode)) end)
+        end
+        Text(page, T('cinema.caster_zoom_hint'), 0, easeY + 22 + M.buttonHeight + 5, M.label, C.muted)
+        local mirrorY = easeY + 22 + M.buttonHeight + 28
+        local mirror = Group(page)
+        L(mirror):AtLeftTopIn(page, 0, mirrorY):Width(contentWidth):Height(M.rowHeight)
+        mirror.Depth:Set(function() return page.Depth() + 1 end)
+        Text(mirror, T('cinema.mirror_team'), 0, 10, M.secondaryText)
+        local paintMirror = Theme.SettingsSwitch(mirror, L, contentWidth, M.rowHeight, ratio, true)
+        mirror.HandleEvent = function(_, event)
+            if event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right) then
+                Report(runtime.SetMirrorSecondTeam(not runtime.GetMirrorSecondTeam()))
+            end
+            return true
+        end
+        local hintY = mirrorY + M.rowHeight + 4
+        Text(page, T('cinema.mirror_team_hint'), 0, hintY, M.label, C.muted)
+        local y = hintY + M.label + 20
+        Block(page, C.border, 0, y - 10, contentWidth, 1, 1)
+        -- Arming hides the drawer. Show both controls before starting.
+        local nextKey = Text(page, '', 0, y, M.secondaryText)
+        local stopKey = Text(page, '', 0, y + 24, M.secondaryText)
+        local start = Button(page, '', 0, y + 52, contentWidth, M.buttonHeight,
+            function() Report(runtime.RunDrawer('caster')) end)
+        local function Hint(label, key, id)
+            local chord, blocked = runtime.GetChord(id)
+            label:SetText(T(key) .. ' · ' .. (blocked and T('cinema.bind_blocked') or chord or '—'))
+        end
+        refreshPage = function()
+            paintMirror(runtime.GetMirrorSecondTeam())
+            local zoom = runtime.GetZoomMode()
+            for mode, button in pairs(zoomButtons) do button.Select(mode == zoom) end
+            start.SetBound(runtime.IsCasterPresenting() and 'cinema.caster_end' or 'cinema.caster_intro', 'caster')
+            Hint(nextKey, 'cinema.caster_next', 'move_next')
+            Hint(stopKey, 'cinema.stop', 'motion_stop')
+        end
+        refreshPage()
+        return y + 52 + M.buttonHeight
+    end
+
+    local function CasterLayout(page)
+        Button(page, T('cinema.caster_layout_back'), 0, 0, contentWidth, M.buttonHeight, function()
+            state.casterLayout = nil
+            Report(true)
+            buildPage()
+        end)
+        Text(page, T('cinema.caster_layout_hint'), 0, M.buttonHeight + 10, M.label, C.muted)
+        local boardY = M.buttonHeight + 34
+        local aspect = parent.Width() / parent.Height()
+        local w = math.min(contentWidth, 260 * aspect)
+        local h = w / aspect
+        local board = Group(page)
+        L(board):AtLeftTopIn(page, (contentWidth - w) / 2, boardY):Width(w):Height(h)
+        board.Depth:Set(function() return page.Depth() + 1 end)
+        board:DisableHitTest()
+        Block(board, C.surface, 0, 0, w, h, 1)
+        Block(board, C.border, w / 2, 0, 1, h, 2)
+        Block(board, C.border, 0, h / 2, w, 1, 2)
+        Theme.Outline(board, L, w, h, C.border, 3)
+
+        local cards = import('/mods/ClaretCinema/modules/CasterCard.lua')
+        local sampleScale = {player = runtime.GetCardScale('player'), team = runtime.GetCardScale('team')}
+        local panels, tabs = {}, {}
+        local destroySample, selected, reset, drag, refreshPreview
+        local function BuildSample()
+            if destroySample then destroySample() end
+            panels.player, panels.team, destroySample = cards.Miniature(board, parent, sampleScale.player, sampleScale.team,
+                runtime.GetCardPosition('player'), runtime.GetCardPosition('team'))
+        end
+        BuildSample()
+        local outline = Group(board)
+        outline:DisableHitTest()
+        outline.Depth:Set(function() return board.Depth() + 50 end)
+        local _, resizeOutline = Theme.Outline(outline, L, 1, 1, C.selectedBorder, 1)
+        local function Paint()
+            local x, y, width, height = panels[selected].Bounds()
+            L(outline):AtLeftTopIn(board, x * w, y * h):Width(width * w):Height(height * h)
+            resizeOutline(width * w, height * h)
+            for kind, button in pairs(tabs) do button.Select(kind == selected) end
+            reset.Enable(runtime.GetCardPosition(selected) ~= nil)
+        end
+        local controlsY = boardY + h + 8
+        local cell = (contentWidth - 8) / 2
+        for i, kind in ipairs({'player', 'team'}) do
+            local id = kind
+            tabs[id] = Button(page, T('cinema.caster_layout_' .. id), (i - 1) * (cell + 8), controlsY,
+                cell, M.buttonHeight, function()
+                    if not drag then selected = id; Paint() end
+                end)
+        end
+        local resetY = controlsY + M.buttonHeight + 8
+        reset = Button(page, T('cinema.caster_layout_reset'), 0, resetY, contentWidth, M.buttonHeight, function()
+            if drag then return end
+            Report(runtime.SetCardPosition(selected))
+            panels[selected].SetPosition(runtime.GetCardPosition(selected))
+            Paint()
+            refreshPreview()
+        end)
+        local function Finish(save)
+            local pending = drag
+            if not pending then return end
+            drag, state.cancelLayoutDrag = nil, nil
+            pending.control:Destroy()
+            local panel = panels[selected]
+            if save and pending.moved then
+                local x, y = panel.Position()
+                Report(runtime.SetCardPosition(selected, {x = x, y = y}))
+            end
+            panel.SetPosition(runtime.GetCardPosition(selected))
+            Paint()
+            if save then refreshPreview() end
+        end
+        local hit = Bitmap(board)
+        hit:SetSolidColor(C.transparent)
+        L(hit):AtLeftTopIn(board, 0, 0):Width(w):Height(h)
+        hit.Depth:Set(function() return board.Depth() + 60 end)
+        hit.HandleEvent = function(self, event)
+            if event.Type ~= 'ButtonPress' or drag or event.Modifiers and (event.Modifiers.Right or event.Modifiers.Middle) then
+                return true
+            end
+            local mx, my = event.MouseX, event.MouseY
+            local bw, bh = board.Width(), board.Height()
+            if type(mx) ~= 'number' or type(my) ~= 'number' or bw <= 0 or bh <= 0 then return true end
+            local px, py = (mx - board.Left()) / bw, (my - board.Top()) / bh
+            local function Hits(kind)
+                local x, y, width, height = panels[kind].Bounds()
+                return px >= x and py >= y and px <= x + width and py <= y + height
+            end
+            if not Hits(selected) then
+                local other = selected == 'player' and 'team' or 'player'
+                if not Hits(other) then return true end
+                selected = other
+            end
+            Paint()
+            local panel = panels[selected]
+            local startX, startY = panel.Position()
+            local control = import('/lua/maui/dragger.lua').Dragger()
+            local pending = {control = control}
+            drag = pending
+            state.cancelLayoutDrag = function() Finish(false) end
+            local function Move(x, y)
+                if drag ~= pending or type(x) ~= 'number' or type(y) ~= 'number' then return end
+                panel.SetPosition({x = startX + (x - mx) / bw, y = startY + (y - my) / bh})
+                local nx, ny = panel.Position()
+                pending.moved = math.abs(nx - startX) > 0.00001 or math.abs(ny - startY) > 0.00001
+                Paint()
+            end
+            control.OnMove = function(_, x, y) Move(x, y) end
+            control.OnRelease = function(_, x, y)
+                if drag ~= pending then return end
+                Move(x, y)
+                Finish(true)
+            end
+            control.OnCancel = function() if drag == pending then Finish(false) end end
+            if not pcall(PostDragger, self:GetRootFrame(), event.KeyCode, control) then Finish(false) end
+            return true
+        end
+        selected = 'player'
+        Paint()
+        local height
+        height, refreshPreview = CasterSizes(page, resetY + M.buttonHeight + 12, function(kind, percent)
+            if sampleScale[kind] == percent then return end
+            if drag then Finish(false) end
+            sampleScale[kind] = percent
+            BuildSample()
+            Paint()
+        end)
+        return height
     end
 
     local function Route(page, updates)
@@ -564,6 +879,7 @@ function Create(parent, director, runtime)
         state.page = page
         local pageHeight
         if state.tab == 'general' then pageHeight = General(page)
+        elseif state.tab == 'casters' then pageHeight = state.casterLayout and CasterLayout(page) or Casters(page)
         else pageHeight = MotionPage(page, state.tab) end
         local height = pageTop + pageHeight + footerHeight
         L(page):Height(pageHeight)
@@ -603,12 +919,13 @@ function Create(parent, director, runtime)
             return true
         end
         Block(pane, C.border, inset, 56, contentWidth, 1, 3)
-        local tabWidth = (contentWidth - 24) / 4
+        local tabWidth = (contentWidth + 8) / table.getn(tabs) - 8
         for index, pair in ipairs(tabs) do
             local id = pair[1]
             tabButtons[id] = Button(pane, T(pair[2]), inset + (index - 1) * (tabWidth + 8), 64, tabWidth, M.buttonHeight, function()
                 if state.tab == id then return end
                 state.tab = id
+                state.casterLayout = nil
                 Report(true)
                 buildPage()
             end, true)
@@ -781,6 +1098,18 @@ function Create(parent, director, runtime)
         if refreshPage then refreshPage() end
     end)
     runtime.Subscribe(owner, function(kind, ok, message)
+        if kind == 'caster_complete' and pane then
+            CancelDrag()
+            CancelDockDrag()
+            DismissButtonTooltip()
+            state.opened, state.slide, state.fading = false, 0, false
+            edgeTab.Select(false)
+            pane:SetNeedsFrameUpdate(false)
+            pane:Hide()
+            pane:SetAlpha(1, true)
+            Position()
+            return
+        end
         if kind == 'visibility' then
             if not ok then
                 CancelDrag()
@@ -789,6 +1118,9 @@ function Create(parent, director, runtime)
                 if edgeTab.hover then Tooltip.DestroyMouseoverDisplay() end
             end
             owner:SetHidden(not ok)
+            -- Reassert the pane state after showing the parent. A HUD
+            -- restoration retry may arrive a frame after Caster's fold.
+            if ok and pane and not state.opened and not state.fading then pane:Hide() end
             return
         end
         if kind == 'pose' then

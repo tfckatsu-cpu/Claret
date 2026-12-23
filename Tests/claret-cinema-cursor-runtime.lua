@@ -33,7 +33,9 @@ local stubs = {
     ['/lua/ui/game/worldview.lua'] = {IsInputLocked = function() return locked end},
     ['/lua/user/prefs.lua'] = {GetFromCurrentProfile = function(key)
         if key == 'ClaretCinemaAutoHideHud' then return true end
-        if key == 'ClaretCinemaBindings' then return {stagingDefaults = 1, routeDefaults = 1} end
+        if key == 'ClaretCinemaBindings' then
+            return {stagingDefaults = 1, routeDefaults = 3, actions = {caster = 'Alt-V', move_cursor = 'MiddleMouse'}}
+        end
     end},
 }
 local env = setmetatable({

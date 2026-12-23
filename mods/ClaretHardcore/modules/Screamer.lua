@@ -9,6 +9,11 @@ local function FramePath(frame)
     return string.format('%sfoxy-frames/frame-%02d.png', root, frame)
 end
 
+-- FAF's UI exposes simulation seconds, not the sim-only GetGameTick.
+local function CurrentTick()
+    return math.floor(GetGameTimeSeconds() * 10 + 0.5)
+end
+
 local function WinningRoll()
     -- Older Lua runtimes cannot draw a uniform integer across a million
     -- outcomes in one call. Comparing two draws gives a fair bit after rejecting ties.
@@ -27,9 +32,8 @@ local function WinningRoll()
     return roll == 0
 end
 
-function Create(scope, parent, canPlay)
-    local scheduled
-    local pendingWin
+function Create(scope, parent, canPlay, game)
+    local lastTick
     local overlay
     local function hide()
         if overlay and not IsDestroyed(overlay) then overlay:Destroy() end
@@ -70,25 +74,28 @@ function Create(scope, parent, canPlay)
         overlay:SetNeedsFrameUpdate(true)
         return true
     end
+    local function onBeat()
+        if scope.closed or not canPlay() then return end
+        local tick = CurrentTick()
+        local previousTick = lastTick
+        lastTick = tick
+        -- Beats can repeat at the same tick or cover several ticks at once.
+        for i = previousTick + 1, tick do
+            if WinningRoll() then show() end
+        end
+    end
     local function setEnabled(enabled)
         if not enabled then
-            if scheduled then
-                KillThread(scheduled)
-                scheduled = nil
+            if lastTick ~= nil then
+                game.RemoveBeatFunction(onBeat)
+                lastTick = nil
             end
             hide()
             return
         end
-        if not canPlay() then return end
-        if pendingWin == nil then pendingWin = WinningRoll() end
-        if pendingWin and not scheduled then
-            scheduled = ForkThread(function()
-                WaitSeconds(60)
-                scheduled = nil
-                pendingWin = false
-                show()
-            end)
-        end
+        if lastTick ~= nil or scope.closed or not canPlay() then return end
+        lastTick = CurrentTick()
+        game.AddBeatFunction(onBeat)
     end
     scope:Defer(function() setEnabled(false) end)
     return setEnabled

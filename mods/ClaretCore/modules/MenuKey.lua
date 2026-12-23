@@ -3,6 +3,16 @@ local current
 local actionId = 'ClaretCore_OpenMenu'
 local initializedKey = 'ClaretCoreMenuKeyInitialized'
 
+-- FAF installs these before CreateUI. Consumers can seed a restore journal
+-- without clearing the live keyboard or requiring another mod to rebuild it.
+function KeyboardBase()
+    local mapper = import('/lua/keymap/keymapper.lua')
+    local mappings = mapper.GetKeyMappings()
+    if type(mappings) ~= 'table' or not next(mappings) then error('Empty FAF keyboard map') end
+    local modifiers = rawget(import('/lua/ui/game/gamemain.lua'), 'modifiersKeys')
+    return mappings, modifiers or mapper.GenerateHotbuildModifiers()
+end
+
 local function TraceMap(op, caller)
     local options=ReUI.Options and ReUI.Options.Mods and ReUI.Options.Mods['ClaretCore']
     local probe=options and options.probeEnabled
@@ -30,6 +40,7 @@ function Create(open)
     local lookup = Mapper.GetKeyCodeLookup()
     local definition = {action='UI_Lua import("/mods/ClaretCore/modules/MenuKey.lua").Open()',category='Claret'}
     local installed, ready, disposed = {}, false, false
+    local sessionKey
 local function T(key)
     if Localization and type(Localization.Text)=='function' then return Localization.Text(key) end
     return key
@@ -48,6 +59,7 @@ end
             end
         end
         table.sort(keys)
+        if sessionKey and not next(keys) then keys[1] = sessionKey end
         return keys
     end
 
@@ -114,6 +126,18 @@ end
         local ok,message = self:Validate(key)
         if not ok then return false,message end
         if key~='' then key=Mapper.NormalizeKeyBinding(key) end
+        if not Prefs.GetCurrentProfile() then
+            local previous = sessionKey
+            sessionKey = key ~= '' and key or nil
+            local changed = pcall(self.Refresh, self)
+            if not changed then
+                sessionKey = previous
+                if key ~= '' then pcall(IN_RemoveKeyMapTable, {[key]=true}) end
+                pcall(self.Refresh, self)
+                return false, T('core.menu_key.s007')
+            end
+            return true
+        end
         local before = {
             user=Copy(Prefs.GetFromCurrentProfile('UserKeyMap')),
             debug=Copy(Prefs.GetFromCurrentProfile('UserDebugKeyMap')),
@@ -147,14 +171,25 @@ end
     end
 
     function service:Initialize()
-        Mapper.SetUserKeyAction(actionId,definition)
         descriptions[actionId]=T('core.menu_key.s008')
         if type(Localization.Subscribe)=='function' then
             Localization.Subscribe(descriptionToken,function() descriptions[actionId]=T('core.menu_key.s008') end)
         end
+        -- With no active profile FAF silently ignores SetToCurrentProfile.
+        if not Prefs.GetCurrentProfile() then
+            if self:Get()=='' and self:Validate('Ctrl-Alt-C') then sessionKey='Ctrl-Alt-C' end
+            WARN('[ClaretCore] No active FAF profile; menu shortcut is session-only')
+            return
+        end
+        Mapper.SetUserKeyAction(actionId,definition)
         if not Prefs.GetFromCurrentProfile(initializedKey) then
             if self:Get()=='' and self:Validate('Ctrl-Alt-C') then
                 Mapper.SetUserKeyMapping('Ctrl-Alt-C',nil,actionId)
+                if self:Get()=='' then
+                    WARN('[ClaretCore] FAF did not retain the default menu shortcut')
+                    sessionKey='Ctrl-Alt-C'
+                    return
+                end
             end
             Prefs.SetToCurrentProfile(initializedKey,true)
             SavePreferences()

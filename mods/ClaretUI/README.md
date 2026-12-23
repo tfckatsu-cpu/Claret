@@ -1,4 +1,8 @@
-# Claret UI 0.2.146
+# Claret UI 0.2.159
+
+In **F10 → Claret → UI**, hover over **i** beside a setting in Spending, Engineers or All Rings for details. A **!** explains the Supreme Economy conflict. Older Core builds show these notes inline.
+
+ACU Health and selection details appear only while you control your own army. They are hidden in replays and for observers, even when viewing a player's perspective.
 
 **Show installed ACU upgrades** adds icons below the left edge of the ACU Health panel. An installed upgrade replaces the icons for its prerequisites. The icons disappear on commander death.
 
@@ -142,6 +146,31 @@ The panel takes a snapshot on each visible selection event and hides when select
 ## Requirements
 
 Claret Core 0.10.42 or newer and ReUI (Core 1.7.0, UI 1.0.0, Options 1.2.0). Client-side only.
+
+## Spending
+
+Open **F10 → Claret → UI → Panels → Spending**. The panel is off by default. **Show preview** uses labeled sample data only. Disable Supreme Economy Next and restart the match before enabling the live panel; when that mod is active only the preview is offered.
+
+Each construction target has one row with its builders, progress, mass and energy. **Upkeep** combines recurring costs into one line. Click it to expand the list by type. Each section shows five rows per page. **Next** cycles through the pages.
+
+**Compact layout** makes the panel narrower and the rows shorter at your current scale. You can compare both layouts with **Show preview**. **Lock panel position** hides the grip and prevents dragging while keeping the rows clickable. Both settings are off by default and save independently.
+
+**Panel background transparency** changes in 1% steps from 0% (opaque) to 100% (clear). Both the panel and preview update as you drag the slider. Text, icons and progress bars stay visible, and the rows still accept clicks.
+
+Rates match the negative side of the FAF unit panel: take the larger of requested and consumed per second, then subtract that unit's own production. Only units with a remaining cost count in that column. An ACU using 8 mass and 70 energy while producing 1 and 20 shows **−7** and **−50**. The game reports combined demand, so a builder's own upkeep is included in its project while working. Asterisks flag incomplete data. No blueprint rates or army totals are substituted.
+
+Within each section, shortfalls of at least 0.05/s come first. Rows rank by their larger share of either resource. Hover over a row to see its available mouse controls.
+
+- Left-click a project to pause the builders and assistants working on that target. Left-click a controllable upkeep row to switch off the active buildings in that group. The panel checks the available commands before acting and leaves your selection alone.
+- The row stays available with a **Paused** label even at zero cost. Left-click again to resume just the units stopped here. The panel never turns on units that were already off. Its pause records last while the panel is enabled in the current match. Disabling it does not resume units.
+- Right-click a row to select its contributors, Shift + right-click to add them to the selection, or double right-click to zoom in.
+- Drag by the dotted grip or title. Releasing the mouse saves the position for both layouts. **Let clicks pass through** makes the entire overlay passive. A hovered group keeps its slot while it exists. If another project replaces it under the pointer, move off the card before clicking again. Active command modes, capture, hidden or nearly transparent UI, observers and replays cannot trigger a selection here.
+- The roster learns from UI unit updates, selection, army avatars, idle builders and factories, observed project targets and an optional bounded assistant lookup. A busy unit that never appears in those sources can be absent, especially when enabling mid-game. Select it once to include it. There is no hidden select-all operation or full scoreboard copy.
+- Sampling uses the existing FAF UI beat, no more than 128 known IDs per step and at least half a second between completed sweeps. Large armies may update more slowly. At most once per second it checks up to 128 entries per avatar/idle list and asks for assistants of up to 16 owned units, examining no more than 64 returned handles. It does not recursively query the returned units. These limits apply to Lua sampling, not the native engine, the initial roster, sync events, grouping or intentional group clicks. A release event removes an ID from the roster and any partial result; a dead, inaccessible or foreign unit is dropped when sampled. Displayed rates can lag until the next complete sweep, but clicks always recheck ownership, current demand and project identity. Switching off removes listeners, sampling and controls.
+
+FAF 3841 (`f643861f`), checked 2026-12-17: `lua/ui/game/unitview.lua`, `units/UEL0001/UEL0001_unit.bp`, `lua/ui/game/orders.lua`, `lua/keymap/misckeyactions.lua` and `lua/sim/Unit.lua`. Construction uses `SetPaused`. Upkeep supports a single unambiguous shield, intel, production or stealth switch. `ToggleScriptBit` receives the previous state; shields have reversed polarity.
+
+Behaviour reference: **Supreme Economy Next v5** by BlueAmulet (credits: MaCielPL, Crotalus, BlueAmulet), installed UID `53757072-656d-6545-636f-6e6f6d790005`, inspected 2026-12-17. This is a separate implementation. No reference-mod code or assets are included. The existing Mex panel and map markers are unchanged. This panel does not infer missing storage from output.
 
 ## Mass extractors
 
