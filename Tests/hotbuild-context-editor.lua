@@ -1,7 +1,7 @@
 -- Context editor layout, catalog refresh, embedded close and dirty deletion guard.
 local testLocalization = dofile('Tests/localization-test-helper.lua')
 table.getn=function(t) return #t end
-local controls={}
+local controls=dofile('Tests/ui-controls-helper.lua')
 local scrollbarTargets={}
 local scrollbarWidgets={}
 local configuredEditSizes={}
@@ -9,13 +9,11 @@ local function value(v)
     return setmetatable({v=v,Set=function(self,n) self.v=n end},
         {__call=function(self) if type(self.v)=='function' then return self.v() end; return self.v end})
 end
-local function control(parent)
-    local c={parent=parent,Width=value(1920),Height=value(1080),Depth=value(0),Left=value(0),Top=value(0),text=''}
-    if parent then
-        parent.children=parent.children or {}
-        parent.children[#parent.children+1]=c
-    end
-    controls[#controls+1]=c
+local control
+do
+    -- Share mock methods. Each UI instance still owns its state and callbacks.
+    local c={}
+    local mt={__index=c}
     function c:SetSolidColor(v) self.color=v end
     function c:SetTexture(v) self.texture=v end
     function c:SetNeedsFrameUpdate(v) self.needsFrameUpdate=v end
@@ -34,12 +32,17 @@ local function control(parent)
     end
     function c:Destroy()
         if self.destroyed then return end
-        self.destroyed=true
+        controls:MarkDestroyed(self)
         for _,child in ipairs(self.children or {}) do child:Destroy() end
     end
     function c:OnDestroy() end
     function c:AbandonKeyboardFocus() self.focusReleased=true end
-    return c
+    function control(parent)
+        local item=setmetatable({parent=parent,Width=value(1920),Height=value(1080),
+            Depth=value(0),Left=value(0),Top=value(0),text=''},mt)
+        controls:Add(item)
+        return item
+    end
 end
 local function createText(parent,text) local c=control(parent); c.text=text; return c end
 local layout=setmetatable({ScaleNumber=function(_,n) return n end},{__call=function(_,c)
@@ -167,7 +170,7 @@ local function clickDeleteSaved(root)
     error('missing saved-set delete control: '..table.concat(seen,' | '))
 end
 local function find(value)
-    for _,c in ipairs(controls) do if not c.destroyed and c.text==value then return c end end
+    for _,c in controls:Live() do if c.text==value then return c end end
 end
 local function click(value)
     local c=assert(find(value),'missing control: '..value)
@@ -200,36 +203,35 @@ local function contextNeedle(value) return contextText[value] or value end
 local function treeButton(root,id)
     id=contextNeedle(id)
     local display=contextDisplay[id]
-    for _,c in ipairs(controls) do
+    local rank=contextRank[id]
+    local prefix=rank and (rank..' · ') or '· '
+    local title,localized=prefix..id,prefix..tostring(display)
+    for _,c in controls:Live() do
         local button=c.parent
         local panel=button and button.parent
-        local isTitle=type(c.text)=='string' and (c.text==id or c.text==display
-            or c.text=='· '..tostring(id) or c.text=='· '..tostring(display)
-            or (contextRank[id] and (c.text==tostring(contextRank[id])..' · '..tostring(id)
-                or c.text==tostring(contextRank[id])..' · '..tostring(display))))
-        if not c.destroyed and inside(c,root) and type(c.text)=='string'
-            and isTitle
-            and button and button.HandleEvent and panel and panel.parent==root
+        if panel and panel.parent==root and button.HandleEvent and type(c.text)=='string'
+            and (c.text==id or c.text==display or c.text==title or c.text==localized
+                or c.text=='· '..id or c.text=='· '..tostring(display))
             and panel.Width()==480 and panel.Height()==596 then return button
         end
     end
 end
 local function catalogIn(root)
     local found
-    for _,c in ipairs(controls) do
-        if not c.destroyed and inside(c,root) and c.ScrollSetTop and c.GetScrollValues
+    for _,c in controls:Live() do
+        if inside(c,root) and c.ScrollSetTop and c.GetScrollValues
             and c.Width()==520 and c.Height()>300 and (not found or c.Height()<found.Height()) then found=c end
     end
     return found
 end
 local function selectSaved(root,name)
     local list
-    for _,c in ipairs(controls) do
-        if not c.destroyed and inside(c,root) and c.GetScrollValues and c.Width()==372 then list=c; break end
+    for _,c in controls:Live() do
+        if inside(c,root) and c.GetScrollValues and c.Width()==372 then list=c; break end
     end
     assert(list,'saved dropdown list is visible')
-    for _,c in ipairs(controls) do
-        if not c.destroyed and inside(c,list) and c.text==name then
+    for _,c in controls:Live() do
+        if inside(c,list) and c.text==name then
             local target=c
             while target and not target.HandleEvent do target=target.parent end
             if target then target:HandleEvent({Type='ButtonPress',Modifiers={Left=true}}); return end
@@ -244,15 +246,15 @@ local function clickIn(root,text)
         local target=treeButton(root,text)
         if target then target:HandleEvent({Type='ButtonPress',Modifiers={}}); return end
     end
-    for _,c in ipairs(controls) do
-        if not c.destroyed and inside(c,root) and c.text==text then
+    for _,c in controls:Live() do
+        if inside(c,root) and c.text==text then
             local target=c
             while target and not target.HandleEvent do target=target.parent end
             if target then target:HandleEvent({Type='ButtonPress',Modifiers={}}); return end
         end
     end
-    for _,c in ipairs(controls) do
-        if not c.destroyed and inside(c,root) and (c.text==text or
+    for _,c in controls:Live() do
+        if inside(c,root) and (c.text==text or
             (text=='Выбрать ACU' and type(c.text)=='string' and string.find(c.text,'ДВОЙНОЕ · Выбрать ACU',1,true)) or
             (type(c.text)=='string' and string.find(c.text,text,1,true)) or
             (text=='ACU' and type(c.text)=='string' and (c.text=='ACU' or string.find(c.text,' · ACU',1,true))) or
@@ -270,8 +272,8 @@ local function clickIn(root,text)
             local _,maximum=panel:GetScrollValues()
             for top=2,maximum do
                 panel:ScrollSetTop('Vert',top)
-                for _,c in ipairs(controls) do
-                    if not c.destroyed and inside(c,root) and (c.text==text or (type(c.text)=='string' and string.find(c.text,text,1,true))) then
+                for _,c in controls:Live() do
+                    if inside(c,root) and (c.text==text or (type(c.text)=='string' and string.find(c.text,text,1,true))) then
                         local target=c.parent
                         while target and not target.HandleEvent do target=target.parent end
                         if target then target:HandleEvent({Type='ButtonPress',Modifiers={}}); return end
@@ -281,14 +283,14 @@ local function clickIn(root,text)
             panel:ScrollSetTop('Vert',1)
     end
     local found={}
-    for _,c in ipairs(controls) do if not c.destroyed and inside(c,root) and type(c.text)=='string' and c.text~='' then table.insert(found,c.text) end end
+    for _,c in controls:Live() do if inside(c,root) and type(c.text)=='string' and c.text~='' then table.insert(found,c.text) end end
     error('missing control in editor: '..text..' ['..table.concat(found,' | ')..']')
 end
 local function findIn(root,text)
     text=contextNeedle(text)
     local display=contextDisplay[text]
-    for _,c in ipairs(controls) do
-        if not c.destroyed and inside(c,root) and (c.text==text or
+    for _,c in controls:Live() do
+        if inside(c,root) and (c.text==text or
             (type(c.text)=='string' and (string.find(c.text,text,1,true) or (display and string.find(c.text,display,1,true))))) then return c end
     end
 end
@@ -421,8 +423,8 @@ end
 assert(firstActionColor=='selected','catalog selection refreshes for the first row after switching saved sets')
 local function tileIn(root,text)
     if text=='ACU' then
-        for _,c in ipairs(controls) do
-        if not c.destroyed and inside(c,root) and type(c.text)=='string' and c.text:find('ACU',1,true) then return c.parent end
+        for _,c in controls:Live() do
+        if inside(c,root) and type(c.text)=='string' and c.text:find('ACU',1,true) then return c.parent end
         end
     end
     for _,label in ipairs(controls) do
@@ -690,14 +692,14 @@ assert(manyCatalog)
 local _,manyMaxTop=manyCatalog:GetScrollValues()
 for top=1,manyMaxTop do
     manyCatalog:ScrollSetTop('Vert',top)
-    for _,heading in ipairs({'ACU','Инженеры','Армия','Авиация','Транспорт','Структуры','Приказы'}) do
-        for _,c in ipairs(controls) do
-            if not c.destroyed and inside(c,manyCatalog) and c.text==heading then seenGroups[heading]=true end
-        end
+    for _,c in controls:Live() do
+        if type(c.text)=='string' and c.text~='' and inside(c,manyCatalog) then seenGroups[c.text]=true end
     end
 end
 local headingCount=0
-for _ in pairs(seenGroups) do headingCount=headingCount+1 end
+for _,heading in ipairs({'ACU','Инженеры','Армия','Авиация','Транспорт','Структуры','Приказы'}) do
+    if seenGroups[heading] then headingCount=headingCount+1 end
+end
 assert(headingCount>=2,'compatible actions use multiple descriptive headings throughout the scrollable catalog')
 manyCatalog:ScrollSetTop('Vert',1)
 assert(not findIn(manyCatalog,'Своё'),'own mode does not appear as a catalog action')
@@ -918,7 +920,9 @@ local function assertCatalog(context)
             or ((id=='attack' or id=='attack_move') and context=='transport')
             or (id=='transport_order' and context=='other') or (id=='shield' and context=='factory')
     end
-    for _,action in ipairs(actions.List()) do if (not action.hidden or action.compositeOnly) and actions.SupportsComposite(action.id,context) and not obsolete(action.id) then expected=expected+1 end end
+    -- One localized catalog per context. Scrolling only changes the visible rows.
+    local entries,checked=actions.List(),{}
+    for _,action in ipairs(entries) do if (not action.hidden or action.compositeOnly) and actions.SupportsComposite(action.id,context) and not obsolete(action.id) then expected=expected+1 end end
     local hint=findIn(groupFrame,'Действий: '..expected)
     assert(hint,context..' catalog count must match applicability')
     local catalog
@@ -928,15 +932,16 @@ local function assertCatalog(context)
         catalog:ScrollSetTop('y',top)
         for index=firstNew,#controls do
             local c=controls[index]
-            if not c.destroyed and c.parent and c.parent.parent==catalog and type(c.text)=='string' then
+            if not c.destroyed and c.parent and c.parent.parent==catalog and type(c.text)=='string' and not checked[c.text] then
                 local match,supportedMatch
-                for _,action in ipairs(actions.List()) do
+                for _,action in ipairs(entries) do
                     if c.text:find(action.label,1,true) then
                         if actions.Supports(action.id,context) and not obsolete(action.id) then supportedMatch=action end
                         if not match or #action.label>#match.label then match=action end
                     end
                 end
                 if match then assert(supportedMatch,match.id..' must not appear for '..context) end
+                checked[c.text]=true
             end
         end
     end
@@ -1094,7 +1099,7 @@ for index,case in ipairs(continuationCases) do
     local target=assert(treeButton(f,targetId),'continuation target exists: '..targetId)
     local lockHint=findIn(target,'занято цепочкой')
     local treeText={}
-    for _,c in ipairs(controls) do if not c.destroyed and inside(c,target) and type(c.text)=='string' and c.text~='' then treeText[#treeText+1]=c.text end end
+    for _,c in controls:Live() do if type(c.text)=='string' and c.text~='' and inside(c,target) then treeText[#treeText+1]=c.text end end
     assert((target.color=='disabled' and lockHint~=nil)==shouldLock,
         actionId..' continuation lock state for '..targetId..' color='..tostring(target.color)..' hint='..tostring(lockHint and lockHint.text)..' tile='..table.concat(treeText,'|'))
     if shouldLock then

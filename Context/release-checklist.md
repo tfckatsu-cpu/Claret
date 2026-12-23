@@ -1,6 +1,12 @@
 # Release checklist
 
-Use for every task that changes shipped mod files. Docs-only changes skip mod versioning, FAF verification, and mirror sync; the branch, approval, and publication rules still apply.
+For routine edits use [focused checks](testing.md#find-the-first-regression-test). For a local commit on an agreed branch use [local commits](#local-commits). For branch selection and publication use the [PR workflow](../.opencode/skills/claret-topic-pr/SKILL.md). The release steps apply to shipped mod changes. Docs-only work skips mod versioning, FAF verification and sync.
+
+## Local commits
+
+- Verify the repository, current branch, status and diff. Stop on an unexpected branch or detached HEAD. On an already agreed component branch, a local commit alone needs no remote lookup or new PR plan. If the destination is undecided, use the [branch policy](#branch-and-pr-policy) first.
+- Confirm the exact paths or hunks and Git actions with the user. Preserve unrelated work, including staged changes. Exclude private notes, `Stage/`, `Context/.local/`, `Context/sources/`, `.tools/`, local model settings, credentials, caches and temporary files.
+- Reuse checks for the same candidate and tree. Recheck affected changes when the candidate changes. For shipped changes obtain [FAF confirmation](#4-in-game-verification-user) first. Review the staged diff and make one descriptive commit per approved task. Never commit to `main`.
 
 ## 1. Scope
 
@@ -37,15 +43,15 @@ Use for every task that changes shipped mod files. Docs-only changes skip mod ve
 
 ## 3. Local checks
 
-- For every candidate, including docs-only changes, run `node Tests/check-docs.cjs --target repo` on the prepared snapshot. Include required skills, commands, helpers and fixtures. A clean local workspace check alone cannot detect an omitted file in a PR.
+- For each publication candidate, including docs-only changes, run `node Tests/check-docs.cjs --target repo` on the prepared snapshot. Include required skills, helpers and fixtures. A local workspace check alone cannot detect an omitted file in a PR.
 - Focused: `node Tests/check-core.cjs --target live --only <pattern>` from the primary checkout. The `live` runner resolves `../mods/` relative to the checkout; do not use it from an unrelated worktree.
 - Full: `node Tests/check-core.cjs --target live --quiet` on the working mods, and `node Tests/check-core.cjs --target repo --quiet` on the exact prepared PR snapshot. See [runner setup](testing.md). Both must be green for shipped changes.
 - Static checks run first: `#`, `continue`, localization parity, Core↛Hotbuild, version identity.
 
 ## 4. In-game verification (user)
 
-- The user runs the build and confirms the change. Record the loaded build, scenario, observed result and limits in [FAF verification by build](faf-checks.md#recording-a-result).
-- No sync or commit before this confirmation, unless the user explicitly asks for a checkpoint.
+- Obtain the user's confirmation of the change in FAF. Record the loaded build, scenario, observed result and limits in [FAF verification by build](faf-checks.md#recording-a-result). An agent can check an authorized disposable session, but cannot provide the user's release approval.
+- No sync or commit before this confirmation unless the user explicitly requests an interim snapshot before verification.
 
 ## 5. Sync originals → mirrors
 
@@ -55,21 +61,19 @@ From PowerShell at the component branch checkout or linked worktree root:
 .\Tools\Sync-ClaretMods.ps1 -Mod ClaretUI -Paths @('Main.lua', 'README.md') -WhatIf
 ```
 
-- Review the **whole-file** diff with the original for each approved path; do not copy unrelated live edits. Remove `-WhatIf` only to perform the approved copy. The script reads originals beside the primary checkout and writes mirrors only in the invoking checkout; it stops on conflicts and checks SHA-256.
+- List the exact paths and review the **whole-file** diff with each original. Check supported mods in [Sync-ClaretMods.ps1](../Tools/Sync-ClaretMods.ps1). Never route a working-only mod through another component. Preview with `-WhatIf` and perform only approved copies. The script reads originals beside the primary checkout and writes mirrors only in the invoking checkout. It stops on conflicts and checks SHA-256.
 - The script validates the component against `-Mod` locally, not against GitHub PRs. For integration pass the approved full list to each invocation, e.g. `-CoveredMods @('ClaretCore', 'ClaretHotbuild')`. This argument is only for integration branches. `shared`, `main`, `dev`, and detached HEAD cannot sync mod mirrors.
 - Deletions are not synced: with explicit approval, remove the mirror file with `git rm` in the same commit and mention it.
 - Never copy a mirror back over an original.
 
 ## 6. Review, commit, and publish
 
-- `git status` and `git diff` — only task files staged.
-- Use a descriptive commit for each approved task. Review the entire PR comparison against current `main`, not just the new commit.
-- Publish only the explicitly approved commit/ref to the agreed component branch after checking the live PR and refs. Never force-push or push directly to `main`. PR creation, publication, and merge are not implied by approval to prepare changes.
+- Follow [local commits](#local-commits). For publication, review the entire PR against current `main` and follow the [live PR and ref checks](../.opencode/skills/claret-topic-pr/SKILL.md#publish-only-on-explicit-approval).
+- Publish only the explicitly approved commit/ref to the agreed branch. Never force-push or push directly to `main`. Creating, updating or merging a PR requires explicit approval.
 
 ## 7. Close the task
 
-- When local notes exist, use [checkpoint](../.opencode/commands/checkpoint.md) or [handoff](../.opencode/commands/handoff.md) to record results and pending work.
-- Update the owner document in `Context/` if behaviour changed; move superseded text to `Context/.local/history/`.
+- Update the relevant owner in `Context/` when documented behaviour changes. Report the checked build, results and remaining gaps.
 
 ## Rollback
 

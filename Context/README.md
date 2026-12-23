@@ -4,7 +4,7 @@ For Claret start with [AGENTS.md](../AGENTS.md). For a different FAF mod use the
 
 ## Pick the target first
 
-`../mods/` = working originals (`live`); `mods/` = release mirrors (`repo`). Do not copy mirrors onto originals. In **one tree**, read `<mod>/Main.lua`, `mod_info.lua`, the relevant README section and the implementation. Check `BuildStamp` if present. A mirror, fixture or previous session cannot establish a live result. Private `Stage/` notes are optional.
+Choose [the workspace](../DEVELOPING.md#choose-a-workspace) for the question. Inspect the relevant implementation in `mods/` (release mirrors, `repo`) or `../mods/` (installed originals, `live`). For version or dependency questions read that tree's `Main.lua`, `mod_info.lua` and README. Confirm the startup stamp when identifying a loaded build. Never copy a mirror onto an original.
 
 ## Where information belongs
 
@@ -14,7 +14,7 @@ For Claret start with [AGENTS.md](../AGENTS.md). For a different FAF mod use the
 
 ## How to choose a file
 
-Pick one row. Follow the feature owner before shared UI rules. Check the named symbol in the selected tree; a missing feature in a mirror is not proof it is absent live.
+Use this index when the owner is unclear. Start with the feature owner and check the named symbol in the selected tree. A feature missing from a mirror may already exist live.
 
 | Task | Owner or entry point |
 |---|---|
@@ -36,17 +36,15 @@ Pick one row. Follow the feature owner before shared UI rules. Check the named s
 | What ran in game? | [Observations](faf-checks.md#recorded-observations) · [next checks](faf-checks.md#next-checks) |
 | Release, sync, rollback or draft PR | [Checklist](release-checklist.md) · [Vault UID](release-checklist.md#faf-mod-vault-updates) · [branch policy](release-checklist.md#branch-and-pr-policy) |
 | Rationale, gaps or performance | [Decisions](decisions.md) · [limitations](known-limitations.md) · [measurement](performance-hotspots.md) |
-| Wording or translation | [Glossary](localization-glossary.md) · `claret-ux-writing` for labels, `claret-humanizer` for prose |
+| Wording or translation | [Writing and UI text](localization-glossary.md#writing-and-ui-text) · [glossary](localization-glossary.md) |
 | Mod, code or asset reuse | [Sources](#sources) · [licence audit](license-audit.md) · [historical reviews](archive/README.md) |
 
 ## Freshness
 
-Update one owner and link to it. Cite source, version and check date; distinguish live, mock and assumed results. Generalize only reusable facts in the public guide. Run [documentation checks](testing.md#documentation-checks).
-
-Keep superseded rationale in ignored `.local/history/` and unverified reports in `.local/`. Neither is a specification. Do not read them for routine work.
+Update one owner and link to it. For technical findings cite source, version and check date. Distinguish live, mock and assumed results. Generalize only reusable facts in the public guide. Run [documentation checks](testing.md#documentation-checks).
 
 ## Sources
 
-- Inspect the matching installed third-party mod read-only or its exact upstream revision. Record author, version, UID, symbol and date. Count folders with `mod_info.lua`; count libraries separately, nested components as part of their mod.
+- Inspect the matching installed third-party mod read-only or its exact upstream revision. Record author, version, UID, symbol and date. For reuse check the [licence audit](license-audit.md), implement independently if rights are unclear, and record authors and links in [CREDITS](../Credits%20and%20more/CREDITS.md). Count folders with `mod_info.lua`, libraries separately and nested components as part of their mod.
 - Historical `sources/` paths identify past snapshots. No cache, dump or decompilation is needed for routine work. For bytecode see [local research tools](reui-notes.md#local-research-tools).
 - Read engine build identity from `lua/version.lua`. Search the [FAF 3840 action index](../KnowledgeBase/native-key-actions.md) by ID only and confirm behaviour on the target build.

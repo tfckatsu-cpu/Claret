@@ -1,7 +1,7 @@
 -- Keyboard editor UI interactions with mocked Maui controls; not a FAF rendering test.
 local testLocalization = dofile('Tests/localization-test-helper.lua')
 table.getn = function(t) return #t end
-local controls, escapeHandlers, tooltips = {}, {}, {}
+local controls, escapeHandlers, tooltips = dofile('Tests/ui-controls-helper.lua'), {}, {}
 local tooltipDestroys = 0
 local heldKeys={}
 local function variable(value)
@@ -21,15 +21,15 @@ local function control(parent,text)
     function c:DisableHitTest() self.hitTestDisabled=true end
     function c:Show()
         self.visible=true
-        for _,child in ipairs(controls) do if child.parent==self then child:Show() end end
+        for _,child in ipairs(self.children or {}) do child:Show() end
     end
     function c:Hide()
         self.visible=false
-        for _,child in ipairs(controls) do if child.parent==self then child:Hide() end end
+        for _,child in ipairs(self.children or {}) do child:Hide() end
     end
-    function c:Destroy() self.destroyed=true; if self.OnDestroy then self:OnDestroy() end end
+    function c:Destroy() controls:MarkDestroyed(self); if self.OnDestroy then self:OnDestroy() end end
     function c:OnDestroy() end
-    controls[#controls+1]=c
+    controls:Add(c)
     return c
 end
 local layout=setmetatable({ScaleNumber=function(_,value) return value end}, {__call=function(_,c)
@@ -203,14 +203,16 @@ assert(theme.Colors.keyCombo0=='ff7f8794' and theme.Colors.keyCombo1=='ff64b5f6'
     'modifier legend tokens use canonical bit order')
 
 local function findText(value)
-    for _,c in ipairs(controls) do
-        local node=c; local alive=true
-        while node do if node.destroyed or not node.visible then alive=false; break end; node=node.parent end
-        if alive and c.text==value then return c end
+    for _,c in controls:Live() do
+        if c.text==value then
+            local node=c
+            while node and node.visible and not node.destroyed do node=node.parent end
+            if not node then return c end
+        end
     end
 end
 local function hasOutlineColor(control,color)
-    for _,child in ipairs(controls) do if child.parent==control and child.color==color then return true end end
+    for _,child in ipairs(control.children or {}) do if child.color==color then return true end end
     return false
 end
 local function clickText(value)
@@ -221,8 +223,8 @@ local function clickText(value)
 end
 local function slotValue(title)
     local label=assert(findText(title),title)
-    for _,c in ipairs(controls) do
-        if c.parent==label.parent and c~=label and c.text then return c.text end
+    for _,c in ipairs(label.parent.children) do
+        if c~=label and c.text then return c.text end
     end
     error('missing slot value: '..title)
 end
