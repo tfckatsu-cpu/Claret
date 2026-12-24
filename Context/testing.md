@@ -69,12 +69,13 @@ From a clone run `node Tests/check-core.cjs --target repo --only core-smoke.lua`
 | Missing FAF command, technical picker or native key assignment | Hotbuild `modules/FafActions.lua`, `KeyboardEditor.lua`, `KeyboardBindings.lua` | `hotbuild-keyboard-editor.lua`, `hotbuild-context-runtime.lua` |
 | Selection changes twice or old units disappear | Core `modules/SelectionHandoff.lua`; Hotbuild `modules/SelectionLock.lua`; QoL `modules/SmartSelectionEngine.lua` | `core-selection-handoff-lock.lua`, `claret-qol-smart-pipeline.lua` |
 | Unit missing before a selection filter | QoL `modules/SelectionTrace.lua` · [hotkey, box or builder?](hotbuild-rules.md#missing-sacu-in-a-mixed-selection) | `claret-qol-selection-trace.lua` for the probe, not the live gesture |
-| Ctrl-Move starts twice or in a replay | QoL `Main.lua`, `modules/CtrlInput.lua` | `claret-qol-ownership.lua` |
+| Ctrl-Move installs in a replay or chooses the wrong provider | QoL `Main.lua` | `claret-qol-ownership.lua` (installation and replay gate; `CtrlInput.Install` is stubbed) |
+| Ctrl-Move starts twice, or fails to rearm on a selection change | QoL `modules/CtrlInput.lua` | `hotbuild-ctrl-input.lua` (real Lua handler with recorded `StartCommandMode` calls) |
 | Assist stars disappear or a structure's upgrade marker sticks | QoL `modules/AssistStars.lua`; UI `modules/features/UpgradeIndicators.lua` | `claret-qol-assist-stars.lua`, `claret-ui-upgrade-indicators.lua` |
 | ACU panel moves after reload or reset | UI `modules/features/AcuHealth.lua` · [position vs scale](reference/architecture.md#data-ownership) | `claret-ui-acu-veterancy.lua` |
 | Camera path or controls fail after stopping | Cinema `modules/Director.lua` | `claret-cinema-director.lua` |
 | Wrong Cinema shortcut or dock settings after save | Cinema `modules/Runtime.lua`, `DockPreferences.lua` | `claret-cinema-input.lua`, `claret-cinema-dock-preferences.lua` |
-| Challenge unavailable or quota wrong after completion | Hardcore `modules/Session.lua`, `DefenseQuota.lua` | `claret-hardcore.lua` |
+| Challenge unavailable or a disabled defense option starts | Hardcore `modules/Session.lua`, `Main.lua` · [dormant helper history](../Experimental/Hardcore-defense.md) | `claret-hardcore.lua` (active lifecycle, dormant preferences; isolated defense helper tests are not activation) |
 | A dependent mod stops loading after a Core UID change | Core, Cinema and Hardcore `mod_info.lua` | `claret-release-dependencies.lua` |
 
 Use the [verification gaps](known-limitations.md#verification-gaps) to choose the next in-game scenario. Keep tests for selection logic separate from evidence of actual engine callback timing.

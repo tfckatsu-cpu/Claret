@@ -28,7 +28,7 @@ Use this index when the owner is unclear. Start with the feature owner and check
 | ClaretQoL: box, assist, filters, Ctrl-Move | [Selection ownership](hotbuild-rules.md#selection-lock-and-qol) · [SACU missing](hotbuild-rules.md#missing-sacu-in-a-mixed-selection) · [settings](menu-rules.md#qol) |
 | ClaretUI: HUD, notifications, InfoShare, indicators | `ClaretUI/README.md` → owning overlay · [ACU position vs scale](reference/architecture.md#data-ownership) |
 | ClaretCinema: shortcuts, drawer, flight, HUD | [Cinema](menu-rules.md#cinema) · [saved layout](reference/architecture.md#data-ownership) · `ClaretCinema/modules/Director.lua` |
-| ClaretHardcore: eligibility or quotas | [Hardcore](menu-rules.md#hardcore) · `modules/Session.lua` and `modules/DefenseQuota.lua` in Hardcore |
+| ClaretHardcore: eligibility and active challenges | [Hardcore](menu-rules.md#hardcore) · `ClaretHardcore/modules/Session.lua` · [dormant defense and quota history](../Experimental/Hardcore-defense.md) |
 | Layout, scale, depth, lifecycle, styling | [UI rules](ui-rules.md) · [visual rules](ui-style.md) · Core `modules/Theme.lua` |
 | LuaPlus, hooks, options, engine versions | [Engine findings](tech-findings.md) · [ReUI notes](reui-notes.md) |
 | Log warning or optional provider missing | [Find the log text](reference/pitfalls.md#find-a-failure-by-log-text) · [conflicts](dependency-map.md#optional-features-and-conflicts) |
