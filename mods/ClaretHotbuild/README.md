@@ -1,4 +1,4 @@
-# Claret Hotbuild 0.10.106
+# Claret Hotbuild 0.10.107
 
 Ctrl-Move rearming has moved to Claret QoL; Hotbuild alone no longer enables it.
 
@@ -38,7 +38,7 @@ Selection lock requires Claret QoL. It keeps locked units out of mixed selection
 
 Move and resize the padlock under **UI → Indicators → Markers**. Without Claret UI, change its size under **QoL → Marker size**. Both menus use the same Hotbuild setting (50–200%, default 100%). The padlock fades in when a unit is locked and fades out when it is unlocked.
 
-Claret QoL 0.1.9 adds an optional **Box selection method** under **QoL → Smart Selection**. Hotbuild applies the requested domain to the whole unmodified box after locks and assist filtering. The wheel or drag direction affects only that box. Shift selections and assigned shortcuts retain their existing behavior.
+Claret QoL 0.1.9 adds an optional **Box selection method** under **QoL → Smart Selection**. Hotbuild applies the requested domain to the whole unmodified box after locks and assist filtering. The wheel or drag direction affects only that box. Shift selections and assigned shortcuts retain their existing behavior. With QoL 0.1.25, confirmed missing SACUs may enter that same selection transaction: they must still pass assist, lock, stock priority and ownership checks. If either peer lacks the new recovery contract, the new peer does not add inferred units.
 
 In normal mode, a multifunction binding applies to the current selection according to its selected context. Absolute mode uses only the **Nothing selected** row, regardless of the current selection. Assign a multifunction binding in the **Actions** slot on the **Keyboard** page.
 

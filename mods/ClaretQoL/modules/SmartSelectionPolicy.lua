@@ -134,6 +134,12 @@ function CreateBuilder(getOptions, isKeyDown, takeAssistClick)
                 return context
             end
         end,
+        -- A plain replacement box can add a native-omitted SACU. Snapshot
+        -- the same assist settings even if they are off; don't consume a click.
+        CaptureBoxPolicy = function()
+            local settings = ReadOptions()
+            if settings then return {settings = settings, skipAssisting = settings.assists} end
+        end,
         IsCurrent = function(context)
             local settings = ReadOptions()
             if not settings then return false end

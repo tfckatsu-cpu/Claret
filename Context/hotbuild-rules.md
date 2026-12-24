@@ -84,10 +84,14 @@ First distinguish the input path (source checked 2026-12-16: QoL 0.1.16, Hotbuil
 | Trigger | Trace | First fixture |
 |---|---|---|
 | Map or screen hotkey | [Land selector](#upgrades-and-selection-actions), Hotbuild `ContextActions.lua`. This is not a drag. | `hotbuild-context-actions.lua` |
-| Unmodified drag, land priority or wheel | QoL `Main.lua` → `BuilderSelectionV1.AttachBox` → `SelectionBox.lua`. `Domain` exempts `SUBCOMMANDER` from the ordinary engineer exclusion. Hotbuild `SelectionLock.lua` → `ApplyBox` accepts an ordered subset only. | `hotbuild-selection-lock.lua`; tag the land fixture `MOBILE`, `LAND`, `ENGINEER` and `SUBCOMMANDER` together |
+| Unmodified drag, land priority or wheel | QoL `Main.lua` → `BuilderSelectionV1.AttachBox` → `SelectionBox.lua`. `Domain` exempts `SUBCOMMANDER` from the ordinary engineer exclusion. Hotbuild `SelectionLock.lua` → `ApplyBox`: native-roster narrowing, or the versioned SACU recovery transaction below. | `hotbuild-selection-integration.lua`; tag the land fixture `MOBILE`, `LAND`, `ENGINEER` and `SUBCOMMANDER` together |
 | Engineer modifier | QoL `SmartSelectionFilters.lua` → `Builders` checks blueprint `SelectionPriority`, including the `General` fallback. Do not copy that condition into box classification. | `claret-qol-smart-filters.lua` |
 
-Compare entity IDs at [selection entry](../KnowledgeBase/engine.md#selection), after `DeselectSelens` and after correction. If the ID is already missing before `ApplyBox`, this filter cannot restore it. `SelectionTrace.lua` is opt-in; its fixture does not establish a live drag result.
+Compare entity IDs at [selection entry](../KnowledgeBase/engine.md#selection), after `DeselectSelens` and after correction. `SelectionTrace.lua` is opt-in; its fixture does not establish a live drag result.
+
+- Hotbuild 0.10.107 and QoL 0.1.25 use the versioned `MissingSACUsV2`, `IsCurrentGesture` and `CaptureBoxPolicy` contracts. If a capability is absent, do not add inferred units. Native ordered-subset narrowing remains compatible with older peers.
+- Recovery requires the captured primary-view lease, matching left release or a same-event held-to-up sensor transition, a nonempty native roster with consistent old/added/removed membership, and both screen corners. A contradictory release, new input, changed options/view/army or invalid projection retires the receipt. Do not recover from a later cursor sample.
+- The host appends verified owned, complete SACUs only, never re-adds explicitly removed or stock low-priority units, applies the same assist and lock filters, and revalidates the final receipt before the existing correction or the stock-owned return. A stale optional expansion cannot discard an independent valid lock correction. The unit-center projection is deliberately conservative; an undiscovered unit or indistinguishable foreign event may not match the physical drag. `Tests/hotbuild-selection-integration.lua` covers 1,024 policy/route/publication-order cases and boundary/race/compatibility controls; native release delivery and capture timing still require FAF verification.
 
 ## Current data model
 

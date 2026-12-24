@@ -138,6 +138,7 @@ local box=assert(env.Create(owner,options,function() return false end))
 local old=world.viewLeft
 ListenerCount(1)
 local stale=Drag(box,old)
+assert(box.IsCurrentGesture(stale,roster),'the captured gesture is current before replacement')
 assert(CountLive('sensor')==5 and CountLive('driver')==1)
 assert(not Press(old) and Scroll(old),'arm old drag before rebuilding')
 duringFactory=function(phase)
@@ -157,8 +158,7 @@ ListenerCount(1)
 down=false
 assert(not box.Take(),'old held drag cannot attach to a new view')
 local beforeReads,beforeProjects=reads,projects
-stale.retryEnd=true
-assert(not box.Apply(roster,stale) and not box.NeedsEnd(stale,roster) and not box.MissingSACUs(stale,roster),
+assert(not box.Apply(roster,stale) and not box.IsCurrentGesture(stale,roster) and not box.MissingSACUsV2(stale,roster),
     'a queued old release cannot use the new projection or cursor')
 assert(reads==beforeReads and projects==beforeProjects)
 assert(not Press(right) and not Scroll(right),'right-view input stays native')
