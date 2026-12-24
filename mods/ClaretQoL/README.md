@@ -1,7 +1,7 @@
-# Claret QoL 0.1.26
+# Claret QoL 0.1.27
 
 Client-only Claret module requiring Claret Core 0.10.41 and ReUI. Its settings
-page is registered through Core API v1 and currently appears among extensions.
+page is registered through the official Core QoL entry in the Claret menu.
 It includes instant assist, startup land factory placement and a nominal 90/120/144 FPS
 cap (all off by default), plus the Ctrl move-order lock (on by default).
 Hotbuild 0.10.83 no longer installs the Ctrl listener.
@@ -132,17 +132,18 @@ remove every new addition if other units remain selected. Builder filters
 still require a match among the new additions.
 
 Mixed engineer assist is off by default. It finds the highest-tier selected
-owned engineer who can build the structure or the entire active build template.
+owned engineer who can build all structures reported in this placement.
 Selected engineers of the same or lower tier who cannot build the whole
 placement assist that engineer through the build queue. For templates, QoL
-reads `GetActiveBuildTemplate` before FAF can clear it and waits one UI frame
+uses the active template to recognize related commands, but counts only forwarded
+`BuildMobile` notifications (not unissued entries). It waits one UI frame
 after the first `BuildMobile` notification. This lets FAF queue the remaining
 structures before the Guard callback clears the helpers' queues. That callback
 also clears their previous orders with Shift. Guard may
-persist after the queue finishes. A newer unrelated order or a changed
-selection can cancel pending template assist. After issuing the order, QoL
-checks that the original selection is back. If only the temporary helpers
-are still selected, it retries once immediately. A persistent failure is
+persist after the queue finishes. A newer order cancels pending assist, including
+when another handler issues it while processing a single build. QoL restores
+its temporary helper selection only while it is still current in the same
+army; a later selection is left alone. It retries an owned restore once. A persistent failure is
 reported in the game log.
 
 The yellow **!** describes the Claret Hotbuild binding requirement for opening
