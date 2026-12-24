@@ -75,6 +75,7 @@ From a clone run `node Tests/check-core.cjs --target repo --only core-smoke.lua`
 | Camera path or controls fail after stopping | Cinema `modules/Director.lua` | `claret-cinema-director.lua` |
 | Wrong Cinema shortcut or dock settings after save | Cinema `modules/Runtime.lua`, `DockPreferences.lua` | `claret-cinema-input.lua`, `claret-cinema-dock-preferences.lua` |
 | Challenge unavailable or quota wrong after completion | Hardcore `modules/Session.lua`, `DefenseQuota.lua` | `claret-hardcore.lua` |
+| Stock name privacy changes before Hardcore is disabled | Hardcore `modules/Identity.lua` | `claret-hardcore-identity.lua`, `claret-hardcore.lua` |
 | A dependent mod stops loading after a Core UID change | Core, Cinema and Hardcore `mod_info.lua` | `claret-release-dependencies.lua` |
 
 Use the [verification gaps](known-limitations.md#verification-gaps) to choose the next in-game scenario. Keep tests for selection logic separate from evidence of actual engine callback timing.

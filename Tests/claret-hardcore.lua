@@ -612,7 +612,7 @@ local function CheckMain(isReplay)
         option.Save = function() error('dormant preference must not be saved') end
         return option
     end
-    local prefs = {anonymous = Option(false), construction = Option(true),
+    local prefs = {anonymous = Option(isReplay), construction = Option(true),
         defense = DormantOption(), defenseQuota = DormantOption(), screamer = Option(false)}
     local before = saves
     local preCreate, section, feature, lifetime, session, enabled, removed
@@ -667,6 +667,7 @@ local function CheckMain(isReplay)
     if isReplay then
         assert(not preCreate and not enabled and not session.active.construction,
             'replay registers no active construction hook')
+        assert(not session.active.anonymous, 'a saved identity challenge stays inactive in replay')
     else
         assert(preCreate)
         preCreate()
