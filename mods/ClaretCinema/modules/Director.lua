@@ -3,7 +3,7 @@ Visual = {
     {id = 'farFov', label = 'cinema.far_fov', command = 'cam_FarFOV', min = 10, max = 180, step = 1, initial = 80},
     {id = 'nearPitch', label = 'cinema.near_pitch', command = 'cam_NearPitch', min = 10, max = 180, step = 1, initial = 45},
     {id = 'farPitch', label = 'cinema.far_pitch', command = 'cam_FarPitch', min = 10, max = 180, step = 1, initial = 90},
-    {id = 'shadowLod', label = 'cinema.shadow_lod', command = 'ren_ShadowLOD', min = 100, max = 1000, step = 10, initial = 500},
+    {id = 'shadowLod', label = 'cinema.shadow_lod', command = 'ren_ShadowLOD', min = 100, max = 1000, step = 10, initial = 260},
     {id = 'shadowSize', label = 'cinema.shadow_size', command = 'ren_ShadowSize', min = 100, max = 4096, step = 1, initial = 1024},
 }
 
@@ -225,7 +225,7 @@ local function ShowFlightPose(run, pose, time)
     end
 end
 
-function Create(cameraFor, schedule, execute, startFrames, clock, flightChange, spinStarted, nextAvailable)
+function Create(cameraFor, schedule, execute, startFrames, clock, flightChange, spinStarted, nextAvailable, readOption)
     local service = {}
     local tabs = {move = {}, pan = {}, spin = {}}
     local waypoints = {}
@@ -299,7 +299,16 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange, 
     end
 
     function service.Listen(callback) listener = callback end
-    function service.GetVisual(id) return visual[id] end
+    function service.GetVisual(id)
+        -- Before Cinema sets the distance, report the stock slider setting.
+        -- prefs.GetOption reads the profile/default, not arbitrary console writes.
+        if id == 'shadowLod' and readOption then
+            local ok, value = pcall(readOption, 'shadow_render_distance')
+            if ok and type(value) == 'number' and value >= 200 and value <= 440
+                and math.mod(value - 200, 20) == 0 then return value end
+        end
+        return visual[id]
+    end
     function service.Get(tab, id) return tabs[tab][id] end
     function service.IsActive() return active ~= nil end
     function service.IsFlying() return active and active.kind == 'move' or false end
@@ -332,11 +341,14 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange, 
 
     function service.SetVisual(spec, value)
         if not Validate(spec, value) then return false end
-        if visual[spec.id] == value then return true end
+        if service.GetVisual(spec.id) == value then return true end
         local ok, message = Guard(function()
             execute(spec.command .. ' ' .. string.format('%.5g', value))
         end)
-        if ok then visual[spec.id] = value; touched[spec.id] = true end
+        if ok then
+            visual[spec.id], touched[spec.id] = value, true
+            if spec.id == 'shadowLod' then readOption = nil end
+        end
         return ok, message
     end
 

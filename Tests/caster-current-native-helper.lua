@@ -141,7 +141,13 @@ local function newWorld(cfg)
         actions={move_next='V',motion_stop='Ctrl-X',caster='Alt-V',move_cursor='MiddleMouse',hud='H'}}}
     local prefs={GetFromCurrentProfile=function(k) return profile[k] end,
         SetToCurrentProfile=function(k,v) w.profileWrites=w.profileWrites+1;profile[k]=v end,
-        GetOption=function(k) assert(k=='strat_icons_always_on'); return cfg.icons or 0 end}
+        GetOption=function(k)
+            if k=='shadow_render_distance' then
+                if cfg.shadowFault then error('fixture stock option unavailable') end
+                return cfg.shadowDistance
+            end
+            assert(k=='strat_icons_always_on'); return cfg.icons or 0
+        end}
     G.SavePreferences=function() error('session tests may not persist anything') end
     local mapper={GetKeyActions=function() return {} end,GetActionName=function(k) return k end,
         GetCurrentKeyMap=function() return {} end,GetUserDebugKeyMap=function() return {} end,NormalizeKeyBinding=function(k) return k end}

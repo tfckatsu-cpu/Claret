@@ -1060,7 +1060,8 @@ function Start(isReplay, observer)
         function()
             local key, blocked = GetChord('move_next')
             return key and not blocked
-        end
+        end,
+        prefs.GetOption
     )
     local original = {Clear = IN_ClearKeyMap, Add = IN_AddKeyMapTable, Remove = IN_RemoveKeyMapTable}
     local mode = import('/mods/ClaretCinema/modules/InputMode.lua').Create(
