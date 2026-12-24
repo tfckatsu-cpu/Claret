@@ -187,8 +187,10 @@ local function setBadgeMode(mode)
     end or nil
 end
 setBadgeMode('all')
+local markerScale = {}
+local markerContent
 local settingsEnv = setmetatable({
-    ReUI = {UI={FloorLayouter=function(scale)
+    ReUI = {ClaretUI={MarkerScalePageV1=true}, UI={FloorLayouter=function(scale)
         return setmetatable({ScaleNumber=function(_, n) return math.floor(n * scale) end}, {__call=function(_, control)
             local chain = {}
             chain.Fill=function() return chain end
@@ -212,6 +214,16 @@ local settingsEnv = setmetatable({
                      item:SetText(pageApi.Localization.Text('claretqol.' .. key))
                 end
                 table.insert(labels, item)
+                return item
+            end}
+        end
+        if path == '/mods/ClaretQoL/modules/MarkerScaleSettings.lua' then
+            return {Create=function(parent, layout, pageApi, scaleOption, lockScale)
+                assert(scaleOption == markerScale, 'pass the saved assist marker scale to the fallback page')
+                local item = control(parent)
+                markerContent = item
+                item.CloseHelp = function() item.helpClosed = true end
+                item.OnLanguageChanged = function() end
                 return item
             end}
         end
@@ -279,7 +291,8 @@ local general, smart = nav(page, 'general'), nav(page, 'smart_selection')
 assert(not detail(page) and not label(dictionary.en.roster, page)
     and not label(dictionary.en.builder_host, page), 'collapsed page creates no detail or inactive content')
 page.AfterParentShow()
-assert(width == 224 and height == 88, 'navigation initially fits two categories')
+assert(width == 224 and height == 88 and not label(dictionary.en.marker_scale, page),
+    'the UI marker page leaves only two QoL categories')
 general:HandleEvent({Type='ButtonPress'})
 assert(width == 664 and height == 300 and split.split == 232 and split.left == 88 and split.right == 300,
     'General expands to fit five compact cards with split hit area')
@@ -345,7 +358,7 @@ rebuilt = assert(label(dictionary.ru.mixed_test_help, help)).parent
 smart:HandleEvent({Type='ButtonPress'})
 assert(rebuilt.destroyed and firstDetail.destroyed and generalPage.destroyed and roster.destroyed and help.destroyed,
     'switching pages recursively destroys general controls and open popup')
-assert(width == 624 and height == 984 and split.left == 88 and split.right == 984,
+assert(width == 624 and height == 920 and split.left == 88 and split.right == 920,
     'Smart Selection fits its settings detail and split hit area')
 local smartDetail = assert(detail(page))
 local smartContent = assert(child(smartDetail, 0, 36))
@@ -361,12 +374,21 @@ general:HandleEvent({Type='ButtonPress'})
 assert(generalContent(page) ~= generalPage and label(dictionary.ru.roster, page)
     and not label(dictionary.ru.builder_host, page) and height == 300, 'General remounts in current language')
 for _, mode in ipairs({'warning', 'none'}) do
+    settingsEnv.ReUI.ClaretUI = nil
     setBadgeMode(mode)
     local oldPage = settingsEnv.Create(control(), {scale=1,setSize=function() end}, {
         GetTheme=theme,
         Localization={Text=function(key) return dictionary[language][string.sub(key, 11)] end},
-    }, {fpsLimit=fps,fpsRate=rate,startupFactory=fps,mixedEngineerAssist=fps})
+    }, {fpsLimit=fps,fpsRate=rate,startupFactory=fps,mixedEngineerAssist=fps,selectionAssistStarScale=markerScale})
+    local markerButton = nav(oldPage, 'marker_scale')
+    markerContent = nil
+    markerButton:HandleEvent({Type='ButtonPress'})
+    local mountedMarker = assert(markerContent, 'QoL mounts the marker fallback without the UI page')
+    assert(mountedMarker.parent == detail(oldPage))
+    oldPage.BeforeParentHide()
+    assert(mountedMarker.helpClosed and not mountedMarker.destroyed, 'marker help closes without losing the page')
     nav(oldPage, 'general'):HandleEvent({Type='ButtonPress'})
+    assert(mountedMarker.destroyed, 'switching from the marker page destroys its controls')
     local content = assert(generalContent(oldPage), 'General mounts with older Core ' .. mode)
     for index, key in ipairs(rowLabels) do
         local row = assert(label(dictionary.ru[key], content), 'older Core row ' .. key).parent

@@ -1,6 +1,6 @@
 # Dependencies
 
-This table describes **repository mirrors**. For [working originals](README.md#pick-the-target-first) read each target `Main.lua` and `mod_info.lua` instead. Source check: 2026-12-16, `17ed4884` and `09ab01eb`; the Hotbuild minimum differs between those revisions. The [November survey](archive/third-party-dependencies.md) covers third-party copies only.
+This table describes **repository mirrors**. For [working originals](README.md#pick-the-target-first) read each target `Main.lua` and `mod_info.lua` instead. Source check for the table below: 2026-12-24, `66d2939193775ab60752a9b5a57b85b51b51fda7` (all six `Main.lua` and `mod_info.lua` files). The [November survey](archive/third-party-dependencies.md) covers third-party copies only.
 
 ## Claret edges (current)
 
@@ -10,7 +10,7 @@ This table describes **repository mirrors**. For [working originals](README.md#p
 | ClaretHotbuild | Core, UI, Options | 0.10.45 | No |
 | ClaretUI | Core, UI, Options | 0.10.42 | No |
 | ClaretQoL | UI, Options, Units | 0.10.41 | No |
-| ClaretCinema | UI | 0.10.43 | Yes |
+| ClaretCinema | UI | 0.10.46 | Yes |
 | ClaretHardcore | Core, UI, Options | 0.10.43 | Yes |
 
 This is not a list of all runtime calls: Cinema declares ReUI.UI and calls ReUI.Core through the Claret Core requirement. Minimum component versions in this set: `ReUI.Core` 1.7.0, `ReUI.Options` 1.2.0, `ReUI.Core.Events`, `ReUI.UI` and `ReUI.Units` 1.0.0 each. These are component versions, not the ReUI package version.

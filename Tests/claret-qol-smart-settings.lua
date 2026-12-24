@@ -140,11 +140,11 @@ env.import = function(path)
                  methodHelp = spec
                  return {Close=function() end, Refresh=function() end}
              end
-             if row.y == 664 then
+             if row.y == 600 then
                  row.help = spec
                  return {Close=function() end, Refresh=function() end}
              end
-             if row.y == 416 then
+             if row.y == 352 then
                  economySpec = spec
                  row.hasHelp = true
                  return {Close=function() economyCloses=economyCloses+1 end,
@@ -210,17 +210,17 @@ local economyToggle, farToggle
 local methods, leftChoices = {}, {}
 for _, c in ipairs(controls) do
     if c.parent == root and c.HandleEvent then
-        if c.y == 536 or c.y == 580 then
-            assert(c.Width()==(c.y==536 and 384 or 188) and c.Height()==(c.y==536 and 40 or 80) and c.x + c.Width() <= 384)
+        if c.y == 472 or c.y == 516 then
+            assert(c.Width()==(c.y==472 and 384 or 188) and c.Height()==(c.y==472 and 40 or 80) and c.x + c.Width() <= 384)
             methods[c.y .. ':' .. c.x] = c
-        elseif c.y == 712 then
+        elseif c.y == 648 then
             assert(c.Height()==32 and c.x + c.Width() <= 384)
             leftChoices[c.x]=c
-        elseif c.y >= 864 then
+        elseif c.y >= 800 then
             grid[c.y .. ':' .. c.x] = c
-        elseif c.y == 416 then
+        elseif c.y == 352 then
             economyToggle = c
-        elseif c.y == 460 then
+        elseif c.y == 396 then
             farToggle = c
         else
             rows[c.y] = c
@@ -228,11 +228,11 @@ for _, c in ipairs(controls) do
     end
 end
 local parent, factoryToggle, engineerToggle, starToggle = rows[0], rows[44], rows[88], rows[132]
-local targetToggle, helperToggle = rows[240], rows[284]
-local linksToggle, alwaysToggle = rows[328], rows[372]
-local engineerRow, factoryRow = rows[776], rows[820]
+local targetToggle, helperToggle = rows[176], rows[220]
+local linksToggle, alwaysToggle = rows[264], rows[308]
+local engineerRow, factoryRow = rows[712], rows[756]
 assert(parent and factoryToggle and engineerToggle and starToggle and engineerRow and factoryRow)
-for y in pairs(rows) do assert(y < 500 or y == 664 or y == 776 or y == 820, 'priority switch and only two builder rows') end
+for y in pairs(rows) do assert(y < 500 or y == 600 or y == 712 or y == 756, 'priority switch and only two builder rows') end
 assert(not next(land.listeners) and not next(air.listeners) and not next(naval.listeners))
 assert(targetToggle and helperToggle and targetToggle.x == 32 and helperToggle.x == 32,
     'the role switches are nested under assist display')
@@ -250,11 +250,15 @@ assert(alwaysToggle.hasWarning and not linksToggle.hasWarning
     and warningTitle == localization.Strings.en.selection_assist_performance
     and warningBody == localization.Strings.en.selection_assist_links_always_help,
     'the performance warning belongs to always links only and uses localized copy')
+for _, c in ipairs(controls) do assert(not c.isScaleSlider, 'marker size has its own page') end
+local markerPage = setmetatable({}, {__index=env})
+assert(loadfile('../mods/ClaretQoL/modules/MarkerScaleSettings.lua', 't', markerPage))()
+local markerRoot = markerPage.Create(host, {scale=0.75}, api, starScale)
 local slider
 for _, c in ipairs(controls) do
-    if c.isScaleSlider then slider = c end
+    if c.isScaleSlider then assert(not slider); slider = c end
 end
-assert(slider and slider.parent.y == 176 and slider.parent.x == 32, 'both stars share one nested slider')
+assert(slider and slider.parent.parent == markerRoot and slider.Width() == 352, 'one shared assist star slider')
 local function trackClick(x) slider._background:HandleEvent({Type='ButtonPress', MouseX=x}) end
 assert(not parent.hasHelp and not factoryToggle.hasHelp and factoryToggle.x == 16 and engineerToggle.x == 16,
     'no assist help badge, visual indentation for both children')
@@ -280,7 +284,7 @@ local gridCount = 0
 for _ in pairs(grid) do gridCount = gridCount + 1 end
 assert(gridCount == #ids, 'only Shift chords and None are offered')
 for i, id in ipairs(ids) do
-    local x, y = ((i-1)%3)*130, 864+math.floor((i-1)/3)*32
+    local x, y = ((i-1)%3)*130, 800+math.floor((i-1)/3)*32
     local button = grid[y .. ':' .. x]
     assert(button, 'visible choice ' .. id)
     buttons[id] = button
@@ -303,13 +307,13 @@ linksToggle:HandleEvent({Type='ButtonPress'})
 alwaysToggle:HandleEvent({Type='ButtonPress'})
 assert(not links.saved and not linksToggle.painted, 'disabled hover links ignore clicks')
 assert(alwaysLinks.saves == 0 and not alwaysToggle.painted, 'disabled always links ignore clicks')
-trackClick(130)
 assert(flushes == 0 and factories.saves == 0 and engineers.saves == 0, 'disabled clicks cannot write')
 assert(starToggle.disabled and not stars.value and starScale.value == 100, 'stars and scale default to off and 100%')
 parent:HandleEvent({Type='ButtonPress'})
 assert(skip.saved and not factoryToggle.disabled and not engineerToggle.disabled, 'parent enables both children')
-trackClick(130)
-assert(starScale.value == 100, 'size cannot change while the overlay is off')
+trackClick(176)
+assert(starScale.saved == 125 and not stars.value and stars.saves == 0,
+    'marker size is independent of the display switch and never saves it')
 targetToggle:HandleEvent({Type='ButtonPress'})
 assert(targetToggle.disabled and helperToggle.disabled and targets.saved and helpers.saved and targets.saves == 0,
     'a disabled display locks both role settings while keeping their defaults')
@@ -325,7 +329,7 @@ assert(links.saved and linksToggle.painted, 'hover links can be enabled separate
 targetToggle:HandleEvent({Type='ButtonPress'})
 assert(not targets.saved and helpers.saved and not targetToggle.painted and helperToggle.painted,
     'the target can be switched off without changing helpers')
-trackClick(130)
+trackClick(142)
 assert(stars.saved and starScale.saved == 110, 'one toggle enables the overlay and one shared scale saves')
 slider._thumb:HandleEvent({Type='ButtonPress', MouseX=130})
 local dragValue = slider:CalculateValueFromMouse(150)
@@ -337,12 +341,12 @@ slider:OnEndChange()
 assert(starScale.saved == 120, 'drag applies on release')
 trackClick(0)
 assert(starScale.saved == 50, 'track click reaches the lower endpoint')
-trackClick(320)
+trackClick(344)
 assert(starScale.saved == 200, 'track click reaches the upper endpoint')
-trackClick(130)
+trackClick(142)
 slider._thumb:HandleEvent({Type='ButtonPress', MouseX=130})
 slider:SetValue(slider:CalculateValueFromMouse(150))
-root.CloseHelp()
+markerRoot.CloseHelp()
 assert(scaleModule.Display(starScale:Get()) == 110, 'hiding the page cancels drag preview')
 slider:OnValueSet(120)
 slider:OnEndChange()
@@ -355,8 +359,8 @@ engineerToggle:HandleEvent({Type='ButtonPress'})
 assert(factories.saved and engineers.saved and not factoryToggle.painted and not engineerToggle.painted
     and legacyFactories.saves == 0, 'turning either exemption off independently saves inclusion in the filter')
 parent:HandleEvent({Type='ButtonPress'})
-trackClick(320)
-assert(starToggle.disabled and stars.saved and starScale.saved == 110, 'main switch locks both controls without resetting')
+assert(starToggle.disabled and stars.saved and starScale.saved == 110, 'main switch preserves marker size')
+markerRoot:Destroy()
 assert(targetToggle.disabled and helperToggle.disabled and not targets.saved and helpers.saved,
     'the main filter locks both roles and preserves their saved states')
 assert(alwaysToggle.disabled and alwaysLinks.saved, 'the main filter locks always links without resetting the option')
@@ -396,7 +400,7 @@ assert(engineerChoice.saved == 'shift' and land.saves == 0, 'retired chords are 
 local function liveWarning()
     local warning
     for _, c in ipairs(texts) do
-        if c.parent == root and c.y == 928 and not c.destroyed then
+        if c.parent == root and c.y == 864 and not c.destroyed then
             assert(not warning, 'at most one live warning')
             warning = c
         end
@@ -452,7 +456,7 @@ assert(factoryChoice.value == 'none' and flushes == before, 'failed Set restores
 buttons.shift_ctrl:HandleEvent({Type='ButtonPress'})
 assert(factoryChoice.value == 'shift_ctrl' and not liveWarning(), 'successful save clears error')
 assert(method.value == 'off' and method.saves == 0 and methodHelp.text() == localization.Strings.ru.selection_method)
-local standard, priority, wheel, direction = methods['536:0'], rows[664], methods['580:0'], methods['580:196']
+local standard, priority, wheel, direction = methods['472:0'], rows[600], methods['516:0'], methods['516:196']
 local aircraft, ships = leftChoices[172], leftChoices[280]
 assert(priority.help.text()==localization.Strings.ru.selection_method_priority and not priority.painted
     and not priority.disabled and landFirst.saves==0, 'standard starts unfiltered with a separate switch')
@@ -480,7 +484,7 @@ local function popup()
     local panel, image, copy, badge
     for _, c in ipairs(root.children) do
         if c.popup and not c.destroyed then
-            assert(not panel and c.passive and c.y>=0 and c.y+c.Height()<=516, 'one popup above the cards')
+            assert(not panel and c.passive and c.y>=0 and c.y+c.Height()<=440, 'one popup above the cards')
             panel, copy = c, ''
             for _, child in ipairs(c.children) do
                 assert(child.passive, 'popup must not intercept clicks')
@@ -619,9 +623,9 @@ for _, oldMethod in ipairs({'priority','wheel','direction'}) do
     local page = env.Create(control(), {scale=1}, api, settings)
     local toggle, normal, scroll
     for _, c in ipairs(page.children) do
-        if c.y==664 then toggle=c end
-        if c.y==536 then normal=c end
-        if c.y==580 and c.x==0 then scroll=c end
+        if c.y==600 then toggle=c end
+        if c.y==472 then normal=c end
+        if c.y==516 and c.x==0 then scroll=c end
     end
     assert(toggle.painted and flushes==savedCount, 'legacy filters retain land priority without writing on mount')
     if oldMethod=='priority' then
@@ -640,8 +644,8 @@ factory:Set('shift_ctrl')
 local legacyRoot = env.Create(control(), {scale=1}, api, settings)
 local factoryAction, currentChord
 for _, c in ipairs(legacyRoot.children) do
-    if c.y == 820 and c.HandleEvent then factoryAction=c end
-    if c.y == 864 and c.x == 260 and c.HandleEvent then currentChord=c end
+    if c.y == 756 and c.HandleEvent then factoryAction=c end
+    if c.y == 800 and c.x == 260 and c.HandleEvent then currentChord=c end
 end
 assert(factoryAction and currentChord, 'legacy factory action and displayed chord are available')
 factoryAction:HandleEvent({Type='ButtonPress'})

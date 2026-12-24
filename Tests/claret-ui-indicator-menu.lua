@@ -77,6 +77,7 @@ env.ReUI = {
     ClaretCore={Localization={Text=function(key) return assert(strings[language][key], 'translation for ' .. key) end}},
 }
 local stubs = {
+    ['/lua/maui/text.lua']={WrapText=function(text) return {text} end},
     ['/lua/maui/dragger.lua']={},
     ['/mods/ClaretCore/modules/Theme.lua']=theme,
     ['/lua/maui/group.lua']={Group=Control},
@@ -96,6 +97,7 @@ local stubs = {
     end},
 }
 env.import = function(path) return stubs[path] or Load(path, setmetatable({}, {__index=env})) end
+theme.import = env.import
 Load('/mods/ClaretUI/Options.lua', env)
 Load('/mods/ClaretUI/modules/UiSection.lua', env)
 
@@ -120,12 +122,12 @@ local editor = env.Create(host, {scale=0.75, setSize=function(w, h, columns) siz
 editor.AfterParentShow()
 local collapsedWidth, collapsedHeight = size[1], size[2]
 local orderedTitles = {
-    'ACU Health', 'Selection Info',
+    'ACU Health', 'Selection Info', 'Spending',
     'Reveal Positions', 'Better Minimap', 'All Rings',
     'Markers', 'Mex', 'Upgrades', 'Engineers', 'Idle units',
     'InfoShare', 'Notifications',
 }
-local rows = {}
+local rows, byTitle = {}, {}
 for i, title in ipairs(orderedTitles) do
     local row = assert(Label(host, title), 'direct navigation row: ' .. title).parent
     assert(row.HandleEvent and row.width == collapsedWidth, 'full-width button: ' .. title)
@@ -133,6 +135,7 @@ for i, title in ipairs(orderedTitles) do
         assert(row.parent == rows[1].parent and row.y > rows[i - 1].y, 'all feature buttons share one ordered column')
     end
     rows[i] = row
+    byTitle[title] = row
 end
 local list = rows[1].parent
 local icons = {}
@@ -141,7 +144,8 @@ for _, item in ipairs(list.children) do
     if item.texture then table.insert(icons, item) end
     if item.fill == theme.Colors.border then table.insert(dividers, item) end
 end
-assert(#icons == 4 and #dividers == 8 and #list.children == 28, 'twelve buttons and four headings with icons and dividers')
+assert(#icons == 4 and #dividers == 8 and #list.children == #rows + 16,
+    'one button per page and four headings with icons and dividers')
 local headings = {}
 local iconNames = {'panels', 'map', 'indicators', 'communication'}
 local function Centered(icon, heading)
@@ -158,7 +162,7 @@ local function Flanked(index, icon, heading)
 end
 for i, title in ipairs({'Panels', 'Map', 'Indicators', 'Communication'}) do
     local heading = assert(Label(host, title), 'visible group heading: ' .. title)
-    local first = ({1, 3, 6, 11})[i]
+    local first = ({1, 4, 7, 12})[i]
     local icon = icons[i]
     assert(heading.parent == list and heading.passive and not heading.HandleEvent and heading.y < rows[first].y,
         'heading is a noninteractive label above its group')
@@ -172,9 +176,10 @@ for i, title in ipairs({'Panels', 'Map', 'Indicators', 'Communication'}) do
     end
     headings[i] = heading
 end
-assert(rows[12].y + rows[12].height == collapsedHeight, 'navigation height includes every row and group gap')
+assert(rows[#rows].y + rows[#rows].height == collapsedHeight, 'navigation height includes every row and group gap')
 
-local health, scales, mex, upgrades, engineers, acu = rows[1], rows[6], rows[7], rows[8], rows[9], rows[10]
+local health, scales, mex = byTitle['ACU Health'], byTitle.Markers, byTitle.Mex
+local upgrades, engineers, acu = byTitle.Upgrades, byTitle.Engineers, byTitle['Idle units']
 Click(scales)
 assert(Label(host, 'Idle ACU / factories') and Label(host, 'Engineer tier') and Label(host, 'Mex tier')
     and Label(host, 'Upgrade arrow') and not Label(host, 'Assist stars') and not Label(host, 'Selection lock'),
@@ -199,7 +204,7 @@ assert(not list.destroyed and Label(host, 'Idle engineers only') and not Label(h
     'switching keeps the navigation visible without a duplicate engineer slider')
 Click(acu)
 local idle = assert(Label(host, 'Factories'), 'idle factory switch')
-local idleDescription = assert(Label(host, 'Shows the idle indicator.'), 'idle description in English')
+local idleDescription = assert(Label(host, 'Yellow Zs mark idle ACUs and factories.'), 'idle description in English')
 assert(not Label(host, 'Indicator scale'), 'no duplicate idle marker size')
 assert(options.idleMarkerScale:Get() == 100, 'idle markers default to their original size')
 assert(Label(host, 'ACU') and next(options.idleBuildings.listeners) and not options.idleBuildings:Get()
@@ -218,7 +223,7 @@ end
 assert(Label(host, 'Мексы').parent == mex and Label(host, 'Улучшение').parent == upgrades
     and Label(host, 'Инженеры').parent == engineers
     and Label(host, 'Бездействие').parent == acu and Label(host, 'Панель БМК').parent == health
-    and Label(host, 'Заводы') == idle and Label(host, 'Отображает индикатор бездействия.') == idleDescription
+    and Label(host, 'Заводы') == idle and Label(host, 'Жёлтые Z над БМК и заводами означают простой.') == idleDescription
     and Label(host, 'Значки').parent == scales,
     'open navigation and detail relocalize in place')
 Click(health)
@@ -229,7 +234,7 @@ Click(health)
 assert(size[1] == collapsedWidth and size[2] == collapsedHeight and not next(options.acuHealth.listeners)
     and Label(host, 'Бездействие').parent == acu, 'clicking the active row collapses only the details')
 
-Click(rows[11])
+Click(byTitle.InfoShare)
 local function InfoShareRow(title)
     return assert(Label(host, title), 'InfoShare row: ' .. title).parent
 end
