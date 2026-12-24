@@ -22,7 +22,7 @@ On Linux/macOS use `python3`. Use your task's symbol and file; omit `--path` and
 | [Core](mods/ClaretCore/README.md) · [Hotbuild](mods/ClaretHotbuild/README.md) · [Claret UI](mods/ClaretUI/README.md) · [QoL](mods/ClaretQoL/README.md) · [Cinema](mods/ClaretCinema/README.md) · [Hardcore](mods/ClaretHardcore/README.md) | The DPG clan's mods, features, and setup |
 | [Credits](Credits%20and%20more/CREDITS.md) | Contributors, artwork, and references |
 
-The mod folders are release mirrors, not dependencies of the guide. For offline use copy just `KnowledgeBase/`. Claret-specific APIs and workflows belong in the maintainer reference. Check game behaviour in the target FAF/ReUI build, not only in a local test.
+The mod folders are release mirrors, not dependencies of the guide. For offline use copy `KnowledgeBase/` and keep the original [licence notice](LICENSE) beside its files (for example as `LICENSE.faf-guide`); retain applicable third-party notices without replacing your own project’s licence. Claret-specific APIs and workflows belong in the maintainer reference. Check game behaviour in the target FAF/ReUI build, not only in a local test.
 
 Original source code owned by Claret's author is available under the [MIT License](LICENSE).
 See the [credits](Credits%20and%20more/CREDITS.md) for third-party code, assets, and their license status.

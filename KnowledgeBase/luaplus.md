@@ -66,7 +66,7 @@ end
 
 | Symptom | Check first |
 |---|---|
-| `Error importing` | Find the earlier warning. A failed `doscript` removes the cache entry and raises an import error. Fix that load failure first. |
+| `Error importing` | Find the earlier warning. A failed `doscript` removes the cache entry and raises an import error. Fix that load failure first. If another loaded module captured the partial environment during a cycle, a successful retry creates a new environment but does not update that old reference. Recheck dependent modules in a clean session; do not assume retrying one import reloads its callers. |
 | `access to nonexistent global variable "Create"` | Check the file, cycles and exports. A file-level `return { Create = ... }` does not export a module field. After `local function Create()`, `Create = Create` still writes the local. |
 | An optional export seems absent | Normal field lookup falls back to `_G` and may raise or find an unrelated global. On a **loaded** module use `rawget(module, key)` to inspect only its own field. |
 

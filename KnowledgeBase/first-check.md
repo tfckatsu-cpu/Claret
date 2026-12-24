@@ -1,6 +1,6 @@
 # First Windows check
 
-Use PowerShell in this folder. For **archive-only** work, skip the runner and [query just the supplied archive](README.md#find-one-api). Game checks require trusted UI mods, retail Forged Alliance and stock FAF 3841 x86.
+Use PowerShell in the folder containing `faf_run.py`; Wherever you copy or distribute the guide, retain its original licence notice and applicable third-party notices. For **archive-only** work, skip the runner and [query just the supplied archive](README.md#find-one-api). Game checks require trusted UI mods, retail Forged Alliance and stock FAF 3841 x86.
 
 ## Python on Windows
 
@@ -44,10 +44,11 @@ Where scripts are allowed, `$py = (.\faf.ps1 doctor | ConvertFrom-Json).python` 
 
 ## Check, then run
 
-Try the included [panel](examples/ExampleUI/panel.lua) and [focus handoff](scenarios/focus.lua) in one session. Store results outside mod sources in a private, Git-ignored project folder. Use short ASCII paths for retail and runtime mounts. For a Unicode project, add `'--scratch-root', 'C:\QA\Runtime'` to `$qa` with an existing private ASCII directory. This keeps the final log and images in the project.
+Try the included [panel](examples/ExampleUI/panel.lua) and [focus handoff](scenarios/focus.lua) in one session. Choose a private per-user output directory outside your repository, mod sources and game installation. Results can include a copy of the ordinary `Game.prefs` as well as screenshots and logs; do not stage or share the directory. Share only the individual evidence files that you have inspected and are authorized to share. Use the temporary parent below only if it is private to your user and outside all inputs. Otherwise set `$qaParent` to an approved private directory. Use short ASCII paths for retail and runtime mounts. If your output path contains non-ASCII characters, add `'--scratch-root', 'C:\QA\Runtime'` to `$qa` with a separate existing private ASCII directory.
 
 ```powershell
-$out = (New-Item -ItemType Directory -Force "..\.cache\FAF QA").FullName
+$qaParent = [IO.Path]::GetTempPath()  # replace if unsuitable; verify privacy and location
+$out = (New-Item -ItemType Directory -Path (Join-Path $qaParent ('FAF-QA-' + [guid]::NewGuid().ToString('N')))).FullName
 $qa = @('--output-root', $out, '--ui-mod', 'example-ui-1',
         (Resolve-Path .\examples\ExampleUI).Path, '--scenario', (Resolve-Path .\scenarios\panel.lua).Path,
         '--scenario', (Resolve-Path .\scenarios\focus.lua).Path)
@@ -55,11 +56,11 @@ $mode = @('--quick')
 & $py -I -B .\faf_run.py preflight @mode @qa
 ```
 
-For your own mod replace the UID and absolute directory. Repeat `--ui-mod UID DIR` for dependencies. Remove the example scenarios for **load only**, then adapt [panel.lua](scenarios/panel.lua) outside the mod to check a real effect. Use `--require-hook /mods/MyUI/hook/lua/ui/game/chat.lua` for a specific lazy hook when the scenario should load it.
+For your own mod replace the UID and absolute directory with the exact current mod payload, including intended uncommitted changes. If the mod is itself a Git repository, prepare a separate clean package directory with its real folder name, current manifest and all files intended for distribution. Do not copy `.git`, private outputs or unrelated project files; do not delete the original repository or use only the last committed version when testing edited files. Repeat `--ui-mod UID DIR` for dependencies. Remove the example scenarios for **load only**, then adapt [panel.lua](scenarios/panel.lua) outside the mod to check a real effect. Use `--require-hook /mods/MyUI/hook/lua/ui/game/chat.lua` for a specific lazy hook when the scenario should load it.
 
 Expect `candidate` with the planned UIDs, hooks, checks and frames. No game has started. On `blocked` read `reason` and `hint`. If ordinary cache changes are approved, use `$mode += '--allow-shared-cache'` and retry. Never clear the cache to pass.
 
-Use an authorized exclusive desktop with no game or update running. Keep FAF unminimized and avoid clicking it. The runner requests [temporary foreground protection](replay-runner.md#windows-foreground-focus) on startup. After an edit, repeat this command directly. It rechecks inputs and stages fresh copies.
+Use an authorized exclusive desktop with no game or update running. Keep FAF unminimized and avoid clicking it. The runner requests [temporary foreground protection](replay-runner.md#windows-foreground-focus) on startup. After an edit, repeat this `run` command; it rechecks inputs and stages fresh copies. A game-menu restart of an existing staged session still loads its old copied files. Compare the new `run_id` and `mod_sha256` in the private result.
 
 ```powershell
 $result = & $py -I -B .\faf_run.py run @mode @qa --locale RU --qualified-test-session | ConvertFrom-Json

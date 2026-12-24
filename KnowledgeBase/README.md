@@ -5,7 +5,7 @@
 No shared framework required. Pick one observable result and start here:
 
 - **Build:** [mod skeleton](architecture.md#mod-skeleton) → [LuaPlus traps](luaplus.md#runtime-traps) → [one stock caller](#find-one-api). Check licences before copying.
-- **Test a mod on Windows:** [first check](first-check.md) → [working panel example](scenarios/panel.lua) → [custom scenarios](replay-runner.md#scenario-contract). Reuse the runner for profiles, activation, HUD waits, assertions, screenshots and cleanup.
+- **Test a mod on Windows:** [first check](first-check.md) → [example mod](examples/ExampleUI/mod_info.lua) and its [test scenario](scenarios/panel.lua) → [custom scenarios](replay-runner.md#scenario-contract).
 - **Verify a result:** [game data](testing.md#check-a-displayed-value) · [visuals](visual-testing.md) · [log or replay only](smoke-evidence.md). Report what ran and what still needs a player.
 
 **Windows, from this folder.** Use `py -3` or replace it with `& $env:FAF_PYTHON` for an approved portable interpreter. [No Python on PATH? Use a bundled runtime](first-check.md#python-on-windows). Neither command needs a PowerShell script or touches the installation.
