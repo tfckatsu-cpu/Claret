@@ -1,4 +1,4 @@
-# Claret QoL 0.1.23
+# Claret QoL 0.1.24
 
 Client-only Claret module requiring Claret Core 0.10.41 and ReUI. Its settings
 page is registered through Core API v1 and currently appears among extensions.
@@ -21,8 +21,10 @@ deferred; it does not delay orders.
 
 **Box selection method** defaults to **Standard**. The box filters require
 an active Claret Hotbuild 0.10.91 or later. Drag with the left mouse button
-in the main view without modifiers. Hover over any method for an animated
-example that reflects the current priority setting.
+in the main view without modifiers. Splitting or restoring the primary view
+rebinds the filter to the new left view and discards any unfinished gesture
+from the old view. The right view keeps its native input. Hover over any
+method for an animated example that reflects the current priority setting.
 
 With Hotbuild 0.10.104 and land priority enabled, a land box can include completed SACUs skipped by native selection. QoL leaves the click area around the press to the game. It tracks the opposite corner when the pointer moves 12 pixels along either axis, even if the drag started on a unit or building. QoL checks synced units and idle engineers and remembers previously found SACUs while they work. Recovery requires a nonempty selection and both screen corners. Selection locks still apply.
 
