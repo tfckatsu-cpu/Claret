@@ -1,4 +1,4 @@
-# Claret Cinema 0.1.43
+# Claret Cinema 0.1.44
 
 Claret Cinema is a UI-only mod for footage capture. It requires Claret Core 0.10.46 or newer and ReUI. The shortcuts work without Claret Hotbuild or ReUI.Actions.
 
@@ -79,6 +79,8 @@ Cinema saves **Alt+V** as the default Caster shortcut if the chord is free. Play
 The list also includes native FAF camera, presentation, game and replay, and visual debug actions. Pause and game speed follow FAF's normal rules when invoked. Skeletons, bone names, wireframe, and the profiler are restricted to replays and offline games. The cheat menu, unit copy/paste, and simulation debug views require an offline, non-replay game with FAF debug facilities already enabled. Cinema does not enable them or alter ordinary key preferences.
 
 The switch works in both layouts. Without a free custom switch Cinema tries `F9`, `Alt-9`, `Ctrl-Alt-F9`, `Ctrl-Alt-F8`, then `Ctrl-Alt-F7`. FAF may already use F9. Check the actual key on the mode button.
+
+Main Enter is the implicit FAF chat key, even when it has no ordinary key-map entry. The keyboard shows this action and does not offer a new global Cinema switch on unmodified Enter. Cinema-only actions can still use Enter; modified chords remain eligible. An explicitly saved legacy Enter switch is preserved until you clear it or select another switch.
 
 While Cinema is on, writes through the Lua key-map functions go to the ordinary layout and are replayed on exit. Cinema refuses activation before observing a clear followed by a map registration. Engine-internal input and mods using cached native functions are outside the intercepted path.
 

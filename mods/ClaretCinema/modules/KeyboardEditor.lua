@@ -146,6 +146,10 @@ local function Build(root, layout, memory)
         end
         local detail = choice and Label(choice) or not reason and T('cinema.unassigned') or ''
         if reason then detail = detail ~= '' and detail .. '\n' .. T(reason) or T(reason) end
+        local switchReason = runtime.Reservation(chord, true)
+        if switchReason == 'cinema.enter_switch_reserved' and switchReason ~= reason then
+            detail = detail ~= '' and detail .. '\n' .. T(switchReason) or T(switchReason)
+        end
         Tip(cap.button.control, title, detail)
     end
 

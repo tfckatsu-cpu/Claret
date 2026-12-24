@@ -452,6 +452,9 @@ function IsMenuChord(chord)
 end
 
 function Reservation(chord, forSwitch)
+    -- FAF dispatches an unmodified Enter to chat outside its ordinary map.
+    -- Do not silently commandeer it for a newly chosen global switch.
+    if forSwitch and current and current.SameKey(chord, 'Enter') then return 'cinema.enter_switch_reserved' end
     if IsMenuChord(chord) then return 'cinema.menu_reserved' end
     if current and current.SameKey(chord, reservedReplayChord) then return 'cinema.caster_replay_reserved' end
     if not forSwitch and current and current.SameKey(chord, settings.toggle) and not current.SameKey(chord, current.Key()) then
@@ -468,7 +471,11 @@ function GetAssignment(chord)
 end
 
 function GetNormalAction(chord)
-    if not current or not current.NormalHasKey(chord) then return nil, false end
+    if not current then return nil, false end
+    if not current.NormalHasKey(chord) then
+        if current.SameKey(chord, 'Enter') then return nil, true, 'cinema.native_chat' end
+        return nil, false
+    end
     local mapper = import('/lua/keymap/keymapper.lua')
     local normalized = mapper.NormalizeKeyBinding(chord)
     for key, action in pairs(mapper.GetCurrentKeyMap()) do

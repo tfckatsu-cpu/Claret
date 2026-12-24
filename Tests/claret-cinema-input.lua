@@ -833,6 +833,39 @@ assert(env.GetZoomMode() == 'standard' and not env.SetZoomMode('smooth')
     'fall back safely while preserving malformed profile data')
 dispose()
 
+-- Stock main Enter opens chat without an ordinary key-map entry.
+-- New global mode assignments must not treat it as free. Preserve persisted
+-- legacy choices and isolated Cinema-only assignments without profile migration.
+do
+    local oldSettings, oldWrites = settings, writes
+    settings = {ClaretCinemaBindings={stagingDefaults=1,routeDefaults=3,toggle='F9',actions={hud='H',caster='',move_cursor=''}}}
+    keyMap, debugMap = {}, {}
+    local d = env.Start(false)
+    env.IN_ClearKeyMap();env.IN_AddKeyMapTable({A={action='native'}})
+    local before = writes
+    local name,busy,locKey = env.GetNormalAction('Enter')
+    assert(busy and not name and locKey=='cinema.native_chat', 'report stock implicit Enter even without ordinary map')
+    local ok,reason = env.Assign('mode','Enter')
+    assert(not ok and reason=='cinema.enter_switch_reserved' and writes==before
+        and not keys.enter and keys.f9 and settings.ClaretCinemaBindings.toggle=='F9',
+        'new mode must not replace normal implicit chat')
+    assert(env.Assign('hud','Enter') and keys.enter==nil, 'Cinema-only Enter is explicitly assignable')
+    assert(env.Toggle() and keys.enter and env.Toggle() and not keys.enter, 'isolated Enter only affects Cinema layout')
+    assert(env.Assign('mode','Ctrl-Enter'), 'modified Enter is not the implicit main Enter')
+    d()
+
+    settings = {ClaretCinemaBindings={stagingDefaults=1,routeDefaults=3,toggle='Enter',actions={hud='H',caster='',move_cursor=''}}}
+    before=writes
+    d=env.Start(false)
+    env.IN_ClearKeyMap();env.IN_AddKeyMapTable({A={action='native'}})
+    assert(keys.enter and settings.ClaretCinemaBindings.toggle=='Enter' and writes==before,
+        'keep explicitly saved legacy switch without silent migration')
+    assert(env.Clear('Enter') and not keys.enter and settings.ClaretCinemaBindings.toggle==nil and writes==before+1,
+        'an explicit clear returns to stock implicit chat')
+    d()
+    settings,writes=oldSettings,oldWrites
+end
+
 local clicks, wheels, stockEvents, forwards = 0, 0, 0, 0
 local useCinemaInput, cameraLocked = true, false
 local view = {
