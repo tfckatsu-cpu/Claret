@@ -701,8 +701,9 @@ function Create(parent, service, embedded, memory)
         Button(frame,T('hotbuild.editor.create_new'),714,80,162,function()
             if not MayLeave('new') then return end
             CloseList()
-            local n=1; while service.model:Get('b'..n) do n=n+1 end
-            Load({id='b'..n,name=T('hotbuild.editor.status.new_binding'),key='',entries={}}); Change(); SyncSelector(); Refresh()
+            local id, reason=service:NextBindingId('preset')
+            if not id then s.statusFn(reason,true); return end
+            Load({id=id,name=T('hotbuild.editor.status.new_binding'),key='',entries={}}); Change(); SyncSelector(); Refresh()
         end)
         frame.RequestClose=function()
             if MayLeave('close',function(allowed) if allowed then frame:Destroy() end end) then frame:Destroy() end
@@ -1428,8 +1429,8 @@ function Create(parent, service, embedded, memory)
         end
         local initial=memory.bindingId and service.model:Get(memory.bindingId)
         if not initial then
-            local n=1; while service.model:Get('b'..n) do n=n+1 end
-            initial={id='b'..n,name=T('hotbuild.editor.status.new_binding'),key='',entries={}}
+            local id=service:NextBindingId('preset')
+            initial=id and {id=id,name=T('hotbuild.editor.status.new_binding'),key='',entries={}} or service.model:List()[1]
         end
         Load(initial)
         buildingScrollbar=Controls.Scrollbar(viewport,L,0)

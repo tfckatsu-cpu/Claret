@@ -244,11 +244,32 @@ function Create(saved, actions)
         return actionCatalog ~= nil and shapeError == nil
     end
 
+    function model:HasQuarantinedId(id)
+        for _, record in ipairs(quarantine) do if record.id == id then return true end end
+        return false
+    end
+
+    function model:CanAdd()
+        return self:CanSave() and table.getn(entries) < MAX_BINDINGS
+    end
+
+    function model:NextId(blocked)
+        if not self:CanSave() then return nil, T('hotbuild.context_model.s030') end
+        if not self:CanAdd() then return nil, T('hotbuild.context_model.s029') end
+        local n = 1
+        while byId['context_'..n] or self:HasQuarantinedId('context_'..n) or (blocked and blocked['context_'..n]) do n = n + 1 end
+        return 'context_'..n
+    end
+
     function model:Put(binding)
         if not actionCatalog then return nil, catalogError end
-        local valid, err = Validate(binding, actionCatalog, false, byId[binding.id])
+        local previous = type(binding)=='table' and type(binding.id)=='string' and byId[binding.id] or nil
+        local valid, err = Validate(binding, actionCatalog, false, previous)
         if not valid then return nil, err end
-        if not byId[valid.id] and table.getn(bindings) >= MAX_BINDINGS then
+        if not byId[valid.id] and self:HasQuarantinedId(valid.id) then
+            return nil, T('hotbuild.identity.reserved')
+        end
+        if not byId[valid.id] and table.getn(entries) >= MAX_BINDINGS then
             return nil, T('hotbuild.context_model.s029')
         end
         local existing = byId[valid.id]
@@ -268,6 +289,10 @@ function Create(saved, actions)
     end
 
     function model:Delete(id)
+        -- Removing an admitted row must not activate a preserved duplicate or overflow row.
+        if self:HasQuarantinedId(id) or table.getn(entries) > MAX_BINDINGS then
+            return false, T('hotbuild.identity.ambiguous')
+        end
         local binding = byId[id]
         if not binding then return false end
         for i, old in ipairs(bindings) do

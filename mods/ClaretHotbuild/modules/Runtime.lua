@@ -116,6 +116,40 @@ function Create(isReplay)
                 { kind = 'action', id = 'claret.order.move' },
             } },
         } }
+        -- A missing preset profile may coexist with a retained keyboard
+        -- profile. Do not assign new default content to old dormant IDs.
+        local blocked={}
+        local keyboard=Prefs.GetFromCurrentProfile('ClaretHotbuildKeyboard')
+        local readable=keyboard==nil or (type(keyboard)=='table' and (keyboard.version==1 or keyboard.version==2)
+            and type(keyboard.assignments)=='table')
+        if readable and keyboard then
+            for field in pairs(keyboard) do if field~='version' and field~='assignments' then readable=false end end
+            for _,pair in pairs(keyboard.assignments) do
+                if type(pair)=='table' and type(pair.preset)=='string' then blocked[pair.preset]=true end
+            end
+        end
+        local function Reserve(action)
+            if action=='ClaretHotbuild_6231' then blocked.b1=true
+            elseif action=='ClaretHotbuild_6232' then blocked.b2=true end
+        end
+        for _,field in ipairs({'UserKeyMap','UserDebugKeyMap','UserKeyActions'}) do
+            local raw=Prefs.GetFromCurrentProfile(field)
+            if raw~=nil and type(raw)~='table' then readable=false
+            else
+                for key,value in pairs(raw or {}) do Reserve(field=='UserKeyActions' and key or value) end
+            end
+        end
+        local mapper=import('/lua/keymap/keymapper.lua')
+        for _,method in ipairs({'GetCurrentKeyMap','GetUserDebugKeyMap'}) do
+            if type(mapper[method])=='function' then
+                local ok,map=pcall(mapper[method])
+                if not ok or (map~=nil and type(map)~='table') then readable=false
+                else for _,action in pairs(map or {}) do Reserve(action) end end
+            end
+        end
+        for i=table.getn(saved.bindings),1,-1 do
+            if not readable or blocked[saved.bindings[i].id] then table.remove(saved.bindings,i) end
+        end
     end
     service.model = Model.Create(saved)
     service.contextActions = ContextActions
@@ -398,10 +432,16 @@ function Create(isReplay)
     function service:RefreshKeys()
         local ok, message = true, nil
         if self.model:CanWrite() then
-            ok, message = keys:Apply(self.model:List(), self.model:GetQuarantinedIds())
+            local preserved=self.model:GetQuarantinedIds()
+            -- A dangling direct binding is still user-owned; keep it inert instead
+            -- of erasing it while refreshing definitions for another preset.
+            local reserved=keyboardBindings:ReservedSetIds('preset')
+            if reserved then for id in pairs(reserved) do preserved[id]=true end end
+            ok, message = keys:Apply(self.model:List(), preserved, not reserved)
         end
         if type(keys.ApplyAbsolute)=='function' and self.contextModel:CanSave() then
-            local contextKeysOk, contextKeysMessage = keys:ApplyAbsolute(self.contextModel:List())
+            local reserved=keyboardBindings:ReservedSetIds('composite')
+            local contextKeysOk, contextKeysMessage = keys:ApplyAbsolute(self.contextModel:List(),reserved,not reserved)
             if not contextKeysOk then ok, message = contextKeysOk, contextKeysMessage end
         end
         if not keyboardBindings:GetPairError() then
@@ -800,7 +840,24 @@ function Create(isReplay)
         return false
     end
 
+    -- New IDs must not adopt a dormant raw pair or saved native wrapper.
+    local function NewSetBlock(kind, model, binding)
+        if type(binding)~='table' or type(binding.id)~='string' or model:Get(binding.id) then return end
+        local used, why = keyboardBindings:ReservedSetIds(kind)
+        if not used then return why end
+        if used[binding.id] then return T('hotbuild.identity.reserved') end
+    end
+
+    function service:NextBindingId(kind)
+        local model = kind=='preset' and self.model or self.contextModel
+        local used,why=keyboardBindings:ReservedSetIds(kind)
+        if not used then return nil,why end
+        return model:NextId(used)
+    end
+
     function service:ValidatePreset(binding)
+        local blocked=NewSetBlock('preset',self.model,binding)
+        if blocked then return false,blocked end
         if not self.model:CanWrite() then return false, T('hotbuild.runtime.s018') end
         local candidate=Model.Create(self.model:Export())
         local ok,message=candidate:Put(binding)
@@ -828,9 +885,15 @@ function Create(isReplay)
     -- Save only after validation of the entire proposed configuration.
     function service:Commit(binding, removeId)
         if not self.model:CanWrite() then return false, T('hotbuild.runtime.s018') end
-        if not removeId and binding and type(binding.name)=='string' and string.find(binding.name, '[^ -~]') then
+        if not removeId and type(binding)=='table' and type(binding.name)=='string' and string.find(binding.name, '[^ -~]') then
             return false, T('hotbuild.runtime.s019')
         end
+        if removeId then
+            local owned,reason=keyboardBindings:CanDeleteSlot('preset',removeId)
+            if not owned then return false,reason end
+        end
+        local blocked=NewSetBlock('preset',self.model,binding)
+        if blocked then return false,blocked end
         local candidate = Model.Create(self.model:Export())
         local ok, message
         if removeId then ok, message = candidate:Delete(removeId)
@@ -876,6 +939,12 @@ function Create(isReplay)
 
     function service:CommitContext(binding, removeId, confirmedDelete)
         if not self.contextModel:CanSave() then return false, T('hotbuild.runtime.s022') end
+        if removeId then
+            local owned,reason=keyboardBindings:CanDeleteSlot('composite',removeId)
+            if not owned then return false,reason end
+        end
+        local blocked=NewSetBlock('composite',self.contextModel,binding)
+        if blocked then return false,blocked end
         if removeId then
             if keyboardBindings:HasDirectAssignment({kind='composite',id=removeId}) and confirmedDelete~=true then
                 return false,T('hotbuild.runtime.s025')

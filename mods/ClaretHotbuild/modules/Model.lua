@@ -260,6 +260,7 @@ function Create(saved)
     local actions = {}
     local warnings = {}
     local shapeError
+    local loading = true
     local model = {}
 
     function model:List()
@@ -273,14 +274,30 @@ function Create(saved)
         return CopyBinding(byId[id])
     end
 
+    function model:HasQuarantinedId(id)
+        for _, record in ipairs(quarantine) do if record.id == id then return true end end
+        return false
+    end
+
     function model:CanAdd()
-        return table.getn(bindings) < MAX_BINDINGS
+        return self:CanWrite() and table.getn(entries) < MAX_BINDINGS
+    end
+
+    function model:NextId(blocked)
+        if not self:CanWrite() then return nil, 'Saved profile is unreadable' end
+        if not self:CanAdd() then return nil, 'Too many bindings (maximum 64, including quarantined records)' end
+        local n = 1
+        while byId['b'..n] or self:HasQuarantinedId('b'..n) or (blocked and blocked['b'..n]) do n = n + 1 end
+        return 'b'..n
     end
 
     function model:Put(binding)
         local validated, err = Validate(binding)
         if not validated then return nil, err end
-        if not byId[validated.id] and not self:CanAdd() then
+        if not loading and not byId[validated.id] and self:HasQuarantinedId(validated.id) then
+            return nil, 'ID reserved by a quarantined record'
+        end
+        if not byId[validated.id] and table.getn(entries) >= MAX_BINDINGS then
             return nil, 'Too many bindings (maximum 64)'
         end
         -- Legacy `key` values are metadata; bindings are owned by keyboard pairs.
@@ -301,6 +318,10 @@ function Create(saved)
     end
 
     function model:Delete(id)
+        -- Deleting a visible record must not promote a hidden duplicate or row 65.
+        if self:HasQuarantinedId(id) or table.getn(entries) > MAX_BINDINGS then
+            return false, 'Cannot delete: a duplicate or over-limit record may become active'
+        end
         local binding = byId[id]
         if not binding then return false end
         for i, other in ipairs(bindings) do
@@ -458,5 +479,6 @@ function Create(saved)
             end
         end
     end
+    loading = false
     return model
 end

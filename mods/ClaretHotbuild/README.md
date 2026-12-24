@@ -1,4 +1,4 @@
-# Claret Hotbuild 0.10.104
+# Claret Hotbuild 0.10.105
 
 Ctrl-Move rearming has moved to Claret QoL; Hotbuild alone no longer enables it.
 

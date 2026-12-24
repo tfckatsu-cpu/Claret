@@ -76,6 +76,10 @@ local modelModule=setmetatable({},{__index=_G})
 assert(loadfile('../mods/ClaretHotbuild/modules/Model.lua','t',modelModule))()
 local model=modelModule.Create({version=1,bindings={{id='b1',name='First',key='',entries={}}}})
 local service={model=model, Catalog=function() return catalog end}
+function service:NextBindingId(kind)
+    assert(kind=='preset', 'preset editor requests preset IDs')
+    return self.model:NextId({})
+end
 function service:Commit(binding,removeId)
     if self.fail then return false,'Disk error' end
     if removeId then return model:Delete(removeId) end

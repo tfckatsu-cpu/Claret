@@ -985,3 +985,12 @@ Strings.en['hotbuild.context_repeat.s002'] = 'Action is unavailable for selectio
 Strings.en['hotbuild.context_repeat.s003'] = 'Action is unavailable for selection'; Strings.ru['hotbuild.context_repeat.s003'] = 'Действие недоступно для выделения'
 Strings.en['hotbuild.keyboard.mouse4'] = 'Mouse 4'; Strings.ru['hotbuild.keyboard.mouse4'] = 'Мышь 4'
 Strings.en['hotbuild.keyboard.mouse5'] = 'Mouse 5'; Strings.ru['hotbuild.keyboard.mouse5'] = 'Мышь 5'
+
+Strings.en['hotbuild.identity.reserved'] = 'This ID is reserved by saved data.'; Strings.ru['hotbuild.identity.reserved'] = 'Этот ID занят сохранёнными данными.'
+Strings.en['hotbuild.identity.ambiguous'] = 'Cannot delete: a duplicate or over-limit record may become active.'; Strings.ru['hotbuild.identity.ambiguous'] = 'Нельзя удалить: скрытая запись может стать активной.'
+Strings.en['hotbuild.identity.unreadable'] = 'Saved assignments are unreadable; ownership cannot be checked.'; Strings.ru['hotbuild.identity.unreadable'] = 'Сохранённые назначения нечитаемы; невозможно проверить принадлежность.'
+
+Strings.en['hotbuild.identity.normal'] = 'Normal'; Strings.ru['hotbuild.identity.normal'] = 'Обычная'
+Strings.en['hotbuild.identity.debug'] = 'Debug'; Strings.ru['hotbuild.identity.debug'] = 'Отладочная'
+Strings.en['hotbuild.identity.effective'] = 'Effective'; Strings.ru['hotbuild.identity.effective'] = 'Действующая'
+Strings.en['hotbuild.identity.conflict'] = 'Replace the conflicting assignments on this key?'; Strings.ru['hotbuild.identity.conflict'] = 'Заменить конфликтующие назначения этой клавиши?'

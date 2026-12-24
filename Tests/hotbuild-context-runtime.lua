@@ -514,7 +514,7 @@ local free,message=service.keyboardBindings:Validate({kind='composite',id='ctxAb
 assert(not free and message,'native default assignment blocks the exact chord')
 local ref={kind='composite',id='ctxAbsolute'}
 local _,_,collision=service.keyboardBindings:Validate(ref,'D',{ctrl=true})
-assert(collision and collision.kind=='conflict' and collision.id=='DefaultAction','default conflict identifies occupant')
+assert(collision and collision.kind=='conflict' and collision.id and collision.previous:find('DefaultAction',1,true),'default conflict identifies occupant with an opaque receipt')
 assert(not service.keyboardBindings:Set(ref,'D',{ctrl=true}),'conflict requires confirmation')
 assert(not service.keyboardBindings:Set(ref,'D',{ctrl=true},'ChangedAction'),'stale confirmation cannot replace a different action')
 engineKeyMap['Ctrl-D']={action='previous engine action'}
@@ -1533,6 +1533,11 @@ assert(not service.keyboardBindings:SetDoubleForKey('V',{},'append_transport_car
 preferences.ClaretHotbuildKeyboard.assignments.V.doubleSecond='transport_order'
 local reloaded=Runtime.Create(false)
 assert(reloaded.keyboardBindings:GetDoubleForKey('V',{}).second=='transport_order','previously saved pair survives reload')
+-- This fixture explicitly changed the persisted pair above. The former service
+-- is now a stale writer and must not overwrite data loaded by the new runtime.
+service:Destroy()
+service=reloaded
+service:Start({Defer=function() end})
 assert(not service.keyboardBindings:SetDoubleForKey('V',{},'append_transport_cargo','append_transport_cargo'),'transport action cannot repeat itself')
 assert(#doubleChoices==1 and doubleChoices[1].id=='select_all_scouts',
     'scout double press exposes only the same-unit-type safe target')
@@ -1662,7 +1667,12 @@ assert(not service.keyboardBindings:Set(candidate,'W',{})
     and preferences.UserKeyMap.W=='ForeignAction', 'unconfirmed recovery preserves both saved and native assignments')
 preferences.UserDebugKeyMap.W='AnotherAction'
 local ambiguous,_,ambiguousConflict=service.keyboardBindings:Validate(candidate,'W',{})
-assert(not ambiguous and not ambiguousConflict, 'recovery refuses multiple conflicting native mappings')
+assert(not ambiguous and ambiguousConflict and ambiguousConflict.kind=='conflict'
+    and ambiguousConflict.previous:find('ForeignAction',1,true) and ambiguousConflict.previous:find('AnotherAction',1,true),
+    'recovery discloses both distinct native mappings before accepting any replacement')
+assert(not service.keyboardBindings:Set(candidate,'W',{},conflict.id)
+    and preferences.UserKeyMap.W=='ForeignAction' and preferences.UserDebugKeyMap.W=='AnotherAction',
+    'the former single-layer consent cannot clear the newly contested second layer')
 preferences.UserDebugKeyMap.W=nil
 preferences.UserKeyMap.W='NewNativeAction'
 assert(not service.keyboardBindings:Set(candidate,'W',{},conflict.id)
@@ -1675,7 +1685,7 @@ assert(service.keyboardBindings:Set(candidate,'W',{},conflict.id)
     'confirmed recovery replaces only the stale chord with the requested action')
 generatedModifiers['Shift-T']={action='native hotbuild'}
 local allowedModifier,_,modifierConflict=service.keyboardBindings:Validate(candidate,'T',{shift=true})
-assert(not allowedModifier and modifierConflict and modifierConflict.id=='Hotbuild modifier',
+assert(not allowedModifier and modifierConflict and modifierConflict.id and modifierConflict.previous:find('модификатор Hotbuild FAF',1,true),
     'a generated FAF hotbuild modifier requests explicit confirmation')
 assert(not service.keyboardBindings:Set(candidate,'T',{shift=true}) and not preferences.UserKeyMap['Shift-T'],
     'unconfirmed replacement leaves the generated modifier active')

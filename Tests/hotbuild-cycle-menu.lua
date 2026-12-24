@@ -136,7 +136,7 @@ local unitTemplateModule=setmetatable({},{__index=env})
 assert(loadfile('../mods/ClaretHotbuild/modules/UnitTemplateCatalog.lua','t',unitTemplateModule))()
 modules['/mods/ClaretHotbuild/modules/UnitTemplateCatalog.lua']=unitTemplateModule
 modules['/mods/ClaretHotbuild/modules/Keys.lua']={Create=function() return {Apply=function() return true end,Stop=function() end} end}
-modules['/mods/ClaretHotbuild/modules/KeyboardBindings.lua']={Create=function() return {Refresh=function() return true end,GetPairError=function() return nil end} end}
+modules['/mods/ClaretHotbuild/modules/KeyboardBindings.lua']={Create=function() return {Refresh=function() return true end,GetPairError=function() return nil end,ReservedSetIds=function(_,kind) assert(kind=='preset' or kind=='composite'); return {} end} end}
 modules['/mods/ClaretHotbuild/modules/Adapter.lua']={RegisterActions=function() end,Create=function()
  return {
  Context=function() return {plans={}} end,

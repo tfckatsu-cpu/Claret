@@ -110,6 +110,10 @@ local service={model=model, keyboardBindings={KeysFor=function(self,ref) assert(
     contextModel={List=function() return contextRecords end,Get=function(self,id)
         for _,item in ipairs(contextRecords) do if item.id==id then return item end end
     end}}
+function service:NextBindingId(kind)
+    assert(kind=='preset', 'preset editor requests preset IDs')
+    return self.model:NextId({})
+end
 function service:Commit(binding,removeId)
     if compatibilityMessage then return false,compatibilityMessage end
     if self.fail then return false,'Disk error' end
