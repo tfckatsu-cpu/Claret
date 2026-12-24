@@ -1,4 +1,4 @@
-# Claret Core 0.10.47
+# Claret Core 0.10.48
 
 If FAF starts without an active profile, the menu shortcut works for the current session only. Core uses **Ctrl+Alt+C** if it is free. Once a profile is available, Core uses its saved bindings, including an explicitly cleared shortcut.
 
@@ -210,5 +210,7 @@ The original TTF files and SIL OFL 1.1 notices remain in `fonts/Nunito`. To unin
 `ReUI.ClaretCore.IsKeyCaptureActive()` reports whether settings are temporarily capturing a key combination; it returns `false` after saving, cancelling, or destroying the menu.
 
 ## Strategic rings
+
+Existing rings stay associated with the match when FAF replaces the primary world view. Core reattaches to the completed new view without changing existing ring positions or replacing a foreign shape owner.
 
 Core draws rings for two Hotbuild keyboard actions. `CreateStrategicRing(false)` creates the available scouting, weapon, shield, stealth and blast radii for the object under the cursor; `CreateStrategicRing(true)` creates its vision radius. Overlapping flat radii of the same kind merge into one outline. FAF stock eraser (Alt+RMB) removes the ring group of an object. The implementation lives in Core and does not require Bi4UI.StrategicRings.
