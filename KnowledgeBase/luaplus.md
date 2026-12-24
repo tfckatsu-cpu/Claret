@@ -72,6 +72,8 @@ end
 
 `lazyimport(path)` or `import(path, true)` on a miss defers execution until a missing field is read or written through the metatable. `rawget` bypasses loading. The cache uses lowercase paths; a later ordinary import can return an existing lazy table without forcing it.
 
+- **Relative imports:** the [3841 loader](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/system/import.lua#L135-L155) gives each imported module its own `import` and `lazyimport`. It resolves a path not starting with `/` against that module's directory via [`FileCollapsePath`](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/engine/Core.lua#L205-L209), then calls the global loader. For example, `import('./Panel.lua')` inside `modules/Host.lua` targets a sibling, not the process working directory. An absolute virtual path bypasses this relative resolution. A test adapter must preserve the owning module directory and shared lowercase loader/cache keys, not treat every relative name as a global path. Lowercasing in the loader does not guarantee filesystem case behavior.
+
 Source: [3840 loader](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/system/import.lua#L21-L178) and [3841 loader](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/system/import.lua#L21-L178), checked 2026-12-16.
 
 ## Limits
