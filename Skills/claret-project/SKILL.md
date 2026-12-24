@@ -1,21 +1,21 @@
 ---
 name: claret-project
-description: Verify Claret in FAF, check installed Lua/ReUI versions, and distinguish in-game evidence from local tests.
+description: Diagnose a Claret issue in FAF, check build-specific Lua or ReUI behaviour, or verify a change in a disposable game session.
 ---
 
-# Claret / FAF
+# Claret in FAF
 
-Follow the project's [scope and delegation rules](../../AGENTS.md). Use the [maintainer map](../../Context/README.md) to select the relevant section once.
+## Identify what ran
 
-## Identify the build
+- Match the loaded startup stamp to the intended original's `Main.lua` and `mod_info.lua`. A prepared mirror alone cannot identify the installed build.
+- For engine questions, read `lua/version.lua` and the relevant hook in the installed game archive read-only. Windows installations may use `C:/ProgramData/FAForever/gamedata/lua.nx2`. The filename survives updates, so record the patch and commit.
+- For ReUI questions, inspect the installed manifest and component, or the exact upstream revision. Treat [dated comparisons](../../Context/reui-notes.md) as leads. State any unresolved API assumptions.
 
-- Check `Main.lua`, `mod_info.lua` and the startup stamp in the tree actually loaded. Do not assume a prepared release is installed.
-- Read `lua/version.lua` in the installed game archive read-only. An example Windows archive path is `C:/ProgramData/FAForever/gamedata/lua.nx2`. Verify the patch and commit; updates reuse the same filename. Match the exact symbol or hook in that build.
-- Check the installed ReUI manifest and component file before relying on [dated source comparisons](../../Context/reui-notes.md). Use an exact upstream revision when local sources are unavailable. Mark unresolved API claims explicitly.
-- Run the relevant [local tests](../../Context/testing.md) first. Check profile changes with synthetic records; never test against real user data.
+## Verify one scenario
 
-## In-game checks
+1. Reuse relevant results or run a [focused test](../../Context/testing.md#find-the-first-regression-test) on the matching tree. Use synthetic profiles. The local runner exercises Lua logic with mocked UI and cannot confirm rendering, input routing or engine orders.
+2. With computer access and an authorized disposable test session, follow the current computer-use rules and check the requested scenario. Protect unsaved work and other matches. Never edit real preferences, game files or launch wrappers. If the scenario is unavailable, explain what remains unverified.
+3. To reload changes in that authorized local match, reveal the top panel, open **Menu (F10)**, select **Restart game** and wait for the new match. Verify the loaded build and UI scale.
+4. On failure, use `node .tools/faf-log.cjs` if available, or read only relevant lines from the end of the current log. Separate observations, local results and remaining uncertainty in the [verification record](../../Context/faf-checks.md#recording-a-result).
 
-When computer access and the intended game check are authorized for the current task, inspect the game state and reproduce the problem or verify the change yourself instead of offloading it to the user. Follow the current computer-use instructions; do not disturb someone else's or an important match and do not lose unsaved data. If the game is unavailable or a check is impossible, state the exact limitation.
-
-To reload changes quickly in a suitable test match: reveal the hidden top panel, press the first button "Menu (F10)", then "Restart game" and wait for the new match. Use this shortcut only in an authorized disposable local session; do not restart another session. Mind the UI scale and the active mod version. After a check, distinguish what you actually saw, local test results and unverified scenarios; on failure read the current game log.
+An agent's observation does not authorize a release. Follow the [maintainer confirmation rule](../../Context/release-checklist.md#4-in-game-verification-user) before syncing or committing shipped changes.

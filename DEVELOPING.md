@@ -1,24 +1,30 @@
 # Developing Claret with AI
 
-This is the workflow for **changing Claret**. If you are building a different FAF mod, use the [public modding guide](KnowledgeBase/README.md) instead.
+For a separate FAF mod, copy the [standalone guide](KnowledgeBase/README.md). For Claret, start your assistant in the checkout root. [AGENTS.md](AGENTS.md) defines project boundaries. Open the relevant implementation directly or use the [maintainer map](Context/README.md) to find it.
 
-## Start a task
+## Choose a workspace
 
-1. State the affected mod and build, the scenario, the expected result, and what must not change.
-2. Read [AGENTS.md](AGENTS.md), then pick one or two owner pages from the [maintainer reference](Context/README.md). Local `Stage/` notes, when available, record unfinished work and pending FAF checks; they are not required for reading the project.
-3. Identify the tree before editing. Working mods are in the sibling `../mods/` directory; the repository's `mods/` contains release mirrors. Use [`--target repo`](Context/testing.md#run-from-a-clean-clone) to check a clone without installed mods, and `--target live` to check working builds.
-4. Inspect the relevant entry point and keep the change in scope. Preserve saved data and binding IDs.
-5. Run focused tests, then verify rendering, input, or real command behavior in FAF where relevant. Report which tree and build were tested, what the local run proved, and what remains unverified.
+| Situation | Where to work | What can be verified |
+|---|---|---|
+| Contributor with a clean clone | Inspect release mirrors in `mods/`. Edit authorized project files such as documentation and tests. For a mod fix, identify the affected paths and propose a patch for the maintainer to apply to working originals. | Use `--target repo` with this checkout's tests. No FAF installation or private files are required. |
+| Maintainer with installed mods | Edit authorized originals in `../mods/` beside the primary checkout. Keep release mirrors separate until [approved sync](Context/release-checklist.md#5-sync-originals--mirrors). | Run `--target live` from the primary checkout. Check the loaded build for in-game observations. |
 
-## Start the assistant at the project root
+Never overwrite an installed original with a repository mirror. The presence of a sibling folder does not authorize edits. For an issue report, include the component, build if known, reproduction steps, expected result and what must stay unchanged.
 
-For OpenCode, launch from the Claret checkout root: the configured `./Skills` path resolves from its working directory ([OpenCode skill discovery](https://opencode.ai/docs/skills/)). On a new installation, verify that it lists the needed skill by ID before relying on auto-loading. On other tools, open the relevant [project skill](Skills) by file when requested. A static docs check cannot prove the installed assistant loaded it.
+## Check a change
 
-Keep root instructions small and load topic sections on demand. A new task does not need the previous handoff. Cross-tool discovery differs between [OpenCode](https://opencode.ai/docs/instructions/) and [Codex](https://learn.chatgpt.com/docs/agent-configuration/agents-md); keep mandatory write boundaries at the root.
+Install the [pinned dependencies](Context/testing.md#run-from-a-clean-clone) once. For documentation or workflow changes run `node Tests/check-docs.cjs`. For code, pick a [focused test](Context/testing.md#find-the-first-regression-test) and expand coverage for affected components. Use the [release checklist](Context/release-checklist.md) for a shipped candidate.
 
-## Finish or resume
+State which tree you checked, what passed or failed, and what still needs FAF. Give a short continuation summary in chat when requested.
 
-Run [documentation checks](Context/testing.md#documentation-checks) after changes to guidance, skills or commands. In OpenCode, use `/checkpoint` when done, `/handoff` for unfinished work and `/resume` to continue that explicit brief. These are prompt templates, not automatic session hooks. If unavailable, follow their [checkpoint](.opencode/commands/checkpoint.md), [handoff](.opencode/commands/handoff.md) or [resume](.opencode/commands/resume.md) instructions directly. A fresh clone needs no private status.
+## Optional OpenCode setup
+
+The [project configuration](.opencode/opencode.json) discovers [project skills](Skills) alongside [.opencode/skills](.opencode/skills). In another client, follow the linked instructions directly. No particular model or agent is required for ordinary work.
+
+- Use the default agent for focused tasks. Select [claret-orchestrator](.opencode/skills/claret-orchestrator/SKILL.md) for independent work or a separate review. Its read-only roles can inspect a supplied diff and evidence.
+- Use [claret-project](Skills/claret-project/SKILL.md) for FAF diagnosis and [claret-topic-pr](.opencode/skills/claret-topic-pr/SKILL.md) for branch selection or publication.
+- OpenCode loads optional [local instructions](https://opencode.ai/docs/instructions/) from `Context/.local/maintainer.md` when present. Keep personal preferences and the maintainer's explicit local scope there. Other clients can read the file directly in a trusted checkout.
+- To [choose a model for each role](https://opencode.ai/docs/agents/), put only the desired `agents.<id>.model` settings in the ignored root `opencode.json`. [OpenCode merges configuration](https://opencode.ai/docs/config/) with the shared role definitions. Neither local file belongs in a PR.
 
 ## Examples from the project
 

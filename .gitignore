@@ -1,6 +1,8 @@
 # Reference material and developer-only tools
 Context/sources/
 Context/.local/
+# Optional OpenCode model choices for this checkout
+/opencode.json
 /Stage/
 .tools/
 

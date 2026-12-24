@@ -30,6 +30,15 @@ This guide standardizes concepts in agent-facing documentation. It does not cont
 
 Do not manually translate unit names or native order names. Use in-game blueprint descriptions through `LOC` and FAF's native action descriptions. Only Claret UI strings should be entered manually in tables. Keep logs in English.
 
+## Writing and UI text
+
+- Check the implementation before describing a setting. Name the effect on the player or their units. Make the enabled state clear and use help text for dependencies or exceptions.
+- Write Russian and English naturally, then compare their meaning. Keep localization keys stable. Check the actual layout at the relevant UI scale when space is tight.
+- For warnings, state the verified problem and a useful next step when known. Avoid guessing causes or making promises.
+- Keep prose direct. Preserve the author's meaning, uncertainty, technical names, links, numbers and commands. Wording edits should preserve behaviour.
+
+See the [writing references](../Credits%20and%20more/CREDITS.md#writing-references) for attribution.
+
 ## Terms added 2026-11-18
 
 | Term | Usage |

@@ -20,14 +20,13 @@ After the same dependency install, run `node Tests/check-core.cjs --target live 
 
 ## Documentation checks
 
-After dependency setup, run `node Tests/check-docs.cjs` from the checkout root. The default `--target repo` checks only this checkout. `--target live` instead checks the working manifests and, when present, the private status. Neither command starts FAF or writes files.
+After dependency setup, run `node Tests/check-docs.cjs` from the checkout root. The default `--target repo` checks only this checkout. `--target live` checks the working originals. Both modes work without private notes. Neither command starts FAF or writes files.
 
-- Checks linked routes in the guide, maintainer, [reference](reference/README.md), and [archive](archive/README.md) indexes, relative inline Markdown links and heading anchors, project command templates and skill references. Public guide links must stay inside `KnowledgeBase/`, and project names and internal paths must stay out. The [action index](../KnowledgeBase/native-key-actions.md) is checked for scope leaks, duplicates and a matching `N unique IDs` count, not parsed as prose. When refreshing it, compare IDs and categories against the pinned source: the gate neither fetches URLs nor detects a one-for-one ID swap.
+- Checks linked routes in the guide, maintainer, [reference](reference/README.md), and [archive](archive/README.md) indexes, relative inline Markdown links and heading anchors, and project skill references. Public guide links must stay inside `KnowledgeBase/`, and project names and internal paths must stay out. The [action index](../KnowledgeBase/native-key-actions.md) is checked for scope leaks, duplicates and a matching `N unique IDs` count, not parsed as prose. When refreshing it, compare IDs and categories against the pinned source: the gate neither fetches URLs nor detects a one-for-one ID swap.
 - Parses fenced `lua` examples in scanned documents with the runner's pinned Lua 5.1 parser. Errors point to the source line; the parser's bracketed location is relative to the example. Use a comment for omitted steps, and `text` for intentionally invalid syntax. Parsing does not execute examples or reproduce LuaPlus.
 - Checks the Core signature tables and direct example calls in `Context/reference/architecture.md` against the selected mod tree. See [Core API checks](#core-api-checks) for coverage and conventions.
 - Flags private paths in public prose, damaged control characters and known incorrect FAF keymap spellings. Checks direct Lua fixture references and installed runner dependencies. It cannot resolve computed paths, test skill activation or prove that a dependency is committed. Run on the exact candidate checkout before publication.
-- Compares the selected tree's README, `Main.lua`, `mod_info.lua` and UIDs. Checks literal `Claret… >= x.y.z` entries in `ReUI.Require` against that tree and requires a Core minimum for each feature mod. In `repo` mode, each feature’s [dependency row](dependency-map.md#claret-edges-current) must match its Core minimum and Core UID pin. These rows describe mirrors, not `live`. External ReUI versions are not checked. Only the local `Рабочие версии:` line is compared with live identities.
-- Local status: under 5,000 characters, three standing sections and at most one [handoff](../.opencode/commands/handoff.md). The last field gives one concrete next step. Without a pending task omit the handoff entirely. In a clone without local notes `status not checked` is expected.
+- Compares the selected tree's README, `Main.lua`, `mod_info.lua` and UIDs. Checks literal `Claret… >= x.y.z` entries in `ReUI.Require` against that tree and requires a Core minimum for each feature mod. In `repo` mode, each feature’s [dependency row](dependency-map.md#claret-edges-current) must match its Core minimum and Core UID pin. These rows describe mirrors, not `live`. External ReUI versions are not checked.
 
 An error gives the file and line (line 1 for file-wide checks) and a nonzero exit. These checks complement the Lua suite; neither a valid link nor a matching manifest proves the described behaviour.
 
@@ -46,14 +45,17 @@ For the [offline skirmish and replay runner](../KnowledgeBase/replay-runner.md),
 
 ## Runner
 
-- Add `--only <substring>` to a `check-core.cjs` command for a focused run. No match or only skipped files is an error. Static checks still cover all mods in the selected tree for a runnable selection.
+Start with the smallest relevant test during iteration. Expand coverage for shared APIs, hooks, migrations and cross-mod behaviour. Reuse results only for an unchanged candidate in the same tree. Run the full suites for [shipped candidates](release-checklist.md#3-local-checks). Docs-only edits need the [documentation checks](#documentation-checks) alone.
+
+- Use `--only <substring>` for a focused run. Repeat it for related tests, for example `--only claret-module-registry.lua --only claret-menu.lua`. Each file runs once. An unmatched pattern or a selection containing only skipped files is an error. Static checks cover all mods in the target tree once per run.
+- For runner diagnostics add `--timings`. It prints setup and static time, progress with elapsed milliseconds per file, and total time. With `--quiet --timings`, only failed files and files taking at least one second get individual timing lines. These numbers measure the local harness only.
 - Auto-discovery: regular `Tests/*.lua` files run except `*-helper.lua`. The summary separates passed, failed and skipped **files**, not scenarios or assertions. `--quiet` suppresses per-file success output, not skips, the target, build IDs, or totals.
 - The runner parses the selected tree with Lua 5.1 grammar and executes selected tests in Fengari (Lua 5.3 with `math.mod` shimmed). Test fixtures keep their legacy `../mods/` paths in `loadfile` and `dofile`; in repo mode the harness redirects that prefix to `mods/`. Test-helper paths are unchanged.
 - Dependencies are locked in `Tests/package-lock.json` and loaded from `Tests/node_modules/`. Do not use a working-mod pass as evidence for a Git snapshot or vice versa.
 
 ## Find the first regression test
 
-From a clone: `node Tests/check-core.cjs --target repo --only core-smoke.lua`. Replace the filename with **one** case-sensitive entry below. For [working originals](#run-against-installed-working-mods) change the target to `live`. A missing test is not a pass. These are starting points, not proof that the exact case is covered.
+From a clone run `node Tests/check-core.cjs --target repo --only core-smoke.lua`. Pick case-sensitive filenames below and use one `--only` per filename. For [working originals](#run-against-installed-working-mods) change the target to `live`. Check that the selected tests cover the specific behaviour you changed.
 
 | Symptom | Start in the target mod | Focused test in `Tests/` |
 |---|---|---|
@@ -92,6 +94,8 @@ Use the [verification gaps](known-limitations.md#verification-gaps) to choose th
 ## Writing a regression test
 
 Start with the [restart fixture](reference/testing.md#anatomy-of-a-test) or `Tests/core-smoke.lua` for multiple modules. See [stubs and profile shapes](reference/testing.md#stubs), [assertions](reference/testing.md#what-to-assert) and [failure diagnosis](reference/testing.md#when-a-test-fails). For lists that change size, use the [recorded-size helper](#limits).
+
+For large UI fixtures with fixed parents, [the control registry](../Tests/ui-controls-helper.lua) keeps the full creation history for teardown and count assertions. Register each mock with `controls:Add(c)`, call `controls:MarkDestroyed(c)` on destruction and use `controls:Live()` for current-state lookups. Traverse `c.children` for direct descendants. A hidden control is still live.
 
 ## Limits
 

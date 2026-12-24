@@ -28,6 +28,5 @@ Use [engine findings](tech-findings.md) for LuaPlus, strict module exports, time
 
 ## Documentation
 
-- `Stage/stage-1-status.md` and `stage-1-research.md` are Russian working notes, not knowledge base.
-- `Context/.local/friend-notes.md`, `Context/.local/community-notes.md`, `.local/prestudy-notes.md` are unverified by definition.
+- Treat private reports as unverified. Use [recorded observations](faf-checks.md#recorded-observations) for build-specific in-game evidence.
 - Empty-texture log noise (`GetResource: Invalid name ""`) was observed in a session and not investigated.

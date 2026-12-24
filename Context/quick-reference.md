@@ -13,4 +13,4 @@ Start from the [maintainer map](README.md) for engineering rules. Read the selec
 
 Use **F10 → Claret** for [settings](menu-rules.md). Registration and sizing belong to Core. For display values use the target Core's `modules/Theme.lua` and [visual rules](ui-style.md).
 
-For cross-mod work check [dependencies](dependency-map.md#claret-edges-current), [Hotbuild data ownership](hotbuild-rules.md#current-data-model) and [selection policies](hotbuild-rules.md#selection-lock-and-qol). For pending verification use [known limitations](known-limitations.md) and local notes, if present.
+For cross-mod work check [dependencies](dependency-map.md#claret-edges-current), [Hotbuild data ownership](hotbuild-rules.md#current-data-model) and [selection policies](hotbuild-rules.md#selection-lock-and-qol). For pending verification see [known limitations](known-limitations.md) and [next checks](faf-checks.md#next-checks).

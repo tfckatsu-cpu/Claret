@@ -1,4 +1,49 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "skills": ["./Skills"]
+  "instructions": ["Context/.local/maintainer.md"],
+  "skills": ["./Skills"],
+  "agents": {
+    "claret-orchestrator": {
+      "description": "Coordinate independent Claret tasks or request a read-only review.",
+      "mode": "primary",
+      "system": "Follow AGENTS.md. Handle focused tasks directly. Use the claret-orchestrator skill when coordinating independent work or arranging an independent review. Move the session only at the user's explicit request."
+    },
+    "explore": {
+      "description": "Locate one Claret symbol, hook, focused test, or log excerpt without edits.",
+      "permissions": [
+        { "action": "*", "resource": "*", "effect": "deny" },
+        { "action": "external_directory", "resource": "*", "effect": "allow" },
+        { "action": "read", "resource": "*", "effect": "allow" },
+        { "action": "glob", "resource": "*", "effect": "allow" },
+        { "action": "grep", "resource": "*", "effect": "allow" }
+      ]
+    },
+    "general": {
+      "permissions": [
+        { "action": "subagent", "resource": "*", "effect": "deny" }
+      ]
+    },
+    "claret-recon": {
+      "description": "Trace a Claret question across modules without edits.",
+      "mode": "subagent",
+      "permissions": [
+        { "action": "*", "resource": "*", "effect": "deny" },
+        { "action": "external_directory", "resource": "*", "effect": "allow" },
+        { "action": "read", "resource": "*", "effect": "allow" },
+        { "action": "glob", "resource": "*", "effect": "allow" },
+        { "action": "grep", "resource": "*", "effect": "allow" }
+      ]
+    },
+    "claret-reviewer": {
+      "description": "Independently review a supplied Claret diff and test evidence without changing files or Git.",
+      "mode": "subagent",
+      "permissions": [
+        { "action": "*", "resource": "*", "effect": "deny" },
+        { "action": "external_directory", "resource": "*", "effect": "allow" },
+        { "action": "read", "resource": "*", "effect": "allow" },
+        { "action": "glob", "resource": "*", "effect": "allow" },
+        { "action": "grep", "resource": "*", "effect": "allow" }
+      ]
+    }
+  }
 }

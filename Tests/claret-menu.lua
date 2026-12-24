@@ -1,7 +1,7 @@
 -- Settings lifetime and data integration; this does not emulate FAF rendering.
 local testLocalization = dofile('Tests/localization-test-helper.lua')
 table.getn=function(t) return #t end
-local controls, escapes, saved = {}, {}, 0
+local controls, escapes, saved = dofile('Tests/ui-controls-helper.lua'), {}, 0
 local scrollbarTarget,scrollbarWidget
 local focused
 local pixelScale,lastLayoutScale,simulateFloor=1,nil,false
@@ -19,8 +19,9 @@ local function control(parent,text)
     function c:OnDestroy() end
     function c:Destroy()
         if self.destroyed then return end
-        self.destroyed=true; self:OnDestroy()
-        for _,child in ipairs(controls) do if child.parent==self then child:Destroy() end end
+        controls:MarkDestroyed(self)
+        self:OnDestroy()
+        for _,child in ipairs(self.children or {}) do child:Destroy() end
     end
     function c:SetSolidColor(value) self.color=value end
     function c:SetTexture(value) self.texture=value end
@@ -61,7 +62,7 @@ local function control(parent,text)
     function c:Show() self.hidden=false end
     function c:GetTopmostDepth() return 400 end
     function c:GetRootFrame() return root end
-    controls[#controls+1]=c
+    controls:Add(c)
     return c
 end
 local root=control()
@@ -155,15 +156,15 @@ assert(menu:Register({id='core',title='Core',toggles={{label='Probe',option=opti
 assert(not menu:Register({id='core',title='Duplicate'}))
 assert(#controls==1,'registration must not create UI')
 local function button(label)
-    for _,c in ipairs(controls) do
-        if not c.destroyed and c.text==label then return c.parent end
+    for _,c in controls:Live() do
+        if c.text==label then return c.parent end
     end
     error('missing button '..label..'\n'..debug.traceback())
 end
 local function click(label) button(label):HandleEvent({Type='ButtonPress'}) end
 local function textControl(value)
-    for _,c in ipairs(controls) do
-        if not c.destroyed and c.text==value then return c end
+    for _,c in controls:Live() do
+        if c.text==value then return c end
     end
 end
 local function advanceTransitions()

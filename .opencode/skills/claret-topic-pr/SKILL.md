@@ -1,13 +1,13 @@
 ---
 name: claret-topic-pr
-description: Find and reuse the open Claret component PR into main, or prepare a new one if no PR overlaps. Publish only after explicit approval.
+description: Select or reuse a Claret component branch, plan a PR or publish approved changes. Skip for local commits on an already agreed branch.
 ---
 
 # Claret Component PR
 
 ## Plan (default, read-only)
 
-1. Follow the repository's `AGENTS.md` and `Context/release-checklist.md`. Use `claret-git-workflow` for any approved mirror sync or release preparation. Invoking this skill does not approve any write.
+1. Follow [project permissions](../../../AGENTS.md#scope-and-permissions) and the [branch policy](../../../Context/release-checklist.md#branch-and-pr-policy). Consult the [sync procedure](../../../Context/release-checklist.md#5-sync-originals--mirrors) only for approved release work. Invoking this skill does not approve a write.
 2. Identify the component and exact task paths, including its tests, docs and manifest changes. Small fixes can share the component's PR but use separate approved commits. Use `shared` for cross-project docs/tooling. Keep inseparable API or UID changes in an integration PR, or land the prerequisite first and recheck.
 3. Use `git status --short --branch`, `git log --oneline <base>..<head>`, and `git diff --name-status <base>...<head>` plus the relevant diff. Check the entire candidate against current `main`, not just the new commit. Cached `origin/*` refs are local evidence only. Do not include unrelated components or changes outside the approved PR scope.
 4. Report the PR number and exact branch (or propose a new title and branch), included/excluded changes, dependencies, checks and gaps. Exclude private notes, local tools, scratch artifacts, caches and credentials from the diff and PR body.

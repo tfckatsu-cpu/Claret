@@ -1,6 +1,6 @@
 'use strict';
 
-// Offline checks for the maintainer route, standalone guide and local handoff.
+// Offline checks for the maintainer route and standalone guide.
 const fs = require('node:fs');
 const path = require('node:path');
 const checkLinks = require('./check-doc-links.cjs');
@@ -14,8 +14,6 @@ if (args.length && (args.length !== 2 || args[0] !== '--target' || !['live', 're
 }
 const live = args[1] === 'live';
 const root = live ? '../mods' : 'mods';
-const statusPath = 'Stage/stage-1-status.md';
-const commands = '.opencode/commands';
 let errors = 0;
 function report(file, line, message) {
   console.error(`${file}:${line}: ${message}`);
@@ -70,7 +68,6 @@ for (const dir of ['Skills', '.opencode/skills']) {
     files.push(`${dir}/${entry.name}/SKILL.md`);
   }
 }
-for (const name of ['resume', 'handoff', 'checkpoint']) files.push(`${commands}/${name}.md`);
 
 // Check only a few unambiguous signals; reviewers still catch unlabeled policy.
 function checkPublicScope(file, lineNumber, line) {
@@ -96,7 +93,7 @@ if (!declaredCount || declaredCount !== actionIds.size) {
 
 for (const file of files) {
   const text = read(file);
-  if (file.endsWith('/SKILL.md') || file.startsWith(`${commands}/`)) {
+  if (file.endsWith('/SKILL.md')) {
     const header = text.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? '';
     if (!/^description:[ \t]*\S.+$/m.test(header)) report(file, 1, 'Missing frontmatter description');
   }
@@ -155,45 +152,9 @@ for (const [pkg, version] of Object.entries(packages)) {
   }
 }
 
-// Read the handoff contract from the command itself, not a second list of fields.
-const schema = read(`${commands}/handoff.md`).match(/```text\n(.*?)\n([\s\S]*?)\n```/);
-const labels = Array.from((schema?.[2] ?? '').matchAll(/^- (.+?): /gm), m => m[1]);
-if (schema?.[1] !== '## Передача сессии (handoff)' || labels.length !== 6 ||
-    new Set(labels).size !== 6 || labels.at(-1) !== 'Следующее действие') {
-  report(`${commands}/handoff.md`, 1, 'Expected one six-field handoff ending in Следующее действие');
-}
-const status = live && fs.existsSync(statusPath) ? read(statusPath) : null;
-if (status !== null) {
-  if (status.length >= 5000) report(statusPath, 1, `Status too long: ${status.length}`);
-  const sections = status.split(/^## /m).slice(1).map(s => s.trimEnd().split('\n'));
-  const required = ['Последние изменения', 'Проверки, ожидающие FAF', 'Открытые вопросы'];
-  for (const name of required) {
-    if (sections.filter(([title]) => title === name).length !== 1) report(statusPath, 1, `Expected one section: ${name}`);
-  }
-  const extra = sections.filter(([name]) => !required.includes(name));
-  if (extra.length > 1 || (extra.length && `## ${extra[0][0]}` !== schema?.[1])) {
-    report(statusPath, 1, 'Unexpected section or duplicate handoff');
-  } else if (extra.length) {
-    const rows = extra[0].slice(1).filter(s => s.trim());
-    if (rows.length !== labels.length) report(statusPath, 1, 'Incomplete or extra handoff rows');
-    labels.forEach((label, i) => {
-      const prefix = `- ${label}: `;
-      const value = rows[i]?.startsWith(prefix) ? rows[i].slice(prefix.length).trim() : '';
-      if (!value || /^<.*>$/.test(value) || ((i === 0 || i === labels.length - 1) && /^(нет|—|-|TODO)$/i.test(value))) {
-        report(statusPath, 1, `Missing or invalid handoff field: ${label}`);
-      }
-    });
-  }
-}
-
 // Compare only the chosen tree. Dated examples need not match current releases.
-const versions = status?.split('\n').filter(line => line.startsWith('Рабочие версии:'));
 const mods = ['Core', 'Hotbuild', 'UI', 'QoL', 'Cinema'];
 if (live || fs.existsSync(`${root}/ClaretHardcore`)) mods.push('Hardcore');
-const records = versions?.[0]?.slice('Рабочие версии:'.length).trim().replace(/\.$/, '').split(/;\s*/) ?? [];
-if (versions && (versions.length !== 1 || records.length !== mods.length)) {
-  report(statusPath, 1, 'Expected one Рабочие версии line with one entry per working mod');
-}
 const uids = new Map();
 const edgePage = 'Context/dependency-map.md';
 // This table describes release mirrors, not unpublished working versions.
@@ -243,9 +204,6 @@ for (const name of mods) {
       report(`${dir}/Main.lua`, error.line || 1, error.message);
     }
   }
-  if (versions && !records.includes(`${name} ${version} (\`${uid}\`)`)) {
-    report(statusPath, 1, `Expected ${name} ${version} (${uid}) in Рабочие версии`);
-  }
 }
 for (const [file, uid] of requirements) {
   if (uid.startsWith('claret-') && !uids.has(uid)) report(file, 1, `Unknown Claret dependency: ${uid}`);
@@ -267,6 +225,5 @@ for (const [file, line, mod, minimum] of minimums) {
   }
 }
 
-console.log(`Docs (${live ? 'live' : 'repo'}): ${files.length} files, ${links} links, ${luaExamples} Lua examples, ${api?.size ?? 0} Core signatures, ${skills.size} skills, ${mods.length} mods, ` +
-  `status ${status === null ? 'not checked' : `${status.length} chars`}, ${errors} errors`);
+console.log(`Docs (${live ? 'live' : 'repo'}): ${files.length} files, ${links} links, ${luaExamples} Lua examples, ${api?.size ?? 0} Core signatures, ${skills.size} skills, ${mods.length} mods, ${errors} errors`);
 if (errors) process.exitCode = 1;

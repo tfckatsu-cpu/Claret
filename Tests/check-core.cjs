@@ -1,5 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { performance } = require('node:perf_hooks');
+const started = performance.now();
 process.chdir(path.resolve(__dirname, '..'));
 
 function usageError(message) {
@@ -10,18 +12,20 @@ function usageError(message) {
 const args = process.argv.slice(2);
 const seen = new Set();
 let quiet = false;
-let pattern = null;
+let timings = false;
+const patterns = new Set();
 let target = 'live';
 for (let index = 0; index < args.length; index++) {
   const flag = args[index];
-  if (!['--quiet', '--only', '--target'].includes(flag)) usageError(`Unknown option: ${flag}`);
-  if (seen.has(flag)) usageError(`Repeated option: ${flag}`);
+  if (!['--quiet', '--timings', '--only', '--target'].includes(flag)) usageError(`Unknown option: ${flag}`);
+  if (flag !== '--only' && seen.has(flag)) usageError(`Repeated option: ${flag}`);
   seen.add(flag);
   if (flag === '--quiet') { quiet = true; continue; }
+  if (flag === '--timings') { timings = true; continue; }
   const value = args[++index];
   if (flag === '--only') {
     if (!value || value.startsWith('--')) usageError('Expected a pattern after --only');
-    pattern = value;
+    patterns.add(value);
   } else {
     if (value !== 'live' && value !== 'repo') usageError('Expected live or repo after --target');
     target = value;
@@ -32,10 +36,18 @@ const hardcore = `${modsRoot}/ClaretHardcore`;
 const includeHardcore = target === 'live' || fs.existsSync(hardcore);
 const skipped = [];
 // Every top-level test file is auto-discovered; only *-helper.lua is reserved.
-const testFiles = fs.readdirSync(__dirname, { withFileTypes: true })
+const available = fs.readdirSync(__dirname, { withFileTypes: true })
   .filter((entry) => entry.isFile() && entry.name.endsWith('.lua') && !entry.name.endsWith('-helper.lua'))
-  .map((entry) => entry.name)
-  .filter((name) => pattern === null || name.includes(pattern))
+  .map((entry) => entry.name);
+// Validate every selector so one good match cannot hide a typo in another.
+const selected = new Set();
+for (const pattern of patterns) {
+  const matches = available.filter((name) => name.includes(pattern));
+  if (!matches.length) usageError(`No Lua test files match --only ${JSON.stringify(pattern)}`);
+  for (const name of matches) selected.add(name);
+}
+const testFiles = available
+  .filter((name) => !patterns.size || selected.has(name))
   .filter((name) => {
     if (includeHardcore || name !== 'claret-hardcore.lua') return true;
     skipped.push(name);
@@ -46,9 +58,7 @@ for (const name of skipped) console.log(`SKIP: ${name} (no ClaretHardcore releas
 if (!testFiles.length && skipped.length) {
   usageError(`Test files: 0 passed, 0 failed, ${skipped.length} skipped; no runnable tests for ${target}`);
 }
-if (testFiles.length === 0) {
-  usageError(pattern === null ? 'No Lua test files discovered' : `No Lua test files match --only ${JSON.stringify(pattern)}`);
-}
+if (testFiles.length === 0) usageError('No Lua test files discovered');
 
 const modDirs = Object.fromEntries(
   ['ClaretCore', 'ClaretHotbuild', 'ClaretUI', 'ClaretCinema', 'ClaretQoL'].map((name) => [name, `${modsRoot}/${name}`]),
@@ -312,6 +322,7 @@ for (const file of [`${hotbuild}/Main.lua`, `${core}/modules/ReUICargoIndicator.
 }
 console.log(`Builds: ${builds.join(' | ')}`);
 console.log(`Static checks passed (${count} Lua files parsed; not a FAF runtime check)`);
+if (timings) console.log(`Setup and static checks: ${Math.round(performance.now() - started)} ms`);
 let passedCount = 0;
 const failures = [];
 // Keep the Lua fixtures' legacy disk paths; route only the exact mod prefix
@@ -329,7 +340,8 @@ const luaSetup = 'math.mod = math.fmod' + (target === 'repo' ? `
   loadfile = function(filename, ...) return nativeLoadfile(repoPath(filename), ...) end
   dofile = function(filename, ...) return nativeDofile(repoPath(filename), ...) end
 ` : '');
-for (const file of testFiles) {
+for (const [index, file] of testFiles.entries()) {
+  const fileStarted = performance.now();
   const L = lauxlib.luaL_newstate();
   lualib.luaL_openlibs(L);
   // FAF supplies this Lua 5.0 API; Fengari uses the newer spelling.
@@ -354,6 +366,13 @@ for (const file of testFiles) {
     failures.push(file);
   } else passedCount++;
   lua.lua_close(L);
+  if (timings) {
+    const elapsed = Math.round(performance.now() - fileStarted);
+    if (!quiet || elapsed >= 1000 || result !== lua.LUA_OK) {
+      console.log(`[${index + 1}/${testFiles.length}] ${file}: ${elapsed} ms`);
+    }
+  }
 }
+if (timings) console.log(`Total: ${Math.round(performance.now() - started)} ms`);
 console.log(`Test files: ${passedCount} passed, ${failures.length} failed, ${skipped.length} skipped${failures.length ? ': ' + failures.join(', ') : ''}`);
 if (failures.length) process.exitCode = 1;
