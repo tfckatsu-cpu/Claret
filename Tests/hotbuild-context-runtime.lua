@@ -119,7 +119,10 @@ runtimeEnvironment=setmetatable({
         ueb0101={BlueprintId='ueb0101',General={UnitName='Land Factory'},Description='Factory',
             Categories={'UEF','STRUCTURE','FACTORY','LAND','TECH1','BUILTBYTIER1ENGINEER'}}},
     LOC=function(value) return value end,
-    GetSelectedUnits=function() return selected end,
+    GetSelectedUnits=function()
+        if commandModule.selectionRead then return commandModule.selectionRead() end
+        return selected
+    end,
     IsKeyDown=function(key) return key=='Control' and commandModule.controlDown end,
     SelectUnits=function(units)
         selected=units
@@ -149,7 +152,7 @@ runtimeEnvironment=setmetatable({
     GetSystemTimeSeconds=function() return testNow end,
     GetMouseWorldPos=function() return {0,0,0} end,
     ClearBuildTemplates=function() end,
-    GetFocusArmy=function() return 1 end,
+    GetFocusArmy=function() return commandModule.focusArmy or 1 end,
     GetIsPaused=function(units)
         assert(#units==1 and units[1].canPause)
         return commandModule.pauseState
@@ -205,7 +208,10 @@ runtimeEnvironment=setmetatable({
         if path=='/lua/ui/game/orders.lua' then
             return {
                 Stop=function(units) table.insert(commandCalls,{'stop',units}) end,
-                SoftStop=function(units) table.insert(commandCalls,{'soft_stop',units}) end,
+                SoftStop=function(units)
+                    table.insert(commandCalls,{'soft_stop',units})
+                    if commandModule.onSoftStop then commandModule.onSoftStop(units) end
+                end,
             }
         end
         if path=='/lua/ui/game/gamemain.lua' then return {SetIgnoreSelection=function() end} end
@@ -1508,6 +1514,148 @@ do
         selected={factory}; expectStop('soft_stop'); expectStop('stop'); expectStop('soft_stop')
         selected={carrier}; expectStop('soft_stop'); expectStop('stop'); expectStop('soft_stop')
         testNow=testNow+2; expectStop('soft_stop'); expectStop('stop')
+        -- All completed FAF 3841 support factories have FACTORY,
+        -- STRUCTURE, SHOWQUEUE and CONSTRUCTION. A stop pair must keep the
+        -- exact original producers, including a transiently unavailable
+        -- post-SoftStop selection read. Never recapture a different factory.
+        do (function()
+            local nextId=1000
+            local function producer(domain,tier,faction)
+                local u=makeUnit('FACTORY','STRUCTURE','SHOWQUEUE','CONSTRUCTION','SUPPORTFACTORY',domain,tier,faction)
+                nextId=nextId+1; u.entityId=nextId
+                return u
+            end
+            local function reset(roster)
+                commandModule.onSoftStop=nil
+                commandModule.selectionRead=nil
+                commandModule.focusArmy=nil
+                service:BreakQuick()
+                selected=roster
+                testNow=testNow+2
+            end
+            local function check(expected,roster)
+                local before=#commandCalls
+                press()
+                local call=commandCalls[before+1]
+                assert(#commandCalls==before+1 and call[1]==expected and #call[2]==#roster,
+                    first..' should issue '..expected..' exactly once')
+                for i,u in ipairs(roster) do assert(call[2][i]==u,'stop must target exact original unit handles') end
+                testNow=testNow+0.1
+            end
+            for _,faction in ipairs({'UEF','AEON','CYBRAN','SERAPHIM'}) do
+                for _,domain in ipairs({'LAND','AIR','NAVAL'}) do
+                    for _,tier in ipairs({'TECH2','TECH3'}) do
+                        local u=producer(domain,tier,faction)
+                        reset({u});check('soft_stop',{u});check('stop',{u})
+                    end
+                end
+            end
+            local a=producer('LAND','TECH2','UEF')
+            local b=producer('LAND','TECH3','UEF')
+            local reused=producer('LAND','TECH2','UEF');reused.entityId=a.entityId
+            local function unavailableOnce()
+                commandModule.selectionRead=function()
+                    commandModule.selectionRead=nil
+                    return nil
+                end
+            end
+            -- No observable conflicting selection, next actual roster exact.
+            reset({a});commandModule.onSoftStop=unavailableOnce
+            check('soft_stop',{a});commandModule.onSoftStop=nil
+            check('stop',{a})
+            -- The same transient unavailable read must not arm B.
+            reset({a});commandModule.onSoftStop=unavailableOnce
+            check('soft_stop',{a});commandModule.onSoftStop=nil
+            selected={b};check('soft_stop',{b})
+            -- Reentrant owner changes before the first SoftStop returns.
+            reset({a});commandModule.onSoftStop=function()
+                selected={b};service:QuickSelectionChanged(selected)
+            end
+            check('soft_stop',{a});commandModule.onSoftStop=nil
+            check('soft_stop',{b})
+            -- The known post-call roster is different even without a callback.
+            reset({a});commandModule.onSoftStop=function() selected={b} end
+            check('soft_stop',{a});commandModule.onSoftStop=nil
+            check('soft_stop',{b})
+            -- An actual away-and-back event during the first action retires it.
+            reset({a});commandModule.onSoftStop=function()
+                selected={b};service:QuickSelectionChanged(selected)
+                selected={a};service:QuickSelectionChanged(selected)
+            end
+            check('soft_stop',{a});commandModule.onSoftStop=nil
+            check('soft_stop',{a})
+            -- The post-call getter can itself reenter a foreign selection hook.
+            reset({a});commandModule.onSoftStop=function()
+                commandModule.selectionRead=function()
+                    commandModule.selectionRead=nil
+                    selected={b};service:QuickSelectionChanged(selected)
+                    selected={a};service:QuickSelectionChanged(selected)
+                    return selected
+                end
+            end
+            check('soft_stop',{a});commandModule.onSoftStop=nil
+            check('soft_stop',{a})
+            reset({a});commandModule.onSoftStop=function() service:QuickSelectionChanged({a}) end
+            check('soft_stop',{a});commandModule.onSoftStop=nil
+            check('stop',{a})
+            -- A known empty post-call selection is not an unavailable read.
+            reset({a});commandModule.onSoftStop=function() selected={} end
+            check('soft_stop',{a});commandModule.onSoftStop=nil
+            selected={a};check('soft_stop',{a})
+            -- The same entity ID is insufficient for a destructive repeat.
+            reset({a});check('soft_stop',{a});selected={reused};check('soft_stop',{reused})
+            reset({a});check('soft_stop',{a});commandModule.focusArmy=2;check('soft_stop',{a})
+            reset({a});commandModule.onSoftStop=function() service:TouchQuick('keyboard:pair:'..chord) end
+            check('soft_stop',{a});commandModule.onSoftStop=nil;check('soft_stop',{a})
+            reset({a});commandModule.onSoftStop=function() service:BreakQuick() end
+            check('soft_stop',{a});commandModule.onSoftStop=nil;check('soft_stop',{a})
+            reset({a});commandModule.onSoftStop=function() error('simulated SoftStop failure') end
+            check('soft_stop',{a});commandModule.onSoftStop=nil;check('soft_stop',{a})
+            -- Selection notifications can also reenter while reading the
+            -- second press's clock. A retired local state must not hard-stop.
+            local oldClock=runtimeEnvironment.GetSystemTimeSeconds
+            reset({a});check('soft_stop',{a})
+            runtimeEnvironment.GetSystemTimeSeconds=function()
+                runtimeEnvironment.GetSystemTimeSeconds=oldClock
+                selected={b};service:QuickSelectionChanged(selected)
+                selected={a};service:QuickSelectionChanged(selected)
+                return oldClock()
+            end
+            local before=#commandCalls;press()
+            assert(#commandCalls==before,'observed away/back during second press must consume the stale dispatch')
+            check('soft_stop',{a})
+            -- Final live selection differs without a notification; do not
+            -- send even a new soft order to a stale press snapshot.
+            reset({a});check('soft_stop',{a})
+            runtimeEnvironment.GetSystemTimeSeconds=function()
+                runtimeEnvironment.GetSystemTimeSeconds=oldClock
+                selected={b}
+                return oldClock()
+            end
+            before=#commandCalls;press()
+            assert(#commandCalls==before,'a changed live roster must retire the stale dispatch')
+            check('soft_stop',{b})
+            -- Unavailable on the final second read is not permission to stop.
+            reset({a});check('soft_stop',{a})
+            runtimeEnvironment.GetSystemTimeSeconds=function()
+                runtimeEnvironment.GetSystemTimeSeconds=oldClock
+                unavailableOnce()
+                return oldClock()
+            end
+            before=#commandCalls;press()
+            assert(#commandCalls==before,'unknown final selection cannot receive hard or soft Stop')
+            check('soft_stop',{a})
+            reset({a,b});check('soft_stop',{a,b});selected={b,a};check('stop',{b,a})
+            reset({a});check('soft_stop',{a});testNow=testNow+2;check('soft_stop',{a})
+            reset({a});check('soft_stop',{a});selected={b};service:QuickSelectionChanged(selected)
+            selected={a};service:QuickSelectionChanged(selected);check('soft_stop',{a})
+            reset({a});commandModule.onSoftStop=function()
+                commandModule.focusArmy=2
+            end
+            check('soft_stop',{a});commandModule.onSoftStop=nil;commandModule.focusArmy=nil
+            check('soft_stop',{a})
+            reset({})
+        end)() end
         local reloaded=runtimeEnvironment.import('/mods/ClaretHotbuild/modules/KeyboardBindings.lua').Create(service)
         assert(reloaded:GetDoubleForKey(key,mods).second==second,'both stop pair orders survive a profile reload')
     end

@@ -697,9 +697,11 @@ function Create(isReplay)
         context.keyboardAction=true
         local double=chord and keyboardBindings:GetDouble(chord)
         local second=double and double.first==actionId and ContextActions.Get(double.second)
+        local stopPair
         if second and (actionId=='stop' or actionId=='soft_stop') then
             -- The saved order of this pair does not change its selection-based behavior.
             second=context.factorySelection and ContextActions.Get('stop') or nil
+            stopPair=second~=nil
             actionId=second and 'soft_stop' or 'stop'
             action=ContextActions.Get(actionId)
         end
@@ -719,11 +721,15 @@ function Create(isReplay)
         if not ContextActions.Available(action,context) then return false,T('hotbuild.runtime.s012') end
         local continued,result,message=continuation:Continue(id,context)
         if continued then return result,message end
+        local stopReceipt=stopPair and continuation:BeginStopQuick(context)
         local called,executed=pcall(RunAction,action,context,id)
+        if stopPair then
+            continuation:FinishStopQuick(stopReceipt,quickId,second,context,called and executed)
+        end
         if not called then return false,tostring(executed) end
         if executed then
             continuation:Remember(id,action,context)
-            if second then
+            if second and not stopPair then
                 -- Native selection commands do not acknowledge that an ACU
                 -- was actually selected. Never arm its orders on a failed or
                 -- mixed selection, even if the command itself returned success.
