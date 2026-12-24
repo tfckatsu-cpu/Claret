@@ -802,6 +802,8 @@ def play_guarded(a, host, job, argv, cancelled, scenario, guard):
         startup = subprocess.STARTUPINFO()
         startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         startup.wShowWindow = 4  # SW_SHOWNOACTIVATE
+    # A signal may arrive while the foreground guard is being acquired.
+    require(not cancelled[0], "cancelled")
     child = subprocess.Popen(argv, executable=argv[0], cwd=job / "bin", shell=False, startupinfo=startup,
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
@@ -837,10 +839,14 @@ def play_guarded(a, host, job, argv, cancelled, scenario, guard):
                 host.post_owned(child, 0)
                 next_wake = time.monotonic() + 0.25
             time.sleep(0.05 if scenario else 0.20)
-        if cancelled[0]:
-            reason = "cancelled"
-        elif child.poll() is not None and reason == "window_elapsed":
-            reason = "exited"
+        # Do not relabel an already observed terminal error as cancellation.
+        # A child which has exited can still yield valid completed-case evidence.
+        if reason not in ("log_size_limit", "unexpected_active_mod"):
+            if child.poll() is not None:
+                if reason == "window_elapsed":
+                    reason = "exited"
+            elif cancelled[0]:
+                reason = "cancelled"
     finally:
         try:
             shutdown = stop_owned(child, host)
@@ -971,7 +977,21 @@ def frame_history(job, result):
         result["review"] = "review.csv"
 
 
-def run(a, host, plan, result):
+def run(a, host, plan, result, cancelled=None):
+    # CLI calls share one flag for the entire invocation. Keep direct callers
+    # protected too, without replacing an already installed batch handler.
+    if cancelled is not None:
+        return run_case(a, host, plan, result, cancelled)
+    with cancel_flag() as flag:
+        code = run_case(a, host, plan, result, flag)
+        if flag[0]:
+            result["cancelled"] = True
+            return code or 2
+        return code
+
+
+def run_case(a, host, plan, result, cancelled):
+    require(not cancelled[0], "cancelled")
     require(a.qualified_test_session, "qualified_test_session_confirmation_required")
     evidence = Path(tempfile.mkdtemp(prefix="faf-qa-", dir=plan["out"]))
     result["private_artifact_dir"] = str(evidence)
@@ -1002,56 +1022,66 @@ def run(a, host, plan, result):
         job = Path(tempfile.mkdtemp(prefix="faf-qa-", dir=plan["scratch"]))
         result["runtime_dir"] = str(job)
     a.artifacts = evidence
-    with cancel_flag() as cancelled:
-        try:
-            stage(a, plan, job)
-            result["mod_sha256"] = staged_versions(job, plan, baseline)
-            if scenario:
-                faf_scenario.stage(job, scenario, profile, a.ui_scale, a.window)
-            require(snapshot(plan["guards"]) == baseline, "protected_input_changed_before_launch")
-            result["stock_cache_check"] = check_cache(plan["prefs"], a)
-            if plan["custom_map"] or fixture:
-                no_retail_collision(plan["retail"], plan["map_names"])
-            host.ensure_idle()
-            require(not cancelled[0], "cancelled")
-            with qa_prefs.open("xb") as f:
-                created = True
-                f.write(prefs_bytes(profile, plan["uids"], a.ui_scale, fixture and fixture.selected_info,
-                                    getattr(a, "locale", None)))
-            argv = command(job, qa_prefs, profile, a.window, plan["skirmish"], getattr(a, "predeployed", False), fixture)
-            result.update(play(a, host, job, argv, cancelled, scenario=scenario))
-        except Invalid as e:
-            if str(e) == "owned_process_exit_unconfirmed":
-                safe_to_clean = False
+    prelaunch_cancelled = False
+    try:
+        require(not cancelled[0], "cancelled")
+        stage(a, plan, job)
+        result["mod_sha256"] = staged_versions(job, plan, baseline)
+        if scenario:
+            faf_scenario.stage(job, scenario, profile, a.ui_scale, a.window)
+        require(snapshot(plan["guards"]) == baseline, "protected_input_changed_before_launch")
+        result["stock_cache_check"] = check_cache(plan["prefs"], a)
+        if plan["custom_map"] or fixture:
+            no_retail_collision(plan["retail"], plan["map_names"])
+        host.ensure_idle()
+        require(not cancelled[0], "cancelled")
+        with qa_prefs.open("xb") as f:
+            created = True
+            f.write(prefs_bytes(profile, plan["uids"], a.ui_scale, fixture and fixture.selected_info,
+                                getattr(a, "locale", None)))
+        argv = command(job, qa_prefs, profile, a.window, plan["skirmish"], getattr(a, "predeployed", False), fixture)
+        require(not cancelled[0], "cancelled")
+        result.update(play(a, host, job, argv, cancelled, scenario=scenario))
+    except Invalid as e:
+        if str(e) == "owned_process_exit_unconfirmed":
+            safe_to_clean = False
+        if str(e) != "cancelled":
             raise
-        finally:
-            try:
-                after = snapshot(plan["guards"])
-                result["prefs_after_sha256"] = after[plan["primary"]]
-                result["protected_inputs"] = "unchanged" if after == baseline else "changed"
-            except (Invalid, OSError):
-                result["protected_inputs"] = "unverified"
-            if created:
-                result["disposable_prefs_removed"] = False
-                if safe_to_clean:
-                    try:
-                        data = bounded_bytes(qa_prefs, 16 * MIB)
-                        write_new(evidence / "test-profile.prefs", data)
-                        qa_prefs.unlink()
-                        result["disposable_prefs_removed"] = True
-                    except (Invalid, OSError):
-                        pass
+        # Defer plain cancellation until cleanup and protection evidence is
+        # checked. Do not mask an original non-cancellation failure.
+        prelaunch_cancelled = True
+    finally:
+        try:
+            after = snapshot(plan["guards"])
+            result["prefs_after_sha256"] = after[plan["primary"]]
+            result["protected_inputs"] = "unchanged" if after == baseline else "changed"
+        except (Invalid, OSError):
+            result["protected_inputs"] = "unverified"
+        if created:
+            result["disposable_prefs_removed"] = False
             if safe_to_clean:
-                result["stage_removed"] = cleanup_stage(job)
-                if job != evidence:
-                    log = job / "game.log"
-                    if log.exists():
-                        write_new(evidence / "game.log", bounded_bytes(log, LOG_LIMIT))
-                        log.unlink()
-                    if result["stage_removed"]:
-                        job.rmdir()
+                try:
+                    data = bounded_bytes(qa_prefs, 16 * MIB)
+                    write_new(evidence / "test-profile.prefs", data)
+                    qa_prefs.unlink()
+                    result["disposable_prefs_removed"] = True
+                except (Invalid, OSError):
+                    pass
+        if safe_to_clean:
+            result["stage_removed"] = cleanup_stage(job)
+            if job != evidence:
+                log = job / "game.log"
+                if log.exists():
+                    write_new(evidence / "game.log", bounded_bytes(log, LOG_LIMIT))
+                    log.unlink()
+                if result["stage_removed"]:
+                    job.rmdir()
     require(result["protected_inputs"] != "changed", "protected_input_changed_no_restore")
     require(result["protected_inputs"] == "unchanged", "protected_input_unverified_no_restore")
+    if prelaunch_cancelled:
+        require(not created or result.get("disposable_prefs_removed"), "disposable_cleanup_unverified")
+        require(result.get("stage_removed"), "stage_cleanup_unverified")
+        raise Invalid("cancelled")
     require(result.get("disposable_prefs_removed"), "disposable_cleanup_unverified")
     result.update(log_summary(evidence, plan, a.expect_build, runtime=job))
     good = (result["stage_removed"] and all(result["required_hooks"].values())
@@ -1179,9 +1209,10 @@ def access(a):
                               preferences_mounted=True, private_backup=bool(a.skirmish or a.scenario or a.backup_prefs)))
 
 
-def execute(a):
+def execute(a, cancelled):
     result = {"schema": 1, "command": a.command, "sandbox": False}
     try:
+        require(not cancelled[0], "cancelled")
         result["mode"] = "skirmish" if a.skirmish else "replay"
         result["replay_search"] = a.discover and not a.skirmish and a.replay is None
         result.update(requested_window=a.window, requested_scale=a.ui_scale, requested_locale=a.locale,
@@ -1222,7 +1253,7 @@ def execute(a):
         else:
             with host.lock():
                 host.ensure_idle()
-                code = run(a, host, plan, result)
+                code = run(a, host, plan, result, cancelled)
     except Invalid as e:
         result.update(status="blocked", reason=str(e))
         hints = {
@@ -1243,8 +1274,11 @@ def execute(a):
             result.update(errno=exc.errno, path=exc.filename)
         code = 2
     except KeyboardInterrupt:
+        cancelled[0] = True
         result.update(status="blocked", reason="cancelled")
         code = 2
+    if cancelled[0]:
+        result["cancelled"] = True
     if "private_artifact_dir" in result:
         try:
             write_new(Path(result["private_artifact_dir"]) / "result.json",
@@ -1259,29 +1293,53 @@ def main():
     if sys.argv[1:] == ["doctor"]:
         print(json.dumps(dict(status="ready", python=sys.executable, version=sys.version.split()[0])))
         return 0
-    try:
-        a = arguments()
-        if a.quick:
-            require(a.skirmish is None, "quick_already_selects_SCMP_036")
-            a.discover, a.skirmish, a.capture = True, "SCMP_036", True
-        check_mode(a)
-        batch = cases(a)
-        if a.command == "access":
-            print(json.dumps(dict(status="preview", sandbox=False, **access(a))))
-            return 0
-        results = []
-        for case in batch:
-            code, result = execute(case)
-            results.append(result)
-            if code:
-                break
-        if a.case:
-            result = dict(status="stopped" if code else "complete", cases=results, skipped=len(batch) - len(results))
-    except (Invalid, OSError) as exc:
-        result = dict(status="blocked", reason=str(exc) if isinstance(exc, Invalid) else "config_read_failed")
-        code = 2
-    print(json.dumps(result, sort_keys=True, separators=(",", ":")))
-    return code
+    # Keep one monotonic cancellation flag installed across validation, every
+    # case, process shutdown, protected snapshots, cleanup and case reports.
+    # A case can be complete even when the remaining invocation is cancelled.
+    with cancel_flag() as cancelled:
+        try:
+            a = arguments()
+            if a.quick:
+                require(a.skirmish is None, "quick_already_selects_SCMP_036")
+                a.discover, a.skirmish, a.capture = True, "SCMP_036", True
+            check_mode(a)
+            batch = cases(a)
+            if a.command == "access":
+                require(not cancelled[0], "cancelled")
+                result = dict(status="preview", sandbox=False, **access(a))
+                code = 0
+            else:
+                results = []
+                code = 0
+                for case in batch:
+                    if cancelled[0]:
+                        break
+                    code, result = execute(case, cancelled)
+                    results.append(result)
+                    if code or cancelled[0]:
+                        break
+                # Preserve a previous nonzero result and its original reason.
+                if cancelled[0] and not code:
+                    code = 2
+                if a.case:
+                    result = dict(status="stopped" if code else "complete", cases=results,
+                                  skipped=len(batch) - len(results))
+                elif not results:
+                    result = dict(status="blocked", reason="cancelled")
+        except (Invalid, OSError) as exc:
+            result = dict(status="blocked", reason=str(exc) if isinstance(exc, Invalid) else "config_read_failed")
+            code = 2
+        except KeyboardInterrupt:
+            cancelled[0] = True
+            result = dict(status="blocked", reason="cancelled")
+            code = 2
+        if cancelled[0]:
+            result["cancelled"] = True
+            code = code or 2
+            if "cases" in result:
+                result["status"] = "stopped"
+        print(json.dumps(result, sort_keys=True, separators=(",", ":")))
+        return code
 
 
 if __name__ == "__main__":
