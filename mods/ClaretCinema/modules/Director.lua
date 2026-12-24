@@ -225,7 +225,7 @@ local function ShowFlightPose(run, pose, time)
     end
 end
 
-function Create(cameraFor, schedule, execute, startFrames, clock, flightChange, spinStarted)
+function Create(cameraFor, schedule, execute, startFrames, clock, flightChange, spinStarted, nextAvailable)
     local service = {}
     local tabs = {move = {}, pan = {}, spin = {}}
     local waypoints = {}
@@ -286,6 +286,16 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange, 
         if not run then return true end
         run.pointRotation = false -- the previous native camera may be destroyed
         return StopMove(run)
+    end
+
+    -- A manual route with another wait must remain reachable through the
+    -- drawer when its Next chord disappears. Never release a Caster view
+    -- or an unrelated/manual hide; EndFlight restores only this run's lease.
+    function service.ReleaseStepHud()
+        local run = active
+        if run and run.hudOwned and run.waiting and not run.presentation then
+            return EndFlight(run)
+        end
     end
 
     function service.Listen(callback) listener = callback end
@@ -582,7 +592,10 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange, 
                 return false
             end
             if run.waiting then
-                if not holding then Notify() end
+                if not holding then
+                    if not run.presentation and nextAvailable and not nextAvailable() then service.ReleaseStepHud() end
+                    Notify()
+                end
                 return run.drift ~= nil
             end
             -- The board animates its own entrance. Park the camera loop until Next.

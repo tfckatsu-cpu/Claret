@@ -1,4 +1,4 @@
-Version = '0.1.46'
+Version = '0.1.47'
 
 ReUI.Require {
     'ClaretCore >= 0.10.46',

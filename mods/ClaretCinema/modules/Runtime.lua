@@ -166,6 +166,10 @@ local function SetDefaults(profile, mapper, legacy, complete)
 end
 
 local function Changed(kind, ok, message)
+    if kind == 'bindings' and current and director then
+        local key, blocked = GetChord('move_next')
+        if not key or blocked then director.ReleaseStepHud() end
+    end
     for _, callback in pairs(listeners) do
         local success, failure = pcall(callback, kind, ok, message)
         if not success then WARN('[ClaretCinema] Keyboard refresh failed: ' .. tostring(failure)) end
@@ -551,7 +555,7 @@ local function Commit(candidate, persisted, prefs, saved)
     end
     settings = candidate
     ReserveReplayShortcut(persisted.actions)
-    Changed()
+    Changed('bindings')
     return true
 end
 
@@ -1052,6 +1056,10 @@ function Start(isReplay, observer)
         function()
             -- Remove only the stock primary-world Tracking indicator.
             import('/lua/ui/game/tracking.lua').OnTrackUnit('WorldCamera', false)
+        end,
+        function()
+            local key, blocked = GetChord('move_next')
+            return key and not blocked
         end
     )
     local original = {Clear = IN_ClearKeyMap, Add = IN_AddKeyMapTable, Remove = IN_RemoveKeyMapTable}

@@ -1,4 +1,4 @@
-# Claret Cinema 0.1.46
+# Claret Cinema 0.1.47
 
 Claret Cinema is a UI-only mod for footage capture. It requires Claret Core 0.10.46 or newer and ReUI. The shortcuts work without Claret Hotbuild or ReUI.Actions.
 
@@ -44,7 +44,7 @@ Caster uses named markers for fixed, Penguin autobalance and mirrored lobby assi
 
 With Cinema shortcuts on, **tap the middle mouse button** on the map or **left-click** the minimap to fly to that point. Rebind **Flight: fly to cursor** in **F10 → Claret → Cinema → Shortcuts**. A middle-button binding checks for a tap on the first frame at least 150 ms after the press. Hold the button to pan in FAF. A left-click on the minimap flies immediately. These flights move the camera horizontally at its current height, zoom and angle, using the time in **Flight**. Trigger the shortcut again to redirect the flight, or scroll to adjust zoom during travel. Late wheel input can keep easing after arrival. A new scroll at the destination returns to FAF zoom and angle control. Saved routes and player shots in Caster presentations also accept wheel zoom. Caster returns to full-map zoom for the finale regardless of earlier manual adjustments; wheel input is consumed until the final board is dismissed.
 
-**Home → HUD during flight** leaves the view unchanged by default. **Icons only** hides the standard FAF panels, unit bars, drawer and cursor and enables strategic icons. **Hide all** hides the HUD, icons and cursor. The view stays in effect during step waits and returns to the manual setting on completion or Stop. Step mode keeps the drawer accessible if Cinema is off or Next has no usable key. H and Shift+H toggle the two views manually. Cursor visibility cannot be read back; Cinema assumes the cursor was visible and respects FAF's input lock. Other mods may draw overlays independently.
+**Home → HUD during flight** leaves the view unchanged by default. **Icons only** hides the standard FAF panels, unit bars, drawer and cursor and enables strategic icons. **Hide all** hides the HUD, icons and cursor. The view stays in effect during step waits and returns to the manual setting on completion or Stop. Step mode keeps the drawer accessible if Cinema is off or Next has no usable key. If Next is cleared or the Claret menu takes its key while a manual route still has a step to advance, the flight releases its automatic HUD hide so you can use the drawer’s Next. It does not rebind the key, advance the route or undo a manual hide. H and Shift+H toggle the two views manually. Cursor visibility cannot be read back; Cinema assumes the cursor was visible and respects FAF's input lock. Other mods may draw overlays independently.
 
 **F10 → Claret → Cinema → Shortcuts:** hold Ctrl, Shift or Alt or click the on-screen modifiers. Hover over a key to see what it does. Click it to choose a command; you can release the modifiers now. **Color by command** shows a legend for the current layer, including the NumPad when expanded.
 
