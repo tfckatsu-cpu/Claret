@@ -213,17 +213,74 @@ assert not list(root.iterdir()), "owned working name not cleaned"
             with patch.object(qa,"capture_frame",full_only), patch.object(qa.multiprocessing,"Process",cls):
                 self.assertEqual(qa.bounded_capture(*args),(reason,"e"*64,None))
 
+    def test_closed_pipe_after_receipts_preserves_only_acknowledged_evidence(self):
+        full, crop = "f"*64, "a"*64
+        args = (42,[32,16],qa.frame_tag(42,1),self.job/"01-p.png",[0,0,16,8],time.monotonic()+3)
+        class Reader:
+            def __init__(self, packets, operation, error):
+                self.packets = iter(packets)
+                self.remaining = len(packets)
+                self.operation, self.error = operation, error
+            def __enter__(self): return self
+            def __exit__(self, *exc): pass
+            def poll(self):
+                if not self.remaining and self.operation == "poll":
+                    raise self.error
+                return True
+            def recv(self):
+                if self.remaining:
+                    self.remaining -= 1
+                    return next(self.packets)
+                raise self.error
+
+        class Writer:
+            def __enter__(self): return self
+            def __exit__(self, *exc): pass
+
+        # On Windows PeekNamedPipe can report ERROR_BROKEN_PIPE even after a
+        # complete message was received. EOF is also valid at either read seam.
+        # Neither invents a receipt for an unacknowledged PNG.
+        (self.job/"01-p.png").write_bytes(b"unacknowledged")
+        cases = [
+            ([], "capture_worker_failed"),
+            ([("full_saved",full)], ("capture_worker_failed",full,None)),
+            ([("saved",full,None)], ("saved",full,None)),
+            ([("full_saved",full),("saved",full,crop)], ("saved",full,crop)),
+            ([("full_saved",full),"frame_png_write_failed"], ("frame_png_write_failed",full,None)),
+        ]
+        for op in ("poll","recv"):
+            for error in (EOFError, BrokenPipeError):
+                for packets,expected in cases:
+                    reader=Reader(packets,op,error())
+                    with self.subTest(op=op,error=error.__name__,packets=packets), \
+                            patch.object(qa,"capture_frame",lambda *a: None), \
+                            patch.object(qa.multiprocessing,"Process",Worker), \
+                            patch.object(qa.multiprocessing,"Pipe",return_value=(reader,Writer())):
+                        self.assertEqual(qa.bounded_capture(*args),expected)
+            # Other read/handle faults are not ordinary end-of-stream and must
+            # never be mistaken for a successful ACK or normal worker closure.
+            reader=Reader([("saved",full,crop)],op,PermissionError("unexpected read failure"))
+            with self.subTest(op=op,unexpected=True), \
+                    patch.object(qa,"capture_frame",lambda *a: None), \
+                    patch.object(qa.multiprocessing,"Process",Worker), \
+                    patch.object(qa.multiprocessing,"Pipe",return_value=(reader,Writer())), \
+                    self.assertRaises(PermissionError):
+                qa.bounded_capture(*args)
+
     def test_invalid_reason_uses_only_bounded_event_categories(self):
-        scene=qa.Scenario(b"-- checks: a\n-- frames: b",True)
-        evil="private_field_do_not_echo"
-        line="info: "+scene.prefix+evil+" secret input"+"\n"
-        (self.job/"game.log").write_text(line)
-        scene.poll(self.job,None,time.monotonic())
-        self.assertEqual(scene.first_invalid,dict(reason="unknown_probe_event",step=1,log_byte_end=len(line)))
-        self.assertNotIn(evil,str(scene.first_invalid))
-        with (self.job/"game.log").open("a") as out: out.write("info: "+scene.prefix+"capture wrong\n")
-        scene.poll(self.job,None,time.monotonic())
-        self.assertEqual(scene.first_invalid["reason"],"unknown_probe_event")
+        for newline in (b"\n", b"\r\n"):
+            scene=qa.Scenario(b"-- checks: a\n-- frames: b",True)
+            evil="private_field_do_not_echo"
+            line=("info: "+scene.prefix+evil+" secret input").encode("utf-8")+newline
+            with self.subTest(newline=newline):
+                (self.job/"game.log").write_bytes(line)
+                scene.poll(self.job,None,time.monotonic())
+                self.assertEqual(scene.first_invalid,dict(reason="unknown_probe_event",step=1,log_byte_end=len(line)))
+                self.assertNotIn(evil,str(scene.first_invalid))
+                with (self.job/"game.log").open("ab") as out:
+                    out.write(("info: "+scene.prefix+"capture wrong").encode("utf-8")+newline)
+                scene.poll(self.job,None,time.monotonic())
+                self.assertEqual(scene.first_invalid["reason"],"unknown_probe_event")
 
     def test_repeated_space_or_non_ascii_rect_name_has_safe_specific_reason(self):
         for name, why in (("panel","duplicate_rect_name"),("panel name","rect_field_count"),

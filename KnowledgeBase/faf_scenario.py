@@ -130,10 +130,15 @@ def bounded_capture(pid, size, tag, destination, bounds, deadline):
                 worker.join(1)
             # Tiny bounded receipts only; the worker never sends pixel bytes.
             full, status = None, "capture_worker_failed"
-            while reader.poll():
+            while True:
                 try:
+                    if not reader.poll():
+                        break
                     message = reader.recv()
-                except EOFError:
+                except (EOFError, BrokenPipeError):
+                    # Windows PeekNamedPipe can report a closed peer directly
+                    # from poll(), after a queued receipt has been received.
+                    # Retain only complete messages; exit status is checked below.
                     break
                 if isinstance(message, tuple) and message[0] == "full_saved":
                     full = message[1]
