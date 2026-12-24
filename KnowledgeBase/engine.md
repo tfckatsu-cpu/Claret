@@ -42,6 +42,12 @@ The manifest comments for [3840](https://github.com/FAForever/fa/blob/d0f37b8a19
 - `IsDestroyed(control)` — guard before touching controls from deferred callbacks.
 - `DiskGetFileInfo(path)` — existence check in the virtual filesystem (used by `lua/ui/uiutil.lua` and `lua/userInit.lua` caching).
 
+## Perspective and player-only UI
+
+In FAF 3841, [`GetFocusArmy()`](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/engine/Core.lua#L238-L241) reports the focused army, not proof of control. The [replay army picker](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/replay.lua#L55-L64) can focus a player army. [`IsObserver()`](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/engine/User.lua#L860-L863) is annotated to include the absence of an in-engine user army; the [stock chat consumer](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/chat/ChatController.lua#L374-L385) checks replay, observer and focus separately.
+
+For player-only data or actions, require a known non-replay, non-observer context and a valid controllable army. Recheck on changes and before dispatch; a positive followed army alone is insufficient. Test positive focus with `IsObserver() == true` as well as a live player, a replay following an army, no focus and unavailable role data. These are source contracts and test cases, not a measurement of every native observer transition.
+
 ## Blueprints, categories and buildability
 
 - Blueprint table: global `__blueprints` in UI. Key by blueprint id; read `General.UnitName`, the top-level `Description` (not `General.Description`; see [3841 `GetShortDesc`](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/unitviewDetail.lua#L215-L227) and its [label caller](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/unitviewDetail.lua#L823)), `Interface.HelpText`, `Physics.SkirtSizeX/Z`, `Physics.SkirtOffsetX/Z`, `CategoriesHash`/categories as needed.
@@ -69,7 +75,7 @@ To **inspect**, start with [stock unit rollover, FAF 3841](https://github.com/FA
 - Production uses `IssueBlueprintCommand('UNITCOMMAND_BuildFactory', blueprintId, count)` against the current selection. The stock item path then refreshes the UI. For `EXTERNALFACTORY` entries it substitutes `GetCreator()`, deduplicates targets and uses the targeted helper.
 - [`IssueBlueprintCommandToUnits`](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/userInit.lua#L378-L392) in this build temporarily changes selection, suppresses selection handling and caches command mode. A throw can interrupt restoration. Do not treat it as an atomic operation.
 - [Template handling](#templates) differs for a queue and a layout. Copy data before transforming it; do not assume the engine copies it for you.
-- Never issue orders in a replay or observer context. Check replay mode and whether there is an active, controllable player or army; replay mode alone is not an observer check.
+- Never issue orders in a replay or observer context. Apply the [player-only role and focus checks](#perspective-and-player-only-ui).
 
 ## Selection
 

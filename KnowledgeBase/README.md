@@ -36,6 +36,7 @@ Use your task's symbol. Drop `--path` if its file is unknown. If sources overlap
 |---|---|
 | New mod, native hook or overlay | [Mod skeleton](architecture.md#mod-skeleton) · [teardown](engine.md#mod-loading-and-ui-lifecycle) |
 | Read-only sync event (e.g. ping or focus change) | [Receive-only sync subscriptions](engine.md#receive-only-sync-subscriptions) |
+| Player-only UI, observer or followed army | [Perspective and player-only checks](engine.md#perspective-and-player-only-ui) |
 | Two native hooks conflict | [Native hook order](engine.md#native-hook-order) |
 | Module fails or export missing | [`import`](luaplus.md#module-system) · [exact error](pitfalls.md#faf-and-luaplus) |
 | Parser disagrees with FAF; runtime fails despite passing tests | [Dialect](luaplus.md#syntax-to-avoid-in-faf-ui-mods) · [runtime traps, including missing `math.huge`](luaplus.md#runtime-traps) · [recorded lengths](luaplus.md#recorded-table-lengths) |
