@@ -262,16 +262,17 @@ function Create(runtime)
                 local shifted=WithShift(chord)
                 local native=shifted and generatedByChord[shifted]
                 if shifted and not byChord[shifted] then
-                    local fallback=type(native)=='table' and type(native.action)=='string' and native.action
-                        or string.format(
-                            'UI_Lua import("/mods/ClaretHotbuild/modules/Runtime.lua").ExecuteKeyboardPair(%q,false)',
-                            chord)
+                    -- A free Shift chord is only a factory convenience.
+                    -- Preserve a real FAF-generated modifier, but do not
+                    -- synthesize the unshifted pair as its fallback.
+                    local fallback=type(native)=='table' and type(native.action)=='string'
+                        and string.format('%q',native.action) or 'nil'
                     local copy={category='Claret Hotbuild'}
                     if type(native)=='table' then
                         for field,value in pairs(native) do copy[field]=value end
                     end
                     copy.action=string.format(
-                        'UI_Lua import("/mods/ClaretHotbuild/modules/Runtime.lua").ExecuteFactoryShift(%q,%q)',
+                        'UI_Lua import("/mods/ClaretHotbuild/modules/Runtime.lua").ExecuteFactoryShift(%q,%s)',
                         chord,fallback)
                     overrides[shifted]=copy
                 end

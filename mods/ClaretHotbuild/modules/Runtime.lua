@@ -721,7 +721,15 @@ function Create(isReplay)
         if executed then
             continuation:Remember(id,action,context)
             if second then
-                continuation:RememberQuick(quickId,second,context,true)
+                -- Native selection commands do not acknowledge that an ACU
+                -- was actually selected. Never arm its orders on a failed or
+                -- mixed selection, even if the command itself returned success.
+                local canRepeat=true
+                if actionId=='select_acu' or actionId=='select_acu_only' then
+                    local selected=GetSelectedUnits() or {}
+                    canRepeat=table.getn(selected)==1 and ContextActions.MatchesContext(selected,'acu')
+                end
+                if canRepeat then continuation:RememberQuick(quickId,second,context,true) end
             end
         end
         return executed,executed and actionId or T('hotbuild.runtime.s013')
@@ -779,38 +787,16 @@ function Create(isReplay)
                     end
                 end
             end
-            if eligible then return self:Execute(pair.preset,pair.composite,chord,nil,shiftHeld) end
-        end
-        local first=pair.action and pair.action==pair.doubleFirst and ContextActions.Get(pair.action)
-        local second=pair.doubleSecond and ContextActions.Get(pair.doubleSecond)
-        if first and second and ContextActions.Supports(first.id,'empty') then
-            local good,context=pcall(function()
-                if not adapter then adapter=Adapter.Create(self:Catalog()) end
-                return adapter:Context(self.isReplay)
-            end)
-            if not good then return false,tostring(context) end
-            context.keyboardAction=true
-            local selectedTarget=false
-            if second.id=='load_transports' or second.id=='pause_unit' or second.id=='pause' then
-                selectedTarget=ContextActions.Available(second,context)
-            else
-                for _,kind in ipairs(second.contexts or {}) do
-                    if kind~='empty' and ContextActions.MatchesContext(context.selection,kind) then
-                        selectedTarget=true; break
-                    end
-                end
+            if eligible then
+                -- A build press consumes the action route, not a queued
+                -- double press waiting to execute after the build.
+                continuation:ClearQuick()
+                return self:Execute(pair.preset,pair.composite,chord,nil,shiftHeld)
             end
-            if not selectedTarget and (first.id=='select_transport' or first.id=='select_transport_nearest')
-                and ContextActions.MatchesContext(context.selection,'transport') then
-                selectedTarget=true
-            end
-            local action=selectedTarget and second or first
-            if action==first or ContextActions.Supports(action.id,'empty') then context.absolute=true end
-            if not ContextActions.Available(action,context) then return false,T('hotbuild.runtime.s013') end
-            local called,result=pcall(RunAction,action,context,'keyboard:pair:'..chord)
-            if not called then return false,tostring(result) end
-            return result,result and action.id or T('hotbuild.runtime.s013')
         end
+        -- The unbuildable preset fallback is the same keyboard action as a
+        -- standalone assignment, including its timed one-shot continuation
+        -- and the explicit transport+cargo loading exception.
         if pair.action then return self:ExecuteKeyboardAction(pair.action,chord) end
         if pair.preset then return self:Execute(pair.preset,pair.composite,chord,nil,shiftHeld) end
         if pair.composite then return self:ExecuteKeyboardComposite(pair.composite,chord) end
@@ -820,6 +806,9 @@ function Create(isReplay)
     function service:ExecuteFactoryShift(chord,nativeAction)
         if IsKeyCaptureActive() then return false end
         if self.active and not self.isReplay then
+            -- This is a distinct physical chord, even when it has no native
+            -- fallback outside the factory context.
+            continuation:ClearQuick()
             if not adapter then adapter=Adapter.Create(self:Catalog()) end
             local ok,context=pcall(adapter.Context,adapter,self.isReplay)
             local pair=keyboardBindings:GetPair(chord)

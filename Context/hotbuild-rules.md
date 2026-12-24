@@ -30,7 +30,7 @@ Use the target `ClaretHotbuild/modules/` and `Main.lua`. For lost assignments st
 
 - Set or clear the two slots on the Keyboard page only. Check compatibility while preserving the other slot. Preset and Multifunction editors show key usage read-only. Legacy absolute, repeat, fallback and obsolete-row controls are no longer offered; see [saved data](#current-data-model) for compatibility.
 - Compatible standalone actions can share a chord without mixing unit types. An eligible builder takes priority if it can perform the paired preset entry; otherwise the action runs.
-- `ContextRepeat.lua` and `Runtime.lua`, 0.10.90 (2026-12-12): the 0.5 s limit applies to a built-in `double` continuation. A keyboard pair uses a one-shot 1.5 s window on the same selection. Invalid windows (NaN, infinity, <=0) are rejected.
+- `ContextRepeat.lua` and `Runtime.lua`, 0.10.90 (2026-12-12): the 0.5 s limit applies to a built-in `double` continuation. A keyboard pair uses a one-shot 1.5 s window on the same selection. Invalid windows (NaN, infinity, <=0) are rejected. When the preset is unavailable, the standalone action route applies the same timing. An ACU selector only arms a second order after selecting exactly one ACU. An applicable build or the implicit factory Shift chord clears a pending keyboard repeat. A selected transport and cargo can still trigger the configured loading action immediately.
 - Hotbuild build `20261210-4`: Stop and Soft stop are offered as double-press partners in both directions. With the pair configured and only factories selected (including external factories), the first press uses FAF's SoftStop and a second press within 1.5 seconds on the same selection uses Stop. Ordinary and mixed selections always use Stop. The saved assignment order does not change this behavior. Native orders were checked in FAF 3841's `lua.nx2` (`lua/ui/game/orders.lua`, 2026-12-10); in-game dispatch has not been verified.
 
 ## Cursor priority and reserved contexts
@@ -121,7 +121,7 @@ Single choke point: Adapter:CanBuild (ClaretHotbuild/modules/Adapter.lua). Prese
 - Attached factories: for EXTERNALFACTORY (carriers, air staging, Fatboy) the order goes to GetCreator(), as vanilla TranslateExFacUnits does; Claret additionally requires the attachment to be finished (GetFractionComplete()==1) and the creator to be alive and in category FACTORY.
 - Mixed selections: Model:Execute keeps the factory subset (temporary SelectUnits transaction with restoration on both paths), so an engineer next to a factory never receives the queue order.
 - The priority probe in Runtime copies `factorySelection` and `factoryTechTab` from the real context. Check the same tech tab before and during dispatch so applicable keys are not swallowed.
-- Shift on a factory: ExecuteFactoryShift falls back to the native action when the preset applies nothing; an inapplicable preset must not kill the Shift shortcut.
+- Shift on a factory: ExecuteFactoryShift falls back only to a real FAF-generated modifier when the preset applies nothing or the selection is not a factory. A free Shift chord must never synthesize execution of the unshifted Claret pair. Explicit Shift assignments retain precedence.
 - Tests: Tests/hotbuild-adapter.lua (mex, factory+structure, factory+engineer, ACU/SACU placement, shift keeps count 1, attached-factory guards) and Tests/hotbuild-context-runtime.lua (shift fallback).
 
 ## Unit (factory queue) templates (in-game 0.10.42, refined 0.10.43, 2026-11-19)

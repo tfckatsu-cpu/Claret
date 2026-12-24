@@ -61,7 +61,7 @@ Single choke point: `Adapter:CanBuild` in `ClaretHotbuild/modules/Adapter.lua`. 
 - **Attached factories** (`EXTERNALFACTORY`: carriers, air staging, Fatboy): order goes to `GetCreator()`; the attachment must be finished (`GetFractionComplete() == 1`), the creator alive and in category `FACTORY`.
 - **Mixed selections**: `Model:Execute` keeps only the factory subset (temporary `SelectUnits` transaction restored on both paths), so an engineer next to a factory never receives the queue order.
 - **Priority probe parity**: the priority probe copies `factorySelection` and `factoryTechTab` from the real context, so the tech-tab filter behaves identically before and during dispatch (otherwise the key is swallowed).
-- **Shift on a factory**: `ExecuteFactoryShift` falls back to the native action when the preset applies nothing; an inapplicable preset must not kill the Shift shortcut.
+- **Shift on a factory**: `ExecuteFactoryShift` falls back only to a real FAF-generated modifier when the preset applies nothing or the selection is not a factory. A free Shift chord must never synthesize execution of the unshifted Claret pair. Explicit Shift assignments retain precedence.
 - **Shift never multiplies unit orders** (decision 2026-11-19): a unit preset queues one unit, a queue template queues its saved counts.
 - After an order, refresh the construction panel (`construction.RefreshUI`), as native UI does.
 
@@ -72,7 +72,7 @@ Single choke point: `Adapter:CanBuild` in `ClaretHotbuild/modules/Adapter.lua`. 
 
 - A pair owns its slots. Update the affected action IDs only, preserving unrelated assignments in both FAF layers.
 - Assignment happens **only** on the Keyboard page: separate "Build" and "Actions" slots; content editors show usage read-only.
-- `ContextRepeat.lua` distinguishes built-in `double` continuations (**0.5 s**) from a keyboard pair's second action (**1.5 s**, same selection). Both are one-shot. An eligible builder takes priority over a standalone action paired with a building preset.
+- `ContextRepeat.lua` distinguishes built-in `double` continuations (**0.5 s**) from a keyboard pair's second action (**1.5 s**, same selection). Both are one-shot. An eligible builder takes priority over a standalone action paired with a building preset. When the preset is unavailable, the standalone action route applies the same timing. An ACU selector only arms a second order after selecting exactly one ACU. An applicable build or the implicit factory Shift chord clears a pending keyboard repeat. A selected transport and cargo can still trigger the configured loading action immediately.
 - Composite dispatch preserves the legacy `quickRepeat` field but ignores it. The repeat settings and gear were removed in 0.10.38. See `Runtime.lua`, `ContextModel.lua` and `Tests/hotbuild-context-runtime.lua`.
 - Right-clicking a key clears any visible Claret, FAF or other-mod assignment for the displayed combination; saved sets, action definitions and other combinations remain.
 - Set deletion requires confirmation and clears it from keys without deleting other slots.

@@ -1,4 +1,4 @@
-# Claret Hotbuild 0.10.105
+# Claret Hotbuild 0.10.106
 
 Ctrl-Move rearming has moved to Claret QoL; Hotbuild alone no longer enables it.
 
@@ -6,7 +6,7 @@ The build-cycle preview shows the available buildings while placing through Hotb
 
 Build 20261113-30: double-tap actions for compatible standalone actions can be configured on the **Keyboard** tab. When an action and a building preset share an assignment, the preset takes priority if the current builder can use it; otherwise, the action runs. Existing saved assignments and additional fields are preserved. In-game verification is pending.
 
-Selecting the ACU moves the camera to it. The **Select ACU** key can be configured to use Overcharge on a second press with the **Double-tap…** setting; the second press uses the current ACU selection.
+Selecting the ACU moves the camera to it. The **Select ACU** key can be configured to use Overcharge on a second press with the **Double-tap…** setting; the second press uses the ACU selected by the first press within 1.5 seconds. The same timing applies when an unavailable building preset shares the chord. A failed or mixed ACU selection does not arm its second order; loading selected cargo into selected transports remains an immediate contextual action.
 
 0.10.14: refined the depth of the modal keyboard assignment list and restoration of hover states. These fixes require in-game verification.
 
@@ -22,7 +22,7 @@ When a builder is selected, the binding starts placement of a suitable building.
 
 On **Keyboard**, choose **FAF Hotbuild layout**. Review the current and new assignments, then choose **Apply layout**. This includes the game's camera, group, menu and debug shortcuts, plus **Ctrl+Alt+C** to open Claret. Keys outside the layout keep their assignments. Cancel or press Esc to leave the preview.
 
-The **Hotbuild** tab opens on the first of 20 editable presets. For example, W places factories or orders a T1 engineer, and S places mass extractors or orders a T2 engineer. G also opens building templates and M upgrades selected structures. Shift and Alt combinations are separate Claret assignments. Claret's normal cycling and queue rules apply: Shift still orders one unit.
+The **Hotbuild** tab opens on the first of 20 editable presets. For example, W places factories or orders a T1 engineer, and S places mass extractors or orders a T2 engineer. G also opens building templates and M upgrades selected structures. Shift and Alt combinations are separate Claret assignments. If the Shift chord is unassigned, an applicable factory preset still queues one unit; otherwise only a real FAF-generated modifier can run. It does not execute the unshifted Claret action.
 
 Applying the layout again reuses matching presets, including renamed ones. If you have edited a preset's contents, Claret keeps your version and creates a separate copy for the original layout. Each new preset counts toward the limit of 64.
 
