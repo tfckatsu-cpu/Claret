@@ -24,6 +24,8 @@ local function Control(parent)
             end
         end
     end
+    function c:SetNeedsFrameUpdate(v) self.frameUpdates=v end
+    function c:SetFont(name,size) self.fontSize=size end
     function c:SetDropShadow(enabled) assert(not self.dead); self.shadow=enabled end
     c.Right = Property(function() return c.Left() + c.Width() end)
     c.Bottom = Property(function() return c.Top() + c.Height() end)
@@ -490,3 +492,85 @@ do
     current:Destroy()
 end
 print('PASS: paused project row selection, zoom, and resume verify the original target')
+
+
+-- Keep an unchanged row set mounted through a real frame-size/pixel-scale
+-- change. Both input and preference writes are observed: a stale release
+-- before the next game beat must not be interpreted on new geometry.
+do
+    units,selection,env.UnitData={},{},{}
+    options.economyScale:Set(100);options.economyCompact:Set(false);options.economyLocked:Set(false)
+    local pref={x=1150,y=680,opaque=99};options.economyPosition:Set(pref)
+    local startSaves,startWrites=saves,writes
+    frame.Left:Set(40);frame.Top:Set(30);frame.Width:Set(1920);frame.Height:Set(1080);pixel=1.25
+    local target=Unit(8,'factory',{});Unit(1,'builder',{massRequested=11,massConsumed=11,massProduced=0},target).canPause=true
+    local c=life.Create(function(scope) feature:Start(scope,false,options) end,env.WARN)
+    assert(c:SetEnabled(true));beat()
+    local h,row=table.unpack(Hits());local body=h.parent.parent
+    local bigX,bigY=body.Left(),body.Top()
+    assert(bigX>900 and bigY>520 and body.Right()<=frame.Right() and body.Bottom()<=frame.Bottom())
+    local x,y=Press(row,nil,{Right=true})
+    frame.Width:Set(900);frame.Height:Set(520)
+    drag:OnRelease(x,y)
+    assert(writes==startWrites and saves==startSaves and not selection[1], 'stale row release cannot select across a resize')
+    beat() -- same sim time: geometry must not be blocked by the sampling timer
+    assert(body.Right()<=frame.Right() and body.Bottom()<=frame.Bottom() and body.Left()>=frame.Left() and body.Top()>=frame.Top(),
+        'identical rows return within a smaller, offset viewport without reopening')
+    frame.Width:Set(1920);frame.Height:Set(1080);beat()
+    assert(body.Left()==bigX and body.Top()==bigY and options.economyPosition:Get()==pref and saves==startSaves,
+        'temporary fitting must not replace the preferred logical position or opaque fields')
+    x,y=Press(h);local old=drag;old:OnMove(x+12,y+10);menu=true;old:OnRelease(x+60,y+40);menu=false
+    assert(old.dead and body.Left()==bigX and body.Top()==bigY and saves==startSaves,'foreign input before release discards header move')
+    x,y=Press(h);old=drag;options.economyLocked:Set(true);options.economyLocked:Set(false)
+    x,y=Press(h);local fresh=drag;fresh:OnMove(x+30,y+20);old:OnCancel()
+    assert(not fresh.dead,'retired cancel must not revoke the newer header drag');fresh:OnRelease(x+30,y+20)
+    assert(saves==startSaves+1 and options.economyPosition:Get().opaque==99)
+    x,y=Press(h);old=drag;frame.Width:Set(1280);frame.Height:Set(690);old:OnMove(x+60,y+20);old:OnRelease(x+70,y+30)
+    assert(old.dead and saves==startSaves+1 and body.Right()<=frame.Right() and body.Bottom()<=frame.Bottom(),
+        'resize inside native drag callback cancels instead of saving the temporary clamp')
+    frame.Width:Set(900);frame.Height:Set(680);beat()
+    local beforeClamp=options.economyPosition:Get()
+    x,y=Press(h);drag:OnRelease(x,y-20)
+    local afterClamp=options.economyPosition:Get()
+    assert(afterClamp.x==beforeClamp.x and afterClamp.y~=beforeClamp.y and afterClamp.opaque==99,
+        'vertical drag on narrow screen must not replace preferred horizontal position')
+    x,y=Press(row,nil,{Right=true});local held=drag
+    frame.Width:Set(0);beat();assert(held.dead,'temporarily invalid frame retires held input')
+    frame.Width:Set(900);beat();held:OnRelease(x,y)
+    assert(writes==startWrites and saves==startSaves+2 and body.Right()<=frame.Right(),
+        'restored viewport cannot revive a release from before minimizing')
+    c:Destroy()
+end
+do
+    units,selection,env.UnitData={},{},{}
+    pixel=1.5;frame.Left:Set(0);frame.Top:Set(0);frame.Width:Set(2250);frame.Height:Set(1800)
+    options.economyScale:Set(200);options.economyPosition:Set({x=0,y=0})
+    for i=1,7 do
+        local target=Unit(100+i,'project'..i,{})
+        Unit(i,'builder'..i,{massRequested=i,massConsumed=i,massProduced=0},target)
+        Unit(200+i,'upkeep'..i,{energyRequested=i,energyConsumed=i,energyProduced=0})
+    end
+    local c=life.Create(function(scope) feature:Start(scope,false,options) end,env.WARN)
+    assert(c:SetEnabled(true));beat()
+    Click(HitFor('Содержание'));local h=Hits()[1];local body=h.parent.parent
+    assert(#Hits()==14 and body.Width()==888 and body.Height()>1000,'healthy full-page baseline')
+    frame.Width:Set(950);frame.Height:Set(540);beat()
+    assert(#Hits()==14 and body.Width()<888 and body.Right()<=950 and body.Bottom()<=540,
+        'same dense page scales down with the actual frame, retaining expanded rows')
+    CheckCoverage(body,1)
+    local oldFont=Find('-7').fontSize;pixel=1;beat()
+    assert(Find('-7').fontSize>oldFont,'recompute text ratio when pixel scale changes under the same fit cap')
+    frame.Width:Set(2250);frame.Height:Set(1800);pixel=1.5;beat()
+    assert(body.Width()==888 and #Hits()==14,'larger frame restores fit without losing expanded page')
+    c:Destroy()
+    local b=Control(frame)
+    local p=life.Create(function(scope) feature.CreatePreview(scope,b,options) end,env.WARN)
+    assert(p:SetEnabled(true))
+    local previewPanel=Find('Пример').parent.parent
+    frame.Width:Set(950);frame.Height:Set(540)
+    assert(previewPanel.OnFrame and previewPanel.frameUpdates,'preview owns its size observation')
+    previewPanel:OnFrame(.3)
+    assert(b.Width()<=950 and b.Height()<=540 and #Hits()==0,'preview refits without acquiring gameplay input')
+    p:Destroy();assert(previewPanel.dead and not previewPanel.frameUpdates)
+end
+print('PASS: Spending fits changed frames, keeps preferred placement and rejects stale capture')
