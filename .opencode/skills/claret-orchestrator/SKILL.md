@@ -22,6 +22,6 @@ Use the [configured roles](../../opencode.json). If a role is unavailable, work 
 
 ## Independent review
 
-Request review when asked or when a concrete risk warrants a second look, such as a migration that could lose assignments. Give the reviewer the candidate diff, checks, remaining gaps and invariants. Require a verdict with evidence for each blocker. Recheck affected changes after a fix. If a read-only reviewer is unavailable, disclose the gap.
+Request review when asked or when a concrete risk warrants a second look, such as a migration that could lose assignments. Give the reviewer the base revision, target (mirror, working original or staged copy), and a diff or file hashes identifying the exact candidate, including intended uncommitted inputs. Name the failure, invariants, a nearby case that must still work, and remaining gaps. Require a verdict with evidence for each blocker, distinguishing checks the reviewer ran on those bytes from evidence they only inspected and what still needs FAF. Recheck affected changes after a fix. If a read-only reviewer is unavailable, disclose the gap.
 
 Reuse verification for unchanged candidates. A dry run ends before any Git write or publication.
