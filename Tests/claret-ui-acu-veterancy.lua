@@ -24,6 +24,7 @@ local function control(parent)
     function item:SetTexture(path) self.texture = path end
     function item:Show() self.visible = true end
     function item:Hide() self.visible = false end
+    function item:IsHidden() return not self.visible end
     function item:Destroy()
         assert(not self.destroyed, 'control destroyed twice')
         self.destroyed = true
@@ -192,22 +193,31 @@ map.Top:Set(20)
 layoutScale, layout.Scale = 0.8, 0.8
 theme.Metrics.panelRadius = 8
 local saved = { x = 70, y = 110, size = 125, extra = 'keep' }
-local writes = 0
+local writes, flushes = 0, 0
 local drag
+local screenW, screenH = 1920, 1080
+local profileSlot, focus, observer = 1, 1, false
+local game = {gameUIHidden = false}
+local frame = { Left = function() return 0 end, Top = function() return 0 end,
+    Right = function() return screenW end, Bottom = function() return screenH end }
+local whenRead
 modules['/lua/user/prefs.lua'] = {
-    GetFromCurrentProfile = function(key) assert(key == 'ClaretUI_AcuBox'); return saved end,
+    GetFromCurrentProfile = function(key) assert(key == 'ClaretUI_AcuBox'); if whenRead then whenRead() end; return saved end,
     SetToCurrentProfile = function(key, value) assert(key == 'ClaretUI_AcuBox'); saved = value; writes = writes + 1 end,
 }
 modules['/mods/ClaretCore/modules/Theme.lua'] = theme
 modules['/mods/ClaretUI/modules/AcuVeterancy.lua'] = env
 modules['/mods/ClaretUI/modules/AcuUpgradeIcons.lua'] = {Create = function() return function() end end}
 modules['/lua/ui/game/borders.lua'] = {GetMapGroup = function() return map end}
-modules['/lua/maui/dragger.lua'] = {Dragger = function() return {} end}
+modules['/lua/maui/dragger.lua'] = {Dragger = function() return {Destroy = function(self) assert(not self.dead); self.dead = true end} end}
+modules['/lua/ui/game/gamemain.lua'] = game
 local feature = setmetatable({
     ReUI = {UI = { FloorLayoutFor = layout }, ClaretCore = {Localization = {Text = function(key) return key end}}},
     math = setmetatable({mod = math.fmod}, {__index = math}),
     GetArmyAvatars = function() return {unit} end,
-    GetFocusArmy = function() return 1 end,
+    GetPreference = function(key) assert(key == 'profile.current'); return profileSlot end,
+    GetFrame = function() return frame end, IsObserver = function() return observer end,
+    GetFocusArmy = function() return focus end, SavePreferences = function() flushes = flushes + 1 end,
     PostDragger = function(_, _, value) drag = value end,
     IsDestroyed = function(item) return item.destroyed end,
 }, {__index = env})
@@ -217,7 +227,16 @@ assert(debug.getinfo(AcuHealth.Start, 'u').nups <= 32, 'ACU feature startup exce
 local function option(value)
     return {Get = function() return value end, OnChanged = {value = value}}
 end
-local options = {acuCompact = option(false), acuVeterancy = option(false), acuUpgradeIcons = option(false)}
+local function signal()
+    local event={}
+    function event:Add(fn) assert(not self.fn); self.fn=fn end
+    function event:Remove(fn) assert(self.fn==fn); self.fn=nil end
+    function event:Fire(...) if self.fn then self.fn(...) end end
+    return event
+end
+local scaleValue=100
+local scaleOption={Get=function() return scaleValue end,OnChanged=signal(),OnSaved=signal()}
+local options = {acuCompact = option(false), acuVeterancy = option(false), acuUpgradeIcons = option(false), acuScale=scaleOption}
 local changes, cleanups = {}, {}
 local scope = {Own = function(_, item) return item end,
     Defer = function(_, callback) table.insert(cleanups, callback) end,
@@ -241,18 +260,84 @@ assert(label.visible and shieldTrack and not shieldTrack.visible)
 assert(type(shieldTrack.left) == 'function' and type(shieldTrack.top) == 'function',
     'hidden shield track must anchor both axes or the Maui defaults recurse')
 assert(shieldTrack.Width() == 0 and shieldTrack.Height() == 0)
-assert(hud:HandleEvent({Type = 'ButtonPress', Modifiers = {Left = true}, MouseX = 0, MouseY = 0}))
-drag:OnMove(8, 16)
-drag:OnRelease()
-assert(saved.x == 80 and saved.y == 130 and saved.size == 125 and writes == 1, 'drag saves logical position')
-saved.extra = 'keep'
+local function startDrag()
+    assert(hud:HandleEvent({Type='ButtonPress', Modifiers={Left=true}, MouseX=0, MouseY=0, KeyCode='LBUTTON'}))
+    return drag
+end
+local same = saved
+startDrag():OnRelease(0, 0)
+assert(writes == 0 and saved == same, 'stationary click must not save or replace the profile record')
+local cancelled = startDrag()
+cancelled:OnMove(8, 16)
+cancelled:OnCancel()
+cancelled:OnRelease(8, 16)
+assert(writes == 0 and saved == same and cancelled.dead, 'late completion after cancel is inert')
+local moved = startDrag()
+saved.size, saved.extra, saved.future = 137, 'current', {nested='preserved'}
+moved:OnMove(8, 16)
+moved:OnRelease(8, 16)
+assert(saved.x == 80 and saved.y == 130 and saved.size == 137 and writes == 1 and flushes == 1, 'drag saves logical position')
+assert(saved.extra == 'current' and saved.future.nested == 'preserved', 'drag must merge only x and y into the current record')
+screenW, screenH = 100, 100
+assert(hud.Left() == 0 and hud.Top() == 76, 'oversized X pins to origin, Y still fits')
+screenW, screenH = 1920, 1080
+assert(hud.Left() == 74 and hud.Top() == 124 and writes == 1, 're-expansion restores preference')
+-- The horizontal clamp is temporary. A vertical-only release must not persist it
+-- or overwrite a newer horizontal preference from a concurrent settings writer.
+screenW = 100
+moved = startDrag()
+saved.x = 150
+moved:OnRelease(0, 8)
+assert(saved.x == 150 and saved.y == 140 and saved.size == 137 and saved.extra == 'current'
+    and writes == 2 and flushes == 2, 'release-only vertical movement preserves the untouched axis')
+screenW = 1920
+assert(hud.Left() == 130 and hud.Top() == 132)
+-- A stale gesture or another profile must not publish the captured position.
+local previous = saved
+moved = startDrag()
+game.gameUIHidden = true
+moved:OnRelease(8, 16)
+game.gameUIHidden = false
+assert(moved.dead and writes == 2 and saved == previous)
+moved = startDrag()
+whenRead = function() profileSlot = 2 end
+moved:OnRelease(8, 16)
+whenRead = nil
+profileSlot = 1
+assert(moved.dead and writes == 2 and saved == previous, 'profile changed during read')
+moved = startDrag()
+focus = 2
+moved:OnRelease(8, 16)
+focus = 1
+assert(moved.dead and writes == 2 and saved == previous, 'another army cannot publish the drag')
+screenW,screenH=300,150
+scaleValue=150
+scaleOption.OnChanged:Fire(scaleOption,scaleValue)
+scaleOption.OnSaved:Fire(scaleOption)
+assert(hud.Width()==240 and hud.Height()==36 and hud.Left()==60 and hud.Top()==114
+    and saved==previous and writes==2, 'scale slider fits the current frame without saving the preferred position')
+screenW,screenH=1920,1080
+scaleValue=100
+scaleOption.OnChanged:Fire(scaleOption,scaleValue)
+scaleOption.OnSaved:Fire(scaleOption)
+assert(hud.Left()==130 and hud.Top()==132 and writes==2, 'normal scale restores the preferred position')
+moved = startDrag()
+saved = {x=math.huge,y=140,extra='malformed'}
+moved:OnRelease(8, 16)
+assert(writes == 2 and saved.x == math.huge and saved.extra == 'malformed', 'do not rewrite malformed current coordinates')
+saved = previous
+moved = startDrag()
+screenW = 650
+moved:OnRelease(8, 16)
+screenW = 1920
+assert(writes == 2 and saved == previous, 'resize after capture cancels the gesture')
 options.acuCompact.Get = function() return true end
 changes[options.acuCompact.OnChanged]()
 assert(hud.Height() == 16 and not label.visible and shieldTrack.visible and shieldTrack.Height() == 2)
 feature.SetVisible(nil, false)
 feature.ResetPosition()
 assert(not hud.visible and hud.Left() == 410 and hud.Top() == 156)
-assert(saved.x == 500 and saved.y == 170 and saved.size == 125 and saved.extra == 'keep' and writes == 2)
+assert(saved.x == 500 and saved.y == 170 and saved.size == 137 and saved.extra == 'current' and saved.future.nested == 'preserved' and writes == 3)
 feature.SetVisible(nil, true)
 options.acuCompact.Get = function() return false end
 changes[options.acuCompact.OnChanged]()
@@ -260,8 +345,13 @@ assert(hud.Height() == 24 and label.visible and not shieldTrack.visible)
 for i = #cleanups, 1, -1 do cleanups[i]() end
 hud:Destroy()
 saved.x, saved.y = 90, 75
+whenRead = function() profileSlot=2 end
 feature.ResetPosition()
-assert(saved.x == 500 and saved.y == 170 and writes == 3, 'reset works without a running HUD')
+assert(saved.x==90 and saved.y==75 and writes==3, 'reset does not write into a changed profile')
+whenRead=nil
+profileSlot=1
 feature.ResetPosition()
-assert(writes == 3, 'already default position does not write again')
+assert(saved.x == 500 and saved.y == 170 and writes == 4, 'reset works without a running HUD')
+feature.ResetPosition()
+assert(writes == 4 and flushes == 4, 'already default position does not write again')
 print('PASS: ACU veterancy, compact HUD scaling, and position reset while hidden or stopped')

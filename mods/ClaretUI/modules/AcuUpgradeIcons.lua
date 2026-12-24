@@ -5,6 +5,8 @@ local factions = { a = 'aeon', e = 'uef', r = 'cybran', s = 'seraphim' }
 
 function Create(panel, baseWidth)
     local icons, previous = {}, nil
+    local ok, frame = pcall(function() return panel:GetRootFrame() end)
+    if not ok or frame == panel then frame = nil end
     return function(unit)
         local names, definitions, faction = {}, nil, nil
         if unit then
@@ -41,7 +43,17 @@ function Create(panel, baseWidth)
                 local offset = table.getn(icons) * 24
                 local icon = Bitmap(panel)
                 icon.Left:Set(function() return panel.Left() + Scaled(offset) end)
-                icon.Top:Set(function() return panel.Bottom() + Scaled(2) end)
+                icon.Top:Set(function()
+                    local gap, height = Scaled(2), Scaled(22)
+                    local below = panel.Bottom()
+                    if frame then
+                        local lower, upper = frame.Bottom() - below, panel.Top() - frame.Top()
+                        if lower < gap + height and upper > lower then
+                            return panel.Top() - gap - height
+                        end
+                    end
+                    return below + gap
+                end)
                 icon.Width:Set(function() return Scaled(22) end)
                 icon.Height:Set(icon.Width)
                 icon.Depth:Set(function() return panel.Depth() + 2 end)

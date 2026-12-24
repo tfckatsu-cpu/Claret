@@ -156,6 +156,11 @@ end
 
 local module = {}
 
+function module.ProfileSlot()
+    local value = Probe(function() return GetPreference('profile.current') end)
+    if type(value) == 'number' and value >= 1 and value - value == 0 and value == math.floor(value) then return value end
+end
+
 local function WriteBox(prefs, record)
     if prefs == nil then return false end
     local ok, err = pcall(function() prefs.SetToCurrentProfile(PREF_KEY, record) end)
@@ -176,9 +181,14 @@ end
 function ResetPosition()
     -- Settings remain available even when the feature host is stopped.
     local prefs = Probe(function() return import('/lua/user/prefs.lua') end)
+    local profile = module.ProfileSlot()
     local ok, saved = pcall(function() return prefs.GetFromCurrentProfile(PREF_KEY) end)
     if not ok then
         LOG(LOG_PREFIX .. 'saved layout could not be read for reset: ' .. tostring(saved))
+        return
+    end
+    if profile ~= module.ProfileSlot() or (saved ~= nil and not profile) then
+        LOG(LOG_PREFIX .. 'profile changed or is unavailable; leaving the saved layout untouched')
         return
     end
     if saved ~= nil and (type(saved) ~= 'table' or saved.x ~= DEFAULT_POSITION.x or saved.y ~= DEFAULT_POSITION.y) then
@@ -284,6 +294,10 @@ function module:Start(scope, isReplay, options)
         current = { kind = 'searching' },
     }
 
+    local function IsCoordinate(value)
+        return type(value) == 'number' and value - value == 0
+    end
+
     local function ReadSaved()
         if Prefs == nil then return end
         local getValue = Probe(function() return Prefs.GetFromCurrentProfile end)
@@ -298,23 +312,33 @@ function module:Start(scope, isReplay, options)
             LOG(LOG_PREFIX .. 'ignoring malformed saved layout')
             return
         end
-        if type(saved.x) == 'number' and saved.x == saved.x
-            and type(saved.y) == 'number' and saved.y == saved.y then
+        if IsCoordinate(saved.x) and IsCoordinate(saved.y) then
             box.x, box.y = saved.x, saved.y
         else
             LOG(LOG_PREFIX .. 'saved layout has no usable position')
         end
-        box.legacySize = saved.size
     end
 
     -- Saved values are logical: screen pixels divided by the UI scale, so the
     -- box keeps its place when the interface scale changes.
-    local function SaveBox()
-        WriteBox(Prefs, {
-            x = box.x,
-            y = box.y,
-            size = box.legacySize,
-        })
+    local ownerProfile = module.ProfileSlot()
+    local function SaveBox(x, y)
+        if not Prefs or not ownerProfile or module.ProfileSlot() ~= ownerProfile then return end
+        local ok, current = pcall(function() return Prefs.GetFromCurrentProfile(PREF_KEY) end)
+        if not ok or current ~= nil and (type(current) ~= 'table'
+            or current.x ~= nil and not IsCoordinate(current.x) or current.y ~= nil and not IsCoordinate(current.y)) then
+            LOG(LOG_PREFIX .. 'could not merge the current saved position; leaving it untouched')
+            return
+        end
+        local record = {}
+        for k, v in pairs(current or {}) do record[k] = v end
+        -- Only a deliberately moved axis overrides current profile data.
+        record.x = x or IsCoordinate(record.x) and record.x or box.x
+        record.y = y or IsCoordinate(record.y) and record.y or box.y
+        if module.ProfileSlot() ~= ownerProfile then return end
+        if current and current.x == record.x and current.y == record.y or WriteBox(Prefs, record) then
+            box.x, box.y = record.x, record.y
+        end
     end
 
     ReadSaved()
@@ -435,11 +459,6 @@ function module:Start(scope, isReplay, options)
             Layout(alarmCorners[index + 4]):AtLeftTopIn(panel, x, y):Width(thickness):Height(sideLength)
         end
         Layout(label):AtCenterIn(panel, vetHeight / 2)
-    end
-
-    local function ApplyPosition()
-        -- box.x/y are logical; the helper multiplies them by the UI scale.
-        Layout(panel):AtLeftTopIn(mapGroup, box.x, box.y)
     end
 
     local pieces
@@ -746,30 +765,36 @@ function module:Start(scope, isReplay, options)
         if not ok then LOG(LOG_PREFIX .. 'refresh failed: ' .. tostring(err)) end
     end
 
-    local function ClampToScreen(left, top)
-        local getFrame = Probe(function() return GetFrame end)
-        if type(getFrame) ~= 'function' then return left, top end
-        local ok, frame = pcall(getFrame, 0)
-        if not ok or frame == nil then return left, top end
-        local minLeft, minTop = frame.Left(), frame.Top()
-        local maxLeft, maxTop = frame.Right() - panel.Width(), frame.Bottom() - panel.Height()
-        if maxLeft < minLeft then maxLeft = minLeft end
-        if maxTop < minTop then maxTop = minTop end
-        if left < minLeft then left = minLeft elseif left > maxLeft then left = maxLeft end
-        if top < minTop then top = minTop elseif top > maxTop then top = maxTop end
-        return left, top
+    local frame = Probe(function() return panel:GetRootFrame() end)
+    if not frame or frame == panel then frame = Probe(function() return GetFrame(0) end) end
+    if frame == panel then frame = nil end
+    local function Bound(value, first, last, extent)
+        return math.max(first, math.min(value, last - extent))
+    end
+    local function ApplyPosition()
+        -- Bind only the effective pixel anchors. A temporary resize, shield
+        -- strip, or scale change must not replace the preferred logical x/y.
+        panel.Left:Set(function()
+            local x = mapGroup.Left() + Layout:ScaleNumber(box.x)
+            return frame and Bound(x, frame.Left(), frame.Right(), panel.Width()) or x
+        end)
+        panel.Top:Set(function()
+            local y = mapGroup.Top() + Layout:ScaleNumber(box.y)
+            return frame and Bound(y, frame.Top(), frame.Bottom(), panel.Height()) or y
+        end)
+    end
+    local activeDrag
+    local function CancelDrag()
+        if activeDrag then activeDrag:OnCancel() end
     end
 
     local function ApplyScale(sender, value)
         local scale = NormalizeScale(value)
         if not scale then return end
+        CancelDrag()
         box.scale = scale
         ApplySize()
-        local left, top = ClampToScreen(panel.Left(), panel.Top())
-        panel.Left:Set(left)
-        panel.Top:Set(top)
-        box.x = Unscale(left - mapGroup.Left())
-        box.y = Unscale(top - mapGroup.Top())
+        ApplyPosition()
         Render()
     end
 
@@ -786,27 +811,19 @@ function module:Start(scope, isReplay, options)
         else
             LOG(LOG_PREFIX .. 'scale setting subscription is unavailable')
         end
-        local function SaveScalePosition()
-            SaveBox()
-        end
-        local savedSubscription = Probe(function()
-            scaleOption.OnSaved:Add(SaveScalePosition)
-            return true
-        end)
-        if savedSubscription then
-            scope:Defer(function()
-                local ok, err = pcall(function() scaleOption.OnSaved:Remove(SaveScalePosition) end)
-                if not ok then LOG(LOG_PREFIX .. 'scale save subscription cleanup failed: ' .. tostring(err)) end
-            end)
-        end
     end
 
-    local activeDrag
-    local function CancelDrag()
-        if activeDrag then activeDrag:OnCancel() end
+    local GameMain = Probe(function() return import('/lua/ui/game/gamemain.lua') end)
+    local ownerArmy = Probe(function() return GetFocusArmy() end)
+    local function CanDrag()
+        return not isReplay and not scope.closed and box.visible and not locked and box.deathElapsed == nil
+            and not IsDestroyed(panel) and not IsDestroyed(mapGroup) and not panel:IsHidden() and not mapGroup:IsHidden()
+            and not (GameMain and Probe(function() return GameMain.gameUIHidden end))
+            and type(ownerArmy) == 'number' and ownerArmy > 0
+            and Probe(function() return GetFocusArmy() == ownerArmy and not IsObserver() end) == true
     end
     local function StartDrag(event)
-        if locked or activeDrag then return false end
+        if activeDrag or not CanDrag() then return false end
         local draggerModule = Probe(function() return import('/lua/maui/dragger.lua') end)
         local makeDragger = type(draggerModule) == 'table' and Probe(function()
             return draggerModule.Dragger
@@ -825,41 +842,62 @@ function module:Start(scope, isReplay, options)
                 if ok and type(position) == 'table' then pointerX, pointerY = position[1], position[2] end
             end
         end
-        if type(pointerX) ~= 'number' or type(pointerY) ~= 'number' then
+        if not IsCoordinate(pointerX) or not IsCoordinate(pointerY) then
             LOG(LOG_PREFIX .. 'drag is unavailable: no pointer position')
             return false
         end
         local startLeft, startTop = panel.Left(), panel.Top()
+        local mapLeft, mapTop = mapGroup.Left(), mapGroup.Top()
+        local width, height = panel.Width(), panel.Height()
+        local left, top, right, bottom
+        if frame then left, top, right, bottom = frame.Left(), frame.Top(), frame.Right(), frame.Bottom() end
+        local function Stable()
+            return panel.Width() == width and panel.Height() == height
+                and mapGroup.Left() == mapLeft and mapGroup.Top() == mapTop and (not frame
+                or left == frame.Left() and top == frame.Top() and right == frame.Right() and bottom == frame.Bottom())
+        end
         local drag = makeDragger()
         local function Release(control)
-            if activeDrag == control then activeDrag = nil end
+            if activeDrag ~= control then return end
+            activeDrag = nil
             if type(control.Destroy) == 'function' then pcall(control.Destroy, control) end
+            if not scope.closed and not IsDestroyed(panel) and not IsDestroyed(mapGroup) then
+                local ok, err = pcall(ApplyPosition)
+                if not ok then LOG(LOG_PREFIX .. 'could not restore the panel anchors: ' .. tostring(err)) end
+            end
+        end
+        local xMoved, yMoved
+        local function Move(x, y)
+            if not IsCoordinate(x) or not IsCoordinate(y) then return end
+            local px, py = startLeft + x - pointerX, startTop + y - pointerY
+            if frame then
+                px = Bound(px, left, right, panel.Width())
+                py = Bound(py, top, bottom, panel.Height())
+            end
+            xMoved = x ~= pointerX and px ~= startLeft and Unscale(px - mapLeft) or nil
+            yMoved = y ~= pointerY and py ~= startTop and Unscale(py - mapTop) or nil
+            panel.Left:Set(px)
+            panel.Top:Set(py)
         end
         drag.OnMove = function(self, x, y)
+            if activeDrag ~= self then return end
             local ok, err = pcall(function()
-                local left, top = ClampToScreen(startLeft + (x - pointerX), startTop + (y - pointerY))
-                panel.Left:Set(left)
-                panel.Top:Set(top)
+                if not CanDrag() or not Stable() then Release(self); return end
+                Move(x, y)
             end)
-            if not ok then LOG(LOG_PREFIX .. 'drag move failed: ' .. tostring(err)) end
+            if not ok then Release(self); LOG(LOG_PREFIX .. 'drag move failed: ' .. tostring(err)) end
         end
-        drag.OnRelease = function(self)
+        drag.OnRelease = function(self, x, y)
+            if activeDrag ~= self then return end
             local ok, err = pcall(function()
-                box.x = Unscale(panel.Left() - mapGroup.Left())
-                box.y = Unscale(panel.Top() - mapGroup.Top())
-                SaveBox()
+                if not CanDrag() or not Stable() then return end
+                Move(x, y) -- release may carry the final position without OnMove
+                if xMoved or yMoved then SaveBox(xMoved, yMoved) end
             end)
+            Release(self)
             if not ok then LOG(LOG_PREFIX .. 'drag release failed: ' .. tostring(err)) end
-            Release(self)
         end
-        drag.OnCancel = function(self)
-            local ok, err = pcall(function()
-                panel.Left:Set(startLeft)
-                panel.Top:Set(startTop)
-            end)
-            if not ok then LOG(LOG_PREFIX .. 'drag cancel failed: ' .. tostring(err)) end
-            Release(self)
-        end
+        drag.OnCancel = Release
         activeDrag = drag
         local posted, postError = pcall(function() PostDragger(root, event.KeyCode, drag) end)
         if not posted then
@@ -947,7 +985,6 @@ function module:Start(scope, isReplay, options)
         module.setVisibility = nil
     end)
 
-    local GameMain = Probe(function() return import('/lua/ui/game/gamemain.lua') end)
     local addBeat = type(GameMain) == 'table' and Probe(function() return GameMain.AddBeatFunction end) or nil
     local removeBeat = type(GameMain) == 'table' and Probe(function()
         return GameMain.RemoveBeatFunction

@@ -454,3 +454,37 @@ assert(Find('-660') and not warning and #Hits()==0, 'preview has no interactive 
 preview:Destroy()
 assert(not options.economyCompact.OnChanged.listener and not options.economyTransparency.OnChanged.listener)
 print('PASS: per-project pause and resume, compact upkeep, toggle polarity, selection, stale input and lifecycle')
+
+-- A paused project can keep a visible card while a builder retargets. Drive
+-- the real row handlers, not only the data model: selection, zoom, pause.
+do
+    units, selection, zoom, env.UnitData = {}, {}, nil, {}
+    options.economyCompact:Set(false)
+    options.economyPassive:Set(false)
+    options.economyLocked:Set(false)
+    options.economyScale:Set(100)
+    options.economyTransparency:Set(0)
+    local targetA, targetB = Unit(90,'factory',{}), Unit(91,'factory',{})
+    local ownRates={massRequested=5,massConsumed=0,massProduced=0}
+    local a,b=Unit(1,'eng',ownRates,targetA),Unit(2,'eng',ownRates,targetA)
+    a.canPause,b.canPause=true,true
+    local current=life.Create(function(scope) feature:Start(scope,false,options) end,env.WARN)
+    assert(current:SetEnabled(true) and not warning,warning)
+    local startWrites,startPauses=writes,pauses
+    Click(HitFor('-10'))
+    assert(a.paused and b.paused and pauses==startPauses+1 and writes==startWrites)
+    a.rates,b.rates={},{}
+    local card=HitFor('Пауза')
+    local x,y=Press(card,nil,{Right=true})
+    b.project=targetB
+    drag:OnRelease(x,y)
+    assert(writes==startWrites+1 and selection[1]==a and not selection[2],
+        'a paused project card cannot select a builder already on another identical project')
+    Click(card,'ButtonDClick',{Right=true})
+    assert(writes==startWrites+2 and zoom==a and selection[1]==a and not selection[2])
+    Click(card)
+    assert(not a.paused and b.paused and pauses==startPauses+2 and writes==startWrites+2,
+        'only the verified retained contributor can resume')
+    current:Destroy()
+end
+print('PASS: paused project row selection, zoom, and resume verify the original target')
