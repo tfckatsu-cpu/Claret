@@ -58,9 +58,9 @@ end
 
 -- Stock gamemain sets its own ignore flag before delegating to commandmode.
 -- An exception from that second step may therefore mean partial acquisition.
-local function AbortIgnore(gameMain,commands,reason)
+local function AbortIgnore(gameMain,commands,reason,keepIssued)
     local reset,resetError=pcall(gameMain.SetIgnoreSelection,false)
-    local restored,modeError=pcall(commands.RestoreCommandMode,true)
+    local restored,modeError=pcall(commands.RestoreCommandMode,not keepIssued)
     if not reset then reason=tostring(reason)..'; selection suppression reset failed: '..tostring(resetError) end
     if not restored then reason=tostring(reason)..'; command mode restore failed: '..tostring(modeError) end
     return false,reason
@@ -74,14 +74,15 @@ local function WithCandidates(category, callback)
     local gameMain = import('/lua/ui/game/gamemain.lua')
     commands.CacheAndClearCommandMode()
     local ignored, ignoreError = pcall(gameMain.SetIgnoreSelection, true)
-    if not ignored then return AbortIgnore(gameMain,commands,ignoreError) end
+    if not ignored then return AbortIgnore(gameMain,commands,ignoreError,true) end
     local ok, result = pcall(function()
         UISelectionByCategory(category, false, false, false, true)
         return callback(GetSelectedUnits() or {})
     end)
     local restored, restoreError = pcall(SelectUnits, original)
     local reset, resetError = pcall(gameMain.SetIgnoreSelection, false)
-    local modeRestored, modeError = pcall(commands.RestoreCommandMode, true)
+    -- Discovery issues no order; leave an earlier queued-command receipt intact.
+    local modeRestored, modeError = pcall(commands.RestoreCommandMode, false)
     if not ok then return false, result end
     if not restored then return false, restoreError end
     if not reset then return false, resetError end

@@ -1,4 +1,4 @@
-# Claret Hotbuild 0.10.111
+# Claret Hotbuild 0.10.112
 
 Ctrl-Move rearming has moved to Claret QoL; Hotbuild alone no longer enables it.
 
@@ -134,7 +134,7 @@ The identifier `claret_unit_template_<hash>` is computed from the member units, 
 
 Pressing a bound key with a factory selected queues every member in saved order with its saved count. Shift never repeats an order: a press queues the composition once, and a single-unit preset queues one unit. A template is offered only when the selected factory can queue every member: the blueprint must be in the engine list `GetUnitCommandData` → `EntityCategoryGetUnitList`, and one exception follows FAF's own rule — an entry may be queued when an earlier entry of the same template is a factory upgrade that unlocks it, so a T2 queue captured on a T2 factory works from a T1 factory that builds the upgrade first. Replays, observers and non-factory selections receive no order. Only the factories take part in a selection that also contains other units, and Claret restores the UI selection afterwards. Both queue templates and unit presets require all selected factories to share a domain and faction.
 
-Like FAF’s construction panel, Hotbuild sends one native Upgrade for each factory upgrade entry and keeps the saved count for each ordinary production entry. Template contents and IDs are not rewritten.
+Like FAF’s construction panel, Hotbuild sends one native Upgrade for each factory upgrade entry and keeps the saved count for each ordinary production entry. Template contents and IDs are not rewritten. When Shift-queueing through a subset of factories, restoring the selection leaves FAF’s issued-command state intact: releasing Shift can finish an existing Move or Patrol cursor just as it does with a fully eligible selection.
 
 A queue template is faction-bound: no cross-faction variants are created, and selecting it fills only the cell of its own faction. Create one template per faction if the same composition is needed there.
 

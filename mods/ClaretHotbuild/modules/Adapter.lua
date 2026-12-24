@@ -121,7 +121,9 @@ local function WithFactorySelection(factories,context,issue)
     end)
     local restored,restoreError=pcall(SelectUnits,originalSelection)
     local ignored,ignoreError=pcall(GameMain.SetIgnoreSelection,false)
-    local mode,modeError=pcall(Commands.RestoreCommandMode,true)
+    -- A queued native notification owns Shift-release completion. Restoring
+    -- our subset must not erase its issued-command bit (or invent one).
+    local mode,modeError=pcall(Commands.RestoreCommandMode,context.shiftHeld~=true)
     if not ok then error(err) end
     if not restored then error(restoreError) end
     if not ignored then error(ignoreError) end

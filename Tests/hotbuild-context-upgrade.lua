@@ -380,4 +380,32 @@ do
     assert(#failures==0,table.concat(failures,'; '))
 end
 
+-- A read-only nearest-extractor test must not erase a queued command
+-- that FAF was already waiting to finish on release of Shift.
+do
+    local oldAll,oldSel,oldSetter,oldRestore=allUnits,selected,gameMain.SetIgnoreSelection,commandModule.RestoreCommandMode
+    for _,scenario in ipairs({'no eligible','available','partial acquire'}) do
+        for _,previous in ipairs({false,true}) do
+            local pending=previous
+            commandModule.RestoreCommandMode=function(ignorePrevious)
+                if ignorePrevious then pending=false end
+                oldRestore(ignorePrevious)
+            end
+            gameMain.SetIgnoreSelection=function(value)
+                oldSetter(value)
+                if value and scenario=='partial acquire' then error('partial ignore') end
+            end
+            allUnits=scenario=='available' and {mexA} or {}
+            local before=#issued;local roster={};selected=roster
+            local data={name='RULEUCC_Patrol'};command.mode='order';command.data=data
+            local available=env.Available('upgrade_mex_select_next',{isReplay=false,focusArmy=1,
+                selection=roster,absolute=true,resolvedContext='empty'})
+            assert(available==(scenario=='available') and selected==roster and not ignoreSelection and #issued==before)
+            assert(command.mode=='order' and command.data==data and pending==previous,
+                'no native order from discovery: preserve both incoming issued states, including failed acquisition')
+        end
+    end
+    allUnits,selected,gameMain.SetIgnoreSelection,commandModule.RestoreCommandMode=oldAll,oldSel,oldSetter,oldRestore
+end
+
 print('PASS: contextual upgrades use exact friendly rollover and restore selection/command mode')
