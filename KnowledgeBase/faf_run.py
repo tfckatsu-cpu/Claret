@@ -3,6 +3,7 @@ import argparse
 import csv
 from contextlib import contextmanager
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -33,6 +34,7 @@ try:
     import faf_discover
     import faf_fixture
     import faf_scenario
+    from faf_artifact import write_new
     from faf_smoke import HEADER_LIMIT, LOG_LIMIT, MAP, NAME, VERSION, Invalid, input_file, local_path, safe_segment
 except (ImportError, OSError) as exc:
     if __name__ != "__main__":
@@ -623,11 +625,6 @@ def preflight(a, host):
                 map_names=map_names, custom_map=bool(custom_map), uids=uids)
 
 
-def write_new(path, data):
-    with path.open("xb") as f:
-        f.write(data)
-
-
 def copy_new(src, dst, expected, fingerprint=False):
     size = expected[2]
     checksum = hashlib.sha256() if fingerprint else None
@@ -988,16 +985,20 @@ def frame_history(job, result):
                 continue
             path = job / frame[kind]
             sha = digest(path, plain(path, stat.S_ISREG).st_size)
+            issued = frame.get("capture_" + kind + "_sha256")
+            require(issued is None or sha == issued, "frame_bytes_changed")
             frame[kind + "_sha256"] = sha
             rows.append(dict(run=result["run_id"], mods=json.dumps(result["mod_sha256"], sort_keys=True),
                              step=frame["step"], state=frame["name"], image=path.name, sha256=sha,
                              checks=json.dumps(frame["checks"], sort_keys=True),
+                             evidence="diagnostic_only" if frame.get("diagnostic_only") else "captured",
                              reviewed="no", verdict="", notes=""))
     if rows:
-        with (job / "review.csv").open("x", encoding="utf-8-sig", newline="") as stream:
+        with io.StringIO(newline="") as stream:
             writer = csv.DictWriter(stream, fieldnames=rows[0])
             writer.writeheader()
             writer.writerows(rows)
+            write_new(job / "review.csv", stream.getvalue().encode("utf-8-sig"))
         result["review"] = "review.csv"
 
 
@@ -1100,7 +1101,11 @@ def run_case(a, host, plan, result, cancelled):
     if (scenario or a.backup_prefs) and baseline[plan["primary"]] is not None:
         data = bounded_bytes(plan["primary"], 16 * MIB)
         require(hashlib.sha256(data).hexdigest() == baseline[plan["primary"]], "primary_changed_before_backup")
-        write_new(evidence / "private-original-prefs.backup", data)
+        result["original_prefs_backup_written"] = False
+        try:
+            write_new(evidence / "private-original-prefs.backup", data)
+        except OSError:
+            raise Invalid("original_prefs_backup_write_failed") from None
         result["original_prefs_backup_written"] = True
     profile = plan["profile"]
     qa_prefs = plan["prefs"] / (profile + ".prefs")
@@ -1124,10 +1129,15 @@ def run_case(a, host, plan, result, cancelled):
             no_retail_collision(plan["retail"], plan["map_names"])
         host.ensure_idle()
         require(not cancelled[0], "cancelled")
-        with qa_prefs.open("xb") as f:
-            created = True
-            f.write(prefs_bytes(profile, plan["uids"], a.ui_scale, fixture and fixture.selected_info,
-                                getattr(a, "locale", None)))
+        data = prefs_bytes(profile, plan["uids"], a.ui_scale, fixture and fixture.selected_info,
+                           getattr(a, "locale", None))
+        try:
+            write_new(qa_prefs, data)
+        except FileExistsError:
+            raise Invalid("disposable_prefs_already_exists") from None
+        except OSError:
+            raise Invalid("disposable_prefs_write_failed") from None
+        created = True
         argv = command(job, qa_prefs, profile, a.window, plan["skirmish"], getattr(a, "predeployed", False), fixture)
         require(not cancelled[0], "cancelled")
         result.update(play(a, host, job, argv, cancelled, scenario=scenario, process=process))
@@ -1179,7 +1189,13 @@ def run_case(a, host, plan, result, cancelled):
         if scenario.poll(evidence, None, time.monotonic()) and result["stop"] == "exited":
             result["stop"] = "scenario_complete"
         passed = scenario.report(evidence, result)
-        frame_history(evidence, result)
+        try:
+            frame_history(evidence, result)
+        except (OSError, Invalid) as e:
+            # A history write/read failure cannot erase an earlier scenario failure.
+            result["frame_history_failed"] = True
+            result["frame_history_error"] = str(e) if isinstance(e, Invalid) else "frame_history_io_failed"
+            good = False
         good = (good and passed and result["stop"] == "scenario_complete"
                 and (not fixture or result["lua_revision"] == faf_fixture.REVISION)
                 and (not plan["skirmish"] or result["replay_redirected"])

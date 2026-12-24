@@ -20,6 +20,8 @@ After the same dependency install, run `node Tests/check-core.cjs --target live 
 
 ## Documentation checks
 
+- For runner evidence and publication faults, use `python3 -B -m unittest discover -s Tests -p "test_faf_artifacts.py"` and the [scenario contract](../KnowledgeBase/replay-runner.md#scenario-contract). `faf-scenario-observations.lua` checks the actual driver against same-HP wrong units and wrong focus owners; it is not native input or visual review.
+
 After dependency setup, run `node Tests/check-docs.cjs` from the checkout root. The default `--target repo` checks only this checkout. `--target live` checks the working originals. Both modes work without private notes. Neither command starts FAF or writes files.
 
 - Checks linked routes in the guide, maintainer, [reference](reference/README.md), and [archive](archive/README.md) indexes, relative inline Markdown links and heading anchors, and project skill references. Public guide links must stay inside `KnowledgeBase/`, and project names and internal paths must stay out. The [action index](../KnowledgeBase/native-key-actions.md) is checked for scope leaks, duplicates and a matching `N unique IDs` count, not parsed as prose. When refreshing it, compare IDs and categories against the pinned source: the gate neither fetches URLs nor detects a one-for-one ID swap.

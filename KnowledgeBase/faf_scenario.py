@@ -99,10 +99,14 @@ def capture_frame(pipe, pid, size, tag, destination, bounds):
             elif not marked(pixels, width, tag):
                 reason = "stale_or_wrong_frame"
             else:
-                faf_frame.save_png(destination, pixels, width, height)
+                full = faf_frame.save_png(destination, pixels, width, height)
+                crop = None
                 if bounds != [0, 0, width, height]:
-                    faf_frame.save_png(destination.with_suffix(".crop.png"), pixels, width, height, bounds)
-                pipe.send("saved")
+                    # The parent can retain this exact completed full frame if
+                    # the crop fails or times out. Never discover it by filename.
+                    pipe.send(("full_saved", full))
+                    crop = faf_frame.save_png(destination.with_suffix(".crop.png"), pixels, width, height, bounds)
+                pipe.send(("saved", full, crop))
                 return
             if time.monotonic() >= deadline:
                 raise Invalid(reason)
@@ -120,9 +124,28 @@ def bounded_capture(pid, size, tag, destination, bounds, deadline):
         worker.start()
         try:
             worker.join(max(0, min(3, deadline - time.monotonic())))
-            if worker.is_alive():
-                return "capture_timeout"
-            return reader.recv() if worker.exitcode == 0 and reader.poll() else "capture_worker_failed"
+            timed_out = worker.is_alive()
+            if timed_out:
+                worker.terminate()
+                worker.join(1)
+            # Tiny bounded receipts only; the worker never sends pixel bytes.
+            full, status = None, "capture_worker_failed"
+            while reader.poll():
+                try:
+                    message = reader.recv()
+                except EOFError:
+                    break
+                if isinstance(message, tuple) and message[0] == "full_saved":
+                    full = message[1]
+                else:
+                    status = message
+                    if isinstance(message, tuple) and message[0] == "saved":
+                        full = message[1]  # full-only captures have no intermediate receipt
+            if timed_out:
+                status = "capture_timeout"
+            elif worker.exitcode != 0:
+                status = "capture_worker_failed"
+            return (status, full, None) if full and isinstance(status, str) else status
         finally:
             if worker.is_alive():
                 worker.terminate()
@@ -179,6 +202,14 @@ class Scenario:
         self.images = []
         self.done = False
         self.invalid = False
+        self.first_invalid = None
+        self.seen_checks = {}
+        self.seen_hook = False
+
+    def reject(self, reason):
+        self.invalid = True
+        if self.first_invalid is None:
+            self.first_invalid = dict(reason=reason, step=self.completed + 1, log_byte_end=self.offset)
 
     def poll(self, job, pid, deadline, limit=None):
         # Never dispatch a live event ahead of the active-mod check.
@@ -197,16 +228,27 @@ class Scenario:
                     self.done = True
                 elif message.startswith(self.smoke):
                     fields = message[len(self.smoke):].split()
-                    if len(fields) == 2 and fields[0] in ("pass", "fail") and fields[1] not in BUILTINS:
+                    if fields == ["hook"]:
+                        self.seen_hook = True
+                    elif len(fields) == 2 and fields[0] in ("pass", "fail") and fields[1] not in BUILTINS:
                         if self.fixture and self.fixture_completed < self.fixture.initial:
-                            self.invalid = True
-                        if self.completed >= len(self.steps) or fields[1] not in self.steps[self.completed]["checks"]:
-                            self.invalid = True
+                            self.reject("check_before_fixture")
+                        elif self.completed >= len(self.steps) or fields[1] not in self.steps[self.completed]["checks"]:
+                            self.reject("check_outside_step")
+                        elif self.seen_hook and not self.done:
+                            name = fields[1]
+                            self.seen_checks[name] = ("invalid_sequence" if name in self.seen_checks else
+                                                      "passed" if fields[0] == "pass" else "failed")
                 elif message.startswith(self.prefix):
+                    fields = message[len(self.prefix):].split()
                     try:
-                        self.event(message[len(self.prefix):].split(), job, pid, deadline)
+                        self.event(fields, job, pid, deadline)
+                    except Invalid as exc:
+                        self.reject(str(exc))  # fixed parser reason; never echo event arguments
                     except (ValueError, IndexError, OverflowError):
-                        self.invalid = True
+                        kind = fields[0] if fields else ""
+                        known = ("ready", "locale", "fixture", "fixture_timeout", "step", "rect", "capture")
+                        self.reject("invalid_" + kind + "_event" if kind in known else "unknown_probe_event")
         return self.done
 
     def event(self, fields, job, pid, deadline):
@@ -255,7 +297,7 @@ class Scenario:
         elif kind == "fixture_timeout" and self.fixture:
             index, = args
             self.fixture_timeout = int(index)
-            self.invalid = True
+            self.reject("fixture_timeout")
         elif self.fixture and self.fixture_completed < self.fixture.initial:
             raise ValueError()
         elif kind == "step" and self.size and len(self.steps) > 1:
@@ -263,10 +305,17 @@ class Scenario:
                 raise ValueError()
             self.completed += 1
         elif kind == "rect" and self.size:
+            if len(args) != 7:
+                raise Invalid("rect_field_count")
             name, left, top, right, bottom, alpha, hidden = args
-            if (not re.fullmatch(NAME, name) or name in self.geometry or len(self.geometry) >= 128
-                    or hidden not in ("0", "1") or not 0 <= float(alpha) <= 1):
-                raise ValueError()
+            if not re.fullmatch(NAME, name):
+                raise Invalid("invalid_rect_name")
+            if name in self.geometry:
+                raise Invalid("duplicate_rect_name")
+            if len(self.geometry) >= 128:
+                raise Invalid("rect_limit")
+            if hidden not in ("0", "1") or not 0 <= float(alpha) <= 1:
+                raise Invalid("invalid_rect_visibility")
             self.geometry[name] = dict(bounds=list(map(int, (left, top, right, bottom))),
                                        alpha=float(alpha), hidden=hidden == "1")
         elif kind == "capture" and self.size:
@@ -278,18 +327,30 @@ class Scenario:
                 raise ValueError()
             bounds = list(map(int, (left, top, right, bottom)))
             path = (self.artifacts or job) / f"{i + 1:02d}-{name}.png"
-            status = (bounded_capture(pid, self.size, self.tags[i], path, bounds, deadline)
-                      if pid else "process_already_exited")
+            checks = {name: self.seen_checks.get(name, "not_seen") for name in self.links.get(name, [])}
+            if "not_seen" in checks.values():
+                self.reject("linked_check_not_seen_at_capture")
+            receipt = (bounded_capture(pid, self.size, self.tags[i], path, bounds, deadline)
+                       if pid else "process_already_exited")
+            status, full_sha, crop_sha = receipt if isinstance(receipt, tuple) else (receipt, None, None)
+            diagnostic = bool(full_sha and status != "saved")
             image = dict(name=name, status=status, bounds=bounds, game_seconds=float(timestamp),
-                         step=self.completed + 1)
-            if status == "saved":
+                         step=self.completed + 1, checks=checks)
+            if diagnostic or status == "saved":
                 image["file"] = path.name
-                if bounds != [0, 0, *self.size]:
+                if full_sha:
+                    image["capture_file_sha256"] = full_sha
+                if crop_sha:
+                    image["capture_crop_sha256"] = crop_sha
+                if diagnostic:
+                    image["diagnostic_only"] = True
+                elif bounds != [0, 0, *self.size]:
                     image["crop"] = path.with_suffix(".crop.png").name
                 if self.artifacts:
                     try:
-                        print(json.dumps(dict(event="frame_saved", run_id=self.run, name=name, path=str(path),
-                                              step=image["step"], checks=self.links.get(name, []))),
+                        event = "diagnostic_frame_saved" if diagnostic else "frame_saved"
+                        print(json.dumps(dict(event=event, run_id=self.run, name=name, path=str(path),
+                                              step=image["step"], checks=list(checks), checks_at_capture=checks)),
                               file=sys.stderr, flush=True)
                     except OSError:
                         pass  # Reporting is optional. Still finish the run and its cleanup.
@@ -301,15 +362,13 @@ class Scenario:
         code, smoke = check_log(argparse.Namespace(file=str(job / "game.log"), run=self.run,
                                                   uid=UID, expect=self.checks))
         images_ok = len(self.images) == len(self.frames) and all(f["status"] == "saved" for f in self.images)
-        for image in self.images:
-            image["checks"] = {name: smoke["assertions"][name] for name in self.links.get(image["name"], [])}
         result.update(requested_locale=self.locale, observed_locale=self.observed_locale,
                       locale_matches=None if not self.locale else self.locale == self.observed_locale)
         result.update(assertions=smoke["assertions"], scenario_status=smoke["status"],
                       probe_create_ui=smoke["target_hook_seen"], ui_ready=bool(self.size),
                       observed_mode=self.mode, focus_army=self.focus, client=self.size,
                       applied_scale=getattr(self, "scale", None), geometry=self.geometry,
-                      frames=self.images, invalid_events=self.invalid, run_id=self.run)
+                      frames=self.images, invalid_events=self.invalid, first_invalid_event=self.first_invalid, run_id=self.run)
         if self.capture:
             result["visual"] = "frames_saved_unreviewed" if images_ok else "capture_failed"
         if self.fixture:

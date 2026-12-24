@@ -105,6 +105,52 @@ class Runner(unittest.TestCase):
     def preflight(self):
         return r.preflight(self.a, self.host)
 
+    def test_backup_failure_prevents_launch_and_partial_final_reports(self):
+        write = r.write_new
+        for fail_report in (False, True):
+            def disk(path, data):
+                broken = path.name == "private-original-prefs.backup" or (fail_report and path.name == "result.json")
+                if broken:
+                    with patch.object(os, "fsync", side_effect=OSError(28, "disk full")):
+                        return write(path, data)
+                return write(path, data)
+            with self.subTest(fail_report=fail_report), patch.object(r, "Windows", return_value=self.host), \
+                    patch.object(r, "write_new", disk), patch.object(r, "play", side_effect=AssertionError("no launch")):
+                code, result = self.replay_cli("--backup-prefs")
+            self.assertEqual((code, result["status"], result["reason"]), (2, "blocked", "original_prefs_backup_write_failed"))
+            self.assertIs(result["original_prefs_backup_written"], False)
+            self.assertIs(result["process_started"], False)
+            directory = Path(result["private_artifact_dir"])
+            self.assertFalse((directory / "private-original-prefs.backup").exists())
+            self.assertEqual((directory / "result.json").exists(), not fail_report)
+            self.assertEqual(bool(result.get("report_write_failed")), fail_report)
+            self.assertEqual(self.primary.read_bytes(), PRIVATE)
+            self.assertEqual(list(self.primary.parent.iterdir()), [self.primary])
+
+    def test_disposable_profile_write_failure_never_exports_a_partial_or_foreign_file(self):
+        write = r.write_new
+        for conflict in (False, True):
+            foreign = []
+            def disk(path, data):
+                if path.parent == self.primary.parent and path.name.startswith("FAFQA-"):
+                    if conflict:
+                        path.write_bytes(b"belongs to another writer")
+                        foreign.append(path)
+                    else:
+                        with patch.object(os, "fsync", side_effect=OSError(28, "disk full")):
+                            return write(path, data)
+                return write(path, data)
+            with self.subTest(conflict=conflict), patch.object(r, "Windows", return_value=self.host), \
+                    patch.object(r, "write_new", disk), patch.object(r, "play", side_effect=AssertionError("no launch")):
+                code, result = self.replay_cli()
+            reason = "disposable_prefs_already_exists" if conflict else "disposable_prefs_write_failed"
+            self.assertEqual((code,result["reason"],result["process_started"]), (2,reason,False))
+            self.assertEqual(result["protected_inputs"], "unchanged")
+            self.assertFalse((Path(result["private_artifact_dir"]) / "test-profile.prefs").exists())
+            self.assertEqual(self.primary.read_bytes(), PRIVATE)
+            self.assertEqual(set(self.primary.parent.iterdir()), {self.primary, *foreign})
+            for f in foreign: self.assertEqual(f.read_bytes(), b"belongs to another writer")
+
     def test_preflight_has_no_side_effects(self):
         p = self.preflight()
         self.assertEqual(p["map_names"], (MAP, MAP + ".scmap"))
@@ -288,7 +334,8 @@ class Runner(unittest.TestCase):
             return original_snapshot(*args)
 
         def unlink(path, *args, **kwargs):
-            if phase == "unlink_profile" and path.parent == self.primary.parent and path != self.primary:
+            if (phase == "unlink_profile" and path.parent == self.primary.parent
+                    and path.name.startswith("FAFQA-") and path.suffix == ".prefs"):
                 interrupt()
             return original_unlink(path, *args, **kwargs)
 
@@ -1166,7 +1213,7 @@ class Runner(unittest.TestCase):
                         raise OSError("synthetic output exhausted")
                     return original_write(path, data)
                 def unlink(path, *args, **kwargs):
-                    if failure == "unlink" and path == jobs[0] / "game.log":
+                    if failure == "unlink" and jobs and path == jobs[0] / "game.log":
                         raise PermissionError("synthetic runtime log held")
                     return original_unlink(path, *args, **kwargs)
                 with patch.object(r, "Windows", return_value=self.host), patch.object(r, "play", play), \
