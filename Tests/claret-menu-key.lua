@@ -12,6 +12,7 @@ local function normalize(key)
     return (parts.Ctrl and 'Ctrl-' or '')..(parts.Shift and 'Shift-' or '')..(parts.Alt and 'Alt-' or '')..base
 end
 local mapper={
+    GetDefaultKeyMapName=function() return '/lua/keymap/defaultkeymap.lua' end,
     GetActionName=function(action) return action=='attack' and 'Атака' or action end,
     GetCurrentKeyMap=function() return profile.UserKeyMap or {} end,
     GetUserDebugKeyMap=function() return profile.UserDebugKeyMap or {} end,
@@ -36,6 +37,7 @@ local env=setmetatable({
     import=function(path)
         if path=='/mods/ClaretCore/modules/Localization.lua' then return {Localization=testLocalization} end
         if path=='/lua/keymap/keymapper.lua' then return mapper end
+        if path=='/lua/keymap/defaultkeymap.lua' then return {defaultKeyMap={},debugKeyMap={}} end
         if path=='/lua/keymap/keydescriptions.lua' then return {keyDescriptions=descriptions} end
         assert(path=='/lua/user/prefs.lua')
         return {GetCurrentProfile=function() return profile end,
