@@ -176,6 +176,11 @@ function Subscribe(owner, callback) listeners[owner] = callback end
 function Unsubscribe(owner) listeners[owner] = nil end
 function GetChoices() return choices end
 function GetDirector() return director end
+function PrimaryViewChanged()
+    if director then return director.RetireCamera() end
+    return true
+end
+
 function GetAutoHideHud() return autoHideHud end
 function IsCasterPresenting() return caster ~= nil or commanderSurvey ~= nil end
 function SubscribeDock(owner, callback) dockListeners[owner] = callback end

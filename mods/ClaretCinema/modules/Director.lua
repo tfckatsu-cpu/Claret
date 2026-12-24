@@ -279,6 +279,15 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
         camera:HoldRotation()
     end
 
+    -- The stock primary view has been replaced. It already chose the new
+    -- camera pose; retire only our old run and presentation/HUD ownership.
+    function service.RetireCamera()
+        local run = active
+        if not run then return true end
+        run.pointRotation = false -- the previous native camera may be destroyed
+        return StopMove(run)
+    end
+
     function service.Listen(callback) listener = callback end
     function service.GetVisual(id) return visual[id] end
     function service.Get(tab, id) return tabs[tab][id] end

@@ -129,7 +129,7 @@ local function newWorld(cfg)
     G.IN_AddKeyMapTable=function(a) for k,v in pairs(a) do w.keys[k]=v end end
     G.IN_RemoveKeyMapTable=function(a) for k in pairs(a) do w.keys[k]=nil end end
     w.nativeClear,w.nativeAdd,w.nativeRemove=G.IN_ClearKeyMap,G.IN_AddKeyMapTable,G.IN_RemoveKeyMapTable
-    local profile={ClaretCinemaShowSpawnCards=cfg.labels,ClaretCinemaBindings={toggle='F9',stagingDefaults=1,routeDefaults=3,
+    local profile={ClaretCinemaAutoHideHud=cfg.autoHide,ClaretCinemaShowSpawnCards=cfg.labels,ClaretCinemaBindings={toggle='F9',stagingDefaults=1,routeDefaults=3,
         actions={move_next='V',motion_stop='Ctrl-X',caster='Alt-V',move_cursor='MiddleMouse',hud='H'}}}
     local prefs={GetFromCurrentProfile=function(k) return profile[k] end,
         SetToCurrentProfile=function(k,v) w.profileWrites=w.profileWrites+1;profile[k]=v end,
@@ -192,6 +192,40 @@ local function newWorld(cfg)
     G.IN_ClearKeyMap();G.IN_AddKeyMapTable({A={action='native',category='test'}})
     if cfg.auto then r.OnUIReady() end
     r.Subscribe(w,function(kind,ok,why) w.events[#w.events+1]={kind=kind,ok=ok,why=why} end)
+    -- Model stock 3841 CreateMainWorldView's old pose save, destruction,
+    -- new primary camera/control creation and restored pose; run actual Claret hook.
+    function w:replaceWorldView(same)
+        if not self.viewHookLoaded then
+            local world=ext['/lua/ui/game/worldview.lua']
+            G.GetWorldViews=world.GetWorldViews
+            G.IsInputLocked=world.IsInputLocked
+            G.RegisterWorldView=function() end
+            G.UnregisterWorldView=function() end
+            G.ForwardMouseWheelInput=function() end
+            G.MarkStartPositions=function() end
+            local function setupView(v)
+                v._cameraName='WorldCamera';v.HandleEvent=function() return false end
+            end
+            setupView(view)
+            G.CreateMainWorldView=function(keep)
+                if not keep then
+                    local saved=cam:SaveSettings()
+                    local project=view.Project
+                    view:Destroy();view=node(root);setupView(view)
+                    view.Width:Set(1536);view.Height:Set(864);view.Project=project
+                    cam=setmetatable({pose=saved,snaps=0,holds=0,reverts=0},{__index=cam})
+                    w.camera=cam
+                end
+                return view
+            end
+            assert(loadfile('../mods/ClaretCinema/hook/lua/ui/game/worldview.lua','t',G))()
+            self.viewHookLoaded=true
+        end
+        local retired=cam
+        retired.RevertRotation=function(c) c.reverts=(c.reverts or 0)+1 end
+        G.CreateMainWorldView(same)
+        return retired
+    end
     function w:mountDrawer()
         local owner=G.import(prefix..'Drawer.lua').Create(root,r.GetDirector(),r)
         local edge
