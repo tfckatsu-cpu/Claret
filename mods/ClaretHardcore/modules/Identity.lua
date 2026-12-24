@@ -70,9 +70,9 @@ function Install(loc)
                     end
                 end
                 local alias = string.format(playerPattern, index)
-                if army.nickname then armyAliases[army.nickname] = alias end
-                armyRecords[index] = { army = army, nickname = army.nickname, color = army.color,
+                armyRecords[index] = { army = army, armyIndex = index, nickname = army.nickname, color = army.color,
                     maskedName = alias, maskedColor = color }
+                if army.nickname then armyAliases[army.nickname] = armyRecords[index] end
                 army.nickname = alias
                 army.color = color
             end
@@ -83,19 +83,20 @@ function Install(loc)
         clientAliases, clientRecords = {}, {}
         local armyTable = GetArmiesTable().armiesTable
         for index, client in ipairs(roster) do
-            local alias = armyAliases[client.name]
-            if not alias then
-                for _, armyIndex in pairs(client.authorizedCommandSources or {}) do
-                    local army = armyTable[armyIndex]
+            local armyRecord = armyAliases[client.name]
+            local armyIndex = armyRecord and armyRecord.armyIndex
+            if not armyIndex then
+                for _, source in pairs(client.authorizedCommandSources or {}) do
+                    local army = armyTable[source]
                     if army and not army.civilian then
-                        alias = army.nickname
+                        armyIndex = source
                         break
                     end
                 end
             end
-            alias = alias or string.format(observerPattern, index)
-            if client.name then clientAliases[client.name] = alias end
-            clientRecords[index] = { client = client, name = client.name, maskedName = alias }
+            local alias = string.format(armyIndex and playerPattern or observerPattern, armyIndex or index)
+            clientRecords[index] = { client = client, name = client.name, armyIndex = armyIndex, maskedName = alias }
+            if client.name then clientAliases[client.name] = clientRecords[index] end
             client.name = alias
         end
     end
@@ -120,7 +121,8 @@ function Install(loc)
     local receive = chat.OnReceive
     local function onReceive(sender, payload)
         if not active then return receive(sender, payload) end
-        return receive(armyAliases[sender] or clientAliases[sender] or sender, payload)
+        local record = armyAliases[sender] or clientAliases[sender]
+        return receive(record and record.maskedName or sender, payload)
     end
     chat.OnReceive = onReceive
 
@@ -175,9 +177,47 @@ function Install(loc)
         _G.TeamColorMode = keepPalette
     end
 
+    -- Stock updates its army and client caches separately. Translate in
+    -- place only where the current object, publisher and last alias are ours;
+    -- sending the rosters through Set again would treat aliases as raw names.
+    local languageOwner = {}
+    local function onLanguage()
+        if not active then return end
+        local player, observer = loc.Text('clarethardcore.player'), loc.Text('clarethardcore.observer')
+        if type(player) ~= 'string' or type(observer) ~= 'string' then return end
+        playerPattern, observerPattern = player, observer
+        if armies.Observable.Set == onArmies then
+            local ok, current = pcall(GetArmiesTable)
+            local rows = ok and current and current.armiesTable
+            for index, record in pairs(armyRecords) do
+                if rows and rows[index] == record.army and record.army.nickname == record.maskedName then
+                    record.maskedName = string.format(player, index)
+                    record.army.nickname = record.maskedName
+                end
+            end
+        end
+        if clients.Observable.Set == onClients then
+            local ok, current = pcall(GetSessionClients)
+            for index, record in pairs(clientRecords) do
+                if ok and current and current[index] == record.client and record.client.name == record.maskedName then
+                    record.maskedName = string.format(record.armyIndex and player or observer, record.armyIndex or index)
+                    record.client.name = record.maskedName
+                end
+            end
+        end
+    end
+    if loc.Subscribe and loc.Unsubscribe then
+        local ok, added = pcall(loc.Subscribe, languageOwner, onLanguage)
+        if not ok or not added then WARN('[ClaretHardcore] Language listener not confirmed') end
+    end
+
     local function cleanup(refresh)
         if not active then return end
         active = false
+        if loc.Subscribe and loc.Unsubscribe then
+            local ok = pcall(loc.Unsubscribe, languageOwner)
+            if not ok then WARN('[ClaretHardcore] Language listener cleanup not confirmed') end
+        end
         if chat.OnReceive == onReceive then chat.OnReceive = receive end
         if ping.DisplayPing == onDisplayPing then ping.DisplayPing = displayPing end
         if ping.SimCallback == onSendPing then ping.SimCallback = previousPingCallback end

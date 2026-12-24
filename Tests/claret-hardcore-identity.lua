@@ -66,8 +66,8 @@ local function New(armyMode, clientMode, focus)
     env._G = env
     assert(loadfile('../mods/ClaretHardcore/modules/Identity.lua', 't', env))()
     w.env = env
-    function w:Install()
-        self.off, self.paint = env.Install({Text = function(key)
+    function w:Install(loc)
+        self.off, self.paint = env.Install(loc or {Text = function(key)
             return key == 'clarethardcore.player' and 'Player %d' or 'Observer %d'
         end})
         self.paint()
@@ -223,3 +223,147 @@ do
     w:AssertPublished(alliesOnly, alliesOnly)
 end
 print('Hardcore identity: scope teardown and fresh generation')
+
+-- Use Core's actual language switch, listener dispatch, namespace and Hardcore
+-- strings. A first read on the next tour must not depend on stock publishing
+-- another roster. No chat delivery or native scoreboard is simulated.
+local function Language()
+    local function Load(path, vars)
+        local env = setmetatable(vars or {}, {__index = _G})
+        env._G = env
+        assert(loadfile('../mods/' .. path, 't', env))()
+        return env
+    end
+    local core = Load('ClaretCore/modules/Localization.lua', {import = function(path)
+        assert(path == '/mods/ClaretCore/modules/LocalizationStrings.lua')
+        return Load('ClaretCore/modules/LocalizationStrings.lua')
+    end}).Localization
+    local namespace = Load('ClaretCore/modules/PublicLocalization.lua').Create(core)
+    assert(namespace.Register('clarethardcore', Load('ClaretHardcore/modules/Settings.lua').Strings))
+    core.Initialize('en')
+    local hooks = {adds = 0, removes = 0}
+    local api = {
+        Text = namespace.Text,
+        Subscribe = function(owner, callback)
+            hooks.adds = hooks.adds + 1
+            hooks.last = callback
+            return core.Subscribe(owner, callback)
+        end,
+        Unsubscribe = function(owner)
+            hooks.removes = hooks.removes + 1
+            return core.Unsubscribe(owner)
+        end,
+    }
+    return core, api, hooks
+end
+local total, failures = 0, {}
+local function Case(name, run)
+    total = total + 1
+    local ok, err = pcall(run)
+    if not ok then table.insert(failures, name .. ': ' .. tostring(err)) end
+end
+for _, initial in ipairs({'en', 'ru'}) do
+    Case('refresh ' .. initial, function()
+        local w, core, api = New(nil, nil, -1), Language()
+        local nextLang = initial == 'en' and 'ru' or 'en'
+        local first = initial == 'en' and 'Player 3' or 'Игрок 3'
+        local second = nextLang == 'en' and 'Player 3' or 'Игрок 3'
+        local observer = nextLang == 'en' and 'Observer 4' or 'Наблюдатель 4'
+        core.SetLanguage(initial)
+        w.clients[2].name, w.clients[2].authorizedCommandSources = 'OTHER-CONTROLLER', {3}
+        w.clients[4] = {name = 'SAMPLE-OBS', authorizedCommandSources = {}}
+        w:Install(api)
+        assert(w.armies.armiesTable[3].nickname == first and w.clients[2].name == first)
+        local count, n, m = #w.nativeCalls, #w.armyEvents, #w.clientEvents
+        assert(core.SetLanguage(nextLang))
+        assert(w.armies.armiesTable[3].nickname == second and w.clients[3].name == second,
+            'current army and directly matched client use the next language')
+        assert(w.clients[2].name == second and w.clients[4].name == observer,
+            'controllers use their army number; observers use their client slot')
+        assert(w.chat.OnReceive('OTHER-CONTROLLER') == second and w.chat.OnReceive('SAMPLE-OBS') == observer
+            and w.chat.OnReceive('SAMPLE-ENEMY') == second, 'known sender never falls back to the real name')
+        assert(#w.nativeCalls == count and #w.armyEvents == n and #w.clientEvents == m,
+            'changing aliases never reapplies colors or republishes stock rosters')
+        assert(w.armies.armiesTable[4].nickname == 'SAMPLE-CIVILIAN' and w.armies.armiesTable[1].color == 'ffb5b5b5')
+        core.SetLanguage(initial)
+        assert(w.armies.armiesTable[3].nickname == first and w.clients[2].name == first,
+            'already-masked records are not mistaken for original names on repeated switches')
+        w.off(true)
+        assert(w.armies.armiesTable[3].nickname == 'SAMPLE-ENEMY' and w.clients[2].name == 'OTHER-CONTROLLER'
+            and w.clients[4].name == 'SAMPLE-OBS')
+    end)
+end
+Case('future independent roster publications', function()
+    local w, core, api = New(), Language()
+    w:Install(api)
+    assert(core.SetLanguage('ru'))
+    w:StockRefresh()
+    assert(w.armies.armiesTable[3].nickname == 'Игрок 3' and w.clients[3].name == 'Игрок 3')
+    w:StockMode('allies-only')
+    w.off(true)
+    w:AssertPublished(alliesOnly, alliesOnly)
+end)
+Case('do not relabel changed fields or stale/replaced objects', function()
+    local w, core, api = New(), Language()
+    w:Install(api)
+    local stale = w.armies.armiesTable[2]
+    w.armies.armiesTable[2] = {nickname='Player 2', color='new-owner'}
+    w.armies.armiesTable[3].nickname = 'foreign-third'
+    w.clients[3].name = 'foreign-client'
+    assert(core.SetLanguage('ru'))
+    assert(w.armies.armiesTable[1].nickname == 'Игрок 1' and w.clients[1].name == 'Игрок 1')
+    assert(stale.nickname == 'Player 2' and w.armies.armiesTable[2].nickname == 'Player 2')
+    assert(w.armies.armiesTable[3].nickname == 'foreign-third' and w.clients[3].name == 'foreign-client')
+    w.off()
+end)
+Case('respect a newer roster publisher', function()
+    local w, core, api = New(), Language()
+    w:Install(api)
+    w.armyModule.Observable.Set = function() error('must not republish') end
+    assert(core.SetLanguage('ru'))
+    assert(w.armies.armiesTable[2].nickname == 'Player 2' and w.clients[2].name == 'Игрок 2')
+    w.off()
+end)
+Case('respect a newer client publisher and stale client objects', function()
+    local w, core, api = New(), Language()
+    w:Install(api)
+    local stale = w.clients[2]
+    w.clients[2] = {name = 'Player 2', authorizedCommandSources = {2}}
+    core.SetLanguage('ru')
+    assert(w.clients[1].name == 'Игрок 1' and w.clients[2].name == 'Player 2' and stale.name == 'Player 2')
+    w.clientModule.Observable.Set = function() error('must not republish') end
+    core.SetLanguage('en')
+    assert(w.armies.armiesTable[1].nickname == 'Player 1' and w.clients[1].name == 'Игрок 1')
+    w.off()
+end)
+Case('one unreadable cache does not overwrite its records or block the other', function()
+    local w, core, api = New(), Language()
+    w:Install(api)
+    local getter = w.env.GetArmiesTable
+    w.env.GetArmiesTable = function() error('army cache unavailable') end
+    core.SetLanguage('ru')
+    assert(w.armies.armiesTable[2].nickname == 'Player 2' and w.clients[2].name == 'Игрок 2')
+    w.env.GetArmiesTable = getter
+    w:StockRefresh()
+    assert(w.armies.armiesTable[2].nickname == 'Игрок 2')
+    w.off()
+end)
+Case('subscribe only for the lifetime of this mask', function()
+    local w, core, api, hooks = New(), Language()
+    w:Install(api)
+    assert(hooks.adds == 1 and hooks.last)
+    local stale = hooks.last
+    w.off()
+    assert(hooks.removes == 1)
+    w:Install(api)
+    w.armies.armiesTable[1].nickname = 'foreign-current'
+    assert(core.SetLanguage('ru'))
+    local army, client = w.armies.armiesTable[1].nickname, w.clients[1].name
+    stale('en')
+    assert(army == 'foreign-current' and client == 'Игрок 1' and w.armies.armiesTable[1].nickname == army
+        and w.clients[1].name == client, 'a retired callback cannot relabel a fresh session')
+    w.off()
+    assert(hooks.removes == 2)
+end)
+print('Hardcore identity language: ' .. tostring(total - #failures) .. '/' .. tostring(total))
+assert(#failures == 0, table.concat(failures, '\n'))
