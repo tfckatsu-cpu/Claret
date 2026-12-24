@@ -44,8 +44,13 @@ local keyMap, debugMap = {A = 'FAF'}, {}
 local settings, writes, failSave = {}, 0, false
 local console, camera = {}, {}
 local free, freeCameraWrites = false, 0
+local failHudRestore = false
 local function ConExecute(command)
     table.insert(console, command)
+    if command == 'ren_UI true' and failHudRestore then
+        failHudRestore = false
+        error('injected HUD restore failure')
+    end
     if command == 'ren_UI true' or command == 'ren_UI false' then hud = command == 'ren_UI true' end
     if command == 'cam_Free' then free = not free end
 end
@@ -71,6 +76,7 @@ local prefs = {
 local dockPreferences = setmetatable({}, {__index = _G})
 assert(loadfile(root .. 'modules/DockPreferences.lua', 't', dockPreferences))()
 local events = {}
+local worldViews, worldInputLocked = {}, true
 local env = setmetatable({
     IN_ClearKeyMap = Clear,
     IN_AddKeyMapTable = Add,
@@ -86,7 +92,9 @@ local env = setmetatable({
     end,
     import = function(path)
         if path == '/lua/user/prefs.lua' then return prefs end
-        if path == '/lua/ui/game/worldview.lua' then return {IsInputLocked = function() return true end} end
+        if path == '/lua/ui/game/worldview.lua' then
+            return {IsInputLocked = function() return worldInputLocked end, GetWorldViews = function() return worldViews end}
+        end
         if path == '/mods/ClaretCinema/modules/Commands.lua' then return commandEnv end
         if path == '/mods/ClaretCinema/modules/DockPreferences.lua' then return dockPreferences end
         if path == '/mods/ClaretCinema/modules/NativeActions.lua' then return native end
@@ -101,7 +109,7 @@ local env = setmetatable({
                 GetKeyActions = function() return nativeDefinitions end,
             }
         end
-        assert(path == '/mods/ClaretCinema/modules/InputMode.lua', 'unexpected runtime import')
+        assert(path == '/mods/ClaretCinema/modules/InputMode.lua', 'unexpected runtime import: ' .. path)
         return input
     end,
 }, {__index = _G})
@@ -111,8 +119,10 @@ Add({P = {action = 'preexisting'}})
 local dispose = env.Start(false)
 assert(env.GetChord('move_origin') == 'Ctrl-Q' and not env.GetChord('move_target')
     and env.GetChord('move_jump_origin') == 'Ctrl-A' and env.GetChord('move_jump_target') == 'Ctrl-S'
-    and env.GetChord('move_play') == 'Ctrl-Z', 'install the requested default flight shortcuts')
+    and env.GetChord('move_play') == 'Ctrl-Z' and env.GetChord('move_cursor') == 'MiddleMouse',
+    'install the requested default flight shortcuts')
 assert(env.GetChord('motion_stop') == 'Ctrl-X' and env.GetChord('move_append') == 'Ctrl-W'
+    and env.GetChord('move_remove_last') == 'Ctrl-E' and env.GetChord('move_clear') == 'Alt-E'
     and env.GetChord('faf:track_unit') == 'R' and env.GetChord('faf:debug_create_unit') == 'Alt-F2'
     and env.GetChord('faf:debug_copy_units') == 'Ctrl-C' and env.GetChord('faf:debug_paste_units') == 'Ctrl-V'
     and env.GetChord('faf:pause') == 'Pause', 'install fresh footage defaults without replacing the existing flight controls')
@@ -154,6 +164,8 @@ assert(env.Perform('faf:track_unit') and console[1] == 'UI_TrackUnit WorldCamera
     and not env.Perform('faf:debug_paste_units') and console[2] == nil,
     'follow using FAF, but do not run any staging debug command without debug facilities')
 assert(not env.Assign('mode', 'G') and writes == 0, 'keep the active exit chord unchanged')
+assert(not env.Assign('hud', 'Alt-9') and writes == 0 and keys['alt-9'] and keys.h,
+    'an active mode exit cannot be reassigned to the HUD action')
 assert(env.Assign('hud', 'A') and keys.a:find('Perform("hud")', 1, true) and not keys.h
     and keys['ctrl-alt-x'] == menuAction and keys['alt-9'],
     'capture an ordinary Hotbuild chord while active without removing the retained menu and exit')
@@ -331,6 +343,7 @@ local cameraStub = {
     end,
     RestoreSettings = function() end,
     HoldRotation = function() end,
+    RevertRotation = function() end,
     MoveTo = function() flights = flights + 1 end,
     Spin = function(self, heading, zoom) table.insert(spins, {heading, zoom}) end,
     SnapTo = function() snaps = snaps + 1 end,
@@ -444,7 +457,7 @@ settings.ClaretCinemaBindings = {stagingDefaults = 1, actions = {
 }}
 dispose = env.Start(false)
 env.IN_ClearKeyMap()
-env.IN_AddKeyMapTable({G = {action = 'normal'}})
+env.IN_AddKeyMapTable({G = {action = 'normal'}, ['Ctrl-E'] = {action = 'ordinary Ctrl-E'}})
 assert(env.GetChord('move_target') == 'Ctrl-W' and env.GetChord('move_append') == 'Ctrl-E'
     and not env.GetChord('move_next') and env.GetChord('force_reset') == 'Ctrl-CapsLock',
     'new shortcuts fill free slots only and never reinterpret an old W')
@@ -452,10 +465,86 @@ assert(env.Toggle())
 failSave = true
 assert(not env.ApplyDefaults() and keys['ctrl-w']:find('move_target'), 'rollback the whole active layout on save failure')
 failSave = false
-assert(env.ApplyDefaults() and keys['ctrl-w']:find('move_append') and not keys['ctrl-e'] and not keys['ctrl-a']
+assert(env.ApplyDefaults() and keys['ctrl-w']:find('move_append') and keys['ctrl-e']:find('move_remove_last')
+    and keys['alt-e']:find('move_clear') and not keys['ctrl-a']
     and keys.f1:find('move_origin') and keys['ctrl-c']:find('debug_copy') and keys['ctrl-shift-v']:find('debug_paste')
     and keys.v:find('decals') and keys['ctrl-v']:find('boxes'), 'upgrade old defaults without losing edits or clears')
+local route = env.GetDirector()
+assert(env.Perform('move_origin') and env.Perform('move_append'))
+local b = route.Point(2)
+assert(env.Perform('move_append') and env.Perform('move_append') and route.LastPoint() == 4
+    and route.Point(2) == b and route.Point(3) ~= route.Point(4), 'repeated Ctrl+W appends C and D without replacing B')
+route.ToggleSteps()
+assert(env.Assign('move_next', 'J'))
+assert(env.SetAutoHideHud(true) and env.Perform('move_play') and route.IsWaiting() and not hud)
+assert(env.Perform('move_remove_last') and route.LastPoint() == 3 and not route.Point(4) and route.Point(2) == b
+    and route.IsWaiting() and not hud, 'Ctrl+E removes only the last saved point and leaves playback alone')
+assert(env.Perform('move_clear') and not route.IsActive() and route.LastPoint() == 0
+    and not route.Point(1) and not route.Point(2) and not route.Point(3) and not route.Get('move', 'useOrigin')
+    and hud and env.GetState(), 'Alt+E stops the route, restores the HUD, and clears all points without leaving Cinema')
+assert(env.Perform('move_append') and route.Point(1) and not route.Point(2), 'the next Ctrl+W starts over at A')
+assert(env.Perform('move_remove_last') and route.LastPoint() == 0 and not route.Get('move', 'useOrigin')
+    and not env.Perform('move_remove_last'), 'Ctrl+E can remove A and is safe on an empty route')
+assert(env.Perform('move_append'))
+assert(env.Perform('move_append') and env.Perform('move_play') and not hud)
+local cmdWarn = commandEnv.WARN
+commandEnv.WARN = env.WARN
+failHudRestore = true
+local ok, failure = env.Perform('move_clear')
+commandEnv.WARN = cmdWarn
+assert(not ok and failure == 'cinema.hud_restore_failed' and route.LastPoint() == 0 and not route.IsActive() and not hud,
+    'a failed HUD restore is reported without undoing route clear')
+local restoreHud = threads[#threads]
+assert(coroutine.resume(restoreHud) and coroutine.resume(restoreHud) and hud and env.SetAutoHideHud(false))
+assert(env.Toggle() and keys['ctrl-e'] == 'ordinary Ctrl-E' and not env.Perform('move_clear'),
+    'cleaning a route never changes the normal keyboard layout')
 dispose()
+local previousRoute = {stagingDefaults = 1, routeDefaults = 1, actions = {caster = 'Alt-V', move_append = 'Ctrl-W'}}
+settings.ClaretCinemaBindings = previousRoute
+dispose = env.Start(false)
+assert(env.GetChord('move_remove_last') == 'Ctrl-E' and env.GetChord('move_clear') == 'Alt-E'
+    and settings.ClaretCinemaBindings.routeDefaults == 3 and previousRoute.routeDefaults == 1,
+    'add both free chords to established profiles')
+assert(env.Clear('Alt-E'))
+dispose()
+dispose = env.Start(false)
+assert(not env.GetChord('move_clear'), 'an explicit clear survives reload')
+dispose()
+settings.ClaretCinemaBindings = {stagingDefaults = 1, routeDefaults = 1, actions = {caster = 'Alt-V', pan_play = 'Ctrl-E'}}
+dispose = env.Start(false)
+assert(env.GetChord('pan_play') == 'Ctrl-E' and not env.GetChord('move_remove_last')
+    and env.GetChord('move_clear') == 'Alt-E', 'never reclaim an occupied Ctrl+E')
+dispose()
+settings.ClaretCinemaBindings = {stagingDefaults = 1, routeDefaults = 1, actions = {caster = 'Alt-V', move_target = 'Ctrl-W'}}
+dispose = env.Start(false)
+env.IN_ClearKeyMap()
+env.IN_AddKeyMapTable({G = {action = 'normal'}})
+assert(env.ApplyDefaults() and env.GetChord('move_target') == 'Ctrl-W' and not env.GetChord('move_append')
+    and env.GetChord('move_remove_last') == 'Ctrl-E' and env.GetChord('move_clear') == 'Alt-E',
+    'one intentional Set B assignment is not the old default pair')
+dispose()
+settings.ClaretCinemaBindings = {stagingDefaults = 1, routeDefaults = 2, actions = {
+    move_clear = 'Ctrl-E', pan_play = 'Alt-E',
+}}
+dispose = env.Start(false)
+env.IN_ClearKeyMap()
+env.IN_AddKeyMapTable({G = {action = 'normal'}})
+assert(env.ApplyDefaults() and env.GetChord('move_clear') == 'Ctrl-E' and not env.GetChord('move_remove_last')
+    and env.GetChord('pan_play') == 'Alt-E', 'keep the old clear chord when Alt+E is taken')
+assert(env.Clear('Alt-E') and env.ApplyDefaults() and env.GetChord('move_clear') == 'Alt-E'
+    and env.GetChord('move_remove_last') == 'Ctrl-E' and not env.GetChord('pan_play'),
+    'move the old shortcut pair only on explicit request with both keys available')
+dispose()
+settings.ClaretCinemaBindings = {stagingDefaults = 1, routeDefaults = 2, actions = {move_clear = 'Ctrl-E'}}
+settings.ClaretCinemaHudKey = 'Alt-E'
+dispose = env.Start(false)
+env.IN_ClearKeyMap()
+env.IN_AddKeyMapTable({G = {action = 'normal'}})
+assert(env.Toggle() and env.ApplyDefaults() and env.GetChord('hud') == 'Alt-E'
+    and keys['alt-e']:find('"hud"') and keys['ctrl-e']:find('move_clear') and not env.GetChord('move_remove_last'),
+    'an explicit upgrade preserves the legacy HUD key in the active layout')
+dispose()
+settings.ClaretCinemaHudKey = nil
 settings.ClaretCinemaBindings = preserved
 
 local function Catalogue(isReplay, isMultiplayer, debugAllowed)
@@ -488,5 +577,410 @@ local freeCamera = commandEnv.Create()
 assert(freeCamera.Run('free') and free and freeCameraWrites == 0, 'use only the native command on free-camera entry')
 assert(freeCamera.Run('free') and not free and freeCameraWrites == 0,
     'never capture or restore a pose during the native free-camera transition')
+
+-- Retired camera presets remain in the profile without reserving any keys.
+local jipFly = 'UI_Lua import("/mods/fa-casting-cinematics/src/Actions.lua").MoveToRight()'
+env.SessionIsReplay = function() return true end
+env.IsObserver = function() return false end
+settings.ClaretCinemaBindings = {stagingDefaults = 1, routeDefaults = 1, casterCameraDefaults = 2, actions = {
+    move_next = 'V', motion_stop = 'Ctrl-X', hud = 'A',
+    caster_zoom_1 = 'A', caster_zoom_2 = '', caster_fly_right = 'E', caster_manual = 'Alt-V',
+}}
+
+local presentationPose = {Focus = {x = 30, y = 0, z = 25}, Heading = 0, Pitch = 0, Zoom = 60}
+local clearedShow, shownFinal, showSpawnCards, mirrorSecondTeam = 0, false, nil, nil
+local presentation = {
+    points = {presentationPose, presentationPose}, maximum = 100,
+    Clear = function() clearedShow = clearedShow + 1; shownFinal = false end,
+    Clearance = function() end, Leave = function() end, Depart = function() end,
+    Arrive = function() return function() return presentationPose end end,
+    Matchup = function() shownFinal = true end,
+}
+local game = {gameUIHidden = false}
+game.HideGameUI = function(state) game.gameUIHidden = state == 'on' end
+prefs.GetOption = function() return false end
+local pendingSurvey, surveyCancelled
+local sampledStarts, missingPlayers = {}, {}
+local openingSnapshot = {}
+local receivedOpening, cancelledOpening
+local casterImport = env.import
+env.import = function(path)
+    if path == '/mods/ClaretCinema/modules/Caster.lua' then
+        return {
+            CaptureOpeningStarts = function()
+                return openingSnapshot, function() cancelledOpening = true end
+            end,
+            ResolveStarts = function(_, opening)
+                receivedOpening = opening
+                return sampledStarts, missingPlayers
+            end,
+            SearchCommanders = function(positions, missing, callback)
+                assert(positions == sampledStarts and missing == missingPlayers)
+                pendingSurvey = callback
+                return function() surveyCancelled = true end
+            end,
+            Build = function(positions, camera, scale, classic, layout, labels, mirror)
+                assert(positions == sampledStarts)
+                showSpawnCards, mirrorSecondTeam = labels, mirror
+                return presentation
+            end,
+        }
+    end
+    if path == '/lua/ui/game/gamemain.lua' then return game end
+    return casterImport(path)
+end
+commandEnv.import = env.import
+dispose = env.Start(true)
+env.IN_ClearKeyMap()
+env.IN_AddKeyMapTable({E = {action = jipFly}})
+assert(env.GetChord('caster') == 'Alt-V' and not env.GetChord('caster_fly_right')
+    and not env.GetChord('caster_manual') and env.GetChord('hud') == 'A')
+assert(not env.GetAssignment('E') and env.Assign('hud', 'E'))
+local stored = settings.ClaretCinemaBindings.actions
+assert(stored.caster_fly_right == 'E' and stored.caster_zoom_2 == '' and stored.caster_manual == 'Alt-V')
+assert(env.RunDrawer('caster') and env.GetDirector().IsWaiting() and env.IsCasterPresenting(), 'arm the intro')
+assert(env.GetShowSpawnCards() and showSpawnCards and env.GetMirrorSecondTeam() and mirrorSecondTeam,
+    'show map labels and mirror the fallback roster by default')
+assert(not keys.e and not env.Perform('caster_fly_right'), 'retired camera keys are not installed during the intro')
+assert(env.Perform('move_next') and not env.GetDirector().IsWaiting())
+local drift = threads[#threads]
+assert(coroutine.resume(drift))
+time = time + 10
+assert(coroutine.resume(drift) and env.GetDirector().IsWaiting(), 'the card drifts while waiting for the next player')
+assert(env.Perform('caster') and not env.IsCasterPresenting() and not env.GetState() and keys.e == jipFly,
+    'stopping the intro restores normal controls if the drawer temporarily entered Cinema')
+assert(env.Toggle() and keys.e:find('Perform("hud")', 1, true))
+assert(env.Perform('caster') and not keys.e)
+assert(env.Perform('motion_stop') and env.GetState() and keys.e:find('Perform("hud")', 1, true),
+    'stopping the intro restores prior Cinema controls when they were already active')
+assert(env.Assign('move_next', 'J') and env.Toggle() and env.RunDrawer('caster') and keys.j:find('Perform("move_next")', 1, true),
+    'restart from the ordinary layout with a rebound Next shortcut')
+local function Reveal()
+    assert(env.Perform('move_next'))
+    local firstLeg = threads[#threads]
+    assert(coroutine.resume(firstLeg))
+    time = time + 10
+    assert(coroutine.resume(firstLeg) and env.GetDirector().IsWaiting())
+    assert(env.Perform('move_next'))
+    local finale = threads[#threads]
+    assert(coroutine.resume(finale))
+    time = time + 10
+    assert(coroutine.resume(finale) and coroutine.resume(finale) and shownFinal, 'display the final VS panel')
+    assert(coroutine.status(finale) == 'dead', 'no timer or camera loop runs while showing the board')
+end
+Reveal()
+time = time + 60
+assert(shownFinal and env.IsCasterPresenting() and env.GetState() and game.gameUIHidden)
+assert(env.Perform('move_next'))
+local outro = threads[#threads]
+assert(coroutine.resume(outro) and coroutine.resume(outro) and not env.IsCasterPresenting()
+    and not env.GetState() and not game.gameUIHidden and keys.e == jipFly and not keys.j and clearedShow == 3,
+    'Next dismisses the board without animation and restores the HUD and previous ordinary layout')
+assert(env.SetShowSpawnCards(false) and settings.ClaretCinemaShowSpawnCards == false)
+assert(env.SetMirrorSecondTeam(false) and settings.ClaretCinemaMirrorSecondTeam == false)
+failSave = true
+assert(not env.SetShowSpawnCards(true) and not env.GetShowSpawnCards() and settings.ClaretCinemaShowSpawnCards == false)
+failSave = false
+assert(env.RunDrawer('caster') and showSpawnCards == false and mirrorSecondTeam == false,
+    'pass the saved map and roster settings to the presentation')
+Reveal()
+assert(env.Perform('motion_stop') and not shownFinal and clearedShow == 4 and not env.GetState()
+    and not game.gameUIHidden, 'Stop also cleans up an indefinitely held board')
+local playerKey, teamKey = 'ClaretCinemaPlayerCardPosition', 'ClaretCinemaTeamListPosition'
+assert(env.SetCardPosition('player', {x = 0.7, y = 0.6}) and env.SetCardPosition('team', {x = 0.8, y = 0.45}))
+assert(settings[playerKey].x == 0.7 and settings[teamKey].y == 0.45)
+failSave = true
+assert(not env.SetCardPosition('player') and env.GetCardPosition('player').y == 0.6 and settings[playerKey].x == 0.7)
+failSave = false
+assert(not env.SetCardPosition('player', {x = -1, y = 0.5}) and env.SetCardPosition('player')
+    and not settings[playerKey] and settings[teamKey].y == 0.45)
+settings[playerKey] = {x = 'invalid', y = 0.5}
+assert(not env.SetCardPosition('player', {x = 0.7, y = 0.6}) and settings[playerKey].x == 'invalid')
+assert(env.SetCardScale(125, 'player') and env.SetCardScale(130, 'player') and not env.SetCardScale(131, 'player')
+    and env.GetCardScale('player') == 130, 'accept old scale values and five-point increments')
+local previousWrites = writes
+local beforeZoom = #console
+env.OnUIReady()
+assert(env.GetZoomMode() == 'standard' and console[beforeZoom + 1] == 'cam_ZoomSpeedLarge 4'
+    and console[beforeZoom + 2] == 'cam_ZoomSpeedSmall 0.4', 'default to slower native zoom in a replay')
+assert(env.Toggle() and not env.GetState() and env.GetZoomMode() == 'standard' and keys.e == jipFly,
+    'zoom does not depend on the Cinema keyboard')
+assert(env.SetZoomMode('vanilla') and console[beforeZoom + 3] == 'cam_ZoomSpeedLarge 5'
+    and console[beforeZoom + 4] == 'cam_ZoomSpeedSmall 0.5' and writes == previousWrites + 1
+    and settings.ClaretCinemaZoomMode == 'vanilla')
+assert(env.SetZoomMode('vanilla') and not env.SetZoomMode('unknown') and #console == beforeZoom + 4
+    and writes == previousWrites + 1, 'repeating a saved mode or passing an invalid mode has no side effects')
+assert(env.SetZoomMode('smooth') and env.GetZoomMode() == 'smooth' and keys.e == jipFly
+    and console[beforeZoom + 5] == 'cam_ZoomSpeedLarge 2.5'
+    and console[beforeZoom + 6] == 'cam_ZoomSpeedSmall 0.25' and writes == previousWrites + 2
+    and settings.ClaretCinemaZoomMode == 'smooth')
+failSave = true
+assert(not env.SetZoomMode('standard') and settings.ClaretCinemaZoomMode == 'smooth'
+    and env.GetZoomMode() == 'smooth' and console[#console - 1] == 'cam_ZoomSpeedLarge 2.5'
+    and console[#console] == 'cam_ZoomSpeedSmall 0.25', 'failed persistence restores profile and engine mode')
+failSave = false
+settings.ClaretCinemaClickZoom = 650 -- Older profiles may still carry the retired preference.
+missingPlayers[1] = {id = 2, name = 'ARMY_2'}
+assert(env.RunDrawer('caster') and pendingSurvey and env.IsCasterPresenting() and not env.GetDirector().IsWaiting())
+assert(receivedOpening == openingSnapshot, 'pass the opening snapshot to a late presentation')
+pendingSurvey(true)
+assert(env.GetDirector().IsWaiting() and env.RunDrawer('motion_stop'))
+assert(env.RunDrawer('caster') and env.RunDrawer('motion_stop') and surveyCancelled)
+pendingSurvey(false)
+assert(not env.IsCasterPresenting(), 'cancel acquisition without leaving a presentation pending')
+assert(env.Toggle() and env.GetState())
+local mapView = {IsHidden = function() return false end, HitTest = function() return true end}
+worldViews.WorldCamera = mapView
+env.GetMouseScreenPos = function() return {148, 92} end
+env.GetActiveBuildTemplate = function() return nil end
+env.Vector2 = function(x, y) return {x, y} end
+local projectedX = 200
+env.UnProject = function(origin, point)
+    assert(origin == mapView and point[1] == 148 and point[2] == 92)
+    return {projectedX, 6, 300}
+end
+env.GetMouseWorldPos = function() error('minimap must not reuse the main view cursor position') end
+local destination, pointZoom
+local snap = cameraStub.SnapTo
+cameraStub.GetMinZoom = function() return 0.1 end
+cameraStub.GetMaxZoom = function() return 10 end
+cameraStub.SnapTo = function(_, focus, _, zoom) destination, pointZoom = focus, zoom end
+assert(env.CameraPointClick(mapView, {MouseX = 148, MouseY = 92}, true))
+local clickedFlight = threads[#threads]
+assert(coroutine.resume(clickedFlight))
+assert(env.Perform('move_clear') and env.GetDirector().IsPointFlight(), 'clearing route points does not stop click-to-fly')
+local wheel = {WheelRotation = 120, WheelDelta = 120}
+assert(env.CameraWheel(wheel))
+time = time + 0.02
+assert(coroutine.resume(clickedFlight) and pointZoom < 1 and pointZoom > 0.999,
+    'forward the Smooth mode to the point flight rather than using Standard')
+time = time + 10
+assert(coroutine.resume(clickedFlight) and destination[1] == 200 and destination[3] == 300
+    and destination[2] == 0 and math.abs(pointZoom - 1 / 1.15) < 0.001)
+assert(not env.CameraWheel(wheel), 'the next wheel input after landing follows the ordinary camera path')
+cameraStub.GetMaxZoom = function() return 800 end
+local middle = {MouseX = 148, MouseY = 92, Modifiers = {Middle = true}}
+assert(not keys.middlemouse, 'keep the flight tap out of the native map so holding MiddleMouse still pans')
+local fly = assert(env.PrepareMiddleClick(mapView, middle, false))
+assert(not env.GetDirector().IsActive(), 'preparing a middle press does not fly')
+projectedX = 500
+assert(fly())
+local mainFlight = threads[#threads]
+assert(coroutine.resume(mainFlight))
+time = time + 10
+assert(coroutine.resume(mainFlight) and destination[1] == 200 and destination[2] == 0 and pointZoom == 1,
+    'use the press-time destination and current camera height and zoom despite retired profile data')
+assert(env.Assign('move_cursor', 'Ctrl-MiddleMouse') and not keys['ctrl-middlemouse'])
+assert(not env.PrepareMiddleClick(mapView, middle, false))
+middle.Modifiers.Ctrl = true
+fly = assert(env.PrepareMiddleClick(mapView, middle, false))
+assert(env.Assign('move_cursor', 'F7') and not fly() and not env.PrepareMiddleClick(mapView, middle, false)
+    and keys.f7:find('Perform("move_cursor")', 1, true), 'rebind the real command and cancel the old pending tap')
+assert(not env.Perform('move_cursor'), 'do not fly from a bound key while camera input is locked')
+worldInputLocked = false
+assert(env.Perform('move_cursor'))
+local keyFlight = threads[#threads]
+assert(coroutine.resume(keyFlight))
+time = time + 10
+assert(coroutine.resume(keyFlight) and destination[1] == 500 and destination[2] == 0 and pointZoom == 1,
+    'a rebound key flies to the current cursor position at the current height')
+worldInputLocked = true
+assert(env.Assign('move_cursor', 'MiddleMouse'))
+middle.Modifiers.Ctrl = nil
+fly = assert(env.PrepareMiddleClick(mapView, middle, false))
+assert(env.Toggle() and not fly() and not env.PrepareMiddleClick(mapView, middle, false),
+    'ignore a pending press if Cinema shortcuts were switched off')
+assert(env.Clear('MiddleMouse') and settings.ClaretCinemaBindings.actions.move_cursor == '')
+cameraStub.SnapTo = snap
+dispose()
+assert(cancelledOpening, 'cancel the opening survey at UI teardown')
+assert(console[#console - 1] == 'cam_ZoomSpeedLarge 5' and console[#console] == 'cam_ZoomSpeedSmall 0.5'
+    and keys.e == jipFly and settings.ClaretCinemaZoomMode == 'smooth',
+    'restore stock engine rates and ordinary keys without changing the saved zoom mode')
+env.SessionIsReplay = function() return false end
+dispose = env.Start(false)
+assert(not env.GetShowSpawnCards() and not env.GetMirrorSecondTeam() and env.GetCardScale('player') == 130
+    and not env.GetChord('move_cursor'), 'restore presentation settings and a cleared shortcut from the profile')
+env.IN_ClearKeyMap()
+env.IN_AddKeyMapTable({E = {action = jipFly}})
+env.OnUIReady()
+assert(not env.SetZoomMode('smooth') and env.GetZoomMode() == 'vanilla' and not env.RunDrawer('caster'),
+    'players cannot use replay and observer controls')
+dispose()
+env.IsObserver = function() return true end
+dispose = env.Start(false, true)
+env.IN_ClearKeyMap()
+env.IN_AddKeyMapTable({E = {action = jipFly}})
+local beforeReload = writes
+env.OnUIReady()
+assert(not env.GetCardPosition('player') and env.GetCardPosition('team').y == 0.45
+    and settings[playerKey].x == 'invalid' and writes == beforeReload,
+    'reload a valid position without rewriting malformed data for the other panel')
+assert(env.GetZoomMode() == 'smooth' and writes == beforeReload and settings.ClaretCinemaClickZoom == 650
+    and console[#console - 1] == 'cam_ZoomSpeedLarge 2.5' and console[#console] == 'cam_ZoomSpeedSmall 0.25',
+    'reload the wheel zoom preference without rewriting the retired setting')
+surveyCancelled = false
+assert(env.RunDrawer('caster') and env.IsCasterPresenting(), 'find missing commanders as a live observer')
+dispose()
+assert(surveyCancelled and not env.IsCasterPresenting(), 'cancel observer commander probing on exit')
+settings.ClaretCinemaClickZoom, settings.ClaretCinemaZoomMode = 'bad', 'unknown'
+dispose = env.Start(false, true)
+env.IN_ClearKeyMap()
+env.IN_AddKeyMapTable({E = {action = jipFly}})
+env.OnUIReady()
+assert(env.GetZoomMode() == 'standard' and not env.SetZoomMode('smooth')
+    and settings.ClaretCinemaClickZoom == 'bad' and settings.ClaretCinemaZoomMode == 'unknown',
+    'fall back safely while preserving malformed profile data')
+dispose()
+
+local clicks, wheels, stockEvents, forwards = 0, 0, 0, 0
+local useCinemaInput, cameraLocked = true, false
+local view = {
+    _cameraName = 'WorldCamera',
+    HitTest = function() return true end,
+    HandleEvent = function() stockEvents = stockEvents + 1; return false end,
+}
+local mini = {_cameraName = 'MiniMap', HandleEvent = view.HandleEvent}
+local clickedView, clickedMinimap
+local timers, heldMiddle, buttonChecks, uiTime = {}, false, 0, 0
+local boundMiddleCtrl = false
+local function TrackClick(origin, isMini)
+    clicks, clickedView, clickedMinimap = clicks + 1, origin, isMini
+    return useCinemaInput
+end
+local viewHook = setmetatable({
+    CreateMainWorldView = function() return view end,
+    RegisterWorldView = function() end,
+    UnregisterWorldView = function() end,
+    GetWorldViews = function() return {WorldCamera = view, MiniMap = mini} end,
+    IsInputLocked = function() return cameraLocked end,
+    IsKeyDown = function(key)
+        assert(key == 4, 'sample the native MiddleMouse key')
+        buttonChecks = buttonChecks + 1
+        return heldMiddle
+    end,
+    GetSystemTimeSeconds = function() return uiTime end,
+    ForkThread = function(callback)
+        local timer = coroutine.create(callback)
+        table.insert(timers, timer)
+        local ok, frames = coroutine.resume(timer)
+        assert(ok and frames == 1, 'schedule the first UI frame on press')
+    end,
+    WaitFrames = coroutine.yield,
+    ForwardMouseWheelInput = function() forwards = forwards + 1 end,
+    MarkStartPositions = function()
+        local previous = view.HandleEvent
+        view.HandleEvent = function(self, event) previous(self, event) end
+    end,
+    SessionIsReplay = function() return true end,
+    import = function()
+        return {
+            RememberStarts = function() end,
+            CameraPointClick = function(origin, _, isMini) return TrackClick(origin, isMini) end,
+            PrepareMiddleClick = function(origin, event, isMini)
+                if useCinemaInput and (event.Modifiers.Ctrl == true) == boundMiddleCtrl then
+                    return function() TrackClick(origin, isMini) end
+                end
+            end,
+            CameraWheel = function() wheels = wheels + 1; return useCinemaInput end,
+        }
+    end,
+}, {__index = _G})
+assert(loadfile('../mods/ClaretCinema/hook/lua/ui/game/worldview.lua', 't', viewHook))()
+assert(viewHook.CreateMainWorldView() == view)
+viewHook.MarkStartPositions()
+local function MiddlePress(origin, modifiers)
+    heldMiddle = true
+    assert(not origin:HandleEvent({Type = 'ButtonPress', Modifiers = modifiers or {Middle = true}}))
+end
+local function MiddleRelease(origin)
+    heldMiddle = false
+    assert(not origin:HandleEvent({Type = 'ButtonRelease', Modifiers = {}}))
+end
+local function AdvanceTimer(index, frames)
+    local timer = assert(timers[index])
+    for _ = 1, frames do
+        uiTime = uiTime + 1 / 30
+        if coroutine.status(timer) ~= 'dead' then
+            local ok, wait = coroutine.resume(timer)
+            assert(ok and (wait == 1 or coroutine.status(timer) == 'dead'), 'wait one frame or finish')
+        end
+    end
+end
+MiddlePress(view)
+assert(clicks == 0 and stockEvents == 1 and buttonChecks == 0 and #timers == 1,
+    'a press reaches FAF immediately but schedules one delayed check, even after the marker hook')
+MiddleRelease(view)
+AdvanceTimer(1, 4)
+assert(clicks == 0 and buttonChecks == 0, 'do not sample the button before the deadline')
+AdvanceTimer(1, 1)
+assert(stockEvents == 2 and clicks == 1 and buttonChecks == 1,
+    'a quick tap flies only after the delayed sample')
+assert(clickedView == view and not clickedMinimap)
+MiddlePress(view)
+assert(not view:HandleEvent({Type = 'MouseMotion', Modifiers = {Middle = true}}))
+local holdStart = uiTime
+AdvanceTimer(2, 5)
+assert(clicks == 1 and buttonChecks == 2, 'at 30 FPS sample on frame five, not at a later batch')
+uiTime = holdStart + 0.18
+MiddleRelease(view)
+assert(stockEvents == 5 and clicks == 1 and #timers == 2,
+    'a held middle press passes its full pan gesture to FAF and never flies on release')
+viewHook.RegisterWorldView(mini)
+assert(mini:HandleEvent({Type = 'ButtonPress', Modifiers = {Left = true}})
+    and mini:HandleEvent({Type = 'ButtonRelease', Modifiers = {Left = true}})
+    and clicks == 2 and clickedView == mini and clickedMinimap and stockEvents == 5 and #timers == 2,
+    'project a minimap click from the minimap and consume its native pan')
+MiddlePress(view)
+MiddleRelease(view)
+MiddlePress(mini)
+MiddleRelease(mini)
+AdvanceTimer(3, 5)
+assert(clicks == 2 and buttonChecks == 2)
+AdvanceTimer(4, 5)
+assert(clicks == 3 and buttonChecks == 3 and clickedView == mini and clickedMinimap,
+    'a newer middle press replaces the pending press across world views')
+MiddlePress(view)
+MiddleRelease(view)
+cameraLocked = true
+AdvanceTimer(5, 5)
+assert(clicks == 3 and buttonChecks == 3)
+MiddlePress(view)
+MiddleRelease(view)
+assert(#timers == 5, 'respect the world input lock both at press and at wake')
+cameraLocked = false
+MiddlePress(view, {Middle = true, Ctrl = true})
+MiddleRelease(view)
+assert(#timers == 5, 'leave modified middle presses to FAF')
+MiddlePress(view)
+MiddleRelease(view)
+assert(mini:HandleEvent({Type = 'ButtonPress', Modifiers = {Left = true}})
+    and mini:HandleEvent({Type = 'ButtonRelease', Modifiers = {Left = true}}))
+AdvanceTimer(6, 5)
+assert(clicks == 4 and buttonChecks == 3 and clickedView == mini,
+    'a newer minimap click is immediate and cannot be redirected by an older middle tap')
+MiddlePress(view)
+MiddleRelease(view)
+viewHook.UnregisterWorldView(view)
+AdvanceTimer(7, 5)
+assert(clicks == 4 and buttonChecks == 3, 'a retired view cannot launch a delayed flight')
+viewHook.RegisterWorldView(view)
+local beforeWheel = stockEvents
+local wheel = {Type = 'WheelRotation', WheelRotation = 120, WheelDelta = 120}
+assert(view:HandleEvent(wheel))
+viewHook.ForwardMouseWheelInput(wheel)
+assert(wheels == 2 and forwards == 0 and stockEvents == beforeWheel, 'handle wheel events on the world and on forwarding panels')
+useCinemaInput = false
+assert(not view:HandleEvent(wheel))
+viewHook.ForwardMouseWheelInput(wheel)
+assert(wheels == 4 and forwards == 1 and stockEvents == beforeWheel + 1, 'fall back to stock when there is no Cinema flight')
+MiddlePress(view)
+MiddleRelease(view)
+assert(#timers == 7 and clicks == 4, 'no timer runs if Cinema does not accept a point flight')
+useCinemaInput, boundMiddleCtrl = true, true
+MiddlePress(view, {Middle = true, Ctrl = true})
+MiddleRelease(view)
+AdvanceTimer(8, 5)
+assert(clicks == 5, 'offer a modified middle tap to the configured flight shortcut')
 
 print('PASS: Cinema isolates input, preserves ordinary bindings, and saves only its own settings')
