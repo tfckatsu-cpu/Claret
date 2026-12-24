@@ -1,4 +1,4 @@
-# Claret UI 0.2.162
+# Claret UI 0.2.163
 
 In **F10 → Claret → UI**, hover over **i** beside a setting in Spending, Engineers or All Rings for details. A **!** explains the Supreme Economy conflict. Older Core builds show these notes inline.
 
@@ -14,7 +14,7 @@ Child mod of Claret Core: game-interface overlays that Core does not own. The mo
 
 The InfoShare panel title follows the selected interface language during the match.
 
-Use F10 → Claret → UI → InfoShare to toggle the work list and labels above units independently. InfoShare tracks SMD construction, experimental construction and commander upgrades. SMD interceptor readiness remains a separate notification. The list shows up to five rows and scrolls for additional work. The list and map labels fade in and out. Progress fill remains visible at every background transparency setting. The list size, background transparency and map label size can be set independently. Drag the header to save the list position. Locking the list makes it pass clicks and wheel input through to the game. Map labels use outlined white text, with separate optional unit icons for experimentals and SMD. Active work is listed first, and results remain for 1.5 seconds before fading out.
+Use F10 → Claret → UI → InfoShare to toggle the work list and labels above units independently. InfoShare tracks SMD construction, experimental construction and commander upgrades. SMD interceptor readiness remains a separate notification. The list shows up to five rows and scrolls for additional work. The list and map labels fade in and out. Progress fill remains visible at every background transparency setting. The list size, background transparency and map label size can be set independently. Drag the header to save the list position. If the list is disabled or no eligible work remains, an active drag is cancelled without saving. Locking the list makes it pass clicks and wheel input through to the game. Rows for defeated or no longer allied participants are filtered on the next display update; clicking a row rechecks its current participant before moving the camera. Map labels use outlined white text, with separate optional unit icons for experimentals and SMD. Active work is listed first, and results remain for 1.5 seconds before fading out.
 
 Turn off **Show work names in list** for a single line with the available icon, player name and progress or result. While InfoShare supplies an ACU upgrade map label, the local FAF Notify ETA label for that upgrade is suppressed. Notify messages remain available to allies and to the local InfoShare fallback.
 

@@ -1,7 +1,7 @@
 table.getn = table.getn or function(values) return #values end
 local env = setmetatable({}, { __index = _G })
 local beat, receive, receiveTis, rendered, renderedSilos, renderedList, selectionObserver
-local shownList, shownWorld
+local shownList, shownWorld, canInteract
 local laterBeats = 0
 -- LuaPlus rejects numeric entries here; Fengari's concat accepts them.
 env.table = setmetatable({ concat = function(values, separator)
@@ -51,7 +51,8 @@ local game = {
 env.import = function(path)
     if path == '/lua/ui/game/gamemain.lua' then return game end
     assert(path == '/mods/ClaretUI/modules/InfoShareDisplay.lua')
-    return { Create = function()
+    return { Create = function(_, _, validate)
+        canInteract = validate
         return { Render = function(_, rows, showList, showWorld, silos, listRows)
             rendered, renderedSilos, renderedList = rows, silos, listRows
             shownList, shownWorld = showList, showWorld
@@ -69,6 +70,8 @@ env.__blueprints = { ueb4302 = smd, uel0401 = exp }
 env.LOC = function(text) return text end
 env.GetUnitById = function(id) if id == 11 then return unit end end
 env.GetFocusArmy = function() return 1 end
+local observer = false
+env.IsObserver = function() return observer end
 env.GetArmiesTable = function() return { armiesTable = armies } end
 env.GetSelectedUnits = function() return {} end
 env.GetSystemTimeSeconds = function() return time end
@@ -167,10 +170,13 @@ assert(rendered == nil, 'Automatic sharing works with both HUD modes disabled')
 local beforePreview = table.getn(packets)
 assert(env.SetPreview(true) and shownList and shownWorld and renderedList[1].preview and rendered[2].preview,
     'Preview uses sample rows for both displays even when both options are off')
+local previewRow = renderedList[1]
+assert(canInteract(previewRow) and canInteract(nil, renderedList), 'Explicit preview remains interactive without enabling either option')
 assert(table.getn(packets) == beforePreview and not options.infoShareList:Get() and not options.infoShareWorld:Get(),
     'Opening the preview neither sends a snapshot nor changes display preferences')
 env.SetPreview(false)
 assert(not shownList and not shownWorld, 'Closing the preview restores the saved display modes')
+assert(not canInteract(previewRow), 'A closed preview cannot authorize an old gesture')
 options.infoShareList:Set(true)
 assert(rendered[1].status == '42%')
 fraction = 0.50
@@ -231,6 +237,27 @@ receive('Ally', packet)
 Advance(1)
 assert(table.getn(rendered) == 2 and rendered[2].status == '70%')
 assert(rendered[2].eta == 30, 'The ETA in a native snapshot counts down on the receiving client')
+local cachedRow = renderedList[1]
+armies[2].outOfGame = true
+Advance(0.5)
+assert(table.getn(rendered) == 0 and table.getn(renderedList) == 0,
+    'Previously shared native work is filtered from both displays when the allied sender is defeated')
+assert(type(canInteract) == 'function' and not canInteract(cachedRow), 'A defeated sender cannot authorize an old row click')
+armies[2].outOfGame = false
+Advance(0.5)
+assert(table.getn(rendered) == 2 and canInteract(renderedList[1]), 'A permitted cached row can return before its original expiry')
+for _, change in ipairs({ 'outOfGame', 'civilian' }) do
+    armies[2][change] = true
+    assert(not canInteract(cachedRow), 'Revalidate allied membership before the next presentation beat: ' .. change)
+    armies[2][change] = nil
+end
+armies[2].human = false
+assert(not canInteract(cachedRow), 'A nonhuman is no longer an eligible sender')
+armies[2].human = true
+observer = true
+assert(not canInteract(cachedRow), 'Observer cannot operate a stale player row')
+observer = false
+assert(canInteract(cachedRow), 'The recovered permitted player can operate the same row')
 receive('Ally', { version = 1, sequence = 2, enabled = {}, rows = {} })
 Advance(1)
 assert(table.getn(rendered) == 0, 'Withdrawal clears the previous snapshot')
@@ -254,6 +281,14 @@ env.ReceiveNotify('Ally', { notifyFrom = 2,
     data = { category = 'experimentals', source = 'uel0401', trigger = 'started' } })
 Advance(1)
 assert(table.getn(rendered) == 1 and rendered[1].phase == 'active')
+local cachedStock = renderedList[1]
+armies[2].outOfGame = true
+assert(not canInteract(cachedStock), 'Already painted stock Notify row cannot act for a defeated sender')
+Advance(0.5)
+assert(table.getn(rendered) == 0 and table.getn(renderedList) == 0, 'Defeat also hides earlier stock Notify work')
+armies[2].outOfGame = false
+Advance(0.5)
+assert(table.getn(rendered) == 1 and rendered[1].phase == 'active', 'Permitted stock work remains available until ordinary expiry')
 env.ReceiveNotify('Ally', { notifyFrom = 2,
     data = { category = 'experimentals', source = 'uel0401', trigger = 'cancelled' } })
 Advance(1)
