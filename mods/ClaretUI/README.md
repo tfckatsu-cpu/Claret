@@ -1,4 +1,4 @@
-# Claret UI 0.2.163
+# Claret UI 0.2.164
 
 In **F10 → Claret → UI**, hover over **i** beside a setting in Spending, Engineers or All Rings for details. A **!** explains the Supreme Economy conflict. Older Core builds show these notes inline.
 
@@ -136,6 +136,8 @@ Each marker appears after its starting location first resolves to a screen posit
 ## Selection Info
 
 Enable **F10 → Claret → UI → Selection Info → Show selection HUD**. The panel is off by default. Use **Advanced** to choose individual stats. The top line shows unit count, HP, shield and build power. Below it, **Mass/s** and **Energy/s** show net rates, **Mass** and **Energy** show costs, and **Destroyed** and **Reclaimed** show mass totals. Empty groups collapse. If only one pair remains below the summary, the two values share a line. Turn off **Show labels** for numbers only.
+
+For ACUs, costs include installed enhancements and their prerequisites, but not the ACU hull. SACU costs include the blueprint hull price plus active enhancement chains without counting built-in preset enhancements twice. **Destroyed** uses FAF's mass-credit statistic instead of capped veterancy progress; it is the game-provided credit, not a reconstruction of battle history.
 
 **Dynamic display** is enabled by default. Destroyed and Reclaimed appear when the selection's corresponding total is nonzero. Other applicable fields can display zero, such as an empty shield or resource flows that cancel out. With dynamic display disabled, the HUD displays all individually enabled fields, including zeros.
 
