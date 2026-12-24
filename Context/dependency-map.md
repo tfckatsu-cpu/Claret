@@ -1,6 +1,6 @@
 # Dependencies
 
-This table describes **repository mirrors**. For [working originals](README.md#pick-the-target-first) read each target `Main.lua` and `mod_info.lua` instead. Source check for the table below: 2026-12-24, `66d2939193775ab60752a9b5a57b85b51b51fda7` (all six `Main.lua` and `mod_info.lua` files). The [November survey](archive/third-party-dependencies.md) covers third-party copies only.
+This table describes **repository mirrors**. For [working originals](README.md#pick-the-target-first) read each target `Main.lua` and `mod_info.lua` instead. Source check for the other rows: 2026-12-24, `66d2939193775ab60752a9b5a57b85b51b51fda7` (the `Main.lua` and `mod_info.lua` files). The ClaretUI row reflects its current mirror. The [November survey](archive/third-party-dependencies.md) covers third-party copies only.
 
 ## Claret edges (current)
 
@@ -8,7 +8,7 @@ This table describes **repository mirrors**. For [working originals](README.md#p
 |---|---|---|---|
 | ClaretCore | Core, Core.Events, UI, Options | — | — |
 | ClaretHotbuild | Core, UI, Options | 0.10.45 | No |
-| ClaretUI | Core, UI, Options | 0.10.42 | No |
+| ClaretUI | Core, UI, Options | 0.10.45 | No |
 | ClaretQoL | UI, Options, Units | 0.10.41 | No |
 | ClaretCinema | UI | 0.10.46 | Yes |
 | ClaretHardcore | Core, UI, Options | 0.10.43 | Yes |

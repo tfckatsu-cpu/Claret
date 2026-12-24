@@ -1,4 +1,4 @@
-# Claret UI 0.2.161
+# Claret UI 0.2.162
 
 In **F10 → Claret → UI**, hover over **i** beside a setting in Spending, Engineers or All Rings for details. A **!** explains the Supreme Economy conflict. Older Core builds show these notes inline.
 
@@ -145,7 +145,7 @@ The panel takes a snapshot on each visible selection event and hides when select
 
 ## Requirements
 
-Claret Core 0.10.42 or newer and ReUI (Core 1.7.0, UI 1.0.0, Options 1.2.0). Client-side only.
+Claret Core 0.10.45 or newer and ReUI (Core 1.7.0, UI 1.0.0, Options 1.2.0). Client-side only.
 
 ## Spending
 
