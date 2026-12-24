@@ -23,7 +23,7 @@ Read the relevant code in the chosen tree. Use the [maintainer map](Context/READ
 ## Verification
 
 - For docs or workflow edits run `node Tests/check-docs.cjs`. For Lua mod code start with `node Tests/check-core.cjs --target repo --only <test-file>` or select `live` for originals. [Choose a test](Context/testing.md#find-the-first-regression-test) and expand coverage for shared changes or releases. For standalone Python or tooling changes, use the matching commands in [documentation and tool checks](Context/testing.md#documentation-checks); a focused Lua run does not exercise the Python CLI.
-- Report what ran and what remains unverified. Local tests cannot establish FAF rendering, input or orders. Use [claret-project](Skills/claret-project/SKILL.md) for in-game checks.
+- Report what ran and what remains unverified. Local tests cannot establish FAF rendering, input or orders. Use [claret-project](.opencode/skills/claret-project/SKILL.md) for in-game checks.
 
 ## Git
 

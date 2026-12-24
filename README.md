@@ -18,7 +18,7 @@ On Linux/macOS use `python3`. Use your task's symbol and file; omit `--path` and
 | Start here | What you’ll find |
 |---|---|
 | [Build a standalone mod](KnowledgeBase/README.md) | Find one stock API and its caller on the target build; read only the topic you need |
-| [Develop Claret](DEVELOPING.md) | Claret's worktree, evidence requirements, and [maintainer reference](Context/README.md) |
+| [Develop Claret](DEVELOPING.md) | Claret's worktree, evidence requirements, [FAF diagnosis skill](.opencode/skills/claret-project/SKILL.md), and [maintainer reference](Context/README.md) |
 | [Core](mods/ClaretCore/README.md) · [Hotbuild](mods/ClaretHotbuild/README.md) · [Claret UI](mods/ClaretUI/README.md) · [QoL](mods/ClaretQoL/README.md) · [Cinema](mods/ClaretCinema/README.md) · [Hardcore](mods/ClaretHardcore/README.md) | The DPG clan's mods, features, and setup |
 | [Credits](Credits%20and%20more/CREDITS.md) | Contributors, artwork, and references |
 
