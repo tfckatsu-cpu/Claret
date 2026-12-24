@@ -1048,6 +1048,10 @@ function Start(isReplay, observer)
             FinishCaster(completed)
             if presentation and completed then Changed('caster_complete', true) end
             return restored
+        end,
+        function()
+            -- Remove only the stock primary-world Tracking indicator.
+            import('/lua/ui/game/tracking.lua').OnTrackUnit('WorldCamera', false)
         end
     )
     local original = {Clear = IN_ClearKeyMap, Add = IN_AddKeyMapTable, Remove = IN_RemoveKeyMapTable}

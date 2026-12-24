@@ -43,6 +43,7 @@ local multiplayer, debugAllowed = false, false
 local keyMap, debugMap = {A = 'FAF'}, {}
 local settings, writes, failSave = {}, 0, false
 local console, camera = {}, {}
+local trackingOff = 0
 local free, freeCameraWrites = false, 0
 local failHudRestore = false
 local function ConExecute(command)
@@ -92,6 +93,12 @@ local env = setmetatable({
     end,
     import = function(path)
         if path == '/lua/user/prefs.lua' then return prefs end
+        if path == '/lua/ui/game/tracking.lua' then
+            return {OnTrackUnit = function(name, enabled)
+                assert(name == 'WorldCamera' and enabled == false, 'only stock primary tracking OFF')
+                trackingOff = trackingOff + 1
+            end}
+        end
         if path == '/lua/ui/game/worldview.lua' then
             return {IsInputLocked = function() return worldInputLocked end, GetWorldViews = function() return worldViews end}
         end
@@ -396,6 +403,7 @@ env.Perform('motion_stop')
 assert(flights == 1, 'pan and spin commands use the existing director and shared stop')
 assert(spins[1] and spins[2] and not spins[3] and spins[1][1] ~= 0 and spins[2][1] == 0 and spins[2][2] == 0,
     'spin starts and the shared stop cancels rotation')
+assert(trackingOff == 1, 'only successful spin start not pan or stop clears stock tracking display')
 local changedCount = 0
 env.Subscribe('conflict-test', function() changedCount = changedCount + 1 end)
 env.IN_AddKeyMapTable({F1 = {action = menuAction}})

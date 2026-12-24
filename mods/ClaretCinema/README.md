@@ -1,4 +1,4 @@
-# Claret Cinema 0.1.45
+# Claret Cinema 0.1.46
 
 Claret Cinema is a UI-only mod for footage capture. It requires Claret Core 0.10.46 or newer and ReUI. The shortcuts work without Claret Hotbuild or ReUI.Actions.
 
@@ -12,7 +12,7 @@ Click the thin strip at the screen edge to open or fold the shooting drawer. In 
 | Spin | Optional saved start, rotation/zoom rates, a five-second preview or continuous spin. |
 | Casters | In replays and as an observer, size and preview the broadcast graphics, check Next and Stop shortcuts and start the presentation. |
 
-Completed previews return to the previous view. Pan and Spin preview completion uses UI system time, rather than a fixed count of frames. **Stop** keeps the current view and cancels that return. Replacing the primary WorldView (for example with the stock split/unsplit map command) cancels active Cinema movement or presentation without restoring an old camera pose; Play starts again on the current view. Other drawer settings and captured poses are session-local. The original tab set and docking interaction are based on **Cinematics v7** and **Dear Windowing v9**, by Jip (Willem Wijnia); no dependency on either mod is required. `Cinematics test` adds experimental keyframes, effects and negative-angle controls that are not part of this drawer.
+Completed previews return to the previous view. Pan and Spin preview completion uses UI system time, rather than a fixed count of frames. A successful Spin start also clears the stale stock Tracking indicator. Previews restore the camera pose, not a previously tracked unit. **Stop** keeps the current view and cancels that return. Replacing the primary WorldView (for example with the stock split/unsplit map command) cancels active Cinema movement or presentation without restoring an old camera pose; Play starts again on the current view. Other drawer settings and captured poses are session-local. The original tab set and docking interaction are based on **Cinematics v7** and **Dear Windowing v9**, by Jip (Willem Wijnia); no dependency on either mod is required. `Cinematics test` adds experimental keyframes, effects and negative-angle controls that are not part of this drawer.
 
 **Flight:** Save A with Ctrl+Q, then press Ctrl+W at each new view to append B through P. Select a point to visit, replace or remove it. **Insert** saves the current view after the selected point and shifts later points along. Removing a point closes the gap. If **Start from point A** is off, the first leg starts at the current view. Play takes a snapshot; **Ctrl+E** removes the last point for the next run. **Alt+E** clears every point and stops a running route in place. The next Ctrl+W saves a new A.
 

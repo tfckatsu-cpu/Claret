@@ -99,7 +99,11 @@ local function newWorld(cfg)
     function cam:HoldRotation() self.holds=(self.holds or 0)+1 end
     function cam:RevertRotation() end
     function cam:RestoreSettings(v) self.pose=v;self.restores=(self.restores or 0)+1 end
-    function cam:Spin(h,z) self.spin={h,z};self.spins=(self.spins or 0)+1 end
+    function cam:Spin(h,z)
+        if self.failSpin then error('fixture native spin failure') end
+        self.spin={h,z};self.spins=(self.spins or 0)+1
+        self.trackingTarget=nil -- native spin releases its tracked target
+    end
     function cam:MoveTo(f,r,z,seconds) self.move={f,r,z,seconds} end
     w.camera=cam;G.GetCamera=function(n) assert(n=='WorldCamera');return cam end
     G.GetFrame=function(n) assert(n==0);return root end
@@ -156,7 +160,21 @@ local function newWorld(cfg)
         return s
     end
     local ui={CreateText=node,bodyFont='Arial',GetAnimationPrefs=function() return cfg.animate==true end,SkinnableFile=function(p) return p end}
-    local ext={['/lua/maui/group.lua']={Group=node},['/lua/maui/bitmap.lua']={Bitmap=node},['/lua/maui/slider.lua']={IntegerSlider=slider},
+    -- Model stock tracking.lua's single-owned mode text, independent from
+    -- an existing build-mode indicator. Native Spin does not send its OFF event.
+    w.trackingCalls=0
+    w.modeText={build='Build Mode'}
+    function w:track()
+        self.camera.trackingTarget=123
+        self.modeText.tracking='Tracking'
+    end
+    local tracking={OnTrackUnit=function(name,enabled)
+        assert(name=='WorldCamera')
+        w.trackingCalls=w.trackingCalls+1
+        if w.failTracking then error('fixture optional tracking display failure') end
+        w.modeText.tracking=enabled and 'Tracking' or nil
+    end}
+    local ext={['/lua/ui/game/tracking.lua']=tracking,['/lua/maui/group.lua']={Group=node},['/lua/maui/bitmap.lua']={Bitmap=node},['/lua/maui/slider.lua']={IntegerSlider=slider},
         ['/lua/maui/layouthelpers.lua']={GetPixelScaleFactor=function() return 1 end},['/lua/ui/uiutil.lua']=ui,
         ['/lua/ui/game/worldview.lua']={GetWorldViews=function() return {WorldCamera=view} end,IsInputLocked=function() return false end},
         ['/lua/ui/game/tooltip.lua']={DestroyMouseoverDisplay=function() end,CreateMouseoverDisplay=function() end},

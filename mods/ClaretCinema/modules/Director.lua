@@ -225,7 +225,7 @@ local function ShowFlightPose(run, pose, time)
     end
 end
 
-function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
+function Create(cameraFor, schedule, execute, startFrames, clock, flightChange, spinStarted)
     local service = {}
     local tabs = {move = {}, pan = {}, spin = {}}
     local waypoints = {}
@@ -741,6 +741,12 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
         end)
         if not ok then return false, message end
         active = run
+        if tab == 'spin' and spinStarted then
+            -- Native Spin has released tracking but does not notify the HUD.
+            -- A display callback failure must not orphan the active motion.
+            local displayed, problem = pcall(spinStarted)
+            if not displayed then WARN('[ClaretCinema] Tracking display: ' .. tostring(problem)) end
+        end
         local duration = tab ~= 'spin' and entry.seconds or preview and 5 or nil
         if duration then
             schedule(duration, function()
