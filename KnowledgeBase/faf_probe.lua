@@ -102,6 +102,8 @@ local function Sample()
     local mode = SessionIsReplay() and 'replay' or 'skirmish'
     local focus = GetFocusArmy()
     record('ready', string.format('%d %d %.4f %s %d', frame.Width(), frame.Height(), scale, mode, focus))
+    qa.locale = string.upper(__language)
+    record('locale', qa.locale)
     if (config.skirmish and (mode ~= 'skirmish' or focus <= 0)) or (not config.skirmish and mode ~= 'replay') then
         return
     end

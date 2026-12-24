@@ -1,5 +1,8 @@
 -- checks: crew hostile_army healed resources hit constructing completed
 -- frames: worksite building complete
+-- evidence: worksite crew hostile_army
+-- evidence: building hit constructing
+-- evidence: complete completed
 -- Read stock UI data in the shared world, including a real engineer build.
 local function crewMember(id, z)
     local unit = GetUnitById(id)

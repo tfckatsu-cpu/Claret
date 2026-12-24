@@ -1,5 +1,6 @@
 -- checks: prebuilt factory idle queue retained
 -- frames: factory
+-- evidence: factory factory queue
 -- Stock FAF 3841. Only for a fresh local UEF sandbox on SCMP_036.
 local function awaitValue(read)
     local deadline = GetSystemTimeSeconds() + 6

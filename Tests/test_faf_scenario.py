@@ -1,4 +1,9 @@
 """Replay event, evidence and image checks without starting a game or reading a desktop."""
+import csv
+from contextlib import redirect_stderr
+import hashlib
+import io
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -57,6 +62,21 @@ class ScenarioTest(unittest.TestCase):
         self.assertEqual(self.scene.images[0]["status"], "process_already_exited")
         self.assertFalse(self.scene.report(self.job, {}))
 
+    def test_capture_waits_for_checked_log_prefix_and_reports_once(self):
+        self.log.write_bytes((self.start + self.frame + self.finish).encode())
+        self.scene.artifacts = self.job / "Кадры UI"
+        stream = io.StringIO()
+        with patch.object(qa, "bounded_capture", return_value="saved") as capture, redirect_stderr(stream):
+            self.scene.poll(self.job, 42, 100, limit=len(self.start))
+            capture.assert_not_called()
+            self.scene.poll(self.job, 42, 100, limit=len(self.start + self.frame))
+            self.scene.poll(self.job, None, 100)
+            capture.assert_called_once()
+        event = json.loads(stream.getvalue())
+        self.assertEqual((event["event"], event["run_id"]), ("frame_saved", self.scene.run))
+        self.assertEqual(Path(event["path"]), self.scene.artifacts / "01-open.png")
+        self.assertTrue(self.scene.report(self.job, {}))
+
     def test_state_only_uses_the_same_closed_log_verifier(self):
         for action in ("pass opened", "fail opened", "pass unexpected"):
             scene = qa.Scenario(SOURCE, False)
@@ -65,6 +85,51 @@ class ScenarioTest(unittest.TestCase):
             self.assertTrue(scene.poll(self.job, 42, 100))
             self.assertEqual(scene.report(self.job, {}), action == "pass opened")
 
+    def test_requested_locale_must_be_observed_once_even_if_checks_pass(self):
+        for observed, expected in (("", False), ("US", False), ("RU", True), ("RU RU", False)):
+            scene = qa.Scenario(SOURCE, False, locale="RU")
+            events = "".join(self.event + "locale " + s + "\n" for s in observed.split())
+            self.log.write_bytes((self.start + events + self.finish).replace(self.scene.run, scene.run).encode())
+            scene.poll(self.job, None, 100)
+            report = {}
+            self.assertEqual(scene.report(self.job, report), expected)
+            self.assertEqual(report["requested_locale"], "RU")
+        self.assertIn(b'options_overrides = {language = "RU"}', runner.prefs_bytes("test", [], 1, locale="RU"))
+
+    def test_capture_links_only_declared_checks_and_never_reviews_itself(self):
+        scene = qa.Scenario(SOURCE + b"-- evidence: open opened\n", True)
+        data = (self.start + self.frame + self.finish).replace(self.scene.run, scene.run)
+        self.log.write_bytes(data.replace("pass opened", "fail opened").encode())
+        with patch.object(qa, "bounded_capture", return_value="saved"):
+            scene.poll(self.job, 42, 100)
+        result = dict(mod_sha256={"test": "a" * 64})
+        self.assertFalse(scene.report(self.job, result))
+        for file in ("01-open.png", "01-open.crop.png"):
+            (self.job / file).write_bytes(file.encode())
+        runner.frame_history(self.job, result)
+        ledger = self.job / "review.csv"
+        with ledger.open(encoding="utf-8-sig", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual(len(rows), 2)
+        for row in rows:
+            self.assertEqual(row["run"], scene.run)
+            self.assertEqual(json.loads(row["mods"]), result["mod_sha256"])
+            self.assertEqual(json.loads(row["checks"]), {"opened": "failed"})
+            self.assertEqual(row["reviewed"], "no")
+            self.assertEqual(row["sha256"], hashlib.sha256(row["image"].encode()).hexdigest())
+        ledger.write_bytes(b"manual notes")
+        with self.assertRaises(FileExistsError):
+            runner.frame_history(self.job, result)
+        self.assertEqual(ledger.read_bytes(), b"manual notes")
+        for link in (b"other opened", b"open missing", b"open closed", b"open opened opened"):
+            with self.assertRaisesRegex(qa.Invalid, "invalid_frame_evidence"):
+                qa.Scenario([SOURCE + b"-- evidence: " + link, SECOND], True)
+
+    def test_focus_after_panel_is_a_separate_step(self):
+        scene = qa.Scenario([(qa.HERE / "scenarios" / name).read_bytes() for name in ("panel.lua", "focus.lua")], True)
+        self.assertEqual(scene.frames, ["open", "closed", "next_input"])
+        self.assertEqual(scene.links["next_input"], ["next_focus", "next_text"])
+        self.assertNotIn("next_focus", scene.links["closed"])
     def test_wrong_mode_or_observer_cannot_pass_as_a_local_player(self):
         for mode, focus in (("skirmish", -1), ("replay", 1), ("skirmish", 1)):
             scene = qa.Scenario(SOURCE, False, skirmish=True)
