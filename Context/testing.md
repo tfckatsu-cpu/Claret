@@ -73,6 +73,7 @@ From a clone run `node Tests/check-core.cjs --target repo --only core-smoke.lua`
 | Assist stars disappear or a structure's upgrade marker sticks | QoL `modules/AssistStars.lua`; UI `modules/features/UpgradeIndicators.lua` | `claret-qol-assist-stars.lua`, `claret-ui-upgrade-indicators.lua` |
 | ACU panel moves after reload or reset | UI `modules/features/AcuHealth.lua` · [position vs scale](reference/architecture.md#data-ownership) | `claret-ui-acu-veterancy.lua` |
 | Camera path or controls fail after stopping or replacing the primary view | Cinema `modules/Director.lua`, `Runtime.lua`, `hook/lua/ui/game/worldview.lua` | `claret-cinema-director.lua`, `claret-cinema-camera-owner.lua` (native-shaped replacement adapter) |
+| Pan or Spin preview ends at the wrong time when the frame cadence changes | Cinema `modules/Runtime.lua`, `Director.lua` | `claret-cinema-preview-time.lua` (controlled UI clock, not a game performance test) |
 | Caster overview loses zoom, labels a current commander as a start or fails to cancel a survey | Cinema `modules/Caster.lua`, `Runtime.lua`, `Director.lua`, `CasterCard.lua` | `claret-cinema-caster.lua`, `claret-cinema-caster-provenance.lua` (source/adapter behavior, not native camera or rendered screenshots) |
 | Wrong Cinema shortcut or dock settings after save | Cinema `modules/Runtime.lua`, `DockPreferences.lua` | `claret-cinema-input.lua`, `claret-cinema-dock-preferences.lua` |
 | Challenge unavailable or quota wrong after completion | Hardcore `modules/Session.lua`, `DefenseQuota.lua` | `claret-hardcore.lua` |

@@ -1012,8 +1012,14 @@ function Start(isReplay, observer)
     end
     director = import('/mods/ClaretCinema/modules/Director.lua').Create(
         function() return GetCamera('WorldCamera') end,
-        function(seconds, callback)
-            ForkThread(function() WaitSeconds(seconds); callback() end)
+        function(seconds, callback, owns)
+            local deadline = GetSystemTimeSeconds() + seconds
+            ForkThread(function()
+                repeat
+                    WaitFrames(1)
+                until not owns() or GetSystemTimeSeconds() >= deadline
+                if owns() then callback() end
+            end)
         end,
         function(command) return ConExecute(command) end,
         function(step)

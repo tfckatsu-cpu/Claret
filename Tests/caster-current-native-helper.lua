@@ -23,13 +23,14 @@ local function newWorld(cfg)
     G.ForkThread=function(f) local t={co=coroutine.create(f)};w.threads[#w.threads+1]=t;run(t);return t end
     G.WaitFrames=function(n) return coroutine.yield(n) end
     G.WaitSeconds=function(s) return coroutine.yield(math.ceil(s*10)) end
-    function w:tick(n)
+    function w:tick(n,dt)
+        dt=dt or .1
         for i=1,n do
-            self.time=self.time+.1;self.frame=self.frame+1
+            self.time=self.time+dt;self.frame=self.frame+1
             local limit=#self.threads
             for j=1,limit do local t=self.threads[j];if not t.dead and t.due<=self.frame then run(t) end end
             limit=#self.nodes
-            for j=1,limit do local c=self.nodes[j];if not c.dead and c.frames and c.OnFrame then c:OnFrame(.1) end end
+            for j=1,limit do local c=self.nodes[j];if not c.dead and c.frames and c.OnFrame then c:OnFrame(dt) end end
         end
     end
     function w:untilTrue(fn,reason,limit)
@@ -89,14 +90,17 @@ local function newWorld(cfg)
     function cam:GetMinZoom() return 30 end
     function cam:GetMaxZoom() return w.maxZoom end
     function cam:SnapTo(f,r,z)
-        assert(f[1]==f[1] and f[2]==f[2] and f[3]==f[3] and r[1]==r[1] and r[2]==r[2] and z==z,'finite camera request')
-        self.pose={Focus={x=f[1],y=f[2],z=f[3]},Heading=r[1],Pitch=r[2],Zoom=z};self.snaps=(self.snaps or 0)+1
-        self.minFocusX=math.min(self.minFocusX or f[1],f[1]);self.maxFocusX=math.max(self.maxFocusX or f[1],f[1])
-        self.minFocusZ=math.min(self.minFocusZ or f[3],f[3]);self.maxFocusZ=math.max(self.maxFocusZ or f[3],f[3])
+        local x,y,z0=f[1] or f.x,f[2] or f.y,f[3] or f.z
+        assert(x==x and y==y and z0==z0 and r[1]==r[1] and r[2]==r[2] and z==z,'finite camera request')
+        self.pose={Focus={x=x,y=y,z=z0},Heading=r[1],Pitch=r[2],Zoom=z};self.snaps=(self.snaps or 0)+1
+        self.minFocusX=math.min(self.minFocusX or x,x);self.maxFocusX=math.max(self.maxFocusX or x,x)
+        self.minFocusZ=math.min(self.minFocusZ or z0,z0);self.maxFocusZ=math.max(self.maxFocusZ or z0,z0)
     end
     function cam:HoldRotation() self.holds=(self.holds or 0)+1 end
     function cam:RevertRotation() end
-    function cam:RestoreSettings(v) self.pose=v end
+    function cam:RestoreSettings(v) self.pose=v;self.restores=(self.restores or 0)+1 end
+    function cam:Spin(h,z) self.spin={h,z};self.spins=(self.spins or 0)+1 end
+    function cam:MoveTo(f,r,z,seconds) self.move={f,r,z,seconds} end
     w.camera=cam;G.GetCamera=function(n) assert(n=='WorldCamera');return cam end
     G.GetFrame=function(n) assert(n==0);return root end
     w.replay=cfg.replay~=false;w.observer=cfg.observer==true

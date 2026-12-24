@@ -753,7 +753,7 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
                 end
                 active = nil
                 Notify()
-            end)
+            end, function() return active == run end)
         end
         Notify()
         return true
