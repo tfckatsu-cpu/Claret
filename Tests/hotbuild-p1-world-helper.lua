@@ -38,6 +38,8 @@ local function New(initial)
     local function metric(value)
         return setmetatable({value=value,Set=function(self,v) self.value=v end},{__call=function(self)
             if type(self.value)=='function' then return self.value() end
+            -- Native LazyVars can be assigned another callable LazyVar.
+            if type(self.value)=='table' and getmetatable(self.value) and getmetatable(self.value).__call then return self.value() end
             return self.value
         end})
     end
@@ -46,6 +48,7 @@ local function New(initial)
             Depth=metric(parent and parent.Depth()+1 or 0)}
         function c:SetText(v) self.text=v end
         function c:GetText() return self.text or '' end
+        function c:AbandonKeyboardFocus() self.focusReleased=true end
         function c:GetStringAdvance(v) return utf8.len(v)*7 end
         function c:SetColor(v) self.textColor=v end
         function c:SetNeedsFrameUpdate(v) self.needsFrameUpdate=v end

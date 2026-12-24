@@ -59,7 +59,7 @@ themeModule.import=function(path) return assert(modules[path],path) end
 assert(loadfile('../mods/ClaretCore/modules/Theme.lua','t',themeModule))()
 modules['/mods/ClaretCore/modules/Theme.lua']=themeModule
 dofile('Tests/hotbuild-editor-controls-helper.lua').Load(modules,control)
-local env=setmetatable({ReUI={ClaretCore={Localization=testLocalization},UI={FloorLayouter=function() return layout end}},import=function(path) return assert(modules[path],path) end},{__index=_G})
+local env=setmetatable({IsDestroyed=function(c) return not c or c.destroyed end, ReUI={ClaretCore={Localization=testLocalization},UI={FloorLayouter=function() return layout end}},import=function(path) return assert(modules[path],path) end},{__index=_G})
 local records={}
 for i=1,45 do records[i]={id='unit'..i,name='Unit '..i,faction='UEF',tech='T1',icon='icon',description='Description'} end
 local catalog={Get=function(self,id) for _,r in ipairs(records) do if r.id==id then return r end end end,
@@ -80,9 +80,13 @@ function service:NextBindingId(kind)
     assert(kind=='preset', 'preset editor requests preset IDs')
     return self.model:NextId({})
 end
-function service:Commit(binding,removeId)
+function service:PrepareDelete(kind,id)
+    assert(kind=='preset')
+    self.deleteReceipt={record=self.model:Get(id),assignments={keys={}}};return self.deleteReceipt
+end
+function service:Commit(binding,removeId,receipt)
     if self.fail then return false,'Disk error' end
-    if removeId then return model:Delete(removeId) end
+    if removeId then assert(receipt==self.deleteReceipt,'remove uses its exact preview'); return model:Delete(removeId) end
     return model:Put(binding)
 end
 assert(loadfile('../mods/ClaretHotbuild/modules/Editor.lua','t',env))()

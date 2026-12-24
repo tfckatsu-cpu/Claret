@@ -554,9 +554,10 @@ function Create(parent, service, embedded, memory)
         Text(selectorButton,'▼',276,8,Theme.Metrics.label,C.muted)
         Tooltip.AddAutoUpdatedControlTooltip(selectorButton,function() return draft and draft.name or '' end,function() return '' end)
         local listPanel, listOverlay, listTop, deleteIntent = nil, nil, 1, nil
+        local deleteReceipt
         local visibleRows, rowHeight = 9, 38
         local function CloseList()
-            deleteIntent=nil
+            deleteIntent=nil; deleteReceipt=nil
             if listPanel then listPanel:Destroy(); listPanel=nil end
             if listOverlay then listOverlay:Destroy(); listOverlay=nil end
         end
@@ -572,7 +573,8 @@ function Create(parent, service, embedded, memory)
                 if e.Type=='ButtonPress' then CloseList() end
                 return true
             end
-            listPanel=Group(frame); L(listPanel):AtLeftTopIn(frame,24,120):Width(372):Height(listHeight)
+            listPanel=Group(frame); local panel=listPanel
+            L(listPanel):AtLeftTopIn(frame,24,120):Width(372):Height(listHeight)
             Theme.AnimateAnchored(listPanel,frame,L,24,120)
             listPanel.Depth:Set(function() return frame.Depth()+100 end)
             local background=Panel(listPanel,0,0,372,listHeight,C.canvas); background.Depth:Set(listPanel.Depth)
@@ -632,6 +634,7 @@ function Create(parent, service, embedded, memory)
                 end
                 Tooltip.AddAutoUpdatedControlTooltip(slot.select,function() return slot.record and slot.record.name or '' end,function() return '' end)
                 slot.delete.HandleEvent=function(self,e)
+                    if listPanel~=panel or IsDestroyed(self) then return true end
                     local binding=slot.record
                     if not binding then return true end
                     if e.Type=='MouseEnter' then
@@ -639,16 +642,22 @@ function Create(parent, service, embedded, memory)
                         slot.deleteOutline(C.selectedBorder)
                     elseif e.Type=='MouseExit' then
                         PaintDelete(slot)
-                    elseif e.Type=='ButtonPress' or e.Type=='DoubleClick' then
+                    elseif e.Type=='ButtonPress' and e.Modifiers and e.Modifiers.Left
+                        and not e.Modifiers.Right and not e.Modifiers.Middle then
                         if dirty then Status(T('hotbuild.editor.status.save_or_confirm'),true); return true end
                         if deleteIntent~=binding.id then
-                            deleteIntent=binding.id
+                            local receipt,why=service:PrepareDelete('preset',binding.id)
+                            if not receipt then deleteIntent=nil; deleteReceipt=nil; RenderRows(); Status(why,true); return true end
+                            deleteIntent=binding.id; deleteReceipt=receipt
                             RenderRows()
-                            Status(T('hotbuild.editor.status.delete_confirm',binding.name),true)
+                            local names=table.concat(receipt.assignments.keys,', ')
+                            Status(names=='' and T('hotbuild.editor.status.delete_confirm',receipt.record.name)
+                                or T('hotbuild.editor.status.delete_confirm_keys',receipt.record.name,names),true)
                             return true
                         end
-                        local saved,msg=service:Commit(nil,binding.id)
-                        deleteIntent=nil
+                        local receipt=deleteReceipt
+                        deleteIntent=nil; deleteReceipt=nil
+                        local saved,msg=service:Commit(nil,binding.id,receipt)
                         if saved then
                             if draft and draft.id==binding.id then Load(service.model:List()[1]) end
                             SyncSelector(); Refresh()
@@ -658,7 +667,12 @@ function Create(parent, service, embedded, memory)
                     end
                     return true
                 end
-                Tooltip.AddAutoUpdatedControlTooltip(slot.delete,function() return T('hotbuild.editor.delete_binding') end,function() return slot.record and slot.record.name or '' end)
+                Tooltip.AddAutoUpdatedControlTooltip(slot.delete,function() return T('hotbuild.editor.delete_binding') end,function()
+                    if deleteReceipt and slot.record and slot.record.id==deleteIntent then
+                        return deleteReceipt.record.name..' · '..table.concat(deleteReceipt.assignments.keys,', ')
+                    end
+                    return slot.record and slot.record.name or ''
+                end)
                 slots[i]=slot
             end
             function listPanel:GetScrollValues()

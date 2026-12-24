@@ -96,7 +96,7 @@ function Create(parent, service, embedded, memory)
             end
             text:SetText(shown..'…')
         end
-        local function Button(owner, label, x, y, w, callback, primary)
+        local function Button(owner, label, x, y, w, callback, primary, pressOwner)
             local normal = primary and C.accent or C.raised
             local selected = false
             local hovered = false
@@ -123,6 +123,7 @@ function Create(parent, service, embedded, memory)
                 elseif e.Type == 'MouseExit' then hovered = false; self.pressed = false; Paint()
                 elseif e.Type == 'ButtonRelease' then self.pressed = false; Paint()
                 elseif e.Type == 'ButtonPress' and not (e.Modifiers and e.Modifiers.Right) then
+                    if pressOwner and (not pressOwner() or not e.Modifiers or not e.Modifiers.Left or e.Modifiers.Middle) then return true end
                     if enabled and not selected then self.pressed = true; Paint(); callback() end
                     return true
                 end
@@ -398,15 +399,20 @@ function Create(parent, service, embedded, memory)
             CloseSavedList()
         end
         local function ConfirmDelete(record)
+            local receipt,why=service:PrepareDelete('composite',record.id)
+            if not receipt then Status(why,true); return end
             CloseSavedList()
+            local dialog
+            local function Owns() return dialog and conflictDialog==dialog and not IsDestroyed(dialog) end
             local function ReturnToList()
+                if not Owns() then return end
                 CloseConflictDialog()
                 OpenSavedList()
             end
             conflictOverlay=Panel(frame,0,0,1080,920,C.transparent)
             conflictOverlay.Depth:Set(function() return frame.Depth()+80 end)
             conflictOverlay.HandleEvent=function() return true end
-            conflictDialog=Group(frame)
+            conflictDialog=Group(frame); dialog=conflictDialog
             L(conflictDialog):AtCenterIn(frame):Width(560):Height(208)
             conflictDialog.Depth:Set(function() return frame.Depth()+90 end)
             Theme.AnimateCentered(conflictDialog,frame,L)
@@ -416,24 +422,24 @@ function Create(parent, service, embedded, memory)
             Theme.Outline(back,L,560,208,C.warningBorder)
             Text(conflictDialog,'hotbuild.context_editor.s016',24,20,20,C.text,Theme.Fonts.heading)
             local title=Text(conflictDialog,'',24,56,16)
-            Fit(title,record.name,512)
-            Tooltip.AddAutoUpdatedControlTooltip(back,function() return record.name end,function() return '' end)
-            local keyboard=service.keyboardBindings
-            local keys=keyboard and keyboard.KeysFor and keyboard:KeysFor({kind='composite',id=record.id}) or {}
+            Fit(title,receipt.record.name,512)
+            local keys=receipt.assignments.keys
+            Tooltip.AddAutoUpdatedControlTooltip(back,function() return receipt.record.name end,function() return table.concat(keys,', ') end)
             local hasKeys=table.getn(keys)>0
             local detail=Text(conflictDialog,hasKeys and 'hotbuild.context_editor.delete_keys'
                 or 'hotbuild.context_editor.s019',24,88,14,C.muted)
             if hasKeys then Fit(detail,T('hotbuild.context_editor.delete_keys',table.concat(keys,', ')),512) end
             Button(conflictDialog,T('hotbuild.context_editor.s020'),240,148,136,ReturnToList)
             Button(conflictDialog,T('hotbuild.context_editor.s021'),392,148,144,function()
-                local success,message=service:CommitContext(nil,record.id,true)
+                if not Owns() then return end
+                local success,message=service:CommitContext(nil,record.id,receipt)
                 if success then
                     if draft and draft.id==record.id then Load(service.contextModel:List()[1] or NewBinding()) end
                     RefreshSaved(); RefreshRows(); RefreshCatalog()
                 end
                 ReturnToList()
                 Status(success and T('hotbuild.context_editor.s022') or message,not success)
-            end,true)
+            end,true,Owns)
         end
         OpenSavedList=function()
             CloseSavedList()
@@ -442,7 +448,8 @@ function Create(parent, service, embedded, memory)
             savedOverlay.HandleEvent=function(self,e) if e.Type=='ButtonPress' then CloseSavedList() end; return true end
             local visibleRows=9
             local listHeight=12+math.max(1,math.min(visibleRows,table.getn(list)))*38
-            savedList=Group(frame); L(savedList):AtLeftTopIn(frame,24,140):Width(372):Height(listHeight)
+            savedList=Group(frame); local panel=savedList
+            L(savedList):AtLeftTopIn(frame,24,140):Width(372):Height(listHeight)
             Theme.AnimateAnchored(savedList,frame,L,24,140)
             savedList.Depth:Set(function() return frame.Depth()+90 end)
             local back=Panel(savedList,0,0,372,listHeight,C.canvas); back.Depth:Set(savedList.Depth)
@@ -495,6 +502,7 @@ function Create(parent, service, embedded, memory)
                 local deleteLabel=Text(slot.delete,'×',0,0,19,C.muted); L(deleteLabel):AtCenterIn(slot.delete)
                 slot.delete:Hide()
                 slot.delete.HandleEvent=function(self,e)
+                    if savedList~=panel or IsDestroyed(self) then return true end
                     local record=slot.record
                     if not record then return true end
                     if e.Type=='MouseEnter' then
@@ -505,7 +513,8 @@ function Create(parent, service, embedded, memory)
                         slot.deleteOutline(C.border)
                     elseif e.Type=='WheelRotation' then
                         MoveTop(e.WheelRotation>0 and -1 or 1)
-                    elseif e.Type=='ButtonPress' and not (e.Modifiers and e.Modifiers.Right) then
+                    elseif e.Type=='ButtonPress' and e.Modifiers and e.Modifiers.Left
+                        and not e.Modifiers.Right and not e.Modifiers.Middle then
                         if dirty then Status(T('hotbuild.editor.status.save_or_confirm'),true); return true end
                         ConfirmDelete(record)
                     end

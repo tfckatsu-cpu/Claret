@@ -90,7 +90,7 @@ dofile('Tests/hotbuild-editor-controls-helper.lua').Load(imports,function(target
     scrollbarWidgets[#scrollbarWidgets+1]=scroll
     return scroll
 end)
-local env=setmetatable({ReUI={ClaretCore={Localization=testLocalization},UI={FloorLayouter=function() return layout end}},
+local env=setmetatable({IsDestroyed=function(c) return not c or c.destroyed end, ReUI={ClaretCore={Localization=testLocalization},UI={FloorLayouter=function() return layout end}},
     LOG=function(message) logs[#logs+1]=message end,
     import=function(path) return assert(imports[path],path) end,
     math=math,string=string,table=table,ipairs=ipairs,pairs=pairs,tostring=tostring,type=type,
@@ -319,8 +319,13 @@ local savedDeleteModel=modelEnv.Create({version=3,bindings={{id='delete_me',name
 local deleteCalled=false
 local savedDeleteService={contextActions=actions,contextModel=savedDeleteModel,
     keyboardBindings={KeysFor=function() return {'F3','Alt-K'} end}}
+function savedDeleteService:PrepareDelete(kind,id)
+    assert(kind=='composite' and id=='delete_me')
+    self.receipt={record=self.contextModel:Get(id),assignments={keys={'F3','Alt-K'}}}
+    return self.receipt
+end
 function savedDeleteService:CommitContext(binding,removeId,confirmed)
-    assert(removeId=='delete_me' and confirmed==true,'deletion service receives explicit confirmation')
+    assert(removeId=='delete_me' and confirmed==self.receipt,'deletion service receives the exact preview receipt')
     deleteCalled=true
     local candidate=modelEnv.Create(self.contextModel:Export(),actions)
     local ok,message=candidate:Delete(removeId)
@@ -343,7 +348,12 @@ clickIn(savedDeleteFrame,'Отмена')
 assert(not deleteCalled and savedDeleteService.contextModel:Get('delete_me'),
     'cancel leaves the set untouched and returns to the list')
 clickDeleteSaved(savedDeleteFrame)
-clickIn(savedDeleteFrame,'Удалить')
+local confirmDelete
+for _,c in controls:Live() do if inside(c,savedDeleteFrame) and c.text=='Удалить' and c.parent.HandleEvent then confirmDelete=c.parent;break end end
+assert(confirmDelete,'confirmation button')
+confirmDelete:HandleEvent({Type='ButtonPress',Modifiers={Middle=true}})
+assert(not deleteCalled,'middle press does not confirm deletion')
+confirmDelete:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})
 assert(deleteCalled and not savedDeleteService.contextModel:Get('delete_me'),
     'the confirmation button deletes the set with explicit authorization')
 local stillOpen=false

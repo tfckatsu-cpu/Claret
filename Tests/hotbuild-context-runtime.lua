@@ -1706,7 +1706,7 @@ local denied=service:CommitContext(nil,'ctxDelete')
 assert(not denied and service.contextModel:Get('ctxDelete')
     and preferences.UserKeyMap.M==beforeDeleteMap,
     'unconfirmed deletion leaves its context and keyboard mappings intact')
-local deleted,deleteMessage=service:CommitContext(nil,'ctxDelete',true)
+local deleted,deleteMessage=service:CommitContext(nil,'ctxDelete',assert(service:PrepareDelete('composite','ctxDelete')))
 local retained=preferences.ClaretHotbuildKeyboard.assignments.M
 assert(deleted and not service.contextModel:Get('ctxDelete') and retained
     and retained.preset=='pair_preset' and retained.composite==nil
@@ -1722,7 +1722,7 @@ local beforeFailContext=preferences.ClaretHotbuildContexts
 local beforeFailKeyboard=preferences.ClaretHotbuildKeyboard
 local beforeFailMap=preferences.UserKeyMap.P
 failSaveOnCall=saveCount+2 -- context profile save succeeds; keyboard profile save fails
-local failDelete=service:CommitContext(nil,'ctxDeleteFail',true)
+local failDelete=service:CommitContext(nil,'ctxDeleteFail',assert(service:PrepareDelete('composite','ctxDeleteFail')))
 assert(not failDelete and service.contextModel:Get('ctxDeleteFail')
     and preferences.ClaretHotbuildContexts==beforeFailContext
     and preferences.ClaretHotbuildKeyboard.assignments.P.composite=='ctxDeleteFail'
@@ -1734,9 +1734,9 @@ assert(service:CommitContext({id='ctxLegacyDelete',name='Legacy key deletion',ro
 local legacyCompositeId='ClaretHotkeyComposite_'..encoded('ctxLegacyDelete')
 preferences.UserKeyMap.R=legacyCompositeId
 preferences.UserDebugKeyMap.R='ForeignDebugAction'
-preferences.UserKeyActions[legacyCompositeId]={action='legacy context action',category='Claret Hotbuild'}
+preferences.UserKeyActions[legacyCompositeId]={action='UI_Lua import("/mods/ClaretHotbuild/modules/Runtime.lua").ExecuteKeyboardComposite("ctxLegacyDelete")',category='Claret Hotbuild'}
 assert(service.keyboardBindings:HasDirectAssignment({kind='composite',id='ctxLegacyDelete'}))
-assert(service:CommitContext(nil,'ctxLegacyDelete',true)
+assert(service:CommitContext(nil,'ctxLegacyDelete',assert(service:PrepareDelete('composite','ctxLegacyDelete')))
     and preferences.UserKeyMap.R=='ClaretHotkeyPair_'..encoded('R')
     and preferences.ClaretHotbuildKeyboard.assignments.R.preset=='legacy'
     and preferences.ClaretHotbuildKeyboard.assignments.R.composite==nil
@@ -1802,13 +1802,13 @@ do
             'the foreign binding remains active without recreating a Claret binding after '..stage)
     end
     checkForeignBinding('loading the stale pair')
-    assert(service:CommitContext(nil,pairComposite.id,true))
+    assert(service:CommitContext(nil,pairComposite.id,assert(service:PrepareDelete('composite',pairComposite.id))))
     local remaining=preferences.ClaretHotbuildKeyboard.assignments.W
     assert(not service.contextModel:Get(pairComposite.id) and remaining
         and remaining.preset==pairPreset.id and remaining.composite==nil,
         'confirmed deletion removes only the stale composite slot')
     checkForeignBinding('confirmed context deletion')
-    assert(service:Commit(nil,pairPreset.id))
+    assert(service:Commit(nil,pairPreset.id,assert(service:PrepareDelete('preset',pairPreset.id))))
     assert(not service.model:Get(pairPreset.id) and not preferences.ClaretHotbuildKeyboard.assignments.W,
         'deleting the last preset removes the empty saved pair')
     checkForeignBinding('deletion of the last preset slot')

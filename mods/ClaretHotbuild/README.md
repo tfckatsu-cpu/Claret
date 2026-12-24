@@ -1,10 +1,10 @@
-# Claret Hotbuild 0.10.106
+# Claret Hotbuild 0.10.108
 
 Ctrl-Move rearming has moved to Claret QoL; Hotbuild alone no longer enables it.
 
 The build-cycle preview shows the available buildings while placing through Hotbuild. T1–T3 labels sit at the bottom center of each icon. The row fades in and out over 150 ms.
 
-Build 20261113-30: double-tap actions for compatible standalone actions can be configured on the **Keyboard** tab. When an action and a building preset share an assignment, the preset takes priority if the current builder can use it; otherwise, the action runs. Existing saved assignments and additional fields are preserved. In-game verification is pending.
+Build 20261113-30: double-tap actions for compatible standalone actions can be configured on the **Keyboard** tab. When an action and a building preset share an assignment, the preset takes priority if the current builder can use it; otherwise, the action runs. Existing saved assignments and additional fields are preserved. The double-press dialog checks that the same action still owns the key when you confirm. If the assignment changed, reopen the dialog. In-game verification is pending.
 
 Selecting the ACU moves the camera to it. The **Select ACU** key can be configured to use Overcharge on a second press with the **Double-tap…** setting; the second press uses the ACU selected by the first press within 1.5 seconds. The same timing applies when an unavailable building preset shares the chord. A failed or mixed ACU selection does not arm its second order; loading selected cargo into selected transports remains an immediate contextual action.
 
