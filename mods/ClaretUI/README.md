@@ -1,4 +1,4 @@
-# Claret UI 0.2.166
+# Claret UI 0.2.167
 
 In **F10 → Claret → UI**, hover over **i** beside a setting in Spending, Engineers or All Rings for details. A **!** explains the Supreme Economy conflict. Older Core builds show these notes inline.
 
@@ -78,7 +78,7 @@ The panel identifies commanders through the FAF avatar category API. In the stan
 
 Enable the feature under **F10 → Claret → UI → All Rings**. Use the Shift and Ctrl buttons at the top to choose shortcuts for attack and build range independently. Both start on Shift. The attack shortcut previews weapon and intel ranges for the selection and for the unit under the cursor. Hover can show enemy ranges when FAF exposes the unit's blueprint.
 
-The build shortcut previews the selected builders' range at the cursor. When placing a building, All Rings leaves the builder's current range to FAF. If you hold Shift after queuing a move, it shows the range at the last queued destination. Repair, reclaim and guard orders still show the range at the builder or its queued destination. Hold Alt with an engineer or factory selected to preview the 28-unit reclaim radius.
+The build shortcut previews the selected builders' range at the cursor. When placing a building, All Rings leaves the builder's current range to FAF. If you hold Shift after queuing a move, it shows the range at the last queued destination. With several builders, the displayed circle uses the largest eligible range and the position of that same builder. During queued placement, a builder without a queued move cannot supply either the radius or the center. Repair, reclaim and guard previews still use the chosen builder or its queued destination. Hold Alt with an engineer or factory selected to preview the 28-unit reclaim radius.
 
 The optional **Show transport boarding radius** setting in Advanced draws a purple circle of radius 11 around a transport under the cursor while an engineer, SACU or ACU is selected. On 2026-11-28 the user reported that 11 appeared close to the boarding distance after interrupting pathfinding. This remains an approximate calibration, not a verified threshold; the circle does not indicate whether the transport has room or can accept the selected unit.
 
