@@ -1,4 +1,6 @@
-# Claret Core 0.10.48
+# Claret Core 0.10.49
+
+The open settings shell refits its launcher, panel and close controls after a window or UI scale change without closing a mounted editor, saving its draft or applying a pending confirmation. An embedded module still owns its own internal layout.
 
 If FAF starts without an active profile, the menu shortcut works for the current session only. Core uses **Ctrl+Alt+C** if it is free. Once a profile is available, Core uses its saved bindings, including an explicitly cleared shortcut.
 
