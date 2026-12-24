@@ -24,7 +24,7 @@ These are conservative patterns for FAF 3841. Exercise them through the actual c
 
 | Symptom | Safer implementation and check |
 |---|---|
-| An unbounded maximum crashes arithmetic | Don't assume `math.huge`. Keep `nil` for “no limit” and test `limit == nil or value <= limit`. Include zero. |
+| An unbounded maximum crashes arithmetic | Don't assume `math.huge`; the [3841 stock comment](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/sim/Projectile.lua#L975-L984) describes it as unavailable. Keep `nil` for “no limit” and test `limit == nil or value <= limit`. In a modern test VM, also exercise numeric startup and clock validation with `math.huge` absent; check zero, missing and nonfinite readings. A finite reading must not depend on an unavailable constant. |
 | `table.concat` fails on mixed rows | Render each present field into a string first. Supply a deliberate placeholder for missing values; append to a dense array. |
 | A replacement table fails in `string.gsub` | Use a function: `string.gsub(text, '$(%w+)', function(k) return names[k] or ('$' .. k) end)`. Test an unknown key. |
 | Missing bytes or damaged text | Read one byte at a time with `string.byte(s, i)`. Byte offsets are not character positions. For edit controls use the [Unicode and focus example](ui-code.md#input-and-focus). |

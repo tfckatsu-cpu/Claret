@@ -35,16 +35,17 @@ Use your task's symbol. Drop `--path` if its file is unknown. If sources overlap
 | Task | Start with |
 |---|---|
 | New mod, native hook or overlay | [Mod skeleton](architecture.md#mod-skeleton) · [teardown](engine.md#mod-loading-and-ui-lifecycle) |
+| Read-only sync event (e.g. ping or focus change) | [Receive-only sync subscriptions](engine.md#receive-only-sync-subscriptions) |
 | Two native hooks conflict | [Native hook order](engine.md#native-hook-order) |
 | Module fails or export missing | [`import`](luaplus.md#module-system) · [exact error](pitfalls.md#faf-and-luaplus) |
-| Parser disagrees with FAF; list shrinks then breaks | [Dialect](luaplus.md#syntax-to-avoid-in-faf-ui-mods) · [recorded lengths](luaplus.md#recorded-table-lengths) |
+| Parser disagrees with FAF; runtime fails despite passing tests | [Dialect](luaplus.md#syntax-to-avoid-in-faf-ui-mods) · [runtime traps, including missing `math.huge`](luaplus.md#runtime-traps) · [recorded lengths](luaplus.md#recorded-table-lengths) |
 | Already using ReUI? | [Loader](reui.md#loader) · [hooks](reui.md#hooks) · [options](reui.md#options) · [animation cleanup](reui.md#frame-work-in-reui) |
 | New or changed appearance, placement or animation | [Visual test and iteration](visual-testing.md) |
 | Collect JSON, geometry and screenshots in a local skirmish or replay | [Windows CLI](replay-runner.md) · [Factory and chat scenarios](replay-runner.md#two-stock-scenarios-in-one-game) |
 | Set up units, health, economy and construction without editing a mod | [Offline JSON recipes](replay-runner.md#prepare-a-world-from-json) |
 | Panel drifts or draws behind another | [Scale](ui-code.md#coordinates-and-scale) · [depth](ui-code.md#depth-and-stacking) |
 | Clicks blocked, controls left behind, Escape | [Hit testing](ui-code.md#hit-testing) · [cleanup](ui-code.md#controls-and-lifecycle) · [focus](ui-code.md#input-and-focus) |
-| Mixed selection or missing units | [Selection events](engine.md#selection) · [buildability](engine.md#blueprints-categories-and-buildability) |
+| Mixed selection, missing units or entity ID types | [Selection and unit identity](engine.md#selection) · [buildability](engine.md#blueprints-categories-and-buildability) |
 | Unit expenses disagree with the army bar | [Economy readouts](engine.md#economy-readouts) |
 | Read a factory queue for display | [Stock read-only caller](engine.md#read-a-factory-queue-for-display) |
 | Issue a production order or replay a saved template | [Orders](engine.md#issuing-orders) · [template formats](engine.md#templates) |
