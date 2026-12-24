@@ -9,7 +9,7 @@ Strings = {
         quotaBlocked = 'Hardcore: the PD quota for this tier is full.',
         quotaTitle = 'Point defense quota',
         quotaRow = 'T%d PD: %d / %d built',
-        screamer = 'Foxy jump scare (1 in 1,000,000)',
+        screamer = 'Foxy jump scare (1 in 1,000,000 per tick)',
         live = 'Changes apply immediately.',
         saved = 'Applied and saved.',
         locked = 'Settings are available in a match with no other players.',
@@ -28,7 +28,7 @@ Strings = {
         quotaBlocked = 'Hardcore: квота ПД для этого уровня исчерпана.',
         quotaTitle = 'Квота ПД',
         quotaRow = 'ПД T%d: %d / %d готово',
-        screamer = 'Скример Фокси (1 на 1 000 000)',
+        screamer = 'Скример Фокси (1 на 1 000 000 за тик)',
         live = 'Изменения действуют сразу.',
         saved = 'Применено и сохранено.',
         locked = 'Настройки доступны в матче без других игроков.',
@@ -100,7 +100,7 @@ function Create(parent, layout, api, session)
                 group:Refresh()
                 if card.enabled then
                     card.pressed = true
-                    Toggle(card.key)
+                    Toggle(key)
                 end
             else
                 return false

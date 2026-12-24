@@ -9,11 +9,10 @@ local function Padlock(parent)
     local icon = Bitmap(parent)
     icon:DisableHitTest()
     icon.Depth:Set(function() return parent.Depth() + 1 end)
-    icon:SetTexture('/mods/ClaretHotbuild/textures/selection-lock.png', 0)
     return icon
 end
 
-function Create(owner, gameMain, controller, fail, revoke, markerLayout)
+function Create(owner, gameMain, controller, fail, revoke, markerLayout, lockScale)
     local root = Group(owner)
     root:DisableHitTest()
     root.Left:Set(owner.Left)
@@ -77,6 +76,7 @@ function Create(owner, gameMain, controller, fail, revoke, markerLayout)
 
     local function Paint(marker, point, target)
         local icon = marker.icon
+        local created = not marker.size
         if marker.size ~= markerWidth then
             icon.Width:Set(markerWidth)
             icon.Height:Set(markerHeight)
@@ -86,6 +86,7 @@ function Create(owner, gameMain, controller, fail, revoke, markerLayout)
             math.floor(frameLeft + point.x + offsetX))))
         icon.Top:Set(math.max(frameTop, math.min(frameTop + frameHeight - markerHeight,
             math.floor(frameTop + point.y + offsetY))))
+        if created then icon:SetTexture('/mods/ClaretHotbuild/textures/selection-lock.png', 0) end
         local alpha = Fade.Apply(marker, icon, target, frameDelta)
         icon:Show()
         return alpha
@@ -131,7 +132,9 @@ function Create(owner, gameMain, controller, fail, revoke, markerLayout)
         frameLeft, frameTop = view.Left(), view.Top()
         frameWidth, frameHeight = view.Right() - frameLeft, view.Bottom() - frameTop
         local pixel = Helpers.GetPixelScaleFactor()
-        markerWidth = math.max(1, math.floor(Theme.Metrics.secondaryText * pixel))
+        local percent = lockScale and lockScale:Get()
+        if type(percent) ~= 'number' or not (percent >= 50 and percent <= 200) then percent = 100 end
+        markerWidth = math.max(1, math.floor(Theme.Metrics.secondaryText * pixel * percent / 100))
         markerHeight = markerWidth
         offsetX, offsetY = -markerWidth / 2, math.floor(4 * pixel)
         if markerLayout then

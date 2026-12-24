@@ -33,7 +33,8 @@ local function StartingRosterAllowsEditing(focus)
 end
 
 function Create(options, isReplay)
-    local keys = { 'anonymous', 'construction', 'defense', 'defenseQuota', 'screamer' }
+    -- Keep dormant defense preferences in the profile, outside this session.
+    local keys = { 'anonymous', 'construction', 'screamer' }
     local active = {}
     for _, key in ipairs(keys) do
         active[key] = isReplay == false and options[key]:Get() == true

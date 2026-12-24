@@ -60,9 +60,10 @@ local function Append(output, group, ids, definitions, actionName, reason)
     end
 end
 
-function Build(custom, mapper, isReplay, multiplayer, debugAllowed)
+function Build(custom, mapper, isReplay, multiplayer, debugAllowed, liveObserver)
     local output = {}
     for _, choice in ipairs(custom) do table.insert(output, choice) end
+    if isReplay == true or liveObserver then table.insert(output, {id = 'caster', label = 'cinema.bind_caster', group = 'caster'}) end
     local definitions = mapper.GetKeyActions()
     local cameraIds = {}
     for _, id in ipairs(camera) do table.insert(cameraIds, id) end

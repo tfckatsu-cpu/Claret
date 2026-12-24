@@ -1,4 +1,6 @@
-# Claret Core 0.10.45
+# Claret Core 0.10.46
+
+If FAF starts without an active profile, the menu shortcut works for the current session only. Core uses **Ctrl+Alt+C** if it is free. Once a profile is available, Core uses its saved bindings, including an explicitly cleared shortcut.
 
 **Settings size** offers 100%, 125%, and 150% in the Core section. The default 125% keeps the original size. The saved size applies when the settings menu next opens and is capped to fit the screen.
 

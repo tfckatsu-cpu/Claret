@@ -47,6 +47,10 @@ local function Validate(spec, value)
     return type(value) == 'number' and value == value and value >= spec.min and value <= spec.max
 end
 
+local coordinateRange = {min = -1e20, max = 1e20}
+local wheelZoomRate = math.log(1.15)
+local pointZoomRates = {vanilla = 18, standard = 9, smooth = 6}
+
 local function Restore(camera, pose)
     camera:RestoreSettings(pose)
     camera:HoldRotation()
@@ -59,9 +63,9 @@ local function CopyPose(pose)
     }
 end
 
-local function Snap(camera, pose)
+local function Snap(camera, pose, zoom)
     camera:SnapTo({pose.Focus.x, pose.Focus.y, pose.Focus.z},
-        {pose.Heading, pose.Pitch, 0}, pose.Zoom)
+        {pose.Heading, pose.Pitch, 0}, zoom or pose.Zoom)
 end
 
 local function HeadingDelta(start, target)
@@ -76,6 +80,23 @@ local function LegDelta(a, b)
         x = b.Focus.x - a.Focus.x, y = b.Focus.y - a.Focus.y, z = b.Focus.z - a.Focus.z,
         heading = HeadingDelta(a.Heading, b.Heading), pitch = b.Pitch - a.Pitch, zoom = b.Zoom - a.Zoom,
     }
+end
+
+local function PrepareShot(leg, start, presentation, teamTransfer)
+    -- A Caster leg leaves the last displayed pose, including any hold drift.
+    local delta = LegDelta(start, leg.target)
+    leg.start, leg.delta = start, delta
+    leg.inSlope, leg.outSlope = delta, delta
+    local distance = math.sqrt(delta.x * delta.x + delta.z * delta.z)
+    local travel = distance + math.abs(delta.zoom) * 0.6
+    local widest = math.max(start.Zoom, leg.target.Zoom)
+    leg.lift = math.max(0, math.min(distance * 0.22, presentation.maximum - widest))
+    leg.clearance = presentation.Clearance(start, leg.target, delta.heading)
+    if teamTransfer then
+        leg.crestZoom = math.max(widest, presentation.transferZoom)
+        leg.teamTransfer = true
+    end
+    return 2.8 + math.min(1.7, travel / 300 + math.abs(delta.heading) * 0.16) + (teamTransfer and 1.5 or 0)
 end
 
 local function MonotoneSlope(before, after)
@@ -99,17 +120,23 @@ local function JoinSlope(before, after)
 end
 
 local function RoutePose(run, elapsed)
-    local legCount = run.step and 1 or table.getn(run.legs)
-    if elapsed >= run.duration then return run.legs[run.step or legCount].target, true end
+    local step = run.step and run.legs[run.step]
+    local legCount = step and 1 or table.getn(run.legs)
+    local target = (step or run.legs[legCount]).target
+    if elapsed >= run.duration then return target, true end
     local position
-    if run.curveFirst == 1 / 3 and run.curveSecond == 2 / 3 then
+    if run.presentation then
+        -- Ease only at the two ends of the shot.
+        local t = elapsed / run.duration
+        position = t * t * t * (10 + t * (6 * t - 15))
+    elseif run.curveFirst == 1 / 3 and run.curveSecond == 2 / 3 then
         position = elapsed * legCount / run.duration
     else
         position = CurveValue(elapsed / run.duration, run.curveFirst, run.curveSecond) * legCount
     end
     local index = math.floor(position) + 1
-    if index > legCount then return run.legs[run.step or legCount].target, false end
-    local leg = run.legs[run.step or index]
+    if index > legCount then return target, false end
+    local leg = step or run.legs[index]
     local a, d = leg.start, leg.delta
     local t = position - (index - 1)
     if t <= 0 then return a, false end
@@ -117,14 +144,85 @@ local function RoutePose(run, elapsed)
     local blend = t * t * (3 - 2 * t)
     local u, v = t * (1 - t) * (1 - t), -t * t * (1 - t)
     local m, n = leg.inSlope, leg.outSlope
+    local y = a.Focus.y + d.y * blend + m.y * u + n.y * v
+    local pitch = a.Pitch + d.pitch * blend + m.pitch * u + n.pitch * v
+    local zoom
+    if leg.crestZoom then
+        -- Zoom eases over the crest; position keeps moving along the same leg.
+        local side = t < 0.5 and a.Zoom or leg.target.Zoom
+        local rise = 1 - math.abs(2 * t - 1)
+        zoom = side + (leg.crestZoom - side) * (rise * rise * (3 - 2 * rise))
+    else
+        zoom = a.Zoom + d.zoom * blend + m.zoom * u + n.zoom * v
+            + (leg.lift or 0) * 4 * blend * (1 - blend)
+    end
+    if leg.clearance then
+        local profile = leg.clearance
+        local envelope = 4 * t * (1 - t)
+        envelope = envelope * (2 - envelope)
+        local tilt = math.max(0, profile.pitch - pitch)
+        pitch = pitch + tilt * tilt / (tilt + 0.015) * envelope
+        y = y + profile.ground(t) * envelope
+        if not leg.crestZoom then
+            local room = math.max(0, run.presentation.maximum - zoom)
+            local extra = profile.zoom * envelope
+            if room + extra > 0 then zoom = zoom + room * extra / (room + extra) end
+        end
+    end
     return {
         Focus = {x = a.Focus.x + d.x * blend + m.x * u + n.x * v,
-            y = a.Focus.y + d.y * blend + m.y * u + n.y * v,
+            y = y,
             z = a.Focus.z + d.z * blend + m.z * u + n.z * v},
         Heading = a.Heading + d.heading * blend + m.heading * u + n.heading * v,
-        Pitch = a.Pitch + d.pitch * blend + m.pitch * u + n.pitch * v,
-        Zoom = a.Zoom + d.zoom * blend + m.zoom * u + n.zoom * v,
+        Pitch = pitch,
+        Zoom = zoom,
     }, false
+end
+
+local function ClampZoom(run, zoom)
+    return math.max(run.minZoom, math.min(run.maxZoom, zoom))
+end
+
+local function AdvancePointZoom(state, time)
+    if state.settled or time <= state.time then return end
+    -- Dampen in log space, keeping both zoom and zoom speed continuous
+    -- when another notch changes the target.
+    local elapsed = time - state.time
+    local error = state.value - state.target
+    local drift = state.speed + state.rate * error
+    local decay = math.exp(-state.rate * elapsed)
+    state.value = state.target + (error + drift * elapsed) * decay
+    state.speed = (state.speed - state.rate * drift * elapsed) * decay
+    state.time = time
+    if state.value < state.lower or state.value > state.upper then
+        state.value = math.max(state.lower, math.min(state.upper, state.value))
+        state.speed = 0
+    end
+    if math.abs(state.value - state.target) < 0.00005 and math.abs(state.speed) < 0.001 then
+        state.value, state.speed, state.settled = state.target, 0, true
+    end
+end
+
+local function ShowFlightPose(run, pose, time)
+    run.baseZoom = pose.Zoom
+    local zoom = pose.Zoom
+    if run.pointZoom then
+        AdvancePointZoom(run.pointZoom, time)
+        zoom = math.exp(run.pointZoom.value)
+    elseif run.zoomTarget then
+        local blend = 1 - math.exp(-16 * math.max(0, time - run.zoomTime))
+        run.zoomScale = run.zoomScale + (run.zoomTarget - run.zoomScale) * blend
+        if math.abs(run.zoomScale - run.zoomTarget) < 0.003 then run.zoomScale = run.zoomTarget end
+        run.zoomTime = time
+        zoom = ClampZoom(run, zoom * run.zoomScale)
+    end
+    Snap(run.camera, pose, zoom)
+    if run.pointFlight then
+        -- SnapTo enters rotated mode but does not clear a pending native revert.
+        run.pointRotation = true
+        run.camera:HoldRotation()
+        run.pointElapsed = time - run.started
+    end
 end
 
 function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
@@ -134,10 +232,16 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
     local curve = {first = 0, second = 1, preset = 'smooth'}
     local visual, touched = {}, {}
     local active, listener, closed
-    local function EndFlight(run)
+    local function EndFlight(run, completed)
+        if run and run.pointRotation then
+            run.pointRotation = false
+            -- Return pitch control to stock zoom; do not reset position or zoom.
+            local ok, message = pcall(function() run.camera:RevertRotation() end)
+            if not ok then WARN('[ClaretCinema] Camera rotation: ' .. tostring(message)) end
+        end
         if run and run.hudOwned then
             run.hudOwned = false
-            if flightChange then flightChange(false) end
+            if flightChange then return flightChange(false, nil, run.presentation, completed) end
         end
     end
     for _, spec in ipairs(Visual) do visual[spec.id] = spec.initial end
@@ -149,6 +253,13 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
         if listener then listener(problem or active and active.waiting and 'cinema.waiting'
             or active and active.preview and 'cinema.previewing'
             or active and 'cinema.motion_running' or nil) end
+    end
+
+    local function StopMove(run)
+        active = nil
+        local restored = EndFlight(run) ~= false
+        Notify()
+        return restored
     end
 
     local function Guard(action)
@@ -172,7 +283,11 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
     function service.GetVisual(id) return visual[id] end
     function service.Get(tab, id) return tabs[tab][id] end
     function service.IsActive() return active ~= nil end
-    function service.IsWaiting() return active and active.waiting == true or false end
+    function service.IsFlying() return active and active.kind == 'move' or false end
+    function service.IsPointFlight() return active and active.pointFlight or false end
+    function service.IsWaiting()
+        return active ~= nil and (active.waiting == true or active.matchup == true and not active.dismissMatchup)
+    end
     function service.ToggleSteps()
         tabs.move.stepped = not tabs.move.stepped
     end
@@ -238,7 +353,8 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
             return false, 'cinema.route_full'
         end
         return Guard(function()
-            local pose = CopyPose(cameraFor():SaveSettings())
+            -- Keep the native settings for RestoreSettings; only playback needs CopyPose.
+            local pose = cameraFor():SaveSettings()
             if index > count then table.insert(waypoints, pose)
             else waypoints[index] = pose end
         end)
@@ -273,7 +389,7 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
         if service.LastPoint() >= MaxPoints then return false, 'cinema.route_full' end
         if index == service.LastPoint() then return service.SavePoint() end
         return Guard(function()
-            local pose = CopyPose(cameraFor():SaveSettings())
+            local pose = cameraFor():SaveSettings()
             if index == 1 then
                 table.insert(waypoints, 1, tabs.move.target)
                 tabs.move.target = pose
@@ -295,6 +411,16 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
         return true
     end
 
+    function service.ClearRoute()
+        local route = tabs.move
+        route.origin, route.target, route.useOrigin = nil, nil, false
+        waypoints = {}
+        if active and active.kind == 'move' and not active.presentation and not active.pointFlight then
+            if not StopMove(active) then return false, 'cinema.hud_restore_failed' end
+        end
+        return true
+    end
+
     function service.ToggleOrigin(tab)
         local entry = tabs[tab]
         if not entry.origin then return false, 'cinema.no_origin' end
@@ -306,9 +432,7 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
         if not active then return true end
         local run = active
         if run.kind == 'move' then
-            active = nil
-            EndFlight(run)
-            Notify()
+            StopMove(run)
             return true
         end
         local ok, message = Guard(function() Freeze(run.camera, run.kind) end)
@@ -336,10 +460,52 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
         return JumpTo(service.Point(index), 'cinema.pose_empty')
     end
 
+    function service.ZoomFlight(steps, zoomMode)
+        local run = active
+        if not service.IsFlying() or run.waiting and not run.drift then return false end
+        if run.matchup or run.matchupPending or run.returnNext then return true end
+        if type(steps) ~= 'number' or steps ~= steps or steps == 0 then return false end
+        if run.pointArrived then
+            -- A new wheel event after landing is ordinary camera input. Do
+            -- not extend the endpoint hold or swallow the first native notch.
+            service.Stop()
+            return false
+        end
+        return Guard(function()
+            local base = run.baseZoom or run.start.Zoom
+            if base <= 0 then return end
+            local shift = -wheelZoomRate * math.max(-8, math.min(8, steps))
+            if run.pointFlight then
+                local time = clock()
+                local state = run.pointZoom
+                if not state then
+                    local start = math.log(base)
+                    local minimum, maximum = math.log(run.camera:GetMinZoom()), math.log(run.camera:GetMaxZoom())
+                    state = {value = start, speed = 0, target = start, time = time, settled = true,
+                        minimum = minimum, maximum = maximum,
+                        lower = math.min(start, minimum), upper = math.max(start, maximum)}
+                    run.pointZoom = state
+                end
+                AdvancePointZoom(state, time)
+                state.target = math.max(state.minimum, math.min(state.maximum, state.target + shift))
+                state.rate, state.time = pointZoomRates[zoomMode] or pointZoomRates.vanilla, time
+                state.settled = state.value == state.target and state.speed == 0
+                return
+            end
+            if not run.zoomTarget then
+                run.minZoom, run.maxZoom = run.camera:GetMinZoom(), run.camera:GetMaxZoom()
+                run.zoomScale, run.zoomTarget, run.zoomTime = 1, 1, clock()
+            end
+            local target = ClampZoom(run, base * run.zoomTarget)
+            run.zoomTarget = ClampZoom(run, target * math.exp(shift)) / base
+        end)
+    end
+
     local function StartFrames(run)
         local step = run.step
         startFrames(function()
-            if active ~= run or run.waiting or step ~= run.step then return false end
+            if active ~= run or step ~= run.step or run.waiting and not run.drift then return false end
+            local holding = run.waiting
             local done = false
             local frameOk = Guard(function()
                 if run.returnNext then
@@ -347,31 +513,140 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
                     done = true
                     return
                 end
-                local pose, finished = RoutePose(run, math.max(0, clock() - run.started))
-                Snap(run.camera, pose)
+                local time = clock()
+                local elapsed = time - run.started
+                if holding then
+                    run.heldPose = run.drift(math.max(0, elapsed))
+                    ShowFlightPose(run, run.heldPose, time)
+                    return
+                end
+                if run.matchupPending then
+                    -- SnapTo writes camera fields, but the world-view projection
+                    -- is rebuilt by the engine's frame. Sample on the next frame.
+                    run.matchupPending = nil
+                    run.presentation.Matchup()
+                    run.matchup = true
+                    return
+                end
+                if run.matchup then
+                    if not run.outro then
+                        run.outro = run.presentation.Leave()
+                        run.started, elapsed = clock(), 0
+                    end
+                    done = not run.outro or run.outro(elapsed)
+                    return
+                end
+                if run.departing then
+                    if not run.departing(math.max(0, elapsed)) then return end
+                    run.teamExit = run.presentation.Depart(step)
+                    run.departing = nil
+                    -- A late exit frame must not advance the camera mid-leg.
+                    run.started, elapsed = clock(), 0
+                end
+                if run.teamExit then
+                    local exitDuration = run.legs[step].teamTransfer and run.duration * 0.5 or run.duration
+                    if run.teamExit(elapsed / exitDuration) then run.teamExit = nil end
+                end
+                local pose, finished = RoutePose(run, math.max(0, elapsed))
+                ShowFlightPose(run, pose, time)
                 if finished then
+                    if run.pointFlight then run.pointArrived = true end
+                    if run.presentation then run.camera:HoldRotation() end
                     if step and step < table.getn(run.legs) then
                         run.waiting = true
+                        if run.presentation then
+                            run.heldPose = pose
+                            run.drift = run.presentation.Arrive(step)
+                            run.started = clock()
+                        end
+                    elseif run.presentation then
+                        run.matchupPending = true
+                    elseif run.pointZoom and not run.pointZoom.settled then return
                     elseif run.preview then run.returnNext = true
                     else done = true end
                 end
             end)
             if not frameOk or done then
                 active = nil
-                EndFlight(run)
+                EndFlight(run, frameOk and done)
                 Notify(not frameOk and 'cinema.camera_unavailable' or nil)
                 return false
             end
-            if run.waiting then Notify(); return false end
-            return true
+            if run.waiting then
+                if not holding then Notify() end
+                return run.drift ~= nil
+            end
+            -- The board animates its own entrance. Park the camera loop until Next.
+            return not run.matchup or run.dismissMatchup
         end)
+    end
+
+    function service.FlyTo(position)
+        if active and not active.pointFlight or type(position) ~= 'table' then return false end
+        local x, z = position[1], position[3]
+        if not Validate(coordinateRange, x) or not Validate(coordinateRange, z) then return false end
+        local previous = active
+        local ok, message = Guard(function()
+            local camera = previous and previous.camera or cameraFor()
+            local start = CopyPose(camera:SaveSettings())
+            if previous then
+                start.Heading, start.Pitch = previous.start.Heading, previous.start.Pitch
+            end
+            local target = CopyPose(start)
+            target.Focus.x, target.Focus.z = x, z
+            local delta = LegDelta(start, target)
+            local duration = tabs.move.seconds
+            local first, second = curve.first, curve.second
+            local incoming, outgoing = delta, delta
+            local elapsed = previous and previous.pointElapsed
+            if elapsed and elapsed > 0 and elapsed < previous.duration then
+                -- Match the previous path's direction and speed at the last
+                -- displayed frame. Bound the tangent for very close retargets.
+                local dt = math.min(0.01, elapsed)
+                local pose, before = RoutePose(previous, elapsed), RoutePose(previous, elapsed - dt)
+                local vx = (pose.Focus.x - before.Focus.x) * duration / dt
+                local vz = (pose.Focus.z - before.Focus.z) * duration / dt
+                local travel = math.sqrt(delta.x * delta.x + delta.z * delta.z)
+                local tangent = math.sqrt(vx * vx + vz * vz)
+                local scale = tangent > 0 and math.min(1, travel / tangent) or 0
+                incoming = {x = vx * scale, y = 0, z = vz * scale, heading = 0, pitch = 0, zoom = 0}
+                outgoing = {x = 0, y = 0, z = 0, heading = 0, pitch = 0, zoom = 0}
+                first, second = 1 / 3, 2 / 3
+            end
+            local run = {kind = 'move', pointFlight = true, camera = camera, start = start, started = clock(),
+                duration = duration, curveFirst = first, curveSecond = second,
+                legs = {{start = start, target = target, delta = delta, inSlope = incoming, outSlope = outgoing}}}
+            if previous then
+                run.pointZoom, run.pointRotation = previous.pointZoom, previous.pointRotation
+            end
+            active = run
+            StartFrames(run)
+        end)
+        if not ok then active = previous end
+        Notify(message)
+        return ok, message
     end
 
     function service.Next()
         if not service.IsWaiting() then return false, 'cinema.not_waiting' end
         local run = active
         local ok, message = Guard(function()
+            if run.matchup then
+                run.dismissMatchup = true
+                run.started = clock()
+                StartFrames(run)
+                return
+            end
             run.step, run.waiting, run.started = run.step + 1, false, clock()
+            if run.presentation then
+                local start = run.heldPose or CopyPose(run.camera:SaveSettings())
+                run.drift, run.heldPose = nil, nil
+                local transfer = run.presentation.IsTeamTransfer and run.presentation.IsTeamTransfer(run.step)
+                run.duration = PrepareShot(run.legs[run.step], start, run.presentation, transfer)
+                run.departing = run.presentation.Leave()
+                if not run.departing then run.teamExit = run.presentation.Depart(run.step) end
+                run.started = clock()
+            end
             StartFrames(run)
         end)
         if not ok then active = nil; EndFlight(run) end
@@ -379,37 +654,46 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
         return ok, message
     end
 
-    function service.Play(tab, preview)
+    function service.Play(tab, preview, presentation)
         local entry = tabs[tab]
+        if presentation then
+            entry = {stepped = true, target = presentation.points[1]}
+        end
         if tab == 'move' and not entry.target then return false, 'cinema.no_target' end
         local stopped, stopError = service.Stop()
         if not stopped then return false, stopError end
-        local run = {kind = tab, preview = preview}
+        local run = {kind = tab, preview = preview, presentation = presentation}
         if tab == 'move' then
             local ok, message = Guard(function()
                 run.camera = cameraFor()
                 run.previous = CopyPose(run.camera:SaveSettings())
                 run.start = CopyPose(entry.useOrigin and entry.origin or run.previous)
-                local legCount = table.getn(waypoints) + 1
+                local legCount = presentation and table.getn(presentation.points) or table.getn(waypoints) + 1
                 if entry.stepped and not preview then run.step, run.waiting = 0, true end
-                run.duration = entry.seconds * (run.waiting and 1 or legCount)
-                run.curveFirst, run.curveSecond = curve.first, curve.second
+                if not presentation then
+                    run.duration = entry.seconds * (run.waiting and 1 or legCount)
+                    run.curveFirst, run.curveSecond = curve.first, curve.second
+                end
                 run.started = clock()
                 run.legs = {}
                 local start, previous = run.start, nil
                 for index = 1, legCount do
-                    local target = CopyPose(service.Point(index + 1))
-                    local delta = LegDelta(start, target)
-                    local slope = previous and JoinSlope(previous.delta, delta) or delta
-                    local leg = {start = start, target = target, delta = delta, inSlope = slope, outSlope = delta}
-                    if previous then previous.outSlope = slope end
-                    run.legs[index] = leg
-                    start, previous = target, leg
+                    if presentation then
+                        run.legs[index] = {target = CopyPose(presentation.points[index])}
+                    else
+                        local target = CopyPose(service.Point(index + 1))
+                        local delta = LegDelta(start, target)
+                        local slope = previous and JoinSlope(previous.delta, delta) or delta
+                        local leg = {start = start, target = target, delta = delta, inSlope = slope, outSlope = delta}
+                        if previous then previous.outSlope = slope end
+                        run.legs[index] = leg
+                        start, previous = target, leg
+                    end
                 end
             end)
             if not ok then return false, message end
             if flightChange then
-                local started, startError = flightChange(true, run.waiting)
+                local started, startError = flightChange(true, run.waiting, presentation)
                 if startError then return false, startError end
                 run.hudOwned = started == true
             end

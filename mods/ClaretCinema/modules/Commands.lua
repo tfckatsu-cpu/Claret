@@ -11,10 +11,13 @@ Choices = {
     {id = 'move_origin', label = 'cinema.bind_move_origin', group = 'move'},
     {id = 'move_target', label = 'cinema.bind_move_target', group = 'move'},
     {id = 'move_append', label = 'cinema.bind_move_append', group = 'move'},
+    {id = 'move_remove_last', label = 'cinema.bind_move_remove_last', group = 'move'},
+    {id = 'move_clear', label = 'cinema.bind_move_clear', group = 'move'},
     {id = 'move_jump_origin', label = 'cinema.bind_move_jump_origin', group = 'move'},
     {id = 'move_jump_target', label = 'cinema.bind_move_jump_target', group = 'move'},
     {id = 'move_play', label = 'cinema.bind_move_play', group = 'move'},
     {id = 'move_next', label = 'cinema.bind_move_next', group = 'move'},
+    {id = 'move_cursor', label = 'cinema.bind_move_cursor', group = 'move'},
     {id = 'pan_origin', label = 'cinema.bind_pan_origin', group = 'pan'},
     {id = 'pan_play', label = 'cinema.bind_pan_play', group = 'pan'},
     {id = 'spin_origin', label = 'cinema.bind_spin_origin', group = 'spin'},
@@ -23,11 +26,15 @@ Choices = {
 }
 
 local console = {free = 'cam_Free', decals = 'ren_IgnoreDecalLOD', boxes = 'ren_SelectBoxes'}
+local zoomRates = {vanilla = {'5', '0.5'}, standard = {'4', '0.4'}, smooth = {'2.5', '0.25'}}
+
+function IsZoomMode(mode) return zoomRates[mode] ~= nil end
 
 function Create(cursor, visibilityChanged)
     local changed = {}
     local manual, flight, cursorHidden
     local panels, bars, strategic, icons
+    local zoomMode, zoomDirty = 'vanilla', false
     local flightGeneration = 0
     local controls = {}
 
@@ -116,6 +123,26 @@ function Create(cursor, visibilityChanged)
 
     function controls.GetChanged(id)
         return changed[id] == true
+    end
+    local function ApplyZoomRate(mode)
+        local rates = zoomRates[mode]
+        ConExecute('cam_ZoomSpeedLarge ' .. rates[1])
+        ConExecute('cam_ZoomSpeedSmall ' .. rates[2])
+    end
+
+    function controls.GetZoomMode() return zoomMode end
+
+    function controls.SetZoomMode(mode)
+        if not IsZoomMode(mode) then return false, 'cinema.camera_unavailable' end
+        if mode == zoomMode and not zoomDirty then return true end
+        local ok, problem = pcall(ApplyZoomRate, mode)
+        if ok then
+            zoomMode, zoomDirty = mode, false
+            return true
+        end
+        zoomDirty = not pcall(ApplyZoomRate, zoomMode)
+        WARN('[ClaretCinema] Zoom rate: ' .. tostring(problem))
+        return false, 'cinema.camera_unavailable'
     end
     function controls.GetFlightGeneration() return flightGeneration end
     function controls.InvalidateRetries() flightGeneration = flightGeneration + 1 end

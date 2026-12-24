@@ -18,9 +18,9 @@ function LandFirst(options)
 end
 
 local function Domain(unit)
+    if unit:IsInCategory('SUBCOMMANDER') or unit:IsInCategory('SACU_BEHAVIOR') then return 'land' end
     if not unit:IsInCategory('MOBILE') then return end
-    if unit:IsInCategory('ENGINEER') and not unit:IsInCategory('COMMAND')
-        and not unit:IsInCategory('SUBCOMMANDER') then return end
+    if unit:IsInCategory('ENGINEER') and not unit:IsInCategory('COMMAND') then return end
     if unit:IsInCategory('LAND') then return 'land' end
     if unit:IsInCategory('NAVAL') then return 'naval' end
     if unit:IsInCategory('AIR') then return 'air' end
@@ -53,8 +53,9 @@ local function Coordinate(value)
     return type(value) == 'number' and value - value == 0
 end
 
+local DRAG_DISTANCE = 12
 local function Moved(dx, dy)
-    return math.abs(dx) >= 12 or math.abs(dy) >= 12
+    return math.abs(dx) >= DRAG_DISTANCE or math.abs(dy) >= DRAG_DISTANCE
 end
 
 local function IconPosition(cursor, low, high, size)
@@ -93,13 +94,69 @@ function Create(owner, options, blocked)
     local view = world.viewLeft
     if not view or IsDestroyed(view) or type(view.HandleEvent) ~= 'function' then return end
     local previous = view.HandleEvent
-    local driver = import('/lua/maui/group.lua').Group(owner)
+    local Group = import('/lua/maui/group.lua').Group
+    local driver = Group(owner)
     driver:DisableHitTest()
     driver:SetNeedsFrameUpdate(false)
     local alive, drag, icon, wrapper = true
+    local edges, top = {}
+
+    -- FAF-RE sends motion and release straight to the native dragger. MAUI
+    -- still hit-tests first and delivers hover transitions at the event's
+    -- actual coordinates. Leave the press and click tolerance in WorldView:
+    -- replacing the hovered control here can clear the native click target.
+    -- Only alternate layers after the pointer crosses the drag threshold.
+    local function Track(self, event)
+        if not drag or not alive then return false end
+        if event.Type ~= 'MouseEnter' and event.Type ~= 'MouseExit' then return false end
+        if Coordinate(event.MouseX) and Coordinate(event.MouseY) then
+            drag.endX, drag.endY = event.MouseX, event.MouseY
+        end
+        if event.Type == 'MouseEnter' then
+            if self == top then top:DisableHitTest() else top:EnableHitTest() end
+        end
+        return true
+    end
+
+    local function Sensor(group, x1, y1, x2, y2, offset)
+        if not group then
+            group = Group(view)
+            group:DisableHitTest()
+            group.Depth:Set(function() return view.Depth() + offset end)
+            group.HandleEvent = Track
+        end
+        group.Left:Set(x1)
+        group.Top:Set(y1)
+        group.Right:Set(x2)
+        group.Bottom:Set(y2)
+        return group
+    end
+
+    local function StartTracking(x, y)
+        local l, t, r, b = view.Left(), view.Top(), view.Right(), view.Bottom()
+        x, y = math.max(l, math.min(r, x)), math.max(t, math.min(b, y))
+        local x1, x2 = math.max(l, x - DRAG_DISTANCE), math.min(r, x + DRAG_DISTANCE)
+        local y1, y2 = math.max(t, y - DRAG_DISTANCE), math.min(b, y + DRAG_DISTANCE)
+        edges[1] = Sensor(edges[1], l, t, r, y1, 0.125)
+        edges[2] = Sensor(edges[2], l, y2, r, b, 0.125)
+        edges[3] = Sensor(edges[3], l, y1, x1, y2, 0.125)
+        edges[4] = Sensor(edges[4], x2, y1, r, y2, 0.125)
+        top = Sensor(top, l, t, r, b, 0.25)
+        for _, edge in ipairs(edges) do
+            if edge.Right() > edge.Left() and edge.Bottom() > edge.Top() then edge:EnableHitTest() end
+        end
+    end
+
+    local function StopTracking()
+        for _, edge in ipairs(edges) do
+            if not IsDestroyed(edge) then edge:DisableHitTest() end
+        end
+        if top and not IsDestroyed(top) then top:DisableHitTest() end
+    end
 
     local function Clear()
         drag = nil
+        StopTracking()
         driver:SetNeedsFrameUpdate(false)
         if icon then icon:Hide() end
     end
@@ -149,6 +206,11 @@ function Create(owner, options, blocked)
             screenX=pos and Coordinate(pos[1]) and pos[1] or event.MouseX,
             screenY=pos and Coordinate(pos[2]) and pos[2] or event.MouseY, travel=0, step=0}
         if method == 'direction' then drag.left = left:Get() end
+        if landFirst then
+            local info = GetRolloverInfo()
+            drag.clicked = info and info.userUnit ~= nil
+            StartTracking(drag.x, drag.y)
+        end
         driver:SetNeedsFrameUpdate(true)
     end
 
@@ -184,6 +246,7 @@ function Create(owner, options, blocked)
             if drag.released then Clear()
             else
                 drag.released = true
+                StopTracking()
                 if icon then icon:Hide() end
             end
             return
@@ -198,6 +261,19 @@ function Create(owner, options, blocked)
         end
     end
 
+    local function ReadEnd(current)
+        if current.endX then
+            local dx, dy = current.endX - current.x, current.endY - current.y
+            if Moved(dx, dy) then current.dx, current.dy = dx, dy end
+            return
+        end
+        local pos = GetMouseScreenPos()
+        if pos and Coordinate(pos[1]) and Coordinate(pos[2]) then
+            local dx, dy = pos[1] - current.screenX, pos[2] - current.screenY
+            if Moved(dx, dy) then current.dx, current.dy = dx, dy end
+        end
+    end
+
     local function Take()
         local current = drag
         if not current then return end
@@ -208,13 +284,85 @@ function Create(owner, options, blocked)
         if not Available() or current.army ~= GetFocusArmy()
             or IsKeyDown(16) or IsKeyDown(17) or IsKeyDown(18) then return end
         if current.method == 'wheel' and current.step == 0 and not current.landFirst then return end
-        if current.scrolled then return current end
-        local pos = GetMouseScreenPos()
-        if pos and Coordinate(pos[1]) and Coordinate(pos[2]) then
-            local dx, dy = pos[1] - current.screenX, pos[2] - current.screenY
-            if Moved(dx, dy) then current.dx = dx end
-        end
+        ReadEnd(current)
+        if current.clicked and not current.dx and not current.scrolled then return end
         return current
+    end
+
+    -- Native box priority can drop engineers before the Lua selection event.
+    -- Only recover SACUs when both corners are known, never from ProjectBox's
+    -- direction estimate. Scan synced IDs once per eligible release.
+    local function NeedsEnd(gesture, candidate)
+        if gesture.landFirst and gesture.step == 0 and not gesture.endX and not gesture.dx and not gesture.scrolled then
+            -- A cursor movement after a click must not manufacture a box.
+            return ProjectBox(view, candidate, gesture) ~= nil
+        end
+        return false
+    end
+
+    local reports, known = 0, {}
+    local function ReportBox(gesture, found, added, native, idle, synced)
+        if reports >= 5 then return end
+        reports = reports + 1
+        LOG('[ClaretQoL] SACU box hover=' .. tostring(gesture.endX ~= nil) .. ' retry=' .. tostring(gesture.retryEnd)
+            .. ' dx=' .. tostring(gesture.dx) .. ' dy=' .. tostring(gesture.dy)
+            .. ' native=' .. tostring(native) .. ' idle=' .. tostring(idle) .. ' synced=' .. tostring(synced)
+            .. ' available=' .. tostring(found) .. ' inside=' .. tostring(added))
+    end
+
+    local function MissingSACUs(gesture, candidate)
+        if gesture.retryEnd and not drag and not IsKeyDown(1) then ReadEnd(gesture) end
+        if not gesture.landFirst or gesture.step ~= 0
+            or not Available() or Method(options) ~= gesture.method or not LandFirst(options) then return end
+        if not gesture.dy or gesture.dy == 0 or gesture.dx == 0 then
+            ReportBox(gesture, 'unknown', 0)
+            return
+        end
+        if gesture.method == 'direction' and gesture.dx < 0 then return end
+        local x, y = gesture.x - view.Left(), gesture.y - view.Top()
+        local x2, y2 = x + gesture.dx, y + gesture.dy
+        local seen, extra, found, native = {}, {}, 0, 0
+        local roster = {}
+        local function Remember(u)
+            if u and not IsDestroyed(u) and not u:IsDead() and u:GetArmy() == gesture.army
+                and (u:IsInCategory('SUBCOMMANDER') or u:IsInCategory('SACU_BEHAVIOR'))
+                and u:GetFractionComplete() >= 1 then
+                roster[u:GetEntityId()] = u
+                return true
+            end
+        end
+        for _, u in ipairs(candidate) do
+            seen[u] = true
+            if Remember(u) then native = native + 1 end
+        end
+        -- UnitData only contains synced fields. FAF's avatar panel also
+        -- discovers SACUs through the engine's idle engineer list. Keep the
+        -- same live handles while they work, never a recycled entity ID.
+        for id, u in pairs(known) do
+            if GetUnitById(id) == u then Remember(u) end
+        end
+        local idle, synced = 0, 0
+        for _, u in ipairs(GetIdleEngineers() or {}) do
+            if Remember(u) then idle = idle + 1 end
+        end
+        for key, data in pairs(UnitData) do
+            local id = tonumber(key)
+            if id and type(data) == 'table' and Remember(GetUnitById(id)) then synced = synced + 1 end
+        end
+        known = roster
+        for _, u in pairs(roster) do
+            if not seen[u] then
+                found = found + 1
+                local p = view:Project(u:GetInterpolatedPosition())
+                if p and Coordinate(p.x) and Coordinate(p.y)
+                    and p.x >= math.min(x, x2) and p.x <= math.max(x, x2)
+                    and p.y >= math.min(y, y2) and p.y <= math.max(y, y2) then
+                    table.insert(extra, u)
+                end
+            end
+        end
+        ReportBox(gesture, found, table.getn(extra), native, idle, synced)
+        return extra
     end
 
     local function Apply(units, gesture)
@@ -237,6 +385,10 @@ function Create(owner, options, blocked)
     local function Detach()
         if not alive then return end
         alive, drag = false, nil
+        for _, edge in ipairs(edges) do
+            if not IsDestroyed(edge) then edge:Destroy() end
+        end
+        if top and not IsDestroyed(top) then top:Destroy() end
         if not IsDestroyed(view) and view.HandleEvent == wrapper then view.HandleEvent = previous end
         option.OnChanged:Remove(Clear)
         options.selectionBoxLandFirst.OnChanged:Remove(Clear)
@@ -281,5 +433,5 @@ function Create(owner, options, blocked)
     options.selectionBoxLandFirst.OnChanged:Add(Clear)
     left.OnChanged:Add(ClearDirection)
     view.HandleEvent = wrapper
-    return {Take=Take, Apply=Apply, Destroy=Destroy}
+    return {Take=Take, Apply=Apply, NeedsEnd=NeedsEnd, MissingSACUs=MissingSACUs, Destroy=Destroy}
 end

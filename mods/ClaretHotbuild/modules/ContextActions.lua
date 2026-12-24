@@ -732,16 +732,23 @@ local function CycleMexes(onScreen)
     return true
 end
 
-local function SelectFiltered(category,onScreen,predicate)
+local function SelectFiltered(category,onScreen,predicate,extraCategory)
     local original=GetSelectedUnits() or {}
     local gameMain=import('/lua/ui/game/gamemain.lua')
     gameMain.SetIgnoreSelection(true)
     local ok, satellites=pcall(function()
-        UISelectionByCategory(category, false, onScreen, false, false)
-        local result={}
-        for _,unit in ipairs(GetSelectedUnits() or {}) do
-            if predicate(unit) then table.insert(result,unit) end
+        local result,seen={},{}
+        local function Collect(query)
+            UISelectionByCategory(query, false, onScreen, false, false)
+            for _,unit in ipairs(GetSelectedUnits() or {}) do
+                if not seen[unit] and predicate(unit) then
+                    table.insert(result,unit)
+                    seen[unit]=true
+                end
+            end
         end
+        Collect(category)
+        if extraCategory then Collect(extraCategory) end
         return result
     end)
     local restored, restoreError=pcall(SelectUnits,original)
@@ -764,13 +771,14 @@ local function SelectSatellites()
 end
 
 local function IsLandArmyUnit(unit)
+    if unit:IsInCategory('SUBCOMMANDER') or unit:IsInCategory('SACU_BEHAVIOR') then return true end
     return unit:IsInCategory('LAND') and unit:IsInCategory('MOBILE')
-        and (unit:IsInCategory('SUBCOMMANDER') or not unit:IsInCategory('ENGINEER'))
+        and not unit:IsInCategory('ENGINEER')
         and BlueprintId(unit)~='xrl0403'
 end
 
 local function SelectLandArmy(onScreen)
-    return SelectFiltered('LAND MOBILE',onScreen,IsLandArmyUnit)
+    return SelectFiltered('LAND MOBILE',onScreen,IsLandArmyUnit,'SUBCOMMANDER')
 end
 
 local function SelectMobileLandExperimentals()

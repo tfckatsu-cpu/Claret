@@ -1,39 +1,40 @@
-local width, tabTop, listTop, rows, step = 1014, 52, 124, 8, 40
-local gridHeight, listLeft = 372, 244
-local listWidth = width - listLeft
-local footer = listTop + rows * step + 4
+local width, tabTop, keyboardTop = 1014, 52, 104
+local dialogHeight = 920
 
 local function Build(root, layout, memory)
     local base = '/mods/ClaretCinema/modules/'
     local runtime = import(base .. 'Runtime.lua')
     local keys = import(base .. 'KeyboardLayout.lua')
-    local picker = import(base .. 'ActionPicker.lua')
+    local palette = import(base .. 'KeyboardPalette.lua')
     local theme = import('/mods/ClaretCore/modules/Theme.lua')
     local Group = import('/lua/maui/group.lua').Group
     local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
-    local Edit = import('/lua/maui/edit.lua').Edit
     local UI = import('/lua/ui/uiutil.lua')
-    local Escape = import('/lua/ui/dialogs/eschandler.lua')
-    local lookup = import('/lua/keymap/keymapper.lua').GetKeyCodeLookup()
+    local Tooltip = import('/lua/ui/game/tooltip.lua')
     local loc = ReUI.ClaretCore.Localization
     local T, C, M = loc.Text, theme.Colors, theme.Metrics
     local L = ReUI.UI.FloorLayouter(layout.scale)
     local ratio = layout.scale / import('/lua/maui/layouthelpers.lua').GetPixelScaleFactor()
-    local state = {page = 1, group = 'custom', entries = {}, query = '', mods = {}, held = {}}
-    local groups = {
-        {'custom', 'cinema.command_group'}, {'motion', 'cinema.group_motion'},
-        {'stock', 'cinema.stock_group'}, {'debug', 'cinema.group_debug'},
-    }
+    local state = {mods = {}, held = {}, colors = palette.Read()}
+    local refresh, show
 
     local function Position(control, parent, x, y, w, h)
         L(control):AtLeftTopIn(parent, x, y):Width(w):Height(h)
         control.Depth:Set(function() return parent.Depth() + 1 end)
     end
 
+    local function Panel(parent, x, y, w, h, color)
+        local surface = Bitmap(parent)
+        Position(surface, parent, x, y, w, h)
+        surface:SetSolidColor(color)
+        return surface
+    end
+
     local function Text(parent, text, x, y, size)
         local label = UI.CreateText(parent, text, size * ratio, theme.Fonts.body)
         L(label):AtLeftTopIn(parent, x, y)
         label.Depth:Set(function() return parent.Depth() + 2 end)
+        label:SetColor(C.text)
         label:DisableHitTest()
         return label
     end
@@ -54,19 +55,27 @@ local function Build(root, layout, memory)
         label:SetText(text)
     end
 
+    local function Tip(owner, text, body)
+        if state.tip then Tooltip.DestroyMouseoverDisplay() end
+        state.tip = owner
+        if owner then
+            Tooltip.CreateMouseoverDisplay(owner, {text = text, body = body or ''}, false, body and body ~= '', 360, true)
+        end
+    end
+
     local function Button(parent, x, y, w, value, click, height)
-        local surface = Bitmap(parent)
         height = height or M.buttonHeight
-        Position(surface, parent, x, y, w, height)
+        local surface = Panel(parent, x, y, w, height, C.raised)
         local edge = theme.Outline(surface, L, w, height, C.border)
         local label = Text(surface, '', 0, 0, height > M.buttonHeight and M.secondaryText or M.buttonText)
         L(label):AtCenterIn(surface)
         local item = {control = surface, label = label, enabled = true}
         local function Paint()
+            local fill = item.fill or item.selected and C.selected or C.raised
             surface:SetSolidColor(not item.enabled and C.surface or item.pressed and C.pressed
-                or item.hover and C.hover or item.selected and C.selected or C.raised)
-            edge(item.focused and C.accentText or item.blocked and C.danger or item.selected and C.selectedBorder or C.border)
-            label:SetColor(item.enabled and C.text or C.disabledText)
+                or item.hover and (item.hoverFill or C.hover) or fill)
+            edge(item.blocked and C.danger or (item.selected or item.hover or item.fill) and C.selectedBorder or C.border)
+            label:SetColor(not item.enabled and C.disabledText or item.muted and C.muted or C.text)
         end
         function item.Set(text, enabled, selected)
             item.enabled, item.selected = enabled ~= false, selected
@@ -80,16 +89,22 @@ local function Build(root, layout, memory)
             elseif event.Type == 'MouseExit' then
                 item.hover, item.pressed = false, false
                 if item.describe then item.describe(false) end
-            elseif event.Type == 'ButtonRelease' then item.pressed = false
-            elseif event.Type == 'ButtonPress' and item.enabled and event.Modifiers and event.Modifiers.Right and item.clear then
-                item.clear(event.Modifiers)
+            elseif event.Type == 'ButtonRelease' then
+                item.pressed = false
+            elseif event.Type == 'ButtonPress' and item.enabled then
+                local mods = event.Modifiers or {}
+                if mods.Right then
+                    if item.clear then item.clear(mods) end
+                elseif not mods.Middle then
+                    item.pressed = true
+                    Paint()
+                    click(mods)
+                end
                 return true
-            elseif event.Type == 'ButtonPress' and item.enabled and not (event.Modifiers and event.Modifiers.Right) then
-                item.pressed = true
-                Paint()
-                click(event.Modifiers or {})
-                return true
-            elseif event.Type == 'WheelRotation' then return false end
+            elseif event.Type == 'WheelRotation' then
+                if item.wheel then return item.wheel(event) end
+                return false
+            end
             Paint()
             return true
         end
@@ -97,349 +112,322 @@ local function Build(root, layout, memory)
         return item
     end
 
-    local refresh, render, show
-    local function Report(reason)
-        state.reason = reason
+    local function Report(reason, success)
         if not state.status then return end
-        state.status:SetColor(reason and C.warning or C.muted)
-        local message = reason or state.receiver and 'cinema.press_keys'
-        local text = message and T(message) or state.pick and T('cinema.pick_hint', state.pick) or T('cinema.legend')
-        Fit(state.status, text, listWidth)
+        state.status:SetColor(success and C.success or C.warning)
+        Fit(state.status, reason and T(reason) or '', width)
     end
 
-    local function Cancel(tearingDown)
-        if not state.receiver then return false end
-        local receiver = state.receiver
-        state.receiver, state.capture, state.reason = nil, nil, nil
-        receiver:AbandonKeyboardFocus()
-        receiver:Destroy()
-        if state.mouse then state.mouse:Destroy(); state.mouse = nil end
-        if refresh and not tearingDown then refresh() end
-        return true
+    local function Resize(height)
+        L(root):Width(width):Height(height)
+        layout.setSize(width, height)
     end
 
-    local function Capture(choice)
-        Cancel()
-        state.pick = nil
-        local receiver = Group(state.body)
-        Position(receiver, state.body, listLeft, gridHeight + footer, 1, 1)
-        receiver:DisableHitTest()
-        state.receiver, state.capture = receiver, choice.id
-        local function Save(chord)
-            local ok, reason = runtime.Assign(choice.id, chord)
-            if ok then Cancel() end
-            Report(reason)
+    local function Label(choice)
+        return choice.label and T(choice.label) or choice.name or choice.id
+    end
+
+    local function Chord(key, event)
+        local mods, held = state.mods, state.held
+        event = event or {}
+        return keys.Chord(key, mods.Ctrl or held.Ctrl or event.Ctrl,
+            mods.Shift or held.Shift or event.Shift, mods.Alt or held.Alt or event.Alt)
+    end
+
+    local function Describe(cap)
+        if state.dialog then return end
+        local chord = Chord(cap.key)
+        local choice = state.byId[runtime.GetAssignment(chord)]
+        local reason = runtime.Reservation(chord) or choice and choice.reason
+        local title = chord
+        if choice and (state.colors or choice.group == 'caster') then
+            local _, _, kind = palette.Get(palette.Kind(choice), C)
+            title = title .. '   ·   ' .. T(kind)
         end
-        receiver.HandleEvent = function(_, event)
-            if event.Type ~= 'KeyDown' or state.receiver ~= receiver then return true end
-            local key = lookup[event.RawKeyCode]
-            if key == 'Esc' or event.RawKeyCode == 27 then Escape.HandleEsc(false); return true end
-            if key and key ~= 'Ctrl' and key ~= 'Alt' and key ~= 'Shift' then
-                local m = event.Modifiers or {}
-                Save(keys.Chord(key, m.Ctrl, m.Shift, m.Alt))
-            end
-            return true
+        local detail = choice and Label(choice) or not reason and T('cinema.unassigned') or ''
+        if reason then detail = detail ~= '' and detail .. '\n' .. T(reason) or T(reason) end
+        Tip(cap.button.control, title, detail)
+    end
+
+    local function ResetHover()
+        Tip()
+        state.hover = nil
+        for _, cap in ipairs(state.caps or {}) do
+            cap.button.hover, cap.button.pressed = false, false
         end
-        local previous = receiver.OnLoseKeyboardFocus
-        receiver.OnLoseKeyboardFocus = function(self)
-            if previous then previous(self) end
-            if state.receiver == self then Cancel() end
+    end
+
+    local function ClosePicker(teardown)
+        local dialog = state.dialog
+        if not dialog then return end
+        state.dialog = nil
+        ResetHover()
+        dialog.Destroy()
+        if not teardown then
+            Resize(tabTop + state.height)
+            refresh()
         end
-        state.mouse = Group(state.body)
-        state.mouse:DisableHitTest()
-        Position(state.mouse, state.body, listLeft, gridHeight + footer, 232, M.buttonHeight)
-        for index = 1, 2 do
-            local key = 'XButton' .. index
-            Button(state.mouse, (index - 1) * 112, 0, 104, T(index == 1 and 'cinema.mouse4' or 'cinema.mouse5'), function()
-                Save(keys.Chord(key, IsKeyDown(17), IsKeyDown(16), IsKeyDown(18)))
-            end)
-        end
-        receiver:AcquireKeyboardFocus(true)
+    end
+
+    local widgets = {Position = Position, Panel = Panel, Button = Button, Text = Text, Fit = Fit,
+        Tip = Tip, Label = Label, theme = theme, L = L, ratio = ratio, loc = loc, runtime = runtime}
+    local function OpenPicker(chord, caption)
+        local reason = runtime.Reservation(chord)
+        if reason and not runtime.GetAssignment(chord) then Report(reason); return end
+        ResetHover()
         Report()
+        Resize(dialogHeight)
+        local overlay = Panel(root, 0, 0, width, dialogHeight, C.transparent)
+        overlay.Depth:Set(function() return root.Depth() + 80 end)
+        overlay.HandleEvent = function() return true end
+        state.dialog = import(base .. 'ActionPicker.lua').Create(overlay, widgets, chord, caption,
+            function(saved)
+                ClosePicker()
+                if saved then Report('cinema.saved', true) end
+            end)
+    end
+
+    local function Clear(chord)
+        state.confirm = false
+        if not runtime.GetAssignment(chord) then
+            Report(runtime.Reservation(chord) or 'cinema.no_shortcut')
+        else
+            local ok, reason = runtime.Clear(chord)
+            Report(ok and 'cinema.cleared' or reason, ok)
+        end
         refresh()
     end
 
-    local tabWidth = (width - 8) / 2
-    local shortcuts = Button(root, 0, 0, tabWidth, '', function() show('keys') end)
-    local dock = Button(root, tabWidth + 8, 0, tabWidth, '', function() show('dock') end)
+    local function ColorControls()
+        local paint
+        local switch = Button(state.body, 168, 48, 240, '', function()
+            state.confirm = false
+            if not palette.Save(not state.colors) then
+                Report('cinema.color_error')
+                refresh()
+                return
+            end
+            state.colors = not state.colors
+            paint(state.colors)
+            Report()
+            refresh()
+        end)
+        Text(switch.control, T('cinema.colors'), 12, 9, M.secondaryText)
+        paint = theme.SettingsSwitch(switch.control, L, 240, 36, ratio, true)
+        paint(state.colors)
+        state.legend = {}
+        for _, kind in ipairs(palette.Order) do
+            local color, _, key = palette.Get(kind, C)
+            local chip = Panel(state.body, 0, 0, 14, 14, color)
+            chip:DisableHitTest()
+            local text = T(key)
+            local label = Text(chip, text, 20, -2, M.label)
+            state.legend[kind] = {chip = chip, width = 36 + math.ceil(label:GetStringAdvance(text) / layout.scale)}
+        end
+    end
 
-    local function Label(choice) return choice.label and T(choice.label) or choice.name or choice.id end
-    local function Chord(key, held)
-        local mods = state.mods
-        held = held or state.held
-        return keys.Chord(key, mods.Ctrl or held.Ctrl, mods.Shift or held.Shift, mods.Alt or held.Alt)
-    end
-    local function Describe(chord)
-        local id = chord and runtime.GetAssignment(chord)
-        local name = id and state.names[id]
-        if chord and runtime.IsMenuChord(chord) then name = T('cinema.menu_reserved') end
-        local text = chord and chord .. '   ·   ' .. (name or T('cinema.unassigned')) or T('cinema.grid_hint')
-        if chord and state.capture == 'mode' then
-            local normal, busy = runtime.GetNormalAction(chord)
-            if busy then text = text .. '   ·   ' .. T('cinema.normal', normal or T('cinema.normal_runtime')) end
+    local function Legend(used)
+        local x, y = 428, 48
+        for _, kind in ipairs(palette.Order) do
+            local item = state.legend[kind]
+            item.chip:SetHidden(not used[kind])
+            if used[kind] then
+                if x + item.width > width then x, y = 428, y + 22 end
+                L(item.chip):AtLeftTopIn(state.body, x, y)
+                x = x + item.width
+            end
         end
-        Fit(state.info, text, width)
     end
-    local function Bind(id, chord)
-        local ok, reason = runtime.Assign(id, chord)
-        if ok then
-            state.pick = nil
-            Cancel()
-        end
-        Report(reason)
-        refresh()
-    end
+
     local function Grid()
-        state.caps, state.names = {}, {}
-        for _, choice in ipairs(runtime.GetChoices()) do state.names[choice.id] = Label(choice) end
-        state.info = Text(state.body, '', 0, 348, M.secondaryText)
-        state.info:SetColor(C.accentText)
+        state.caps, state.byId = {}, {}
+        for _, choice in ipairs(runtime.GetChoices()) do state.byId[choice.id] = choice end
+        local bottom = state.height - 56
+        local hint = Text(state.body, '', 0, bottom, M.secondaryText)
+        Fit(hint, T('cinema.grid_hint'), width)
+        hint:SetColor(C.muted)
+        state.status = Text(state.body, '', 0, bottom + 26, M.secondaryText)
         local captions = {PageUp = 'PgUp', PageDown = 'PgDn', Delete = 'Del', Insert = 'Ins',
-            PrintScreen = 'PrtSc', NumLock = 'Num', ScrollLock = 'ScrLk', Equals = '= +'}
+            PrintScreen = 'PrtSc', NumLock = 'Num', ScrollLock = 'ScrLk', Equals = '= +',
+            MiddleMouse = T('cinema.mouse_middle'), XButton1 = T('cinema.mouse4'), XButton2 = T('cinema.mouse5')}
         local function Key(x, y, spec)
             local key, field = spec[2], spec[5] and spec[1]
             local caption = captions[key] or spec[1]
+            local cap = {key = key, field = field, caption = caption}
             local button = Button(state.body, x, y, (spec[3] or 1) * 56 - 4, caption, function(held)
                 state.confirm = false
                 if field then
                     state.mods[field] = not state.mods[field]
-                    state.pick = nil
+                    Report()
                 else
-                    local chord = Chord(key, held)
-                    if state.capture then Bind(state.capture, chord); return end
-                    if runtime.IsMenuChord(chord) then Report('cinema.menu_reserved'); return end
-                    if state.pick == chord then state.pick = nil else state.pick = chord end
+                    OpenPicker(Chord(key, held), caption)
                 end
-                state.reason = nil
                 refresh()
             end, spec[6] or 50)
-            if key then
-                button.clear = function(held)
-                    Cancel()
-                    state.pick = nil
-                    local ok, message = runtime.Clear(Chord(key, held))
-                    Report(not ok and message or nil)
-                    refresh()
-                end
+            cap.button = button
+            if key and key ~= 'Esc' then
+                button.clear = function(held) Clear(Chord(key, held)) end
                 button.describe = function(hover)
-                    state.hover = hover and key or nil
-                    Describe(state.hover and Chord(state.hover) or state.pick)
+                    if hover and not state.dialog then
+                        state.hover = cap
+                        Describe(cap)
+                    elseif state.hover == cap then
+                        state.hover = nil
+                        Tip()
+                    end
                 end
             end
-            table.insert(state.caps, {key = key, field = field, button = button, caption = caption})
+            table.insert(state.caps, cap)
         end
         for _, row in ipairs(keys.Rows) do
             local x, y = row[1], row[2]
             if y < 370 or memory.cinemaPad then
                 for _, spec in ipairs(row[3]) do
                     x = x + (spec[4] or 0) * 56
-                    Key(x, y < 370 and y or y + 48, spec)
+                    Key(x, keyboardTop + y, spec)
                     x = x + (spec[3] or 1) * 56
                 end
             end
         end
-        Button(state.body, 0, gridHeight, 220, T(memory.cinemaPad and 'cinema.numpad_open' or 'cinema.numpad_closed'),
+        Button(state.body, 0, 48, 160, T(memory.cinemaPad and 'cinema.numpad_open' or 'cinema.numpad_closed'),
             function() memory.cinemaPad = not memory.cinemaPad; show('keys') end)
-        local y = gridHeight + (memory.cinemaPad and 324 or 48)
-        state.defaults = Button(state.body, 0, y, 220, '', function()
-            Cancel()
-            state.pick = nil
+        ColorControls()
+        state.mode = Button(state.body, 0, 0, 292, '', function()
+            state.confirm = false
+            local ok, message = runtime.Toggle()
+            Report(not ok and message or nil)
+            refresh()
+        end)
+        state.defaults = Button(state.body, width - 248, 0, 248, '', function()
             if not state.confirm then
                 state.confirm = true
-                state.reason = 'cinema.defaults_hint'
+                Report('cinema.defaults_hint')
             else
                 state.confirm = false
                 local ok, message = runtime.ApplyDefaults()
-                state.reason = ok and 'cinema.defaults_done' or message
+                Report(ok and 'cinema.defaults_done' or message, ok)
             end
             refresh()
         end)
-        -- Like Hotbuild, reflect held modifiers only while this page is visible.
         local watcher = Group(state.body)
         watcher:DisableHitTest()
-        watcher.OnFrame = function()
-            local ctrl, shift, alt = IsKeyDown(17), IsKeyDown(16), IsKeyDown(18)
+        local function UpdateHeld(ctrl, shift, alt)
             local held = state.held
-            if held.Ctrl ~= ctrl or held.Shift ~= shift or held.Alt ~= alt then
-                held.Ctrl, held.Shift, held.Alt = ctrl, shift, alt
-                refresh()
-            end
+            if held.Ctrl == ctrl and held.Shift == shift and held.Alt == alt then return end
+            held.Ctrl, held.Shift, held.Alt = ctrl, shift, alt
+            refresh()
         end
+        watcher.OnFrame = function() UpdateHeld(IsKeyDown(17), IsKeyDown(16), IsKeyDown(18)) end
         local oldHide = state.body.OnHide
         state.body.OnHide = function(self, hidden)
             watcher:SetNeedsFrameUpdate(not hidden)
+            if hidden then
+                ResetHover()
+                UpdateHeld(false, false, false)
+            else
+                watcher:OnFrame()
+            end
             if oldHide then return oldHide(self, hidden) end
         end
         watcher:SetNeedsFrameUpdate(true)
+        watcher:OnFrame()
     end
-    local function PaintGrid()
-        local bindings, blocked = {}, {}
-        for _, choice in ipairs(runtime.GetChoices()) do
-            local chord, reserved = runtime.GetChord(choice.id)
-            if chord then
-                bindings[chord] = true
-                blocked[chord] = reserved or choice.reason
-            end
-        end
-        for _, cap in ipairs(state.caps) do
-            local chord = cap.key and Chord(cap.key)
-            local item = cap.button
-            item.focused = chord and state.pick == chord
-            item.blocked = blocked[chord] or chord and runtime.IsMenuChord(chord)
-            item.Set(cap.caption, cap.key ~= 'Esc', cap.field and (state.mods[cap.field] or state.held[cap.field]) or bindings[chord])
-        end
-        state.defaults.Set(T(state.confirm and 'cinema.confirm_defaults' or 'cinema.apply_defaults'), true, state.confirm)
-        Describe(state.hover and Chord(state.hover) or state.pick)
-    end
+
     refresh = function()
         if not state.status then return end
-        PaintGrid()
+        local bindings, used = {}, {}
+        for _, choice in ipairs(runtime.GetChoices()) do
+            local chord = runtime.GetChord(choice.id)
+            if chord then bindings[chord] = choice end
+        end
+        for _, cap in ipairs(state.caps) do
+            local item, field = cap.button, cap.field
+            local chord = cap.key and Chord(cap.key)
+            local choice = bindings[chord]
+            item.blocked = chord and (runtime.Reservation(chord) or choice and choice.reason)
+            local kind = item.blocked and 'reserved' or choice and palette.Kind(choice)
+            item.fill, item.hoverFill = nil, nil
+            if kind and state.colors then
+                item.fill, item.hoverFill = palette.Get(kind, C)
+                used[kind] = true
+            elseif kind then
+                item.fill, item.hoverFill = C.accent, C.accentHover
+            end
+            item.Set(cap.caption, cap.key ~= 'Esc', field and (state.mods[field] or state.held[field]))
+        end
+        Legend(used)
+        state.defaults.Set(T(state.confirm and 'cinema.confirm_defaults' or 'cinema.apply_defaults'), true, state.confirm)
         local active, switch = runtime.GetState()
         state.mode.Set(T(active and 'cinema.mode_on' or 'cinema.mode_off')
             .. (switch and ' · ' .. switch or ''), switch ~= nil, active)
-        for _, entry in ipairs(state.entries) do
-            local choice = entry.choice
-            local chord, blocked = runtime.GetChord(choice.id)
-            local reason = choice.reason or choice.id == 'mode' and active and 'cinema.turn_off_to_edit'
-                or blocked and 'cinema.bind_blocked'
-            Fit(entry.reason, reason and T(reason) or '', 434)
-            entry.reason:SetColor(C.muted)
-            Fit(entry.label, Label(choice), 434)
-            local capturing = state.capture == choice.id
-            local modeLocked = choice.id == 'mode' and active
-            local editable = not choice.reason and not modeLocked
-            entry.edit.Set(capturing and T('cinema.listening') or chord or T('cinema.unassigned'), editable,
-                capturing or chord and chord == state.pick)
-            entry.clear.Set(T(choice.id == 'mode' and 'cinema.auto' or 'cinema.clear'), not modeLocked and chord ~= nil)
-        end
-        Report(state.reason)
+        if state.hover then Describe(state.hover) end
     end
 
-    render = function()
-        Cancel()
-        if state.confirm then state.reason, state.confirm = nil, false end
-        if state.list then state.list:Destroy() end
-        state.list = Group(state.body)
-        state.list:DisableHitTest()
-        Position(state.list, state.body, listLeft, gridHeight + listTop, listWidth, rows * step)
-        state.entries = {}
-        local filtered, searching = picker.Filter(runtime.GetChoices(), state.group, state.query, loc, Label)
-        local pages = math.max(1, math.ceil(table.getn(filtered) / rows))
-        state.page = math.max(1, math.min(state.page, pages))
-        for index = 1, rows do
-            local choice = filtered[(state.page - 1) * rows + index]
-            if not choice then break end
-            local y = (index - 1) * step
-            local label = Text(state.list, '', 0, y, M.text)
-            local reason = Text(state.list, '', 0, y + 20, M.caption)
-            local edit = Button(state.list, 444, y, 186, '', function()
-                state.confirm = false
-                if state.pick then Bind(choice.id, state.pick) else Capture(choice) end
-            end)
-            local clear = Button(state.list, 638, y, listWidth - 638, '', function()
-                Cancel()
-                state.pick, state.confirm = nil, false
-                local ok, message = runtime.Assign(choice.id, '')
-                Report(not ok and message or nil)
-            end)
-            table.insert(state.entries, {choice = choice, label = label, reason = reason, edit = edit, clear = clear})
-        end
-        if table.getn(filtered) == 0 then Text(state.list, T('cinema.no_commands'), 0, 8, M.text) end
-        for index, group in ipairs(groups) do
-            local selected = group[1] == state.group and not searching
-            local label = (selected and '● ' or '') .. T(group[2])
-            state.groups[index].Set(label, true, selected)
-        end
-        state.count:SetText(string.format('%d / %d', state.page, pages))
-        state.previous.Set('‹', state.page > 1)
-        state.next.Set('›', state.page < pages)
-        refresh()
-    end
-
+    local tabWidth = (width - 8) / 2
+    local shortcuts = Button(root, 0, 0, tabWidth, '', function() show('keys') end)
+    local dock = Button(root, tabWidth + 8, 0, tabWidth, '', function() show('dock') end)
     show = function(name)
-        Cancel()
+        ClosePicker(true)
+        ResetHover()
+        state.status, state.caps, state.confirm = nil, nil, false
         if state.body then state.body:Destroy() end
-        state.status, state.list, state.pick, state.reason, state.hover, state.confirm = nil, nil, nil, nil, nil, false
         local selected = name == 'keys'
         memory.cinemaPage = name
         shortcuts.Set((selected and '● ' or '') .. T('cinema.shortcuts'), true, selected)
         dock.Set((not selected and '● ' or '') .. T('cinema.dock_settings'), true, not selected)
-        local height
         if not selected then
-            state.body, height = import(base .. 'DockSettings.lua').Create(root, layout, runtime, width)
-            Position(state.body, root, 0, tabTop, width, height)
+            state.body, state.height = import(base .. 'DockSettings.lua').Create(root, layout, runtime, width)
+            Position(state.body, root, 0, tabTop, width, state.height)
         else
-            height = gridHeight + footer + 66
+            state.height = keyboardTop + (memory.cinemaPad and 650 or 360) + 56
             state.body = Group(root)
             state.body:DisableHitTest()
-            Position(state.body, root, 0, tabTop, width, height)
+            Position(state.body, root, 0, tabTop, width, state.height)
             Grid()
-            state.status = Text(state.body, '', listLeft, gridHeight + footer + 42, M.secondaryText)
-            state.mode = Button(state.body, listLeft, gridHeight, 280, '', function()
-                Cancel()
-                local ok, message = runtime.Toggle()
-                Report(not ok and message or nil)
-            end)
-            local search = Edit(state.body)
-            Position(search, state.body, listLeft + 300, gridHeight, listWidth - 300, M.buttonHeight)
-            UI.SetupEditStd(search, C.text, nil, C.text, C.selected, theme.Fonts.body, M.text * ratio, 100)
-            Text(state.body, T('cinema.search'), listLeft + 300, gridHeight + 40, M.caption):SetColor(C.muted)
-            state.query = ''
-            search.OnTextChanged = function(_, text)
-                state.query, state.page = text or '', 1
-                Report()
-                render()
-            end
-            state.groups = {}
-            for index, spec in ipairs(groups) do
-                local group = spec[1]
-                local w = (listWidth - 24) / 4
-                state.groups[index] = Button(state.body, listLeft + (index - 1) * (w + 8), gridHeight + 68, w, '', function()
-                    state.group, state.page, state.query = group, 1, ''
-                    search:SetText('')
-                    Report()
-                    render()
-                end)
-            end
-            state.previous = Button(state.body, width - 136, gridHeight + footer, 40, '', function()
-                state.page = state.page - 1; render()
-            end)
-            state.next = Button(state.body, width - 40, gridHeight + footer, 40, '', function()
-                state.page = state.page + 1; render()
-            end)
-            state.count = Text(state.body, '', width - 88, gridHeight + footer + 8, M.secondaryText)
-            render()
+            refresh()
         end
-        L(root):Width(width):Height(tabTop + height)
-        layout.setSize(width, tabTop + height)
+        Resize(tabTop + state.height)
     end
 
-    root.CanLeave = function()
-        if Cancel() then return false end
-        if state.pick or state.confirm then
-            state.pick, state.confirm, state.reason = nil, false, nil
+    root.CanLeave = function(_, continuation)
+        if state.dialog then
+            state.dialog.Back()
+        elseif state.confirm then
+            state.confirm = false
+            Report()
             refresh()
-            return false
+        else
+            return true
         end
-        return true
+        if continuation then continuation(false) end
+        return false
     end
-    root.BeforeParentHide = function() Cancel() end
+    root.BeforeParentHide = function()
+        ClosePicker()
+        ResetHover()
+    end
     root.OnLanguageChanged = function() show(memory.cinemaPage or 'keys') end
     local oldDestroy = root.OnDestroy
     root.OnDestroy = function(self)
         runtime.Unsubscribe(root)
-        Cancel(true)
+        ClosePicker(true)
+        Tip()
         if oldDestroy then oldDestroy(self) end
     end
     show(memory.cinemaPage or 'keys')
-    runtime.Subscribe(root, refresh)
+    runtime.Subscribe(root, function(kind)
+        if kind == nil or kind == 'bindings' then
+            refresh()
+            if state.dialog then state.dialog.Refresh() end
+        end
+    end)
 end
 
 function Create(parent, layout, memory)
     local root = import('/lua/maui/group.lua').Group(parent)
     root:DisableHitTest()
     root.Depth:Set(function() return parent.Depth() + 1 end)
-    ReUI.UI.FloorLayouter(layout.scale)(root):AtLeftTopIn(parent, 0, 0):Width(width):Height(tabTop + gridHeight + footer + 66)
+    ReUI.UI.FloorLayouter(layout.scale)(root):AtLeftTopIn(parent, 0, 0):Width(width):Height(tabTop + keyboardTop + 416)
     local opened = false
     root.AfterParentShow = function(self)
         if opened then return end

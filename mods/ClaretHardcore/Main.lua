@@ -1,5 +1,5 @@
-Version = '0.1.15'
-local BuildStamp = '20261212-4'
+Version = '0.1.20'
+local BuildStamp = '20261218-1'
 LOG('[Claret][build] hardcore=' .. Version .. ' stamp=' .. BuildStamp)
 
 ReUI.Require {
@@ -58,15 +58,12 @@ function Main(isReplay)
             if cleanupIdentity then cleanupIdentity() end
         end)
         if applyWorldColors then applyWorldColors() end
-        local setScreamer = import(path .. 'Screamer.lua').Create(scope, GetFrame(0), session.CanPlay)
         local game = import('/lua/ui/game/gamemain.lua')
+        local setScreamer = import(path .. 'Screamer.lua').Create(scope, GetFrame(0), session.CanPlay, game)
         local army = game.OriginalFocusArmy
-        local showQuota
         session.Activate(army, function(key, enabled)
             if key == 'screamer' then
                 setScreamer(enabled)
-            elseif key == 'defenseQuota' then
-                if showQuota then showQuota(enabled) end
             elseif key == 'anonymous' then
                 if enabled then
                     enableIdentity()
@@ -83,23 +80,6 @@ function Main(isReplay)
             end
         end)
         scope:Defer(session.Deactivate)
-        if session.CanPlay() then
-            local construction = import(path .. 'Construction.lua')
-            local function IsLocalArmy()
-                return session.CanPlay() and GetFocusArmy() == army
-            end
-            local function QuotaEnabled()
-                return session.active.defenseQuota and IsLocalArmy()
-            end
-            local quota = import(path .. 'DefenseQuota.lua').Create(scope, army, session.CanPlay,
-                construction.PointDefenseTier, QuotaEnabled)
-            construction.InstallDefense(scope, function()
-                return session.active.defense and IsLocalArmy()
-            end, api.Localization, quota, QuotaEnabled)
-            showQuota = import(path .. 'DefenseQuotaOverlay.lua').Create(scope, game.GetStatusCluster(),
-                GetFrame(0), options.defenseQuotaPosition, quota, api.Localization)
-            showQuota(session.active.defenseQuota)
-        end
         setScreamer(session.active.screamer)
     end, lifetime)
     if not ok then error('[ClaretHardcore] ' .. tostring(reason)) end

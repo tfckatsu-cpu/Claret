@@ -1018,7 +1018,6 @@ function Create(parent, service, embedded, perf)
                 for _,source in ipairs(tabs) do
                     local active=source==tab
                     source.button:SetBaseStyle(active and C.accent or C.raised,active and C.selectedBorder or C.border)
-                    if active then source.mark:Show() else source.mark:Hide() end
                     for _,category in ipairs(source.groups) do
                         local button=category.button
                         if active then
@@ -1026,7 +1025,6 @@ function Create(parent, service, embedded, perf)
                             local selected=category==group
                             button:SetBaseStyle(selected and C.selected or C.surface,selected and C.selectedBorder or C.surface)
                             button:SetTextColor(selected and C.accentText or C.text)
-                            if selected then category.mark:Show() else category.mark:Hide() end
                         else
                             button:Hide()
                         end
@@ -1037,20 +1035,15 @@ function Create(parent, service, embedded, perf)
                 UpdateSlots()
                 DrawChoices()
             end
-            local function TabButton(item,x,y,width,height,callback,style)
-                item.button=Button(box,item.title,x,y,width,height,callback,false,nil,style)
-                item.mark=Panel(item.button,1,height-4,width-2,3,C.accentText)
-                item.mark:DisableHitTest()
-            end
             for i,source in ipairs(tabs) do
                 local tab=source
-                TabButton(tab,24+(i-1)*360,112,352,Theme.Metrics.rowHeight,function()
+                tab.button=Button(box,tab.title,24+(i-1)*360,112,352,Theme.Metrics.rowHeight,function()
                     PickGroup(tab,tab.current or tab.groups[1])
-                end,'tab')
+                end,false,nil,'tab')
                 local step=720/table.getn(tab.groups)
                 for j,category in ipairs(tab.groups) do
                     local group=category
-                    TabButton(group,24+(j-1)*step,160,step-8,32,function() PickGroup(tab,group) end)
+                    group.button=Button(box,group.title,24+(j-1)*step,160,step-8,32,function() PickGroup(tab,group) end,false)
                 end
             end
             Button(box,'hotbuild.keyboard_editor.s042',638,12,98,32,function() CloseDialog() end,false)

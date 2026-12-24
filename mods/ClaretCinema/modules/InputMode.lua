@@ -15,6 +15,7 @@ end
 function Create(native, normalize, candidates, toggle, cinema, keep)
     local mode = {}
     local journal, occupied, toggleKey, preferred
+    local early = {}
     local retained, installed = {}, {}
     local active = false
 
@@ -82,7 +83,10 @@ function Create(native, normalize, candidates, toggle, cinema, keep)
     end
 
     local function Record(batch, apply, adding)
-        if not journal then return end
+        if not journal then
+            if early then table.insert(early, {batch = CopyBatch(batch), apply = apply, adding = adding}) end
+            return
+        end
         local copy = CopyBatch(batch)
         table.insert(journal, {batch = copy, apply = apply})
         local changed = false
@@ -97,6 +101,29 @@ function Create(native, normalize, candidates, toggle, cinema, keep)
         return changed
     end
 
+    -- A real Clear supersedes the fallback. Preserve ordered UI-time writes,
+    -- including removals and menu bindings, on top of the FAF baseline.
+    function mode.Bootstrap(base)
+        if not early then return end
+        local mappings, modifiers = base()
+        local target
+        journal, occupied = {}, {}
+        local ok, reason = pcall(function()
+            Record(mappings, native.Add, true)
+            Record(modifiers, native.Add, true)
+            for _, entry in ipairs(early) do Record(entry.batch, entry.apply, entry.adding) end
+            target = ChooseToggle(cinema, preferred)
+            if target then native.Add({[target] = toggle}) end
+        end)
+        early = nil
+        if not ok then
+            if target then pcall(native.Remove, {[target] = true}) end
+            journal, occupied, retained = nil, nil, {}
+            error(reason)
+        end
+        toggleKey = target
+    end
+
     local function ChangeNormal(batch, apply, adding)
         if active then
             if Record(batch, apply, adding) then return pcall(RefreshRetained) end
@@ -106,7 +133,7 @@ function Create(native, normalize, candidates, toggle, cinema, keep)
         -- Do not enter Cinema again before observing a new complete rebuild.
         local ok, message = pcall(apply, batch)
         if not ok then
-            journal, occupied, toggleKey = nil, nil, nil
+            journal, occupied, toggleKey, early = nil, nil, nil, nil
             retained = {}
             error(message)
         end
@@ -119,6 +146,7 @@ function Create(native, normalize, candidates, toggle, cinema, keep)
     end
 
     function mode.Clear()
+        early = nil
         if not active then
             journal, occupied, toggleKey = nil, nil, nil
             native.Clear()

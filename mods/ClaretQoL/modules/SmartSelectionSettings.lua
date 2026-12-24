@@ -1,18 +1,14 @@
 local choices = {'none', 'shift', 'shift_ctrl', 'shift_alt', 'shift_ctrl_alt'}
-local sliderAssets = '/mods/ClaretQoL/textures/slider-thumb'
 
 function Create(parent, layout, api, options)
     local Group = import('/lua/maui/group.lua').Group
     local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
-    local IntegerSlider = import('/lua/maui/slider.lua').IntegerSlider
     local UI = import('/lua/ui/uiutil.lua')
     local pixel = import('/lua/maui/layouthelpers.lua').GetPixelScaleFactor()
     local Theme = import('/mods/ClaretCore/modules/Theme.lua')
     local box = import('/mods/ClaretQoL/modules/SelectionBox.lua')
     local priority = options.selectionBoxLandFirst
     local modifiers = import('/mods/ClaretQoL/modules/SelectionModifiers.lua')
-    local scale = import('/mods/ClaretQoL/modules/AssistStarScale.lua')
-    local starScale = scale.Read
     local tokens = api.GetTheme()
     local layouter = ReUI.UI.FloorLayouter(layout.scale)
     local root = Group(parent)
@@ -33,9 +29,9 @@ function Create(parent, layout, api, options)
         if key then table.insert(labels, {control=control, key=key}) end
         return control
     end
-    local function card(y, inset, height)
+    local function card(y, inset)
         local width = 384 - inset
-        height = height or 40
+        local height = 40
         local group = Group(root)
         group.Depth:Set(function() return root.Depth() + 1 end)
         layouter(group):AtLeftTopIn(root, inset, y):Width(width):Height(height)
@@ -59,14 +55,13 @@ function Create(parent, layout, api, options)
     switchRow(44, 'selection_exempt_factories', options.selectionFilterAssistFactories, options.selectionSkipAssist, true)
     switchRow(88, 'selection_exempt_engineers', options.selectionSkipAssistEngineers, options.selectionSkipAssist, true)
     switchRow(132, 'selection_assist_stars', options.selectionAssistStars, options.selectionSkipAssist)
-    local scaleRow, scaleBackground = card(176, 32, 60)
-    switchRow(240, 'selection_assist_targets', options.selectionAssistTargets,
+    switchRow(176, 'selection_assist_targets', options.selectionAssistTargets,
         options.selectionAssistStars, false, options.selectionSkipAssist)
-    switchRow(284, 'selection_assist_helpers', options.selectionAssistHelpers,
+    switchRow(220, 'selection_assist_helpers', options.selectionAssistHelpers,
         options.selectionAssistStars, false, options.selectionSkipAssist)
-    switchRow(328, 'selection_assist_links', options.selectionAssistLinks,
+    switchRow(264, 'selection_assist_links', options.selectionAssistLinks,
         options.selectionAssistStars, false, options.selectionSkipAssist)
-    local alwaysLinksRow = switchRow(372, 'selection_assist_links_always', options.selectionAssistLinksAlways,
+    local alwaysLinksRow = switchRow(308, 'selection_assist_links_always', options.selectionAssistLinksAlways,
         options.selectionAssistStars, false, options.selectionSkipAssist)
     local performanceWarning
     local warningBadge = rawget(Theme, 'HelpBadge')
@@ -76,7 +71,7 @@ function Create(parent, layout, api, options)
             text=function() return localized('selection_assist_performance'), localized('selection_assist_links_always_help') end,
         })
     end
-    local economyRow = switchRow(416, 'selection_assist_economy', options.selectionAssistEconomy,
+    local economyRow = switchRow(352, 'selection_assist_economy', options.selectionAssistEconomy,
         options.selectionAssistStars, false, options.selectionSkipAssist)
     local economyInfo
     local makeHelp = rawget(Theme, 'InfoBadge')
@@ -86,34 +81,8 @@ function Create(parent, layout, api, options)
             text=function() return localized('selection_assist_economy'), localized('selection_assist_economy_help') end,
         })
     end
-    switchRow(460, 'selection_assist_hide_far', options.selectionAssistHideFar,
+    switchRow(396, 'selection_assist_hide_far', options.selectionAssistHideFar,
         options.selectionAssistStars, false, options.selectionSkipAssist)
-    local scaleLabel = text(scaleRow, 'selection_assist_star_scale', 16, 6)
-    local scaleValue = text(scaleRow, nil, 0, 6)
-    local slider = IntegerSlider(scaleRow, false, 50, 200, 5,
-        sliderAssets .. '.png', sliderAssets .. '-over.png', sliderAssets .. '-down.png')
-    local sliderWidth = 320
-    layouter(slider):AtLeftTopIn(scaleRow, 16, 24):Width(sliderWidth):Height(28)
-    slider.Depth:Set(function() return scaleRow.Depth() + 1 end)
-    scaleValue.Left:Set(function() return slider.Right() - scaleValue.Width() end)
-    local hit, thumb = slider._background, slider._thumb
-    hit.Width:Set(slider.Width)
-    hit.Height:Set(slider.Height)
-    hit.Depth:Set(function() return slider.Depth() + 1 end)
-    hit:SetSolidColor(tokens.Colors.transparent)
-    layouter(thumb):Width(16):Height(24)
-    thumb.Depth:Set(function() return hit.Depth() + 3 end)
-    local track = Bitmap(hit)
-    track:DisableHitTest()
-    track:SetSolidColor(tokens.Colors.border)
-    track.Depth:Set(function() return hit.Depth() + 1 end)
-    layouter(track):AtLeftTopIn(hit, 8, 12):Width(sliderWidth - 16):Height(4)
-    local fill = Bitmap(track)
-    fill:DisableHitTest()
-    fill.Depth:Set(function() return track.Depth() + 1 end)
-    layouter(fill):AtLeftTopIn(track, 0, 0):Height(4)
-    fill.Width:Set(function() return math.max(0, thumb.Left() + thumb.Width() / 2 - track.Left()) end)
-    local pressX, pressValue, canceled
     local function connector(x, y, width, height)
         local line = Bitmap(root)
         line:DisableHitTest()
@@ -127,23 +96,17 @@ function Create(parent, layout, api, options)
     connector(8, 64, 9, 1)
     connector(8, 108, 9, 1)
     connector(8, 152, 9, 1)
-    connector(24, 172, 1, 309)
-    connector(24, 206, 9, 1)
-    connector(24, 260, 9, 1)
-    connector(24, 304, 9, 1)
-    connector(24, 348, 9, 1)
-    connector(24, 392, 9, 1)
-    connector(24, 436, 9, 1)
-    connector(24, 480, 9, 1)
-    text(root, 'selection_method', 0, 510, tokens.Colors.muted)
+    connector(24, 172, 1, 245)
+    for y = 196, 416, 44 do connector(24, y, 9, 1) end
+    text(root, 'selection_method', 0, 446, tokens.Colors.muted)
     local methodHelp
     if makeHelp then
         methodHelp = makeHelp(root, layouter, layout.scale / pixel, {
-            x=200, y=506, popupX=8, popupY=536, popupWidth=368, popupBottom=940,
+            x=200, y=442, popupX=8, popupY=472, popupWidth=368, popupBottom=876,
             text=function() return localized('selection_method'), localized('selection_method_help') end,
         })
     end
-    local priorityRow = switchRow(664, 'selection_method_priority', priority)
+    local priorityRow = switchRow(600, 'selection_method_priority', priority)
     local priorityHelp
     if makeHelp then
         priorityHelp = makeHelp(priorityRow, layouter, layout.scale / pixel, {
@@ -151,12 +114,12 @@ function Create(parent, layout, api, options)
             text=function() return localized('selection_method_priority'), localized('selection_method_priority_help') end,
         })
     end
-    local leftLabel = text(root, 'selection_left', 0, 719)
-    text(root, 'selection_chords', 0, 752, tokens.Colors.muted)
+    local leftLabel = text(root, 'selection_left', 0, 655)
+    text(root, 'selection_chords', 0, 688, tokens.Colors.muted)
     local help
     if makeHelp then
         help = makeHelp(root, layouter, layout.scale / pixel, {
-            x=180, y=748, popupX=8, popupY=776, popupWidth=368, popupBottom=940,
+            x=180, y=684, popupX=8, popupY=712, popupWidth=368, popupBottom=876,
             text=function() return localized('selection_chords'), localized('selection_chords_help') end,
         })
     end
@@ -171,8 +134,8 @@ function Create(parent, layout, api, options)
         table.insert(actions, {group=group, background=background, outline=outline,
             option=option, value=value, marker=marker, read=read})
     end
-    actionRow(776, 'builder_engineer', options.builderEngineerChoice, options.builderEngineerModifier)
-    actionRow(820, 'builder_factory', options.builderFactoryChoice, options.builderFactoryModifier)
+    actionRow(712, 'builder_engineer', options.builderEngineerChoice, options.builderEngineerModifier)
+    actionRow(756, 'builder_factory', options.builderFactoryChoice, options.builderFactoryModifier)
     local warning
     local function owned(id)
         if id == 'none' then return false end
@@ -212,31 +175,12 @@ function Create(parent, layout, api, options)
         if item.inverted then on = not on end
         item.paint(on, not available)
     end
-    local function scaleAvailable()
-        return options.selectionSkipAssist:Get() == true and options.selectionAssistStars:Get() == true
-    end
-    local function cancelScaleDrag()
-        if pressX then canceled = true end
-        scale.SetPreview(nil)
-    end
-    local function paintScale()
-        local available = scaleAvailable()
-        local value = starScale(options.selectionAssistStarScale:Get())
-        scaleBackground:SetSolidColor(available and tokens.Colors.surface or tokens.Colors.canvas)
-        scaleLabel:SetColor(available and tokens.Colors.text or tokens.Colors.disabledText)
-        scaleValue:SetColor(available and tokens.Colors.accentText or tokens.Colors.disabledText)
-        fill:SetSolidColor(available and tokens.Colors.selectedBorder or tokens.Colors.border)
-        thumb:SetAlpha(available and 1 or 0.4)
-        if not available and pressX then cancelScaleDrag() end
-        if not pressX or canceled then slider:SetValue(value) end
-    end
     local methodCards
     local function refresh()
         if closed then return end
         methodCards.Paint()
         for _, item in ipairs(labels) do item.control:SetText(localized(item.key)) end
         for _, item in ipairs(switches) do paintSwitch(item) end
-        paintScale()
         local seen, invalid, conflict = {}, false, false
         for index, item in ipairs(actions) do
             local id = modifiers.Normalize(item.read())
@@ -269,7 +213,7 @@ function Create(parent, layout, api, options)
         local key = failed and 'builder_save_failed' or invalid and 'builder_invalid'
             or conflict and 'selection_conflict'
         if key then
-            if not warning then warning = text(root, nil, 0, 928, tokens.Colors.warning) end
+            if not warning then warning = text(root, nil, 0, 864, tokens.Colors.warning) end
             warning:SetText(localized(key))
         elseif warning then
             local previous = warning
@@ -315,42 +259,6 @@ function Create(parent, layout, api, options)
             if not restored then WARN('[ClaretQoL] Could not restore selection setting') end
         end
         refresh()
-    end
-    local calculate = slider.CalculateValueFromMouse
-    slider.CalculateValueFromMouse = function(self, x, y)
-        if canceled or not scaleAvailable() then return starScale(options.selectionAssistStarScale:Get()) end
-        local value
-        if pressX then
-            local travel = self.Width() - thumb.Width()
-            if travel <= 0 then return pressValue end
-            value = pressValue + (x - pressX) * 150 / travel
-        else
-            value = calculate(self, x - thumb.Width() / 2, y)
-        end
-        return starScale(math.max(50, math.min(200, value)))
-    end
-    local thumbEvent, hitEvent = thumb.HandleEvent, hit.HandleEvent
-    thumb.HandleEvent = function(self, event)
-        if not scaleAvailable() or (event.Modifiers and event.Modifiers.Right) then return true end
-        if event.Type == 'ButtonPress' then pressX, pressValue, canceled = event.MouseX, slider:GetValue(), false end
-        return thumbEvent(self, event)
-    end
-    hit.HandleEvent = function(self, event)
-        if not scaleAvailable() or (event.Modifiers and event.Modifiers.Right) then return true end
-        return hitEvent(self, event)
-    end
-    slider.OnValueChanged = function(_, value)
-        if closed then return end
-        scaleValue:SetText(tostring(value) .. '%')
-        if pressX and not canceled and scaleAvailable() then scale.SetPreview(value) end
-    end
-    slider.OnValueSet = function(_, value)
-        scale.SetPreview(nil)
-        if not closed and not canceled and scaleAvailable() then save(options.selectionAssistStarScale, value) end
-    end
-    slider.OnEndChange = function()
-        pressX, pressValue, canceled = nil, nil, nil
-        if not closed then paintScale() end
     end
     for _, item in ipairs(switches) do
         local entry = item
@@ -422,10 +330,10 @@ function Create(parent, layout, api, options)
             return false
         end
     end
-    choice('air', 172, 712, true)
-    choice('naval', 280, 712, true)
+    choice('air', 172, 648, true)
+    choice('naval', 280, 648, true)
     for index, id in ipairs(choices) do
-        choice(id, math.mod(index - 1, 3) * 130, 864 + math.floor((index - 1) / 3) * 32)
+        choice(id, math.mod(index - 1, 3) * 130, 800 + math.floor((index - 1) / 3) * 32)
     end
     local watched = {options.selectionBoxMethod, options.selectionBoxLeft}
     for _, item in ipairs(switches) do table.insert(watched, item.option) end
@@ -433,12 +341,10 @@ function Create(parent, layout, api, options)
     table.insert(watched, options.builderEnabled)
     table.insert(watched, options.builderEngineerModifier)
     table.insert(watched, options.builderFactoryModifier)
-    table.insert(watched, options.selectionAssistStarScale)
     for _, option in ipairs(watched) do option.OnChanged:Add(refresh) end
     local previousDestroy = root.OnDestroy
     root.OnDestroy = function(self)
         closed = true
-        cancelScaleDrag()
         for _, option in ipairs(watched) do
             local ok = pcall(function() option.OnChanged:Remove(refresh) end)
             if not ok then WARN('[ClaretQoL] Could not remove selection settings listener') end
@@ -452,8 +358,6 @@ function Create(parent, layout, api, options)
         if help then help.Close() end
         if performanceWarning then performanceWarning.Close() end
         if economyInfo then economyInfo.Close() end
-        cancelScaleDrag()
-        paintScale()
     end
     local previousHide = root.OnHide
     root.OnHide = function(self, hidden)

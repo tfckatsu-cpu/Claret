@@ -1,7 +1,7 @@
-Version = '0.1.17'
+Version = '0.1.41'
 
 ReUI.Require {
-    'ClaretCore >= 0.10.43',
+    'ClaretCore >= 0.10.46',
     'ReUI.UI >= 1.0.0',
     enabled = true,
 }
@@ -30,6 +30,7 @@ function Main(isReplay)
         local runtime = import('/mods/ClaretCinema/modules/Runtime.lua')
         local director = runtime.GetDirector()
         if director then
+            runtime.OnUIReady()
             import('/mods/ClaretCinema/modules/Drawer.lua').Create(GetFrame(0), director, runtime)
             LOG('[ClaretCinema] Shooting drawer ready')
         end

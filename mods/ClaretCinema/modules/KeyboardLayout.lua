@@ -9,7 +9,7 @@ Rows = {
     {850, 0, {{'Print','PrintScreen'},{'Scroll','ScrollLock'},{'Pause','Pause'}}},
     {850, 70, {{'Insert','Insert'},{'Home','Home'},{'Page Up','PageUp'}}},
     {850, 126, {{'Delete','Delete'},{'End','End'},{'Page Down','PageDown'}}},
-    {850, 182, {{'↑','UpArrow',1,1}}},
+    {850, 182, {{'MMB','MiddleMouse'}, {'↑','UpArrow'}}},
     {850, 238, {{'←','LeftArrow'},{'↓','DownArrow'},{'→','RightArrow'}}},
     {850, 294, {{'Mouse 4','XButton1',1.5},{'Mouse 5','XButton2',1.5}}},
     {0, 370, {{'Num Lock','NumLock'},{'/','NumSlash'},{'*','NumStar'},{'-','NumMinus'}}},
@@ -38,4 +38,8 @@ for _, key in ipairs({'LeftArrow', 'RightArrow', 'UpArrow', 'DownArrow', 'Backti
 
 function IsAssignable(key)
     return type(key) == 'string' and allowed[key] == true
+end
+
+function IsMiddleMouse(key)
+    return type(key) == 'string' and string.match(key, 'MiddleMouse$') ~= nil
 end

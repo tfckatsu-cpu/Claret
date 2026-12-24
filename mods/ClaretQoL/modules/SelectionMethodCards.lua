@@ -1,8 +1,8 @@
 local assets = '/mods/ClaretQoL/textures/'
 local methods = {
-    {id='off', tile=0, x=0, y=536, width=384, height=40},
-    {id='wheel', tile=2, x=0, y=580, width=188, height=80},
-    {id='direction', tile=3, x=196, y=580, width=188, height=80},
+    {id='off', tile=0, x=0, y=472, width=384, height=40},
+    {id='wheel', tile=2, x=0, y=516, width=188, height=80},
+    {id='direction', tile=3, x=196, y=516, width=188, height=80},
 }
 local delay = 0.22
 
@@ -148,7 +148,7 @@ function Create(root, layout, textScale, localized, options, save)
         end
         -- Anchor the entire popup above the section, clear of the controls.
         local h = y + 12 + (atlas and atlas.height + 36 or 0)
-        layout(panel):AtLeftTopIn(root, 0, 504 - h):Width(384):Height(h)
+        layout(panel):AtLeftTopIn(root, 0, math.max(0, 440 - h)):Width(384):Height(h)
         Theme.RoundedPanel(panel, layout, 384, h, C.canvas, C.border, true)
         if atlas then
             local x = (384 - atlas.width) / 2

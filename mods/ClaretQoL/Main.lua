@@ -1,5 +1,5 @@
-Version = '0.1.16'
-local BuildStamp = '20261213-11'
+Version = '0.1.23'
+local BuildStamp = '20261217-1'
 LOG('[Claret][build] qol=' .. Version .. ' stamp=' .. BuildStamp)
 
 ReUI.Require {
@@ -34,7 +34,9 @@ function Main(isReplay)
             if type(mod) ~= 'table' or type(mod.uid) ~= 'string' or mod.uid == '' then
                 ctrlReason = 'roster'
             else
-                if mod.uid == 'claret-qol-010' or mod.uid == 'claret-qol-009' or mod.uid == 'claret-qol-008'
+                if mod.uid == 'claret-qol-026' or mod.uid == 'claret-qol-025'
+                    or mod.uid == 'claret-qol-010'
+                    or mod.uid == 'claret-qol-009' or mod.uid == 'claret-qol-008'
                     or mod.uid == 'claret-qol-007' or mod.uid == 'claret-qol-006'
                     or mod.uid == 'claret-qol-002' then selfCount = selfCount + 1 end
                 if mod.uid == 'ctrl-v02' or mod.name == 'Ctrl' then ctrlReason = 'ctrl_conflict' end
@@ -128,6 +130,28 @@ function Main(isReplay)
             ConExecute(rate.Command(options.fpsRate:Get()))
         end
         scope:Bind(options.fpsRate.OnChanged, apply)
+        -- FAF 3841 applies the profile clamp after CreateUI returns. Chain
+        -- that startup write once, keeping any other mod's wrapper intact.
+        local game = import('/lua/ui/game/gamemain.lua')
+        local adjust = rawget(game, 'AdjustFrameRate')
+        if type(adjust) == 'function' then
+            local pending = true
+            local afterProfile
+            local function detach()
+                pending = false
+                if game.AdjustFrameRate == afterProfile then game.AdjustFrameRate = adjust end
+            end
+            local reapply = scope:Guard(apply)
+            afterProfile = function()
+                adjust()
+                if pending then
+                    detach()
+                    reapply()
+                end
+            end
+            scope:Defer(detach)
+            game.AdjustFrameRate = afterProfile
+        end
         apply()
     end, options.fpsLimit)
     if not fpsOk then error('[ClaretQoL] FPS registration failed: ' .. tostring(fpsError)) end
@@ -206,5 +230,6 @@ function Main(isReplay)
         if ok then builder = provider
         else WARN('[ClaretQoL] Builder selection unavailable: ' .. tostring(provider)) end
     end
-    return { RegisterComponent = RegisterComponent, SelectionLockFilterV1 = lockFilter, BuilderSelectionV1 = builder }
+    return { RegisterComponent = RegisterComponent, SelectionLockFilterV1 = lockFilter, BuilderSelectionV1 = builder,
+        AssistStarScaleV1 = options.selectionAssistStarScale }
 end
