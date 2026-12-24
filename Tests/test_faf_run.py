@@ -153,6 +153,13 @@ class Runner(unittest.TestCase):
         with patch.object(sys, "argv", ["faf_run.py", *args]), redirect_stdout(output):
             return r.main(), json.loads(output.getvalue())
 
+    def replay_cli(self, *extra):
+        return self.cli("run", "--faf-root", self.a.faf_root, "--retail-root", self.a.retail_root,
+                        "--replay", self.a.replay, "--expect-build", str(BUILD),
+                        "--expect-init-sha256", self.a.expect_init_sha256, "--prefs-dir", self.a.prefs_dir,
+                        "--ui-mod", UID, str(self.mod), "--output-root", str(self.out),
+                        "--protect", str(self.guard), "--qualified-test-session", *extra)
+
     def test_preview_does_not_touch_install_or_known_folders(self):
         with patch.object(r, "Windows", side_effect=AssertionError("host touched")):
             code, quick = self.cli("access", "--quick")
@@ -222,8 +229,9 @@ class Runner(unittest.TestCase):
                 if phase == "saved_profile":
                     signal.raise_signal(signal.SIGINT)
 
-        def play(a, host, job, argv, cancelled, scenario):
+        def play(a, host, job, argv, cancelled, scenario, process):
             r.require(not cancelled[0], "cancelled")  # actual play checks this before launch
+            process.update(process_launch_attempted=True, process_started=True, process_exit_confirmed=False)
             starts.append(a.window)
             jobs.append(job)
             probe = b'info:     "Probe" v1 (faf-qa-probe) by QA\n'
@@ -242,6 +250,7 @@ class Runner(unittest.TestCase):
                 raise r.Invalid("owned_process_exit_unconfirmed")
             if phase == "play":
                 interrupt()
+            process["process_exit_confirmed"] = True
             return dict(stop="exited", shutdown="exited", process_exit_code=0, game_foreground_seen=False)
 
         def write(path, data):
@@ -370,7 +379,10 @@ class Runner(unittest.TestCase):
                     self.assertIs(failed.get("stage_removed"), False)
                 if failure == "owned_exit_unknown":
                     self.assertIs(failed.get("disposable_prefs_removed"), False)
-                    self.assertNotIn("stage_removed", failed)
+                    self.assertIs(failed.get("stage_removed"), False)
+                    self.assertEqual((failed.get("protected_inputs_observed"), failed.get("protected_inputs")),
+                                     ("unchanged", "unverified"))
+                    self.assertIs(failed.get("process_exit_confirmed"), False)
                 elif failure != "prefs_cleanup":
                     self.assertIs(failed.get("disposable_prefs_removed"), True)
                 # Only test-generated disposable profiles are removed here so
@@ -532,7 +544,8 @@ class Runner(unittest.TestCase):
         self.a.scenario, self.a.capture = None, False
         folder = Path(self.a.retail_root) / "maps" / MAP
         (folder / (MAP + "_scenario.lua")).write_text(f"type = 'skirmish',\nmap = '/maps/{MAP}/{MAP}.scmap',\n")
-        def fake(a, host, job, argv, cancelled, scenario):
+        def fake(a, host, job, argv, cancelled, scenario, process):
+            process.update(process_launch_attempted=True, process_started=True, process_exit_confirmed=True)
             probe = b'info:     "Probe" v1 (faf-qa-probe) by QA\n'
             log = LOG.replace(b"info:     Background", probe + b"info:     Background")
             log += b"info: Hooked /lua/ui/game/gamemain.lua with /mods/fafqaprobe/hook/lua/ui/game/gamemain.lua\n"
@@ -596,10 +609,11 @@ class Runner(unittest.TestCase):
         pins = dict.fromkeys(r.faf_fixture.RETAIL, hashlib.sha256(b"synthetic retail").hexdigest())
         copy = r.copy_new
 
-        def corrupt(src, dst, key):
-            copy(src, dst, key)
+        def corrupt(src, dst, key, fingerprint=False):
+            sha = copy(src, dst, key, fingerprint=fingerprint)
             if dst.name.endswith("_save.lua"):
                 dst.write_bytes(b"not the approved save")
+            return sha
 
         with patch.object(r.faf_fixture, "RETAIL", pins), patch.object(r, "play") as play:
             p = self.preflight()
@@ -935,7 +949,9 @@ class Runner(unittest.TestCase):
 
     def simulate(self, effect=None, log=LOG, foreground=False):
         result = {}
-        def fake(a, host, job, argv, cancelled, scenario=None):
+        def fake(a, host, job, argv, cancelled, scenario=None, process=None):
+            if process is not None:
+                process.update(process_launch_attempted=True, process_started=True, process_exit_confirmed=True)
             qa = self.primary.parent / argv[argv.index("/prefs") + 1]
             text = qa.read_bytes()
             self.assertNotIn(PRIVATE, text)
@@ -963,6 +979,258 @@ class Runner(unittest.TestCase):
         self.assertFalse((job / "private-original-prefs.backup").exists())
         self.assertEqual(self.primary.read_bytes(), PRIVATE)
         self.assertNotIn(PRIVATE, (job / "test-profile.prefs").read_bytes())
+
+    def test_copied_runtime_identity_distinguishes_same_size_package_and_replay(self):
+        locale = Path(self.a.faf_root) / "gamedata" / "loc.nx2"
+        replay = Path(self.a.replay)
+        def pack(data):
+            with zipfile.ZipFile(locale, "w", compression=zipfile.ZIP_STORED) as archive:
+                archive.writestr(zipfile.ZipInfo("loc/US/strings_db.lua"), data)
+        pack(b"locale A")
+        replay.write_bytes(REPLAY + b"A")
+        original_sizes = (locale.stat().st_size, replay.stat().st_size)
+        receipts = []
+        for phase in ("first", "same", "pack", "replay"):
+            if phase == "pack":
+                pack(b"locale B")
+            if phase == "replay":
+                replay.write_bytes(REPLAY + b"B")
+            self.assertEqual((locale.stat().st_size, replay.stat().st_size), original_sizes)
+            result, fake = self.simulate()
+            staged = {}
+            def play(a, host, job, argv, cancelled, scenario, process=None):
+                for rel in ("bin/" + r.EXE, "bin/" + r.INIT, "bin/BugSplat.dll",
+                            "gamedata/lua.nx2", "gamedata/loc.nx2", "fixture.scfareplay"):
+                    staged[rel] = hashlib.sha256((job / rel).read_bytes()).hexdigest()
+                return fake(a, host, job, argv, cancelled, scenario, process)
+            with self.subTest(phase=phase), patch.object(r, "play", play):
+                self.assertEqual(r.run(self.a, self.host, self.preflight(), result), 0)
+                self.assertEqual(result.get("copied_runtime_sha256"), staged)
+                self.assertEqual(staged["gamedata/loc.nx2"], hashlib.sha256(locale.read_bytes()).hexdigest())
+                self.assertEqual(staged["fixture.scfareplay"], hashlib.sha256(replay.read_bytes()).hexdigest())
+                receipts.append(result)
+        first, same, pack_changed, replay_changed = [x["copied_runtime_sha256"] for x in receipts]
+        self.assertEqual(first, same)
+        self.assertEqual({key for key in same if same[key] != pack_changed[key]}, {"gamedata/loc.nx2"})
+        self.assertEqual({key for key in pack_changed if pack_changed[key] != replay_changed[key]}, {"fixture.scfareplay"})
+        self.assertTrue(all(x["mod_sha256"] == receipts[0]["mod_sha256"] for x in receipts))
+        self.assertEqual(len({x["run_id"] for x in receipts}), len(receipts))
+
+    def test_unconfirmed_exit_reports_sampled_protection_and_retains_runtime(self):
+        scratch = self.root / "isolated-runtime"
+        scratch.mkdir()
+        original_digest = r.digest
+        for change, unreadable in ((False, False), (True, False), (True, True), (False, True)):
+            with self.subTest(change=change, unreadable=unreadable):
+                self.primary.write_bytes(PRIVATE)
+                changed = b"synthetic new primary; do not restore"
+                child = Mock(pid=1234, returncode=None)
+                child.poll.return_value = None
+                spawned = []
+
+                def spawn(*args, **kwargs):
+                    job = kwargs["cwd"].parent
+                    (job / "game.log").write_bytes(LOG)
+                    spawned.append(job)
+                    if change:
+                        self.primary.write_bytes(changed)
+                    signal.raise_signal(signal.SIGINT)
+                    return child
+
+                def digest(path, size):
+                    if spawned and unreadable and path == self.guard / "witness":
+                        raise PermissionError("later guard unreadable")
+                    return original_digest(path, size)
+
+                with patch.object(r, "Windows", return_value=self.host), \
+                        patch.object(r.subprocess, "Popen", side_effect=spawn), \
+                        patch.object(r, "stop_owned", side_effect=subprocess.TimeoutExpired("synthetic", 7)) as stop, \
+                        patch.object(r, "digest", side_effect=digest), redirect_stderr(io.StringIO()):
+                    code, receipt = self.replay_cli("--scratch-root", str(scratch))
+                self.assertEqual((code, receipt["status"], receipt["reason"]),
+                                 (2, "blocked", "owned_process_exit_unconfirmed"))
+                stop.assert_called_once_with(child, self.host)
+                self.assertEqual(receipt.get("process_id"), child.pid)
+                self.assertIs(receipt.get("process_launch_attempted"), True)
+                self.assertIs(receipt.get("process_started"), True)
+                self.assertIs(receipt.get("process_exit_confirmed"), False)
+                self.assertIs(receipt.get("protected_scan_complete"), not unreadable)
+                sampled = "changed" if change else "unverified" if unreadable else "unchanged"
+                self.assertEqual(receipt.get("protected_inputs_observed"), sampled)
+                self.assertEqual(receipt.get("protected_inputs"), "changed" if change else "unverified")
+                self.assertEqual(receipt["prefs_after_sha256"], hashlib.sha256(changed if change else PRIVATE).hexdigest())
+                self.assertEqual(self.primary.read_bytes(), changed if change else PRIVATE)
+                self.assertIs(receipt.get("stage_removed"), False)
+                self.assertIs(receipt.get("disposable_prefs_removed"), False)
+                self.assertIs(receipt.get("runtime_dir_removed"), False)
+                [job] = spawned
+                self.assertEqual(Path(receipt["runtime_dir"]), job)
+                self.assertEqual(Path(receipt["log"]), job / "game.log")
+                self.assertEqual(receipt.get("log_state"), "unverified")
+                self.assertEqual((job / "game.log").read_bytes(), LOG)
+                self.assertTrue((job / "bin" / r.EXE).exists())
+                evidence = Path(receipt["private_artifact_dir"])
+                self.assertFalse((evidence / "game.log").exists())
+                self.assertEqual(json.loads((evidence / "result.json").read_text()), receipt)
+                # The unresolved child in this fixture is a Mock, not a live PID.
+                # Remove only its synthetic prefs to isolate the next subcase.
+                leftovers = [path for path in self.primary.parent.iterdir() if path != self.primary]
+                self.assertEqual(len(leftovers), 1)
+                self.assertTrue(leftovers[0].name.startswith("FAFQA-"))
+                leftovers[0].unlink()
+
+    def test_confirmed_early_exit_without_log_differs_from_launch_failure(self):
+        # The real owned launcher only executes this harmless Python command,
+        # never the staged fixture executable. Exit codes and cleanup are real.
+        for child_code in (0, 7):
+            with self.subTest(child_code=child_code), patch.object(r, "Windows", return_value=self.host), \
+                    patch.object(r, "command", return_value=[sys.executable, "-c", f"raise SystemExit({child_code})"]), \
+                    redirect_stderr(io.StringIO()):
+                code, receipt = self.replay_cli()
+                self.assertEqual((code, receipt["reason"]), (2, "owned_process_no_log"))
+                self.assertIs(receipt.get("process_launch_attempted"), True)
+                self.assertIs(receipt.get("process_started"), True)
+                self.assertIs(receipt.get("process_exit_confirmed"), True)
+                self.assertEqual((receipt["process_exit_code"], receipt["stop"], receipt["log_state"]),
+                                 (child_code, "exited", "missing"))
+                self.assertEqual(receipt["protected_inputs"], "unchanged")
+                self.assertIs(receipt.get("disposable_prefs_removed"), True)
+                self.assertIs(receipt.get("stage_removed"), True)
+        with patch.object(r, "Windows", return_value=self.host), \
+                patch.object(r.subprocess, "Popen", side_effect=OSError("cannot launch")):
+            code, receipt = self.replay_cli()
+        self.assertEqual((code, receipt["reason"]), (2, "process_launch_failed"))
+        self.assertIs(receipt.get("process_launch_attempted"), True)
+        self.assertIs(receipt.get("process_started"), False)
+        self.assertIsNone(receipt["process_exit_confirmed"])
+        self.assertNotIn("process_exit_code", receipt)
+        self.assertIs(receipt.get("stage_removed"), True)
+        self.assertIs(receipt.get("disposable_prefs_removed"), True)
+
+    def test_monitor_error_remembers_confirmed_exit_of_only_its_owned_process(self):
+        # Use harmless child and decoy Python processes. Never enumerate or
+        # operate on a real game process, even on a Windows test host.
+        decoy = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"])
+        closed = []
+        def close(child):
+            closed.append(child.pid)
+            self.assertNotEqual(child.pid, decoy.pid)
+            child.terminate()  # synthetic close, not a native FAF window
+        self.host.request_close = close
+        def command(job, *args):
+            return [sys.executable, "-c",
+                    "import pathlib,sys,time; pathlib.Path(sys.argv[1]).write_bytes(b'log\\n'); time.sleep(20)",
+                    str(job / "game.log")]
+        try:
+            with patch.object(r, "Windows", return_value=self.host), patch.object(r, "command", side_effect=command), \
+                    patch.object(r.ActiveMods, "unexpected", side_effect=r.Invalid("log_truncated")), \
+                    redirect_stderr(io.StringIO()):
+                code, receipt = self.replay_cli()
+            self.assertEqual((code, receipt["reason"]), (2, "log_truncated"))
+            self.assertIs(receipt.get("process_exit_confirmed"), True)
+            self.assertIs(receipt.get("process_started"), True)
+            self.assertEqual(closed, [receipt["process_id"]])
+            self.assertIsNone(decoy.poll())
+            self.assertIsNotNone(receipt["process_exit_code"])
+            self.assertEqual(receipt["protected_inputs"], "unchanged")
+            self.assertIs(receipt.get("stage_removed"), True)
+            self.assertIs(receipt.get("disposable_prefs_removed"), True)
+            self.assertEqual(receipt["log_state"], "present")
+        finally:
+            if decoy.poll() is None:
+                decoy.terminate()
+            decoy.wait(timeout=10)
+
+    def test_split_runtime_cleanup_retains_unknown_files_and_protection_priority(self):
+        scratch = self.root / "isolated-runtime"
+        scratch.mkdir()
+        original_write, original_unlink = r.write_new, Path.unlink
+        for failure, change in (("normal", False), ("extra", False), ("extra", True),
+                                ("copy", False), ("copy", True), ("unlink", False)):
+            with self.subTest(failure=failure, change=change):
+                self.primary.write_bytes(PRIVATE)
+                jobs = []
+                def play(a, host, job, argv, cancelled, scenario, process=None):
+                    if process is not None:
+                        process.update(process_launch_attempted=True, process_started=True, process_exit_confirmed=True)
+                    jobs.append(job)
+                    (job / "game.log").write_bytes(LOG)
+                    if failure == "extra":
+                        (job / "unrecognized-diagnostic").write_bytes(b"preserve")
+                    if change:
+                        self.primary.write_bytes(b"new protected data")
+                    return dict(stop="exited", shutdown="exited", process_exit_code=0, game_foreground_seen=False)
+                def write(path, data):
+                    if failure == "copy" and path.name == "game.log":
+                        path.write_bytes(b"partial")
+                        raise OSError("synthetic output exhausted")
+                    return original_write(path, data)
+                def unlink(path, *args, **kwargs):
+                    if failure == "unlink" and path == jobs[0] / "game.log":
+                        raise PermissionError("synthetic runtime log held")
+                    return original_unlink(path, *args, **kwargs)
+                with patch.object(r, "Windows", return_value=self.host), patch.object(r, "play", play), \
+                        patch.object(r, "write_new", write), patch.object(Path, "unlink", unlink), \
+                        patch.object(r.subprocess, "Popen", side_effect=AssertionError("no game")):
+                    code, receipt = self.replay_cli("--scratch-root", str(scratch))
+                [job] = jobs
+                evidence = Path(receipt["private_artifact_dir"])
+                self.assertEqual(code, 0 if failure == "normal" else 2)
+                if failure == "normal":
+                    self.assertEqual(receipt["status"], "replay_log_observed")
+                    self.assertIs(receipt.get("runtime_dir_removed"), True)
+                    self.assertFalse(job.exists())
+                else:
+                    error = "runtime_dir_retained" if failure == "extra" else "runtime_log_cleanup_unverified"
+                    self.assertEqual(receipt.get("runtime_cleanup_error"), error)
+                    self.assertEqual(receipt["reason"], "protected_input_changed_no_restore" if change else error)
+                    self.assertIs(receipt.get("runtime_dir_removed"), False)
+                    self.assertTrue(job.exists())
+                self.assertEqual(receipt["protected_inputs"], "changed" if change else "unchanged")
+                self.assertEqual(self.primary.read_bytes(), b"new protected data" if change else PRIVATE)
+                self.assertIs(receipt.get("stage_removed"), True)
+                self.assertIs(receipt.get("disposable_prefs_removed"), True)
+                self.assertEqual(Path(receipt["log"]), job / "game.log" if failure == "copy" else evidence / "game.log")
+                self.assertEqual(Path(receipt["log"]).read_bytes(), LOG)
+                self.assertEqual(receipt["log_state"], "present")
+                if failure == "extra":
+                    self.assertEqual((job / "unrecognized-diagnostic").read_bytes(), b"preserve")
+                if failure == "copy":
+                    self.assertEqual((evidence / "game.log").read_bytes(), b"partial")
+                if failure == "unlink":
+                    self.assertEqual((job / "game.log").read_bytes(), LOG)
+
+    def test_incomplete_guard_scan_and_failed_report_cannot_erase_observed_change(self):
+        original_digest, original_write = r.digest, r.write_new
+        launched = []
+        def play(a, host, job, argv, cancelled, scenario, process=None):
+            if process is not None:
+                process.update(process_launch_attempted=True, process_started=True, process_exit_confirmed=True)
+            self.primary.write_bytes(b"changed")
+            launched.append(job)
+            (job / "game.log").write_bytes(LOG)
+            return dict(stop="exited", shutdown="exited", process_exit_code=0, game_foreground_seen=False)
+        def digest(path, size):
+            if launched and path == self.guard / "witness":
+                raise PermissionError("unreadable later guard")
+            return original_digest(path, size)
+        def write(path, data):
+            if path.name == "result.json":
+                raise OSError("cannot report")
+            return original_write(path, data)
+        with patch.object(r, "Windows", return_value=self.host), patch.object(r, "play", play), \
+                patch.object(r, "digest", digest), patch.object(r, "write_new", write), \
+                patch.object(r.subprocess, "Popen", side_effect=AssertionError("no game")):
+            code, receipt = self.replay_cli()
+        self.assertEqual((code, receipt["reason"]), (2, "protected_input_changed_no_restore"))
+        self.assertIs(receipt.get("report_write_failed"), True)
+        self.assertEqual(receipt["protected_inputs"], "changed")
+        self.assertEqual(receipt["protected_inputs_observed"], "changed")
+        self.assertIs(receipt.get("protected_scan_complete"), False)
+        self.assertEqual(receipt["prefs_after_sha256"], hashlib.sha256(b"changed").hexdigest())
+        self.assertEqual(self.primary.read_bytes(), b"changed")
+        self.assertIs(receipt.get("stage_removed"), True)
+        self.assertIs(receipt.get("disposable_prefs_removed"), True)
 
     def test_private_primary_backup_is_opt_in(self):
         result, fake = self.simulate()

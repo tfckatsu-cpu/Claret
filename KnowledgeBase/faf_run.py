@@ -324,9 +324,10 @@ def digest(path, size):
         return sha.hexdigest()
 
 
-def snapshot(paths):
-    # Contents and presence, scoped; not a file/registry monitor.
-    result, total = {}, 0
+def snapshot(paths, observed=None):
+    # Contents and presence, scoped; not a file/registry monitor. A caller
+    # verifying cleanup may retain positive observations from an incomplete scan.
+    result, total = {} if observed is None else observed, 0
     for p in paths:
         try:
             plain(p)
@@ -627,8 +628,9 @@ def write_new(path, data):
         f.write(data)
 
 
-def copy_new(src, dst, expected):
+def copy_new(src, dst, expected, fingerprint=False):
     size = expected[2]
+    checksum = hashlib.sha256() if fingerprint else None
     dst.parent.mkdir(parents=True, exist_ok=True)
     plain(src, stat.S_ISREG)
     with input_file(src) as f:
@@ -639,14 +641,23 @@ def copy_new(src, dst, expected):
             while left:
                 chunk = f.read(min(MIB, left))
                 require(chunk, "source_changed_during_copy")
-                out.write(chunk)
+                require(out.write(chunk) == len(chunk), "staged_short_write")
+                if checksum is not None:
+                    checksum.update(chunk)
                 left -= len(chunk)
         require(stable_key(before) == stable_key(os.fstat(f.fileno())), "source_changed_during_copy")
+    return checksum.hexdigest() if checksum is not None else None
 
 
 def stage(a, plan, job):
+    # Fingerprint copied runtime inputs while reading the existing copy stream,
+    # not by rescanning the installed game. The mod tree has a separate digest.
+    copied = {}
     for src, rel in plan["files"]:
-        copy_new(src, job / rel, plan["file_keys"][rel])
+        fingerprint = rel.parts[0] in ("bin", "gamedata") or rel == Path("fixture.scfareplay")
+        sha = copy_new(src, job / rel, plan["file_keys"][rel], fingerprint=fingerprint)
+        if fingerprint:
+            copied[rel.as_posix()] = sha
     for name in ("vault/maps", "vault/mods"):
         (job / name).mkdir(parents=True, exist_ok=True)
     fa_path = lua_ascii_path(plan["retail"])
@@ -671,6 +682,7 @@ def stage(a, plan, job):
         require(native_header(job / "fixture.scfareplay", a.expect_build) == plan["map_names"], "staged_replay_changed")
     for mod_uid, old in a.ui_mod:
         mod_manifest(job / "vault" / "mods" / Path(old).name, mod_uid)
+    return copied
 
 
 def prefs_bytes(profile, uids, scale, selected_info=False, locale=None):
@@ -778,10 +790,17 @@ class ActiveMods:
         return False
 
 
-def play(a, host, job, argv, cancelled, scenario=None):
+def process_receipt():
+    return dict(process_launch_attempted=False, process_started=False, process_exit_confirmed=None)
+
+
+def play(a, host, job, argv, cancelled, scenario=None, process=None):
+    if process is None:
+        process = process_receipt()
     require(not cancelled[0], "cancelled")
     with host.foreground_guard() as guard:
-        result = play_guarded(a, host, job, argv, cancelled, scenario, guard)
+        result = play_guarded(a, host, job, argv, cancelled, scenario, guard, process)
+    result.update(process)
     result.update(startup_foreground_lock=guard.acquired, startup_foreground_unlock=guard.released,
                   foreground_samples=guard.samples,
                   game_foreground_seen=guard.seen if guard.samples else None)
@@ -792,7 +811,7 @@ def play(a, host, job, argv, cancelled, scenario=None):
     return result
 
 
-def play_guarded(a, host, job, argv, cancelled, scenario, guard):
+def play_guarded(a, host, job, argv, cancelled, scenario, guard, process):
     expected = {uid for uid, _ in a.ui_mod}
     if scenario:
         expected.add(faf_scenario.UID)
@@ -804,9 +823,12 @@ def play_guarded(a, host, job, argv, cancelled, scenario, guard):
         startup.wShowWindow = 4  # SW_SHOWNOACTIVATE
     # A signal may arrive while the foreground guard is being acquired.
     require(not cancelled[0], "cancelled")
+    process["process_launch_attempted"] = True
     child = subprocess.Popen(argv, executable=argv[0], cwd=job / "bin", shell=False, startupinfo=startup,
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+    # Keep the observation even when monitoring or the foreground guard raises.
+    process.update(process_started=True, process_id=child.pid, process_exit_confirmed=False)
     reason = "window_elapsed"
     try:
         guard.pid = child.pid
@@ -851,7 +873,9 @@ def play_guarded(a, host, job, argv, cancelled, scenario, guard):
         try:
             shutdown = stop_owned(child, host)
         except (OSError, subprocess.TimeoutExpired) as e:
+            process["shutdown"] = "unconfirmed"
             raise Invalid("owned_process_exit_unconfirmed") from e
+        process.update(process_exit_confirmed=True, shutdown=shutdown, process_exit_code=child.returncode)
     return dict(stop=reason, shutdown=shutdown, process_exit_code=child.returncode,
                 exit_before_requested_close=reason == "exited")
 
@@ -977,6 +1001,69 @@ def frame_history(job, result):
         result["review"] = "review.csv"
 
 
+def verify_protected(plan, baseline, result, safe_to_clean):
+    observed = {}
+    complete = False
+    try:
+        snapshot(plan["guards"], observed)
+        complete = True
+    except (Invalid, OSError):
+        pass
+    if plan["primary"] in observed:
+        result["prefs_after_sha256"] = observed[plan["primary"]]
+    # Do not infer missing files from an incomplete walk. A known mismatch
+    # (including a root now absent) is positive evidence even if a later read fails.
+    changed = (any(path not in baseline or baseline[path] != sha for path, sha in observed.items())
+               or (complete and observed != baseline))
+    sampled = "changed" if changed else "unchanged" if complete else "unverified"
+    result.update(protected_scan_complete=complete, protected_inputs_observed=sampled,
+                  protected_inputs=sampled if safe_to_clean or changed else "unverified")
+
+
+def finish_runtime(job, evidence, result, safe_to_clean):
+    # No staged or disposable files may be removed while our child might live.
+    result["stage_removed"] = cleanup_stage(job) if safe_to_clean else False
+    log = job / "game.log"
+    result.update(log=str(log), log_state="unverified")
+    separate = job != evidence
+    if separate:
+        result["runtime_dir_removed"] = False
+    if not safe_to_clean:
+        return
+    try:
+        plain(log, stat.S_ISREG)
+        result["log_state"] = "present"
+    except FileNotFoundError:
+        result["log_state"] = "missing"
+    except (OSError, Invalid):
+        pass
+    if not separate:
+        return
+    # Point to the retained runtime log unless relocation is known to finish.
+    # An unexpected runtime file is not ours to remove; do not hide that or a
+    # more serious protection failure behind a generic rmdir/copy error.
+    destination = evidence / "game.log"
+    if result["log_state"] == "present":
+        try:
+            write_new(destination, bounded_bytes(log, LOG_LIMIT))
+            result["log"] = str(destination)
+            log.unlink()
+        except (OSError, Invalid):
+            result["runtime_cleanup_error"] = "runtime_log_cleanup_unverified"
+            return
+    elif result["log_state"] == "missing":
+        result["log"] = str(destination)
+    else:
+        result["runtime_cleanup_error"] = "runtime_log_cleanup_unverified"
+        return
+    if result["stage_removed"]:
+        try:
+            job.rmdir()
+            result["runtime_dir_removed"] = True
+        except OSError:
+            result["runtime_cleanup_error"] = "runtime_dir_retained"
+
+
 def run(a, host, plan, result, cancelled=None):
     # CLI calls share one flag for the entire invocation. Keep direct callers
     # protected too, without replacing an already installed batch handler.
@@ -996,6 +1083,8 @@ def run_case(a, host, plan, result, cancelled):
     evidence = Path(tempfile.mkdtemp(prefix="faf-qa-", dir=plan["out"]))
     result["private_artifact_dir"] = str(evidence)
     result["log"] = str(evidence / "game.log")
+    process = process_receipt()
+    result.update(process)
     scenario = plan["scenario"]
     fixture = plan["fixture"]
     result["run_id"] = scenario.run if scenario else secrets.token_hex(16)
@@ -1025,7 +1114,7 @@ def run_case(a, host, plan, result, cancelled):
     prelaunch_cancelled = False
     try:
         require(not cancelled[0], "cancelled")
-        stage(a, plan, job)
+        result["copied_runtime_sha256"] = stage(a, plan, job)
         result["mod_sha256"] = staged_versions(job, plan, baseline)
         if scenario:
             faf_scenario.stage(job, scenario, profile, a.ui_scale, a.window)
@@ -1041,22 +1130,21 @@ def run_case(a, host, plan, result, cancelled):
                                 getattr(a, "locale", None)))
         argv = command(job, qa_prefs, profile, a.window, plan["skirmish"], getattr(a, "predeployed", False), fixture)
         require(not cancelled[0], "cancelled")
-        result.update(play(a, host, job, argv, cancelled, scenario=scenario))
+        result.update(play(a, host, job, argv, cancelled, scenario=scenario, process=process))
     except Invalid as e:
         if str(e) == "owned_process_exit_unconfirmed":
             safe_to_clean = False
+            process.update(process_started=True, process_exit_confirmed=False)
         if str(e) != "cancelled":
             raise
         # Defer plain cancellation until cleanup and protection evidence is
         # checked. Do not mask an original non-cancellation failure.
         prelaunch_cancelled = True
     finally:
-        try:
-            after = snapshot(plan["guards"])
-            result["prefs_after_sha256"] = after[plan["primary"]]
-            result["protected_inputs"] = "unchanged" if after == baseline else "changed"
-        except (Invalid, OSError):
-            result["protected_inputs"] = "unverified"
+        result.update(process)
+        safe_to_clean = safe_to_clean and not (process["process_started"] and
+                                               process["process_exit_confirmed"] is not True)
+        verify_protected(plan, baseline, result, safe_to_clean)
         if created:
             result["disposable_prefs_removed"] = False
             if safe_to_clean:
@@ -1067,22 +1155,18 @@ def run_case(a, host, plan, result, cancelled):
                     result["disposable_prefs_removed"] = True
                 except (Invalid, OSError):
                     pass
-        if safe_to_clean:
-            result["stage_removed"] = cleanup_stage(job)
-            if job != evidence:
-                log = job / "game.log"
-                if log.exists():
-                    write_new(evidence / "game.log", bounded_bytes(log, LOG_LIMIT))
-                    log.unlink()
-                if result["stage_removed"]:
-                    job.rmdir()
+        finish_runtime(job, evidence, result, safe_to_clean)
     require(result["protected_inputs"] != "changed", "protected_input_changed_no_restore")
     require(result["protected_inputs"] == "unchanged", "protected_input_unverified_no_restore")
     if prelaunch_cancelled:
         require(not created or result.get("disposable_prefs_removed"), "disposable_cleanup_unverified")
         require(result.get("stage_removed"), "stage_cleanup_unverified")
+        require(not result.get("runtime_cleanup_error"), result.get("runtime_cleanup_error"))
         raise Invalid("cancelled")
     require(result.get("disposable_prefs_removed"), "disposable_cleanup_unverified")
+    require(not result.get("runtime_cleanup_error"), result.get("runtime_cleanup_error"))
+    require(result["log_state"] != "missing", "owned_process_no_log")
+    require(result["log_state"] == "present", "runtime_log_unverified")
     result.update(log_summary(evidence, plan, a.expect_build, runtime=job))
     good = (result["stage_removed"] and all(result["required_hooks"].values())
             and result["game_foreground_seen"] is False
@@ -1269,7 +1353,9 @@ def execute(a, cancelled):
             result["hint"] = hints[str(e)]
         code = 2
     except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as exc:
-        result.update(status="blocked", reason="filesystem_launch_or_format_error", detail=type(exc).__name__)
+        reason = ("process_launch_failed" if result.get("process_launch_attempted") and not result.get("process_started")
+                  else "filesystem_launch_or_format_error")
+        result.update(status="blocked", reason=reason, detail=type(exc).__name__)
         if isinstance(exc, OSError):
             result.update(errno=exc.errno, path=exc.filename)
         code = 2
@@ -1284,8 +1370,10 @@ def execute(a, cancelled):
             write_new(Path(result["private_artifact_dir"]) / "result.json",
                       json.dumps(result, sort_keys=True, indent=2).encode("ascii"))
         except OSError:
-            result.update(status="blocked", reason="report_write_failed")
-            code = 2
+            result["report_write_failed"] = True
+            if code == 0:
+                result.update(status="blocked", reason="report_write_failed")
+                code = 2
     return code, result
 
 
