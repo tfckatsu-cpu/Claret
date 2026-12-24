@@ -21,7 +21,7 @@ function Create()
         -- FAF owns the active key map and its lifecycle.
     end
 
-    function keys:Apply(bindings, preserved)
+    function keys:Apply(bindings, preserved, keepUnknown)
         local wanted = {}
         for presetId in pairs(preserved or {}) do
             wanted[ActionId(presetId)] = true
@@ -38,7 +38,7 @@ function Create()
         local actions = Prefs.GetFromCurrentProfile('UserKeyActions') or {}
         local removed = {}
         for id, action in pairs(actions) do
-            if string.sub(id, 1, string.len(prefix)) == prefix and action.category == category and not wanted[id] then
+            if not keepUnknown and string.sub(id, 1, string.len(prefix)) == prefix and action.category == category and not wanted[id] then
                 actions[id] = nil
                 descriptions[id] = nil
                 removed[id] = true
@@ -58,7 +58,7 @@ function Create()
         end
         return true
     end
-    function keys:ApplyAbsolute(bindings)
+    function keys:ApplyAbsolute(bindings, preserved, keepUnknown)
         local wanted, assigned = {}, {}
         for _, profileKey in ipairs({'UserKeyMap','UserDebugKeyMap'}) do
             for _,id in pairs(Prefs.GetFromCurrentProfile(profileKey) or {}) do
@@ -76,9 +76,12 @@ function Create()
                     descriptions[id] = binding.name
                 end
         end
+        for presetId in pairs(preserved or {}) do
+            assigned[absolutePrefix .. (string.gsub(presetId, '.', function(c) return string.format('%02X', string.byte(c)) end))] = true
+        end
         local actions = Prefs.GetFromCurrentProfile('UserKeyActions') or {}
         for id, action in pairs(actions) do
-            if string.sub(id, 1, string.len(absolutePrefix)) == absolutePrefix
+            if not keepUnknown and string.sub(id, 1, string.len(absolutePrefix)) == absolutePrefix
                 and action.category == category and not assigned[id] then
                 actions[id], descriptions[id] = nil, nil
             end

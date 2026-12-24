@@ -332,9 +332,9 @@ function Create(parent, service, embedded, memory)
         end
         local RefreshSelectionOptions=CreateSelectionOptions()
         local function NewBinding()
-            local i=1
-            while service.contextModel:Get('context_'..i) do i=i+1 end
-            return {id='context_'..i,name=T('hotbuild.context_editor.s140'),rows={}}
+            local id, reason=service:NextBindingId('composite')
+            if not id then return nil, reason end
+            return {id=id,name=T('hotbuild.context_editor.s140'),rows={}}
         end
         local function RefreshNameWarning(value)
             local invalid=string.find(value,'[^ -~]')~=nil
@@ -569,7 +569,9 @@ function Create(parent, service, embedded, memory)
             local function CreateNew(accepted)
                 if not accepted then return end
                 CloseSavedList()
-                Load(NewBinding())
+                local binding, reason=NewBinding()
+                if not binding then Status(reason,true); return end
+                Load(binding)
                 RefreshSaved(); Change(); RefreshRows(); RefreshCatalog()
             end
             if MayLeave('new',CreateNew) then CreateNew(true) end

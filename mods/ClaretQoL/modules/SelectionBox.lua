@@ -86,20 +86,18 @@ local function ProjectBox(view, units, gesture)
     if moved then return farthest end
 end
 
-function Create(owner, options, blocked)
+local function CreateForView(owner, options, blocked, view, onFailure)
     local option, left = options.selectionBoxMethod, options.selectionBoxLeft
     local world = import('/lua/ui/game/worldview.lua')
     local game = import('/lua/ui/game/gamemain.lua')
     local commands = import('/lua/ui/game/commandmode.lua')
-    local view = world.viewLeft
     if not view or IsDestroyed(view) or type(view.HandleEvent) ~= 'function' then return end
     local previous = view.HandleEvent
     local Group = import('/lua/maui/group.lua').Group
     local driver = Group(owner)
-    driver:DisableHitTest()
-    driver:SetNeedsFrameUpdate(false)
     local alive, drag, icon, wrapper = true
     local edges, top = {}
+    local listeners, cleanupOk = {}, true
 
     -- FAF-RE sends motion and release straight to the native dragger. MAUI
     -- still hit-tests first and delivers hover transitions at the event's
@@ -382,24 +380,42 @@ function Create(owner, options, blocked)
     local function ClearDirection()
         if drag and drag.method == 'direction' then Clear() end
     end
+    local function Cleanup(ok, err)
+        if not ok then
+            cleanupOk = false
+            WARN('[ClaretQoL] Box selection cleanup: ' .. tostring(err))
+        end
+    end
+    local function Listen(signal, callback)
+        -- Record the attempted registration before calling the external signal:
+        -- an Add implementation can install a listener and then raise.
+        table.insert(listeners, {signal=signal, callback=callback})
+        signal:Add(callback)
+    end
     local function Detach()
-        if not alive then return end
+        if not alive then return cleanupOk end
         alive, drag = false, nil
         for _, edge in ipairs(edges) do
-            if not IsDestroyed(edge) then edge:Destroy() end
+            Cleanup(pcall(function() if not IsDestroyed(edge) then edge:Destroy() end end))
         end
-        if top and not IsDestroyed(top) then top:Destroy() end
-        if not IsDestroyed(view) and view.HandleEvent == wrapper then view.HandleEvent = previous end
-        option.OnChanged:Remove(Clear)
-        options.selectionBoxLandFirst.OnChanged:Remove(Clear)
-        left.OnChanged:Remove(ClearDirection)
+        Cleanup(pcall(function() if top and not IsDestroyed(top) then top:Destroy() end end))
+        Cleanup(pcall(function()
+            if not IsDestroyed(view) and view.HandleEvent == wrapper then view.HandleEvent = previous end
+        end))
+        for _, item in ipairs(listeners) do
+            Cleanup(pcall(function() item.signal:Remove(item.callback) end))
+        end
+        listeners = {}
+        return cleanupOk
     end
     local function Destroy()
-        if not IsDestroyed(driver) then driver:Destroy() else Detach() end
+        if not IsDestroyed(driver) then Cleanup(pcall(driver.Destroy,driver)) end
+        return Detach()
     end
     local function Fail(err)
         WARN('[ClaretQoL] Box selection disabled: ' .. tostring(err))
         Destroy()
+        onFailure()
     end
     local onDestroy = driver.OnDestroy
     driver.OnDestroy = function(self)
@@ -429,9 +445,129 @@ function Create(owner, options, blocked)
         end
         return handled
     end
-    option.OnChanged:Add(Clear)
-    options.selectionBoxLandFirst.OnChanged:Add(Clear)
-    left.OnChanged:Add(ClearDirection)
-    view.HandleEvent = wrapper
+    local installed, err = pcall(function()
+        driver:DisableHitTest()
+        driver:SetNeedsFrameUpdate(false)
+        Listen(option.OnChanged, Clear)
+        Listen(options.selectionBoxLandFirst.OnChanged, Clear)
+        Listen(left.OnChanged, ClearDirection)
+        view.HandleEvent = wrapper
+    end)
+    if not installed then
+        Destroy()
+        error(err, 0)
+    end
     return {Take=Take, Apply=Apply, NeedsEnd=NeedsEnd, MissingSACUs=MissingSACUs, Destroy=Destroy}
+end
+
+
+-- Keep the optional selection host alive across the stock split/unsplit
+-- factory. A child owns one primary view only; no idle frame polling.
+function Create(owner, options, blocked)
+    local world = import('/lua/ui/game/worldview.lua')
+    local previousFactory = world.CreateMainWorldView
+    local alive, controller, boundView, lease = true
+    local factoryDepth = 0
+    local waitForFactory = false
+    local factoryHook
+
+    local function Retire()
+        local old = controller
+        controller, boundView, lease = nil, nil, nil
+        if old then
+            local ok, result = pcall(old.Destroy)
+            if not ok or result == false then WARN('[ClaretQoL] Box selection teardown incomplete: ' .. tostring(result)) end
+            return ok and result ~= false
+        end
+        return true
+    end
+
+    local function Destroy()
+        if not alive then return end
+        alive = false
+        if factoryHook and world.CreateMainWorldView == factoryHook then
+            world.CreateMainWorldView = previousFactory
+        end
+        Retire()
+    end
+
+    local function Rebind()
+        if not alive or factoryDepth > 0 or waitForFactory then return end
+        if IsDestroyed(owner) then Destroy(); return end
+        local target = world.viewLeft
+        if not target or IsDestroyed(target) or type(target.HandleEvent) ~= 'function' then target = nil end
+        if target == boundView then return end
+        if not Retire() then Destroy(); return end
+        if target then
+            controller = CreateForView(owner, options, blocked, target, Destroy)
+            if controller then boundView, lease = target, {} end
+        end
+    end
+
+    local function SafeRebind()
+        local ok, err = pcall(Rebind)
+        if not ok then
+            WARN('[ClaretQoL] Box selection disabled: ' .. tostring(err))
+            Destroy()
+        end
+    end
+
+    if type(previousFactory) == 'function' then
+        factoryHook = function(parent, mapGroup, mapGroupRight)
+            if not alive then return previousFactory(parent, mapGroup, mapGroupRight) end
+            -- Stock creates and publishes the new view before returning.
+            -- Clean up our old lease even if the native factory raises.
+            factoryDepth = factoryDepth + 1
+            local ok, result = pcall(previousFactory, parent, mapGroup, mapGroupRight)
+            factoryDepth = factoryDepth - 1
+            if factoryDepth == 0 then
+                if ok then
+                    waitForFactory = false
+                    SafeRebind()
+                elseif world.viewLeft ~= boundView or not boundView or IsDestroyed(boundView) then
+                    -- A failed stock constructor can publish an incomplete view.
+                    -- Do not attach lazily until a later factory completes.
+                    waitForFactory = true
+                    if not Retire() then Destroy() end
+                end
+            end
+            if not ok then error(result, 0) end
+            return result
+        end
+        world.CreateMainWorldView = factoryHook
+    end
+    SafeRebind()
+    if not alive or (not controller and not factoryHook) then
+        Destroy()
+        return
+    end
+
+    local function Take()
+        if factoryDepth > 0 then return end
+        SafeRebind()
+        if not controller then return end
+        local gesture = controller.Take()
+        if gesture then gesture.boxLease = lease end
+        return gesture
+    end
+
+    local function Owns(gesture)
+        if factoryDepth > 0 then return false end
+        SafeRebind()
+        return controller and type(gesture) == 'table' and lease and gesture.boxLease == lease
+    end
+
+    return {
+        Take=Take,
+        NeedsEnd=function(gesture, candidate)
+            if Owns(gesture) then return controller.NeedsEnd(gesture, candidate) end
+        end,
+        MissingSACUs=function(gesture, candidate)
+            if Owns(gesture) then return controller.MissingSACUs(gesture, candidate) end
+        end,
+        Apply=function(units, gesture)
+            if Owns(gesture) then return controller.Apply(units, gesture) end
+        end,
+        Destroy=Destroy,
+    }
 end

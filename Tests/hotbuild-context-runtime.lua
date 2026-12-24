@@ -514,7 +514,7 @@ local free,message=service.keyboardBindings:Validate({kind='composite',id='ctxAb
 assert(not free and message,'native default assignment blocks the exact chord')
 local ref={kind='composite',id='ctxAbsolute'}
 local _,_,collision=service.keyboardBindings:Validate(ref,'D',{ctrl=true})
-assert(collision and collision.kind=='conflict' and collision.id=='DefaultAction','default conflict identifies occupant')
+assert(collision and collision.kind=='conflict' and collision.id and collision.previous:find('DefaultAction',1,true),'default conflict identifies occupant with an opaque receipt')
 assert(not service.keyboardBindings:Set(ref,'D',{ctrl=true}),'conflict requires confirmation')
 assert(not service.keyboardBindings:Set(ref,'D',{ctrl=true},'ChangedAction'),'stale confirmation cannot replace a different action')
 engineKeyMap['Ctrl-D']={action='previous engine action'}
@@ -1533,6 +1533,11 @@ assert(not service.keyboardBindings:SetDoubleForKey('V',{},'append_transport_car
 preferences.ClaretHotbuildKeyboard.assignments.V.doubleSecond='transport_order'
 local reloaded=Runtime.Create(false)
 assert(reloaded.keyboardBindings:GetDoubleForKey('V',{}).second=='transport_order','previously saved pair survives reload')
+-- This fixture explicitly changed the persisted pair above. The former service
+-- is now a stale writer and must not overwrite data loaded by the new runtime.
+service:Destroy()
+service=reloaded
+service:Start({Defer=function() end})
 assert(not service.keyboardBindings:SetDoubleForKey('V',{},'append_transport_cargo','append_transport_cargo'),'transport action cannot repeat itself')
 assert(#doubleChoices==1 and doubleChoices[1].id=='select_all_scouts',
     'scout double press exposes only the same-unit-type safe target')
@@ -1662,7 +1667,12 @@ assert(not service.keyboardBindings:Set(candidate,'W',{})
     and preferences.UserKeyMap.W=='ForeignAction', 'unconfirmed recovery preserves both saved and native assignments')
 preferences.UserDebugKeyMap.W='AnotherAction'
 local ambiguous,_,ambiguousConflict=service.keyboardBindings:Validate(candidate,'W',{})
-assert(not ambiguous and not ambiguousConflict, 'recovery refuses multiple conflicting native mappings')
+assert(not ambiguous and ambiguousConflict and ambiguousConflict.kind=='conflict'
+    and ambiguousConflict.previous:find('ForeignAction',1,true) and ambiguousConflict.previous:find('AnotherAction',1,true),
+    'recovery discloses both distinct native mappings before accepting any replacement')
+assert(not service.keyboardBindings:Set(candidate,'W',{},conflict.id)
+    and preferences.UserKeyMap.W=='ForeignAction' and preferences.UserDebugKeyMap.W=='AnotherAction',
+    'the former single-layer consent cannot clear the newly contested second layer')
 preferences.UserDebugKeyMap.W=nil
 preferences.UserKeyMap.W='NewNativeAction'
 assert(not service.keyboardBindings:Set(candidate,'W',{},conflict.id)
@@ -1675,7 +1685,7 @@ assert(service.keyboardBindings:Set(candidate,'W',{},conflict.id)
     'confirmed recovery replaces only the stale chord with the requested action')
 generatedModifiers['Shift-T']={action='native hotbuild'}
 local allowedModifier,_,modifierConflict=service.keyboardBindings:Validate(candidate,'T',{shift=true})
-assert(not allowedModifier and modifierConflict and modifierConflict.id=='Hotbuild modifier',
+assert(not allowedModifier and modifierConflict and modifierConflict.id and modifierConflict.previous:find('модификатор Hotbuild FAF',1,true),
     'a generated FAF hotbuild modifier requests explicit confirmation')
 assert(not service.keyboardBindings:Set(candidate,'T',{shift=true}) and not preferences.UserKeyMap['Shift-T'],
     'unconfirmed replacement leaves the generated modifier active')
@@ -1804,5 +1814,162 @@ do
     checkForeignBinding('deletion of the last preset slot')
     service:Destroy()
 end
+
+-- Pair fallback must use the same timed press contract as a bare action.
+-- Run real registered UI_Lua commands, not a second implementation of dispatch.
+do (function()
+    local failures={}
+    local function Case(label,fn)
+        local ok,err=pcall(fn)
+        if not ok then failures[#failures+1]=label..': '..tostring(err) end
+    end
+    local function World(first,second,withPreset,nativeShift,blueprint)
+        preferences={
+            ClaretHotbuild={version=1,bindings={{id='press_build',name='Press build',key='',entries={{kind='blueprint',id=blueprint or 'ueb1101'}}}}},
+            ClaretHotbuildContexts={version=1,bindings={}},UserKeyMap={},UserDebugKeyMap={},UserKeyActions={},
+        }
+        generatedModifiers=nativeShift and {['Shift-J']={action='NativeShiftAction'}} or {}
+        selected,commandMode,simulateSelection={}, {'normal'},nil
+        local service=Runtime.Create(false)
+        service:Start({Defer=function()end})
+        if withPreset then assert(service:SetKeyboardAssignment({kind='preset',id='press_build'},'J',{})) end
+        assert(service:SetKeyboardAssignment({kind='action',id=first},'J',{}))
+        if second then assert(service:SetDoubleForKey('J',{},first,second)) end
+        return service
+    end
+    local function Press(chord)
+        local action=assert(engineKeyMap[chord],chord..' is not in the effective engine map').action
+        if not action:find('^UI_Lua ') then runtimeEnvironment.ConExecute(action); return end
+        assert(load(action:gsub('^UI_Lua ',''),'registered '..chord,'t',runtimeEnvironment))()
+    end
+    local acu=makeUnit('COMMAND','CANNOT_BUILD'); acu.entityId=987
+    local engineer=makeUnit('ENGINEER','MOBILE','LAND','CANNOT_BUILD'); engineer.entityId=321
+    local other=makeUnit('ENGINEER','MOBILE','LAND','CANNOT_BUILD'); other.entityId=322
+    local function SelectOnly()
+        local before,selects=#commandCalls,#selectCalls
+        Press('J')
+        assert(#commandCalls==before and #selectCalls>selects and selected[1]==acu and #selected==1,
+            'first/expired/changed press selects ACU, never stops the engineer')
+    end
+    local function StopOnly()
+        local before,selects=#commandCalls,#selectCalls
+        Press('J')
+        local call=commandCalls[before+1]
+        assert(#commandCalls==before+1 and #selectCalls==selects and call[1]=='stop'
+            and #call[2]==1 and call[2][1]==acu,'second press stops only the selected ACU')
+    end
+    for _,withPreset in ipairs({false,true}) do
+        Case('timed ACU pair preset='..tostring(withPreset),function()
+            local service=World('select_acu_only','stop',withPreset)
+            selected,simulateSelection,testNow={engineer},acu,100
+            SelectOnly(); testNow=100.1; StopOnly()
+            testNow=100.2; SelectOnly() -- one shot; third press is first again
+            testNow=101.71; SelectOnly() -- timeout; even selected ACU isn't permission to stop
+            selected={other}; testNow=101.8; SelectOnly() -- selection changed without callbacks
+            service:QuickSelectionChanged({other}); service:QuickSelectionChanged({acu})
+            testNow=101.9; SelectOnly() -- selection changed away and back
+            service:Destroy()
+        end)
+    end
+    Case('failed ACU selection cannot arm Stop',function()
+        local service=World('select_acu_only','stop',true)
+        selected,simulateSelection,testNow={engineer},nil,200
+        local before=#commandCalls
+        Press('J'); testNow=200.1; Press('J')
+        assert(#commandCalls==before and selected[1]==engineer,'failed selector must never arm Stop on the unchanged engineer')
+        commandModule.selectFixture=function() selected={acu,engineer} end
+        testNow=200.2; Press('J'); testNow=200.3; Press('J')
+        commandModule.selectFixture=nil
+        assert(#commandCalls==before and #selected==2,'mixed selector result must not arm Stop on the accompanying engineer')
+        simulateSelection=acu; testNow=200.4; SelectOnly(); testNow=200.5; StopOnly()
+        service:Destroy()
+    end)
+    Case('buildable preset takes priority and consumes previous repeat',function()
+        local service=World('select_acu_only','stop',true)
+        selected,simulateSelection,testNow={engineer},acu,300
+        SelectOnly()
+        acu.canBuild=true; testNow=300.1
+        local before=#commandCalls
+        Press('J')
+        assert(#commandCalls==before+1 and commandCalls[before+1][1]=='build'
+            and commandCalls[before+1][2].name=='ueb1101','eligible builder takes priority')
+        acu.canBuild=false; testNow=300.2; SelectOnly() -- former repeat must not outlive the build
+        service:Destroy()
+    end)
+    Case('free factory Shift chord does not dispatch base Stop',function()
+        local service=World('stop',nil,true)
+        selected={engineer}
+        local commands,selects,builds,writes=#commandCalls,#selectCalls,#buildCalls,saveCount
+        Press('Shift-J')
+        assert(#commandCalls==commands and #selectCalls==selects and #buildCalls==builds,
+            'free non-factory Shift-J must never execute base Stop')
+        assert(saveCount==writes and not preferences.UserKeyMap['Shift-J'],'runtime override is not a saved assignment')
+        selected={makeUnit('FACTORY','CANNOT_BUILD')}; Press('Shift-J')
+        selected={makeUnit('FACTORY','CANNOT_BUILD'),engineer}; Press('Shift-J')
+        assert(#commandCalls==commands and #selectCalls==selects and #buildCalls==builds,
+            'ineligible and mixed factory selections must not execute base Stop either')
+        preferences.UserDebugKeyMap['Shift-J']='ForeignShift'
+        service:RefreshKeys()
+        assert(engineKeyMap['Shift-J'].action=='native:ForeignShift','explicit foreign debug Shift retains ownership')
+        preferences.UserDebugKeyMap['Shift-J']=nil
+        service:RefreshKeys()
+        assert(service:SetKeyboardAssignment({kind='action',id='select_acu_only'},'J',{shift=true}))
+        simulateSelection=acu; Press('Shift-J')
+        assert(#commandCalls==commands and selected[1]==acu,'explicit Shift action wins')
+        service:Destroy()
+    end)
+    Case('Shift convenience interrupts a pending base repeat',function()
+        local service=World('select_acu_only','stop',true)
+        selected,simulateSelection,testNow={engineer},acu,400
+        SelectOnly()
+        local before,selects=#commandCalls,#selectCalls
+        testNow=400.1; Press('Shift-J')
+        assert(#commandCalls==before and #selectCalls==selects,'free shift must stay inert on ACU')
+        testNow=400.2; SelectOnly()
+        testNow=400.3; StopOnly()
+        service:Destroy()
+    end)
+    Case('free Shift still queues one applicable unit on factory',function()
+        local blueprints=runtimeEnvironment.__blueprints
+        local oldList=runtimeEnvironment.EntityCategoryGetUnitList
+        local path='/lua/ui/game/construction.lua'
+        local oldConstruction=modules[path]
+        blueprints.uel0105={BlueprintId='uel0105',General={UnitName='Engineer'},Description='Engineer',
+            Categories={'UEF','MOBILE','LAND','ENGINEER','TECH1','BUILTBYTIER1FACTORY'}}
+        modules[path]={GetCurrentTechTab=function()return 1 end,RefreshUI=function()end}
+        runtimeEnvironment.EntityCategoryGetUnitList=function(category)
+            if category=='BUILDABLE' then return {'uel0105'} end
+            return oldList(category)
+        end
+        local ok,err=pcall(function()
+            local service=World('stop',nil,true,false,'uel0105')
+            local factory=makeUnit('FACTORY','STRUCTURE','LAND'); selected={factory}
+            local commands,selects,builds=#commandCalls,#selectCalls,#buildCalls
+            Press('Shift-J')
+            local call=buildCalls[builds+1]
+            assert(#buildCalls==builds+1 and call[1]=='UNITCOMMAND_BuildFactory' and call[2]=='uel0105'
+                and call[3]==1 and #commandCalls==commands and #selectCalls==selects and selected[1]==factory,
+                'applicable factory convenience must queue exactly one unit, never Stop')
+            service:Destroy()
+        end)
+        runtimeEnvironment.EntityCategoryGetUnitList=oldList; modules[path]=oldConstruction; blueprints.uel0105=nil
+        assert(ok,err)
+    end)
+    Case('real generated Shift fallback retained',function()
+        local service=World('stop',nil,true,true)
+        selected={engineer}; local before,selects=#commandCalls,#selectCalls
+        Press('Shift-J')
+        assert(#commandCalls==before and #selectCalls==selects+1 and selectCalls[selects+1]=='NativeShiftAction',
+            'nonfactory generated native fallback runs once')
+        selected={makeUnit('FACTORY','CANNOT_BUILD')}
+        Press('Shift-J')
+        assert(#selectCalls==selects+2 and selectCalls[selects+2]=='NativeShiftAction',
+            'inapplicable factory falls back to actual generated command')
+        keyCaptureActive=true; Press('Shift-J'); keyCaptureActive=false
+        assert(#selectCalls==selects+2 and #commandCalls==before,'capture blocks generated fallback')
+        service:Destroy()
+    end)
+    assert(#failures==0,table.concat(failures,'\n'))
+end)() end
 
 print('PASS: context runtime migration, per-key pair dispatch, independent slot edits and rollback')
