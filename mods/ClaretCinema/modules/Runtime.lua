@@ -11,11 +11,7 @@ end
 
 function RememberStarts(positions)
     if not CanCast() or type(positions) ~= 'table' then return end
-    local snapshot = {}
-    for name, pos in pairs(positions) do
-        if type(name) == 'string' and pos then snapshot[name] = {pos[1], pos[2], pos[3]} end
-    end
-    starts = snapshot
+    starts = import('/mods/ClaretCinema/modules/Caster.lua').MergeRevealedStarts(starts, positions)
 end
 local pendingOwner, pendingRecover
 local path = '/mods/ClaretCinema/modules/Runtime.lua'
@@ -723,6 +719,13 @@ local function PlayCaster(presentation, positions)
     return true
 end
 
+local function CancelCommanderSurvey()
+    local survey = commanderSurvey
+    if not survey then return end
+    commanderSurvey = nil
+    survey.Cancel()
+end
+
 local function StartCaster()
     local unavailable = CasterUnavailable()
     if unavailable then return false, unavailable end
@@ -733,7 +736,16 @@ local function StartCaster()
         return false, 'cinema.caster_starts'
     end
     if not missing[1] then return PlayCaster(presentation, positions) end
-    local survey = {}
+    local survey, observed = {}, starts
+    local function Refresh(pending)
+        if observed == starts or not CanCast() then return end
+        observed = starts
+        local known = presentation.ResolveStarts(starts, openingStarts, true)
+        for name, pos in pairs(known) do positions[name] = pos end
+        for id, name in pairs(pending) do
+            if known[name] then pending[id] = nil end
+        end
+    end
     survey.Cancel = presentation.SearchCommanders(positions, missing, function(complete)
         if commanderSurvey ~= survey then return end
         commanderSurvey = nil
@@ -743,7 +755,7 @@ local function StartCaster()
         else
             Changed('bindings')
         end
-    end)
+    end, false, Refresh)
     commanderSurvey = survey
     Changed('bindings')
     return true
@@ -752,11 +764,14 @@ end
 function RunDrawer(id)
     if not current then return false, 'cinema.camera_unavailable' end
     if commanderSurvey then
-        if id == 'caster' or id == 'motion_stop' or id == 'force_reset' then
-            commanderSurvey.Cancel()
-            return true
+        if id ~= 'caster' and id ~= 'motion_stop' and id ~= 'force_reset' then
+            return false, 'cinema.caster_searching'
         end
-        return false, 'cinema.caster_searching'
+        CancelCommanderSurvey()
+        Changed('bindings')
+        if id == 'caster' then return true end
+        -- Stop and Reset still perform their own actions after cancelling the
+        -- survey. A retired worker cannot complete a later presentation.
     end
     if id == 'caster' then
         if caster then return RunDrawer('motion_stop') end
@@ -834,7 +849,7 @@ end
 
 function Toggle()
     if not current or not current.Key() then return false, 'cinema.map_wait' end
-    if commanderSurvey then commanderSurvey.Cancel() end
+    CancelCommanderSurvey()
     local ok, message
     if current.IsActive() then
         local temporary = caster and caster.enabled
@@ -1065,7 +1080,7 @@ function Start(isReplay, observer)
 
     return function()
         if closed then return end
-        if commanderSurvey then commanderSurvey.Cancel(); commanderSurvey = nil end
+        CancelCommanderSurvey()
         if cancelOpeningSurvey then cancelOpeningSurvey() end
         openingStarts, cancelOpeningSurvey = nil, nil
         controls.SetZoomMode('vanilla')

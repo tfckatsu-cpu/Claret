@@ -463,7 +463,7 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
     function service.ZoomFlight(steps, zoomMode)
         local run = active
         if not service.IsFlying() or run.waiting and not run.drift then return false end
-        if run.matchup or run.matchupPending or run.returnNext then return true end
+        if run.finalOverview or run.matchup or run.matchupPending or run.returnNext then return true end
         if type(steps) ~= 'number' or steps ~= steps or steps == 0 then return false end
         if run.pointArrived then
             -- A new wheel event after landing is ordinary camera input. Do
@@ -640,6 +640,16 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
             run.step, run.waiting, run.started = run.step + 1, false, clock()
             if run.presentation then
                 local start = run.heldPose or CopyPose(run.camera:SaveSettings())
+                if run.presentation.finalOverview and run.step == table.getn(run.legs) then
+                    run.finalOverview = true
+                    if run.zoomTarget and run.heldPose then
+                        -- The previous player shot retains manual zoom. Start
+                        -- the overview from its last displayed correction.
+                        start = CopyPose(start)
+                        start.Zoom = ClampZoom(run, start.Zoom * run.zoomScale)
+                    end
+                    run.zoomTarget = nil
+                end
                 run.drift, run.heldPose = nil, nil
                 local transfer = run.presentation.IsTeamTransfer and run.presentation.IsTeamTransfer(run.step)
                 run.duration = PrepareShot(run.legs[run.step], start, run.presentation, transfer)

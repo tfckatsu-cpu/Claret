@@ -261,7 +261,7 @@ local function Projector(ui, parent)
     local bounds = {left = math.max(12, ox + 8), top = math.max(12, oy + 8),
         right = math.min(ui.w - 12, ox + width - 8), bottom = math.min(ui.h - 12, oy + height - 8)}
     local function Position(player)
-        if not player.x then return end
+        if not player.knownStart or not player.x then return end
         local projected, x, y = pcall(function()
             local p = view:Project({player.x, player.y, player.z})
             if p then return p.x / ui.scale, p.y / ui.scale end
