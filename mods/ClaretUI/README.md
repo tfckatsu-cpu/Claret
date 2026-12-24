@@ -1,4 +1,4 @@
-# Claret UI 0.2.164
+# Claret UI 0.2.165
 
 In **F10 → Claret → UI**, hover over **i** beside a setting in Spending, Engineers or All Rings for details. A **!** explains the Supreme Economy conflict. Older Core builds show these notes inline.
 
@@ -11,6 +11,8 @@ The ACU shield is shown as a dark blue strip along the bottom edge of the health
 Child mod of Claret Core: game-interface overlays that Core does not own. The mod fills the `UI` section of the Claret launcher; Core keeps its placeholder until Claret UI is installed.
 
 ## InfoShare
+
+On returning from another focus army, InfoShare waits for FAF to finish updating visible unit data before rediscovering your own work.
 
 The InfoShare panel title follows the selected interface language during the match.
 
@@ -151,7 +153,7 @@ Claret Core 0.10.45 or newer and ReUI (Core 1.7.0, UI 1.0.0, Options 1.2.0). Cli
 
 ## Spending
 
-Open **F10 → Claret → UI → Panels → Spending**. The panel is off by default. **Show preview** uses labeled sample data only. Disable Supreme Economy Next and restart the match before enabling the live panel; when that mod is active only the preview is offered.
+Open **F10 → Claret → UI → Panels → Spending**. The panel is off by default. When its player-only view opens or returns, its first visible update reads FAF’s merged unit data; it does not select or enumerate your entire army. **Show preview** uses labeled sample data only. Disable Supreme Economy Next and restart the match before enabling the live panel; when that mod is active only the preview is offered.
 
 Each construction target has one row with its builders, progress, mass and energy. **Upkeep** combines recurring costs into one line. Click it to expand the list by type. Each section shows five rows per page. **Next** cycles through the pages.
 

@@ -218,7 +218,7 @@ function Start(self, scope, isReplay, options)
     local localWork, remote, stock, pending = {}, {}, {}, {}
     local seenNotify = {}
     local workIndex = 0
-    local running = false
+    local running, postMerge
     local sampleAt, sendAt = 0, 0
     local renderDirty = true
     local tis, advertised = {}, {}
@@ -381,7 +381,7 @@ function Start(self, scope, isReplay, options)
     end
 
     local function OnUnitData(data)
-        if not OwnDataNeeded() or type(data) ~= 'table' then return end
+        if postMerge or not OwnDataNeeded() or type(data) ~= 'table' then return end
         for key, value in pairs(data) do
             local id = tonumber(key)
             if value and id and not construction[id] and not production[id] and not pending[id] then pending[id] = 6 end
@@ -1071,11 +1071,15 @@ function Start(self, scope, isReplay, options)
         renderDirty = false
     end
 
-    local guardedBeat = scope:Guard(Beat)
+    local function Seed()
+        OnUnitData(UnitData)
+        OnSelection({ newSelection = GetSelectedUnits() }, false)
+    end
     local function StopTracking()
         if not running then return end
-        running = false
-        Game.RemoveBeatFunction(guardedBeat)
+        local old = running
+        running, postMerge = nil, false
+        Game.RemoveBeatFunction(old)
         Game.ObserveSelection:AddObserver(nil, protocol.channel)
         RemoveOnSyncHashedCallback('UnitData', protocol.channel)
         RemoveOnSyncHashedCallback('EnhanceMessage', protocol.channel)
@@ -1095,23 +1099,41 @@ function Start(self, scope, isReplay, options)
         remote, stock, seenNotify = {}, {}, {}
     end
 
-    local function Refresh()
+    local function Refresh(fromFocus)
         sampleAt, sendAt, renderDirty = 0, 0, true
-        if GetFocusArmy() ~= own then
+        if not OwnDataNeeded() or IsObserver() then
             StopTracking()
             Render(ArmyInfo())
             return
         end
+        -- Hashed sync categories can arrive in either order. The stock
+        -- cumulative table, including releases, is final only after OnSync.
+        if fromFocus == true then postMerge = true end
         if not running then
-            running = true
-            Game.AddBeatFunction(guardedBeat, true)
-            Game.ObserveSelection:AddObserver(scope:Guard(OnSelection), protocol.channel)
-            AddOnSyncHashedCallback(scope:Guard(OnUnitData), 'UnitData', protocol.channel)
-            AddOnSyncHashedCallback(scope:Guard(OnEnhancements), 'EnhanceMessage', protocol.channel)
+            local tick
+            tick = scope:Guard(function()
+                if running ~= tick or not OwnDataNeeded() or IsObserver() then return end
+                if postMerge then
+                    postMerge = false
+                    Seed()
+                end
+                Beat()
+            end)
+            local function Tracked(fn)
+                return scope:Guard(function(value, extra)
+                    if running == tick and OwnDataNeeded() and not IsObserver() then fn(value, extra) end
+                end)
+            end
+            running = tick
+            Game.AddBeatFunction(tick, true)
+            Game.ObserveSelection:AddObserver(Tracked(OnSelection), protocol.channel)
+            AddOnSyncHashedCallback(Tracked(OnUnitData), 'UnitData', protocol.channel)
+            AddOnSyncHashedCallback(Tracked(OnEnhancements), 'EnhanceMessage', protocol.channel)
         end
-        OnUnitData(UnitData)
-        OnSelection({ newSelection = GetSelectedUnits() }, false)
-        Beat()
+        if not postMerge then
+            Seed()
+            Beat()
+        end
     end
 
     local function OnStockMessages(messages)
@@ -1145,10 +1167,10 @@ function Start(self, scope, isReplay, options)
     scope:Defer(function() Game.RegisterChatFunc(nil, protocol.channel) end)
     Game.RegisterChatFunc(scope:Guard(OnShare), protocol.channel)
     scope:Defer(function() RemoveOnSyncHashedCallback('FocusArmyChanged', protocol.channel) end)
-    AddOnSyncHashedCallback(scope:Guard(Refresh), 'FocusArmyChanged', protocol.channel)
+    AddOnSyncHashedCallback(scope:Guard(function() Refresh(true) end), 'FocusArmyChanged', protocol.channel)
     scope:Defer(StopTracking)
     for _, key in ipairs({ 'List', 'World', 'Own', 'Allies', 'Smd', 'Experimental', 'Acu' }) do
-        scope:Bind(options['infoShare' .. key].OnChanged, Refresh)
+        scope:Bind(options['infoShare' .. key].OnChanged, function() Refresh() end)
     end
     scope:Bind(options.infoShareSilo.OnChanged, function() Render(ArmyInfo()) end)
     scope:Bind(options.infoShareHq.OnChanged, function()

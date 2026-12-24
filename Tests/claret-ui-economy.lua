@@ -149,6 +149,7 @@ local life=env.import('/mods/ClaretCore/modules/Lifecycle.lua')
 local feature=env.import('/mods/ClaretUI/modules/features/Economy.lua')
 local controller=life.Create(function(scope) feature:Start(scope,false,options) end,env.WARN)
 assert(controller:SetEnabled(true) and beat and not warning,warning)
+beat() -- first native update: stock has finished merging UnitData
 local function Tick()
     time=time+1
     beat()
@@ -470,6 +471,7 @@ do
     a.canPause,b.canPause=true,true
     local current=life.Create(function(scope) feature:Start(scope,false,options) end,env.WARN)
     assert(current:SetEnabled(true) and not warning,warning)
+    beat()
     local startWrites,startPauses=writes,pauses
     Click(HitFor('-10'))
     assert(a.paused and b.paused and pauses==startPauses+1 and writes==startWrites)
