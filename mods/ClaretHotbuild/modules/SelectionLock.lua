@@ -71,39 +71,70 @@ function Create(config)
         if GetUnitById(id) == unit then return id end
     end
 
+    -- Focus changes in Union do not transfer unit ownership. Park each army's
+    -- deliberate locks without reading or projecting the inactive roster.
+    local expectedFocus
+    local function FocusReady(army)
+        if expectedFocus ~= nil and expectedFocus ~= army then return false end
+        expectedFocus = nil
+        return true
+    end
+    function service:FocusChanged(army)
+        expectedFocus = army
+        generation, builderEpoch = generation + 1, builderEpoch + 1
+    end
+    local function ArmyLocks(army)
+        return FocusReady(army) and locks[army] or empty
+    end
+
     local function Locked(unit, army)
         if IsDestroyed(unit) then return false end
         local id = unit:GetEntityId()
-        local entry = locks[id]
-        return entry and entry.unit == unit and entry.army == army and Valid(unit, army) == id
+        return ArmyLocks(army)[id] == unit and Valid(unit, army) == id
     end
 
     function service:Visit(visitor)
         local army = GetFocusArmy()
-        for id, entry in pairs(locks) do
-            if entry.army == army and Valid(entry.unit, army) == id then visitor(id, entry.unit)
-            else locks[id] = nil end
+        local roster = FocusReady(army) and locks[army]
+        if not roster then return end
+        for id, unit in pairs(roster) do
+            if IsDestroyed(unit) or unit:IsDead() or unit:GetArmy() ~= army or unit:GetEntityId() ~= id then
+                roster[id] = nil
+            else
+                local actual = GetUnitById(id)
+                if actual == unit then visitor(id, unit)
+                elseif actual then roster[id] = nil end
+                -- No current handle is not proof of death or replacement.
+            end
         end
+        if not next(roster) then locks[army] = nil end
     end
 
     function service:HasLocks()
-        return alive and next(locks) ~= nil
+        return alive and next(ArmyLocks(GetFocusArmy())) ~= nil
+    end
+
+    function service:CanFade(id, unit)
+        local army = GetFocusArmy()
+        return alive and FocusReady(army) and Valid(unit, army) == id
     end
 
     function service:Toggle()
         if not alive or restoring > 0 or config.IsIgnored() then return false end
         local army = GetFocusArmy()
+        if not FocusReady(army) then return false end
         local ids, unlock = {}, true
         for _, unit in ipairs(GetSelectedUnits() or empty) do
             local id = Valid(unit, army)
             if id then
                 ids[id] = unit
-                local entry = locks[id]
-                if not entry or entry.army ~= army or entry.unit ~= unit then unlock = false end
+                if ArmyLocks(army)[id] ~= unit then unlock = false end
             end
         end
         if not next(ids) then return false end
-        for id, unit in pairs(ids) do locks[id] = not unlock and { unit = unit, army = army } or nil end
+        local roster = locks[army] or {}
+        for id, unit in pairs(ids) do roster[id] = not unlock and unit or nil end
+        locks[army] = next(roster) and roster or nil
         return true
     end
 
@@ -112,9 +143,12 @@ function Create(config)
         local info = GetRolloverInfo()
         local unit = info and info.userUnit
         local army = GetFocusArmy()
+        if not FocusReady(army) then return false end
         local id = unit and Valid(unit, army)
         if not id or info.entityId ~= id or info.blueprintId ~= unit:GetUnitId() then return false end
-        locks[id] = not Locked(unit, army) and { unit = unit, army = army } or nil
+        local roster = locks[army] or {}
+        roster[id] = not Locked(unit, army) and unit or nil
+        locks[army] = next(roster) and roster or nil
         return true
     end
 
@@ -290,7 +324,7 @@ function Create(config)
     end
 
     function service:ObserveSelection(original, ignored, old, candidate, added, removed)
-        if not alive then return original(old, candidate, added, removed) end
+        if not alive or not FocusReady(GetFocusArmy()) then return original(old, candidate, added, removed) end
         builderEpoch = builderEpoch + 1
         local previous, frame = current, nil
         if not ignored then
@@ -333,9 +367,9 @@ function Create(config)
         if not self:HasLocks() or restoring > 0 or config.IsIgnored()
             or not config.CanDoubleClick(view, event) then return false end
         local info = GetRolloverInfo()
-        local entry = info and locks[info.entityId]
-        local target = entry and entry.unit
         local army = GetFocusArmy()
+        local roster = ArmyLocks(army)
+        local target = info and roster[info.entityId]
         if not target or info.userUnit ~= target or not Locked(target, army)
             or target:GetUnitId() ~= info.blueprintId then return false end
         local width, height = view.Width(), view.Height()
@@ -353,7 +387,7 @@ function Create(config)
         end)
         table.sort(ids)
         local units = { target }
-        for _, id in ipairs(ids) do table.insert(units, locks[id].unit) end
+        for _, id in ipairs(ids) do table.insert(units, roster[id]) end
         if not SameSelection(GetSelectedUnits(), units) then
             SelectUnits(units)
         end

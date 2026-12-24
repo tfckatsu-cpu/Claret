@@ -26,6 +26,17 @@ function Create(owner, gameMain, controller, fail, revoke, markerLayout, lockSca
     local markers = {}
     local frameView, frameLeft, frameTop, frameWidth, frameHeight
     local markerWidth, markerHeight, offsetX, offsetY
+    local frameArmy, focusToken, expectedFocus, focusFrames
+    local addFocus = rawget(_G, 'AddOnSyncHashedCallback')
+    local removeFocus = rawget(_G, 'RemoveOnSyncHashedCallback')
+    local function FocusId() return 'ClaretHotbuild.LockView.' .. tostring(focusToken) end
+    local function UnsubscribeFocus()
+        if focusToken then
+            local id = FocusId()
+            focusToken = nil
+            removeFocus('FocusArmyChanged', id)
+        end
+    end
     local visible = false
     local frameDelta
 
@@ -110,6 +121,19 @@ function Create(owner, gameMain, controller, fail, revoke, markerLayout, lockSca
 
     local function Update(delta)
         if not alive or IsDestroyed(root) then return end
+        local army = GetFocusArmy()
+        if expectedFocus ~= nil and expectedFocus ~= army then
+            -- A native change can be announced before the getter settles.
+            -- Do not scan units, project old positions or poll indefinitely.
+            focusFrames = math.max(0, focusFrames - 1)
+            if focusFrames == 0 then root:SetNeedsFrameUpdate(false) end
+            return
+        end
+        expectedFocus = nil
+        if frameArmy ~= army then
+            ClearMarkers()
+            frameArmy = army
+        end
         local view = World.viewLeft
         if view and IsDestroyed(view) then view = nil end
         if not view or gameMain.gameUIHidden or view:IsHidden() then
@@ -147,7 +171,7 @@ function Create(owner, gameMain, controller, fail, revoke, markerLayout, lockSca
         controller:Visit(Visit)
         for id, marker in pairs(markers) do
             if not marker.seen then
-                local point = marker.unit and not marker.unit:IsDead() and Point(marker.unit)
+                local point = marker.unit and controller:CanFade(id, marker.unit) and Point(marker.unit)
                 if not point or Paint(marker, point, 0) == 0 then
                     if not IsDestroyed(marker.icon) then marker.icon:Destroy() end
                     markers[id] = nil
@@ -170,10 +194,12 @@ function Create(owner, gameMain, controller, fail, revoke, markerLayout, lockSca
     root.OnDestroy = function(self)
         if revoke then revoke() end
         alive = false
+        local unsubscribed, subscriptionError = pcall(UnsubscribeFocus)
         local detached, detachError = pcall(Unhook)
         local cleared, clearError = pcall(ClearMarkers)
         if oldDestroy then oldDestroy(self) end
-        if not detached then fail(detachError)
+        if not unsubscribed then fail(subscriptionError)
+        elseif not detached then fail(detachError)
         elseif not cleared then fail(clearError) end
     end
     root:SetNeedsFrameUpdate(false)
@@ -184,6 +210,7 @@ function Create(owner, gameMain, controller, fail, revoke, markerLayout, lockSca
     end
     local function Wake()
         if not alive or IsDestroyed(root) then return end
+        if expectedFocus ~= nil and expectedFocus ~= GetFocusArmy() then return end
         if controller:HasLocks() or next(markers) then
             Update()
             if controller:HasLocks() or next(markers) then root:SetNeedsFrameUpdate(true) end
@@ -203,9 +230,35 @@ function Create(owner, gameMain, controller, fail, revoke, markerLayout, lockSca
         if not IsDestroyed(root) then
             root:Destroy()
         else
+            UnsubscribeFocus()
             Unhook()
             ClearMarkers()
         end
+    end
+    -- A parked army has no frame driver. Wake it on stock focus notification;
+    -- key actions still wake normally when an optional host lacks this event.
+    if type(addFocus) == 'function' and type(removeFocus) == 'function' then
+        focusToken = {}
+        local function FocusChanged(data)
+            if not alive or IsDestroyed(root) then return end
+            expectedFocus = type(data) == 'table' and type(data.new) == 'number' and data.new or nil
+            controller:FocusChanged(expectedFocus)
+            if expectedFocus ~= nil and expectedFocus ~= GetFocusArmy() then
+                -- Drop old markers immediately. Later real focus/key events
+                -- can wake again if publication takes longer than this budget.
+                focusFrames = 8
+                ClearMarkers()
+                visible = false
+                root:SetNeedsFrameUpdate(true)
+            else
+                result:Wake()
+            end
+        end
+        local ok, reason = pcall(addFocus, function(data)
+            local success, problem = pcall(FocusChanged, data)
+            if not success then fail(problem) end
+        end, 'FocusArmyChanged', FocusId())
+        if not ok then result:Destroy(); error(reason, 0) end
     end
     return result
 end

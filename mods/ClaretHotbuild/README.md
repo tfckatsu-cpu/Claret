@@ -1,4 +1,4 @@
-# Claret Hotbuild 0.10.109
+# Claret Hotbuild 0.10.110
 
 Ctrl-Move rearming has moved to Claret QoL; Hotbuild alone no longer enables it.
 
@@ -10,7 +10,7 @@ Selecting the ACU moves the camera to it. The **Select ACU** key can be configur
 
 0.10.14: refined the depth of the modal keyboard assignment list and restoration of hover states. These fixes require in-game verification.
 
-Enable ReUI, Claret Core 0.10.45 or newer, and Claret Hotbuild 0.10.95, then start a new match. Hotbuild is always active; there is no menu toggle. A previously saved disable option is ignored; the profile and bindings are saved. Open the main menu with F10 → Claret → Hotbuild. Claret tabs have been removed from ReUI Options.
+Enable ReUI, Claret Core 0.10.45 or newer, and this version of Claret Hotbuild, then start a new match. Hotbuild is always active; there is no menu toggle. A previously saved disable option is ignored; the profile and bindings are saved. Open the main menu with F10 → Claret → Hotbuild. Claret tabs have been removed from ReUI Options.
 
 Hotbuild uses the shared Claret language setting. The interface follows the game language by default; choose **English** or **Russian** under F10 → Claret → Core → **Interface language** to override it. The setting is saved and applies to open Claret windows immediately.
 
@@ -34,7 +34,7 @@ Bindings are stored per chord in `ClaretHotbuildKeyboard` (`chord -> preset / co
 
 ## Multifunction bindings and unit selection
 
-Selection lock requires Claret QoL. It keeps locked units out of mixed selections while allowing them to be selected separately. Hold **Shift** while selecting to include locked units without unlocking them. In **Keyboard → Claret → Exclusives → Unit selection**, assign separate keys to toggle the selected units and the owned unit under the cursor; neither action has a default key. Press the same key again to unlock. A gold padlock marks locked units, and locks are cleared at the end of the match. The cursor action applies to the left world view; the lock is unavailable in replays or when Delis Better Selection Control v6 is active. Selection correction is deferred, so a locked unit in a transient mixed selection can still receive a command before correction.
+Selection lock requires Claret QoL. It keeps locked units out of mixed selections while allowing them to be selected separately. Hold **Shift** while selecting to include locked units without unlocking them. In **Keyboard → Claret → Exclusives → Unit selection**, assign separate keys to toggle the selected units and the owned unit under the cursor; neither action has a default key. Press the same key again to unlock. A gold padlock marks locked units. Switching focus in Union parks the previous army’s locks without drawing them; returning to that army rechecks the exact living unit before showing a lock. A dead, transferred or replaced unit does not inherit it. All locks clear at the end of the match. The cursor action applies to the left world view; the lock is unavailable in replays or when Delis Better Selection Control v6 is active. Selection correction is deferred, so a locked unit in a transient mixed selection can still receive a command before correction.
 
 Move and resize the padlock under **UI → Indicators → Markers**. Without Claret UI, change its size under **QoL → Marker size**. Both menus use the same Hotbuild setting (50–200%, default 100%). The padlock fades in when a unit is locked and fades out when it is unlocked.
 

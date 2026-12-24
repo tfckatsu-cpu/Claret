@@ -255,6 +255,44 @@ assert(mod.DelisActive({{uid='delis-better-selection-control-v6'}})
     and not mod.DelisActive({{uid='another-mod'}}) and not mod.DelisActive(nil),
     'only the verified UID in the active set disables lock behavior')
 
+-- Union can temporarily change the active focus without destroying original
+-- army ownership. No roster or positional data from a parked lock is exposed.
+do
+    Reset()
+    local x=Unit(801,7); local y=Unit(802,8);y.army=2
+    local oldOther=Unit(803,9); oldOther.army=2
+    selected={x};assert(lock:Toggle())
+    local function listed()
+        local ids={};lock:Visit(function(id) table.insert(ids,id) end);table.sort(ids);return table.concat(ids,',')
+    end
+    assert(listed()=='801')
+    lock:FocusChanged(2)
+    assert(not lock:HasLocks() and listed()=='' and not lock:Toggle(),'a contradictory focus notification fails closed before getter settlement')
+    focus=2;unitsById[801]=nil
+    assert(listed()=='' and not lock:HasLocks(),'foreign focus cannot expose or apply the parked lock')
+    selected={y};assert(lock:Toggle() and listed()=='802','other focus has its own deliberate locks')
+    focus=-1;assert(listed()=='' and not lock:HasLocks(),'observer cannot render or toggle parked locks')
+    focus=1;assert(listed()=='' and lock:HasLocks(),'temporary missing own handle is inert until resolved')
+    unitsById[801]=x
+    assert(listed()=='801','return to original army recovers same live exact entity')
+    focus=2;assert(listed()=='802');selected={y};assert(lock:Toggle() and not lock:HasLocks())
+    local before=#notifications
+    lock:ObserveSelection(function(_,new)
+        return lock:ObserveFilter(function(value) return value,true end,new)
+    end,false,{}, {oldOther}, {oldOther},{})
+    assert(#notifications==before+1 and #jobs==0,'parked lock cannot withhold the foreign native notification')
+    focus=1;selected={x};assert(lock:Toggle() and not lock:HasLocks(),'unlock after return affects this army only')
+    for i,reason in ipairs({'transfer','dead','reuse'}) do
+        local id=810+i;local u=Unit(id,8);selected={u};assert(lock:Toggle());focus=2;listed()
+        if reason=='transfer' then u.army=2 elseif reason=='dead' then u.dead=true else Unit(id,11) end
+        focus=1;assert(listed()=='' and not lock:HasLocks(),'prune confirmed '..reason)
+        u.dead=false;u.army=1;unitsById[id]=u
+        assert(listed()=='' and not lock:HasLocks(),'confirmed '..reason..' cannot resurrect')
+    end
+    selected={x};assert(lock:Toggle());focus=2;lock:Destroy();focus=1
+    assert(not lock:HasLocks() and listed()=='','all parked armies retire on Destroy')
+end
+
 -- Builder selection correction shares the stock and lock transaction.
 a.dead, b.army, unitsById[3] = false, 1, c
 local context = {}
