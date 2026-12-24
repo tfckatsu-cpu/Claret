@@ -1,4 +1,4 @@
-# Claret Hardcore 0.1.22
+# Claret Hardcore 0.1.23
 
 Client-side FAF mod for optional challenges. Enable **Claret Hardcore** alongside **Claret Core** and **ReUI**, then go to **F10 → Claret → Hardcore**. Settings are editable when you start the match as the only human player, including hosted matches and matches with AI. Changes apply immediately and are saved for future matches. The launch roster determines access for the entire match; a player leaving does not unlock it, and observers do not count as players. The switches are off by default. The effects are inactive in replays.
 

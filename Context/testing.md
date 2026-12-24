@@ -75,7 +75,7 @@ From a clone run `node Tests/check-core.cjs --target repo --only core-smoke.lua`
 | Camera path or controls fail after stopping | Cinema `modules/Director.lua` | `claret-cinema-director.lua` |
 | Wrong Cinema shortcut or dock settings after save | Cinema `modules/Runtime.lua`, `DockPreferences.lua` | `claret-cinema-input.lua`, `claret-cinema-dock-preferences.lua` |
 | Challenge unavailable or quota wrong after completion | Hardcore `modules/Session.lua`, `DefenseQuota.lua` | `claret-hardcore.lua` |
-| Stock radar upgrade is blocked or middle-click opens a placement template during the active challenge | Hardcore `modules/Construction.lua` | `claret-hardcore-construction-input.lua` (stock/ReUI route adapters, not native mouse delivery) |
+| Stock upgrade or template mouse restriction fails, or a retired construction guard still blocks clicks | Hardcore `modules/Construction.lua` | `claret-hardcore-construction-input.lua` (stock/ReUI route adapters, not native mouse delivery) |
 | Stock name privacy changes before Hardcore is disabled | Hardcore `modules/Identity.lua` | `claret-hardcore-identity.lua`, `claret-hardcore.lua` |
 | A dependent mod stops loading after a Core UID change | Core, Cinema and Hardcore `mod_info.lua` | `claret-release-dependencies.lua` |
 

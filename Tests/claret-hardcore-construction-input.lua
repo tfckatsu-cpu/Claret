@@ -81,7 +81,13 @@ local function World(useReUI)
         LOG = function() end, ReUI = {Exists = function() return useReUI end, Construction = {Panel = panel}},
         import = function(name) assert(name == '/lua/ui/game/construction.lua'); return stock end}, {__index = _G})
     assert(loadfile(path,'t',env))()
-    w.close = env.Install(function() return w.enabled end)
+    function w:Install()
+        return env.Install(function()
+            if self.retiredRead then error('retired option owner must not be read') end
+            return self.enabled
+        end)
+    end
+    w.close = w:Install()
     w.stock,w.blueprints,w.originalClick,w.originalKey,w.reui = stock,b,originalClick,originalKey,reui
     function w:Item(id, mods) return self.stock.OnClickHandler({Data={type='item',id=id}},mods) end
     function w:Template(mods) return self.stock.OnClickHandler(template,mods) end
@@ -180,6 +186,53 @@ Case('ReUI separate UpgradeChain, template and factory routes are unchanged',fun
     assert(w:ReUI('BuildOptions','ButtonPress',left,'ordinary')=='BuildOptions')
     assert(w:ReUI('BuildTemplates','ButtonPress',left)=='BuildTemplates')
     w.close()
+end)
+Case('retired stock forwarding callbacks no longer block construction or read disposed state',function()
+    local w=World(false);w:Select('engineer')
+    local click,key=w.stock.OnClickHandler,w.stock.BuildTemplate
+    local nextClick=function(button,mods) return click(button,mods) end
+    local nextKey=function(shortcut,mods) return key(shortcut,mods) end
+    w.stock.OnClickHandler,w.stock.BuildTemplate=nextClick,nextKey
+    assert(w:Item('ordinary',left)==true and w:Template(middle)==true)
+    w.close()
+    assert(w.stock.OnClickHandler==nextClick and w.stock.BuildTemplate==nextKey,'do not replace newer owners')
+    assert(w:Item('ordinary',left)=='placement','saved enabled flag must not keep retired guard effective')
+    w.retiredRead=true
+    assert(w:Item('ordinary',left)=='placement' and w:Template(middle)=='placement-template'
+        and w.stock.BuildTemplate('ok',left)=='placement-template',
+        'retired forwarded click and keyboard paths must not use the old enabled flag')
+    w.retiredRead=false
+    local second=w:Install()
+    assert(w:Item('ordinary',left)==true)
+    w.close()
+    assert(w:Item('ordinary',left)==true,'old cleanup cannot retire a fresh different generation')
+    second()
+    assert(w.stock.OnClickHandler==nextClick and w:Item('ordinary',left)=='placement')
+end)
+Case('retired ReUI forwarding callbacks no longer block and preserve new generation',function()
+    local w=World(true)
+    local build,template=w.reui.BuildOptions,w.reui.BuildTemplates
+    local first=build.HandleEvent
+    local firstTemplate=template.HandleEvent
+    local bridge=function(self,item,event) return first(self,item,event) end
+    build.HandleEvent=bridge
+    assert(w:ReUI('BuildOptions','ButtonPress',left,'ordinary')==true
+        and w:ReUI('BuildTemplates','ButtonDClick',left)==true)
+    w.close()
+    assert(build.HandleEvent==bridge and template.HandleEvent~=firstTemplate,
+        'preserve foreign bridge while restoring the exact owned component')
+    assert(w:ReUI('BuildOptions','ButtonPress',left,'ordinary')=='BuildOptions','saved enabled flag must not keep retired ReUI guard effective')
+    w.retiredRead=true
+    assert(w:ReUI('BuildOptions','ButtonPress',left,'ordinary')=='BuildOptions')
+    assert(firstTemplate({},nil,{Type='ButtonDClick',Modifiers=left})=='BuildTemplates',
+        'a captured handler must also forward after direct teardown')
+    w.retiredRead=false
+    local second=w:Install()
+    assert(w:ReUI('BuildOptions','ButtonPress',left,'ordinary')==true)
+    w.close()
+    assert(w:ReUI('BuildOptions','ButtonPress',left,'ordinary')==true)
+    second()
+    assert(build.HandleEvent==bridge and w:ReUI('BuildOptions','ButtonPress',left,'ordinary')=='BuildOptions')
 end)
 print('HC CONSTRUCTION GROUPS',passed,#failed)
 assert(#failed==0,table.concat(failed,'; '))
