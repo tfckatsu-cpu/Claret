@@ -282,7 +282,12 @@ function Create(catalog)
             end
             WithFactorySelection(plan.factories,context,function()
                 for _,entry in ipairs(record.queueData) do
-                    IssueBlueprintCommand('UNITCOMMAND_BuildFactory',entry[1],entry[2])
+                    if entry[3] then
+                        -- Same native route as a stock factory-template click.
+                        IssueBlueprintCommand('UNITCOMMAND_Upgrade',entry[1],1,false)
+                    else
+                        IssueBlueprintCommand('UNITCOMMAND_BuildFactory',entry[1],entry[2])
+                    end
                 end
             end)
             import('/lua/ui/game/construction.lua').RefreshUI()

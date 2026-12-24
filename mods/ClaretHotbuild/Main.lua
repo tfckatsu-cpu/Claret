@@ -1,6 +1,6 @@
-Version = '0.10.110'
+Version = '0.10.111'
 -- Bump for every Hotbuild code change so the loaded build is identifiable.
-local BuildStamp = '20261224-6'
+local BuildStamp = '20261224-7'
 LOG('[Claret][build] hotbuild='..Version..' stamp='..BuildStamp)
 
 ReUI.Require {
