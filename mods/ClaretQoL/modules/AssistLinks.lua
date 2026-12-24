@@ -18,7 +18,15 @@ local function GetHoveredGroup(owner)
     local unit = info and info.userUnit
     if not unit or unit:IsDead() or unit:GetArmy() ~= owner.army then return end
     local id = unit:GetEntityId()
-    return owner.groups[id] or owner.groups[owner.parents[id]], unit
+    local direct=owner.groups[id]
+    if direct and direct.target==unit then return direct,unit end
+    local group=owner.groups[owner.parents[id]]
+    -- Parents and silver are published with the same sampled group. Reject
+    -- a recycled handle or a helper whose guard changed since that sample.
+    if not group or not owner.silver or owner.silver[id]~=unit
+        or group.target:IsDead() or group.target:GetArmy()~=owner.army then return end
+    local ok,target=pcall(unit.GetGuardedEntity,unit)
+    if ok and target==group.target then return group,unit end
 end
 
 local function Owned(unit, army)
@@ -30,15 +38,25 @@ local function DrawGroup(shape, group, army, hovered, thickness, remaining)
     local target = group.target:GetInterpolatedPosition()
     if not target then return remaining end
     local structures = group.structures
+    -- Keep normal order until the last available line. Reserve that slot for
+    -- the hovered live helper only when the earlier prefix did not include it.
+    local reserved=hovered and hovered~=group.target and Owned(hovered,army) and hovered:GetInterpolatedPosition()
     for _, helper in ipairs(group.helpers) do
-        local position = Owned(helper, army) and helper:GetInterpolatedPosition()
+        local candidate,position=helper,nil
+        if helper==hovered then
+            position,reserved=reserved,nil
+        elseif remaining==1 and reserved then
+            candidate,position,reserved=hovered,reserved,nil
+        else
+            position=Owned(helper,army) and helper:GetInterpolatedPosition()
+        end
         if position then
-            if structures and structures[helper] then
+            if structures and structures[candidate] then
                 local focused = group == shape.structureFocus
-                StructureLinks.Queue(shape.structures, group, structures[helper], target, position, focused,
-                    focused and (shape.focusedUnit == helper or shape.focusedUnit == group.target))
+                StructureLinks.Queue(shape.structures, group, structures[candidate], target, position, focused,
+                    focused and (shape.focusedUnit == candidate or shape.focusedUnit == group.target))
             else
-                UI_DrawLine(target, position, helper == hovered and shape.hoverColor or shape.lineColor, thickness)
+                UI_DrawLine(target, position, candidate == hovered and shape.hoverColor or shape.lineColor, thickness)
             end
             remaining = remaining - 1
             if remaining == 0 then break end

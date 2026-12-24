@@ -1,4 +1,4 @@
-# Claret QoL 0.1.24
+# Claret QoL 0.1.26
 
 Client-only Claret module requiring Claret Core 0.10.41 and ReUI. Its settings
 page is registered through Core API v1 and currently appears among extensions.
@@ -93,8 +93,11 @@ The same Smart Selection page also offers an optional assist filter:
   **Always show links** is also off by default and draws direct Guard links
   between known owned units without hovering, even when both star types are
   hidden. Its yellow warning badge explains the possible FPS impact.
-  Each world view draws at most 32 lines; if both settings are on, the
-  hovered group has priority. Groups are not followed through chains.
+  Each world view draws at most 32 base links (building pulses are accents);
+  if both settings are on, the hovered group has priority. In hover mode, a
+  current sampled helper keeps one of those 32 slots even if it is later in
+  the group. A changed Guard target or recycled handle does not claim that
+  slot. Groups are not followed through chains.
   Between two structures, links up to 20 map units apart horizontally are
   red and drawn after the blue links between structures farther apart.
   Lines end at footprint edges; a farther line shifts sideways when it
