@@ -56,6 +56,16 @@ local function RolloverUnit(army)
     return unit
 end
 
+-- Stock gamemain sets its own ignore flag before delegating to commandmode.
+-- An exception from that second step may therefore mean partial acquisition.
+local function AbortIgnore(gameMain,commands,reason)
+    local reset,resetError=pcall(gameMain.SetIgnoreSelection,false)
+    local restored,modeError=pcall(commands.RestoreCommandMode,true)
+    if not reset then reason=tostring(reason)..'; selection suppression reset failed: '..tostring(resetError) end
+    if not restored then reason=tostring(reason)..'; command mode restore failed: '..tostring(modeError) end
+    return false,reason
+end
+
 -- FAF's selector can discover map-wide candidates when onScreen=false. The
 -- transaction restores both the exact original selection and command mode.
 local function WithCandidates(category, callback)
@@ -64,10 +74,7 @@ local function WithCandidates(category, callback)
     local gameMain = import('/lua/ui/game/gamemain.lua')
     commands.CacheAndClearCommandMode()
     local ignored, ignoreError = pcall(gameMain.SetIgnoreSelection, true)
-    if not ignored then
-        pcall(commands.RestoreCommandMode, true)
-        return false, ignoreError
-    end
+    if not ignored then return AbortIgnore(gameMain,commands,ignoreError) end
     local ok, result = pcall(function()
         UISelectionByCategory(category, false, false, false, true)
         return callback(GetSelectedUnits() or {})
@@ -119,10 +126,7 @@ local function IssueUpgrade(unit, army)
     local gameMain = import('/lua/ui/game/gamemain.lua')
     commands.CacheAndClearCommandMode()
     local ignored, ignoreError = pcall(gameMain.SetIgnoreSelection, true)
-    if not ignored then
-        pcall(commands.RestoreCommandMode, true)
-        return false, ignoreError
-    end
+    if not ignored then return AbortIgnore(gameMain,commands,ignoreError) end
     local ok, err = pcall(function()
         if not alreadySelected then SelectUnits({unit}) end
         IssueBlueprintCommand('UNITCOMMAND_Upgrade', upgrade, 1, false)
@@ -192,6 +196,26 @@ local function CanUpgradeNativeCursor(context)
     return true
 end
 
+-- The paused action retains its historical UpgradeId eligibility, but as
+-- with ordinary native cursor upgrades, only a real userUnit may claim it.
+local function CanUpgradePausedCursor(context)
+    local unit=NativeCursorTarget(context)
+    if not unit then return false end
+    local upgrade=UpgradeId(unit)
+    if not upgrade then return false end
+    local blueprint=unit:GetBlueprint()
+    local entity=unit:GetEntityId()
+    if not blueprint or type(blueprint.BlueprintId)~='string' or not blueprint.General
+        or blueprint.General.UpgradesTo~=upgrade or type(entity)~='number'
+        or NativeCursorTarget(context)~=unit then return false end
+    local claim=rawget(context,'claretPausedCursorUpgradeClaim')
+    if claim then
+        return claim.unit==unit and claim.entity==entity and claim.blueprint==blueprint.BlueprintId and claim.upgrade==upgrade
+    end
+    context.claretPausedCursorUpgradeClaim={unit=unit,entity=entity,blueprint=blueprint.BlueprintId,upgrade=upgrade}
+    return true
+end
+
 function Available(action, context)
     if type(context) ~= 'table' or context.isReplay or type(context.focusArmy) ~= 'number'
         or context.focusArmy < 1 or context.focusArmy ~= GetFocusArmy() then return false end
@@ -207,7 +231,7 @@ function Available(action, context)
     elseif action == 'upgrade_structure_under_cursor' then
         return CanUpgradeNativeCursor(context)
     elseif action == 'upgrade_structure_pause' then
-        return CanUpgradeUnderCursor(context)
+        return CanUpgradePausedCursor(context)
     elseif action == 'upgrade_mex' then
         if not CurrentSelectionIs(selection) then return false end
         for _, unit in ipairs(selection) do
@@ -251,6 +275,15 @@ local function UpgradeRollover(context, pause, nativeCursor)
         local execute=rawget(upgrade,'UpgradeStructure')
         if type(execute)~='function' or not claim or NativeCursorTarget(context)~=claim.unit then return false end
         local ok,err=pcall(execute,false)
+        return ok,err
+    elseif pause then
+        if not CanUpgradePausedCursor(context) then return false end
+        local module=import('/lua/ui/game/hotkeys/upgrade-structure.lua')
+        local execute=rawget(module,'UpgradeStructure')
+        -- The native function will read rollover.userUnit itself. Recheck
+        -- eligibility and the exact claim after the last import, before call.
+        if type(execute)~='function' or not CanUpgradePausedCursor(context) then return false end
+        local ok,err=pcall(execute,true)
         return ok,err
     end
     if not CanUpgradeUnderCursor(context) then return false end

@@ -287,4 +287,97 @@ assert(not env.Execute(mexAction, context))
 context.isReplay = true
 assert(not env.Available(mexAction, context) and not env.Execute(mexAction, context))
 
+-- Delayed rollover and post-acquisition failures: actual source, independent
+-- native call/selection/suppression observations. Keep existing healthy cases.
+do
+    local failures,passed={},0
+    local function Case(name,fn)
+        local ok,err=pcall(fn)
+        if ok then passed=passed+1;print('UPGRADE GUARD PASS '..name)
+        else failures[#failures+1]=name..': '..tostring(err);print('UPGRADE GUARD FAIL '..failures[#failures]) end
+    end
+    local function fresh(selection,kind)
+        selected=selection or {};rollover={userUnit=target};worldView.viewLeft.CursorOverWorld=true
+        target.dead=false;target.army=1;target.focus=nil;target.id='ueb1101';importHook=nil
+        return {isReplay=false,focusArmy=1,selection=selected,resolvedContext=kind or 'cursor'}
+    end
+    local function NoNative(press)
+        local n,o=#nativeUpgrades,#issued
+        assert(not env.Execute(pauseAction,press) and #nativeUpgrades==n and #issued==o,'no native call/order for changed target')
+    end
+    Case('healthy paused action delegates exactly once with legacy guard',function()
+        local press=fresh({selectedBuilding});local n,o=#nativeUpgrades,#issued
+        assert(env.Available(pauseAction,press) and env.Execute(pauseAction,press))
+        assert(#nativeUpgrades==n+1 and #issued==o+1 and nativeUpgrades[n+1].pause==true and issued[o+1].unit==target and selected[1]==selectedBuilding)
+    end)
+    Case('ID-only rollover cannot delegate a native userUnit action',function()
+        local press=fresh();rollover={entityId=target.id};local n=#nativeUpgrades
+        assert(not env.Available(pauseAction,press) and not env.Execute(pauseAction,press) and #nativeUpgrades==n)
+    end)
+    Case('a second eligible rollover cannot steal a previously claimed pause',function()
+        local press=fresh();assert(env.Available(pauseAction,press));rollover={userUnit=mexA};NoNative(press)
+    end)
+    Case('native import can change rollover after legacy eligibility',function()
+        local press=fresh();assert(env.Available(pauseAction,press));importHook=function() rollover={userUnit=mexA} end
+        local ok,err=pcall(NoNative,press);importHook=nil;assert(ok,err)
+    end)
+    Case('paused target ownership and completion/upgrade eligibility stay current',function()
+        local press=fresh();assert(env.Available(pauseAction,press));target.army=2;NoNative(press)
+        press=fresh();assert(env.Available(pauseAction,press));target.dead=true;NoNative(press)
+        press=fresh();assert(env.Available(pauseAction,press));target.focus=focusedOn('ueb1201');NoNative(press)
+        fresh()
+    end)
+    Case('same handle with changed blueprint or entity identity is not the claimed target',function()
+        local press=fresh();assert(env.Available(pauseAction,press));target.id='ueb1108'
+        local ok,err=pcall(NoNative,press);target.id='ueb1101';assert(ok,err)
+        press=fresh();assert(env.Available(pauseAction,press));local id=target.GetEntityId;target.GetEntityId=function() return 101 end
+        ok,err=pcall(NoNative,press);target.GetEntityId=id;assert(ok,err)
+    end)
+    Case('same entity and blueprint with changed next upgrade is not the claimed pause',function()
+        local press=fresh();local blueprint=target.GetBlueprint;local changed=false
+        target.GetBlueprint=function(self)
+            local value=blueprint(self);if changed then value.General.UpgradesTo='ueb1301' end;return value
+        end
+        assert(env.Available(pauseAction,press));changed=true
+        local ok,err=pcall(NoNative,press);target.GetBlueprint=blueprint;assert(ok,err)
+    end)
+    Case('legacy eligibility read cannot change pointer and dispatch to another unit',function()
+        local press=fresh();assert(env.Available(pauseAction,press));local old=GetUnitCommandData
+        GetUnitCommandData=function(units) local a,b,c=old(units);rollover={userUnit=mexA};return a,b,c end
+        local ok,err=pcall(NoNative,press);GetUnitCommandData=old;assert(ok,err)
+    end)
+    local function SuppressionFailure(scan)
+        local press=fresh(scan and {} or {mexA},'empty');rollover=nil
+        command.mode='build';command.data={name='ueb1101'};cached=nil;ignoreSelection=false
+        local prior=gameMain.SetIgnoreSelection;local resetCalls=0;local n=#issued
+        gameMain.SetIgnoreSelection=function(value)
+            ignoreSelection=value -- stock writes its own flag before downstream import/call
+            if value then error('downstream suppression failed') end
+            resetCalls=resetCalls+1
+        end
+        local ok,why=env.Execute(mexAction,press)
+        local restored=not ignoreSelection and resetCalls==1 and command.mode=='build' and cached==nil and selected==press.selection and #issued==n
+        gameMain.SetIgnoreSelection=prior;ignoreSelection=false
+        assert(not ok and restored,'partial acquisition must reset suppression, selection and cached command without issuing')
+        if not scan then assert(tostring(why):find('downstream suppression failed',1,true),'retain original failure reason') end
+    end
+    Case('map-wide discovery does not leak partial selection suppression',function() SuppressionFailure(true) end)
+    Case('selected extractor upgrade does not leak partial selection suppression',function() SuppressionFailure(false) end)
+    Case('both cleanup calls attempted when they throw after restoring state',function()
+        local press=fresh({mexA},'empty');rollover=nil
+        command.mode='build';command.data={name='ueb1101'};cached=nil;ignoreSelection=false
+        local setter,restorer=gameMain.SetIgnoreSelection,commandModule.RestoreCommandMode
+        gameMain.SetIgnoreSelection=function(value) ignoreSelection=value;error(value and 'acquisition failure' or 'reset failure') end
+        commandModule.RestoreCommandMode=function() restorer();error('mode failure') end
+        local n=#issued;local ok,why=env.Execute(mexAction,press)
+        gameMain.SetIgnoreSelection=setter;commandModule.RestoreCommandMode=restorer
+        assert(not ok and #issued==n and not ignoreSelection and command.mode=='build' and cached==nil and selected==press.selection)
+        local message=tostring(why)
+        assert(message:find('acquisition failure',1,true) and message:find('reset failure',1,true) and message:find('mode failure',1,true),
+            'report original failure and both cleanup failures')
+    end)
+    print('UPGRADE GUARD GROUPS',passed,#failures)
+    assert(#failures==0,table.concat(failures,'; '))
+end
+
 print('PASS: contextual upgrades use exact friendly rollover and restore selection/command mode')
