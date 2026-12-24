@@ -39,6 +39,24 @@ local function run(name, check)
             end}
         end,
     },{__index=_G})
+    -- Pinned FAF 3841 f643861f, real unit categories (only relevant tags).
+    -- UEL0401/UAL0401/URL0402/XSL0401/XRL0403 are land; UAA0310 and
+    -- XSA0402 are air; UES0401/UAS0401 are naval engineer placements.
+    local mobileExperimental = {
+        EXPERIMENTAL=true, MOBILE=true, NEEDMOBILEBUILD=true, BUILTBYTIER3ENGINEER=true,
+    }
+    w.mobileExperimental = {'uel0401','ual0401','url0402','xsl0401','xrl0403',
+        'uaa0310','xsa0402','ues0401','uas0401'}
+    for _, id in ipairs(w.mobileExperimental) do
+        env.__blueprints[id] = {CategoriesHash=mobileExperimental}
+        w.senior.can[id] = true
+    end
+    env.__blueprints.xab1401={CategoriesHash={EXPERIMENTAL=true,STRUCTURE=true,BUILTBYTIER3ENGINEER=true}}
+    env.__blueprints.xea0002={CategoriesHash={EXPERIMENTAL=true,MOBILE=true,AIR=true}}
+    env.__blueprints.uea0303={CategoriesHash={TECH3=true,MOBILE=true,AIR=true,BUILTBYTIER3FACTORY=true}}
+    env.__blueprints.ordinaryMobilePlacement={CategoriesHash={TECH3=true,MOBILE=true,NEEDMOBILEBUILD=true}}
+    env.__blueprints.nonMobilePlacement={CategoriesHash={EXPERIMENTAL=true,NEEDMOBILEBUILD=true}}
+    w.senior.can.xab1401=true
     env._G=env
     assert(loadfile('../mods/ClaretQoL/modules/MixedEngineerAssist.lua','t',env))()
     w.invalidate=env.Install({Core={Hook=function(_,_,cb) hook=cb end}},function() return w.active end)
@@ -140,6 +158,65 @@ local cases={
         w:order('high');w:frame();assert(w.guards==0 and w.selects==0)
     end},
 }
+-- BuildMobile evidence must include an actual experimental placement
+-- (including NEEDMOBILEBUILD for mobile targets), actual capable selected
+-- engineer, and the same ordinary command/selection ownership boundaries.
+for _,clear in ipairs({true,false}) do
+    table.insert(cases,{'experimental land/air/naval placement Clear='.. tostring(clear),function(w)
+        for _,id in ipairs(w.mobileExperimental) do
+            local before=w.guards
+            assert(w:order(id,'BuildMobile',clear)=='forwarded')
+            assert(w.guards==before+1 and w.selection==w.original and not w.ignore,
+                'real mobile experimental '..id..' must route to the capable engineer')
+        end
+        assert(#w.orders==#w.mobileExperimental and w.selects==2*#w.mobileExperimental)
+    end})
+end
+table.insert(cases,{'experimental structure unchanged',function(w)
+    w:order('xab1401','BuildMobile',true);assert(w.guards==1 and w.selects==2)
+end})
+table.insert(cases,{'no assist for ordinary mobile, satellite, nonmobile-tag and factory orders',function(w)
+    -- Even an artificially capable unit does not turn these category/route
+    -- negatives into a valid engineering placement.
+    for _,id in ipairs({'xea0002','uea0303','ordinaryMobilePlacement','nonMobilePlacement'}) do
+        w.senior.can[id]=true
+        w:order(id,'BuildMobile',true)
+    end
+    w:order('uel0401','Build',true)
+    w:order('nonexistent','BuildMobile',true)
+    assert(w.guards==0 and w.selects==0 and #w.orders==6 and w.selection==w.original)
+end})
+table.insert(cases,{'mobile experimental still requires capable senior and actual selection',function(w)
+    w.senior.can.uel0401=false;w:order('uel0401')
+    w.senior.can.uel0401=true;w.junior.can.uel0401=true;w:order('uel0401')
+    w.junior.can.uel0401=false;w.selection={w.junior};w:order('uel0401')
+    w.selection=w.original;w.active=false;w:order('uel0401')
+    w.active=true;w.senior.GetArmy=function() return 2 end;w:order('uel0401')
+    w.senior.GetArmy=function() return 1 end;w.senior.IsDead=function() return true end;w:order('uel0401')
+    assert(w.guards==0 and w.selects==0 and #w.orders==6)
+end})
+table.insert(cases,{'experimental single after nested native order stays retired',function(w)
+    w.onStock=function(c) if c.CommandType=='BuildMobile' then w:order(nil,'Move') end end
+    w:order('uel0401');assert(w.guards==0 and w.selects==0 and #w.orders==2)
+end})
+table.insert(cases,{'mixed experimental template uses only actual forwarded placement orders',function(w)
+    w:open();w.template[4][1]='uel0401';w:order('low');w:frame()
+    assert(w.guards==0 and w.selects==0,'unissued experimental must not justify Guard')
+    w:open();w.template[4][1]='uel0401'
+    w.onStock=function(c) if c.Clear then w.mode={false,false};w.template=nil end end
+    w:order('low',nil,true);w:order('uel0401');w:order(nil,'None')
+    assert(w.guards==0 and #w.pending==1,'complete placement before Guard');w:frame()
+    assert(w.guards==1 and w.selects==2 and #w.orders==4 and w.selection==w.original)
+end})
+table.insert(cases,{'experimental template cannot outlive a meaningful order',function(w)
+    w:open();w.template[4][1]='uel0401';w:order('uel0401');w:order(nil,'Patrol')
+    w:frame();assert(w.guards==0 and w.selects==0 and #w.orders==2)
+end})
+table.insert(cases,{'experimental cursor and later selection stay owned',function(w)
+    local mode={'build',{name='uel0401'}};w.mode=mode
+    w.onGuard=function() w.selection={} end;w:order('uel0401')
+    assert(w.guards==1 and w.selects==1 and #w.selection==0 and w.mode==mode and not w.ignore)
+end})
 local failed={}
 for _,test in ipairs(cases) do local reason=run(test[1],test[2]);if reason then table.insert(failed,reason) end end
 print('Mixed-assist ownership cases: '..(#cases-#failed)..'/'..#cases)

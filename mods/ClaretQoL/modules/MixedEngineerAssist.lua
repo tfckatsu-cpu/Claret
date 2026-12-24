@@ -152,7 +152,11 @@ function Install(reui, enabled)
             or not command.Target or command.Target.Type ~= 'Position' then return end
         local blueprints = rawget(_G, '__blueprints')
         local bp = blueprints and blueprints[command.Blueprint]
-        if not bp or not bp.CategoriesHash or not bp.CategoriesHash.STRUCTURE then return end
+        local cats = bp and bp.CategoriesHash
+        -- FAF places mobile experimentals tagged NEEDMOBILEBUILD through
+        -- BuildMobile (construction.lua), like structures. Ordinary mobile
+        -- production and non-placeable experimentals do not qualify.
+        if not cats or not (cats.STRUCTURE or (cats.EXPERIMENTAL and cats.MOBILE and cats.NEEDMOBILEBUILD)) then return end
         if not sameUnits(command.Units, GetSelectedUnits()) then return end
 
         local mode = commands.GetCommandMode()
