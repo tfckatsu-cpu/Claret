@@ -26,7 +26,12 @@ local function pointer(c,kind,k,where)
     local x,y=c.Left()+c.Width()*.5,c.Top()+c.Height()*.5
     c:HandleEvent({Type=kind,KeyCode=k,MouseX=where=='outside' and c.Right()+3 or x,MouseY=y,Modifiers={}})
 end
-local function click(c) pointer(c,'ButtonPress','LBUTTON');pointer(c,'ButtonRelease',1) end
+local function click(f,c)
+    local x,y=c.Left()+c.Width()*.5,c.Top()+c.Height()*.5
+    f.drag=nil
+    pointer(c,'ButtonPress','LBUTTON')
+    if f.drag then f.drag:OnRelease(x,y) end
+end
 local store={old={claret_exact_markers=384,claret_exact_probe=1},own={claret_exact_font=16,futureKey='preserved'},foreign={sentinel=77}}
 local f=make({},store);local payload={[1]={mass=25,position={80,7,90}}}
 f.source(payload);eq(f.cachedPackets[1],payload,'pre-UI stock payload identity')
@@ -45,19 +50,19 @@ pointer(row,'ButtonPress','LBUTTON');pointer(row,'ButtonRelease','RBUTTON')
 pointer(row,'ButtonPress','LBUTTON');pointer(row,'ButtonRelease','LBUTTON','outside')
 pointer(row,'ButtonPress','LBUTTON');row:HandleEvent({Type='MouseExit'});pointer(row,'ButtonRelease','LBUTTON')
 pointer(row,'ButtonRelease','LBUTTON');eq(f.flushes,0,'wrong button, release outside or unarmed release cannot write')
-click(row);eq(f.flushes,1);eq(store.own.claret_exact_probe,false,'only owning key saved on confirmed release')
+click(f,row);eq(f.flushes,1);eq(store.own.claret_exact_probe,false,'only owning key saved on confirmed release')
 local slider
 for _,c in ipairs(f.controls) do if c.kind=='slider' and c.hi==1024 and not c.dead then slider=c end end
 check(slider~=nil,'real page mounted its range controls');eq(slider:GetValue(),384);eq(slider.hi,1024);eq(slider.lo,32)
 slider:SetValue(512);eq(f.flushes,1,'slider preview does not save');slider:OnValueSet(512);eq(f.flushes,2)
 eq(store.own.claret_exact_markers,512,'one commit on release');eq(store.old.claret_exact_markers,384,'legacy field unchanged')
-f.failSave=true;click(row);eq(store.own.claret_exact_probe,false,'rollback after injected save failure');check(find(f,'Could not save this setting.'),'visible failure')
+f.failSave=true;click(f,row);eq(store.own.claret_exact_probe,false,'rollback after injected save failure');check(find(f,'Could not save this setting.'),'visible failure')
 local before=f.flushes;f.core.Localization.SetLanguage('ru');eq(api.GetModuleState('reclaim.exact').title,'Реклейм','launcher follows active Core locale')
 check(find(f,'Размер цифр массы') and find(f,'Обломки под курсором'),'open settings translated without reopening')
 f.frame(15);ds,caption=f.read();check(string.find(caption,'В области:',1,true),'settled HUD language changes too');eq(f.flushes,before)
 eq(store.foreign.sentinel,77);eq(store.own.futureKey,'preserved');eq(store.old.claret_exact_probe,1)
 f.root:Destroy();eq(optionsCount(f),0,'feature and open menu subscriptions removed');check(not link(f).Active(),'owner revoked')
-click(row);slider:OnValueSet(900);eq(f.flushes,before,'destroyed controls cannot save')
+click(f,row);slider:OnValueSet(900);eq(f.flushes,before,'destroyed controls cannot save')
 local g=make({},store);g.create(false);eq(g.options.claret_exact_markers:Get(),512,'durable restart');eq(g.options.claret_exact_probe:Get(),false,'saved false not migrated back to true')
 local d=driver(g);local wake=g.start;d:Destroy();eq(optionsCount(g),0,'direct driver teardown removes settings listeners before Core disposal')
 g.core.Localization.SetLanguage('ru');g.set('claret_exact_probe',true);wake();d:OnFrame(.02);g.native.ToggleReclaim();eq(g.oldCalls,1,'native handoff after direct retire')

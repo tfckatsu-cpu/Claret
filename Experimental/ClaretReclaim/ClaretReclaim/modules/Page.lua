@@ -9,15 +9,20 @@ local UI = import('/lua/ui/uiutil.lua')
 local Helpers = import('/lua/maui/layouthelpers.lua')
 local thumb = '/mods/ClaretReclaim/textures/slider-thumb'
 
--- FAF 3841 MAUI may report the physical button as a symbolic KeyCode or
--- virtual-key number. A released left button need not appear in Modifiers.
+-- A MAUI mouse event's symbolic KeyCode is usable by the stock PostDragger.
+-- RawKeyCode is a keyboard field too: zero or another non-mouse value is not
+-- evidence of a conflicting mouse button. Only actual mouse codes can veto.
+local function mouseCode(code)
+    if code=='LBUTTON' or code==1 then return 1 end
+    if code=='RBUTTON' or code==2 then return 2 end
+    if code=='MBUTTON' or code==4 then return 4 end
+end
 local function primary(e)
     local m=e.Modifiers
     if m and (m.Middle or m.Right) then return false end
-    if e.KeyCode~=nil and e.KeyCode~='LBUTTON' and e.KeyCode~=1 then return false end
-    if e.RawKeyCode~=nil and e.RawKeyCode~=1 then return false end
-    return e.KeyCode=='LBUTTON' or e.KeyCode==1 or e.RawKeyCode==1
-        or (e.Type=='ButtonPress' and m and m.Left==true)
+    local key,raw=mouseCode(e.KeyCode),mouseCode(e.RawKeyCode)
+    if (key and key~=1) or (raw and raw~=1) then return false end
+    return key==1 or raw==1 or (e.Type=='ButtonPress' and m and m.Left==true)
 end
 local function inside(c,e)
     return type(e.MouseX)=='number' and type(e.MouseY)=='number' and e.MouseX>=c.Left()
@@ -32,11 +37,12 @@ function Create(parent, layout, session)
     local root=Group(parent)
     L(root):Fill(parent)
     root.Depth:Set(function() return parent.Depth()+1 end)
-    root:DisableHitTest()
+    root:DisableHitTest(false)
     local refresh,bindings={},{}
     local built,closed,warning,status=false,false,false,nil
-    local visible,generation=false,0
+    local visible=false
     local cancelDrag
+    local enableInput={}
 
     local function text(owner,x,y,color)
         local t=UI.CreateText(owner,'',M.secondaryText*ratio,F.body)
@@ -69,29 +75,59 @@ function Create(parent, layout, session)
         L(row):AtLeftTopIn(root,0,y):Width(width):Height(h)
         row.Depth:Set(function() return root.Depth()+1 end)
         row:SetSolidColor(C.surface)
+        row:EnableHitTest(false)
         Theme.Outline(row,L,width,h,C.border)
         local label=text(row,16,spec.toggle and 10 or 3,C.text)
         local paint
         if spec.toggle then
             local draw=Theme.SettingsSwitch(row,L,width,h,ratio,true)
             paint=function() draw(Settings.Value(spec,option:Get())) end
-            local pressed=false
+            -- Like the stock thumb, own a release callback for the physical
+            -- left button. A release event's KeyCode/Modifiers can be absent;
+            -- the native dragger supplies the matched button release instead.
+            local cancelPress
             row.HandleEvent=function(_,event)
                 if closed or not visible then return false end
                 local kind=event.Type
-                if kind=='MouseEnter' then row:SetSolidColor(C.hover)
-                elseif kind=='MouseExit' then pressed=false; row:SetSolidColor(C.surface)
+                if kind=='MouseEnter' then
+                    if not cancelPress then row:SetSolidColor(C.hover) end
+                elseif kind=='MouseExit' then
+                    if cancelPress then cancelPress() end
+                    row:SetSolidColor(C.surface)
                 elseif kind=='ButtonPress' then
-                    pressed=pressed~=generation and primary(event) and inside(row,event) and generation
-                    row:SetSolidColor(pressed and C.pressed or C.surface)
+                    if cancelPress then cancelPress(); return true end
+                    if cancelDrag or not primary(event) or not inside(row,event) then return true end
+                    local drag=import('/lua/maui/dragger.lua').Dragger()
+                    local alive=true
+                    local function finish()
+                        if not alive then return end
+                        alive=false; cancelPress,cancelDrag=nil,nil
+                        drag.OnMove=function() end; drag.OnRelease=drag.OnMove; drag.OnCancel=drag.OnMove
+                        drag:Destroy()
+                        if not closed and not IsDestroyed(row) then row:SetSolidColor(C.surface) end
+                    end
+                    cancelPress,cancelDrag=finish,finish
+                    drag.OnCancel=finish
+                    drag.OnMove=function(_,x,y)
+                        if alive and not closed and not inside(row,{MouseX=x,MouseY=y}) then finish() end
+                    end
+                    drag.OnRelease=function(_,x,y)
+                        if not alive or closed or not visible then return end
+                        local commit=inside(row,{MouseX=x,MouseY=y})
+                        finish()
+                        if commit then row:SetSolidColor(C.hover); save(option,not Settings.Value(spec,option:Get())) end
+                    end
+                    row:SetSolidColor(C.pressed)
+                    if not pcall(PostDragger,row:GetRootFrame(),'LBUTTON',drag) then finish() end
                 elseif kind=='ButtonRelease' then
-                    local commit=pressed==generation and primary(event) and inside(row,event)
-                    pressed=false; row:SetSolidColor(inside(row,event) and C.hover or C.surface)
-                    if commit then save(option,not Settings.Value(spec,option:Get())) end
-                elseif kind=='ButtonDClick' then pressed=false; row:SetSolidColor(C.hover)
+                    -- An unrelated direct release cannot commit the leased drag.
+                    if cancelPress then cancelPress() end
+                elseif kind=='ButtonDClick' then
+                    if cancelPress then cancelPress() end
                 else return false end
                 return true
             end
+            table.insert(enableInput,row)
         else
             local value=text(row,0,3,C.accentText)
             local slider=Slider(row,false,spec.min,spec.max,1,thumb..'.png',thumb..'-over.png',thumb..'-down.png')
@@ -99,6 +135,11 @@ function Create(parent, layout, session)
             slider.Depth:Set(function() return row.Depth()+1 end)
             value.Left:Set(function() return slider.Right()-value.Width() end)
             local hit,knob=slider._background,slider._thumb
+            -- Restore only actual hit targets, never recursively enable labels,
+            -- borders or transparent page/shell containers.
+            slider:DisableHitTest(false)
+            hit:EnableHitTest(false); knob:EnableHitTest(false)
+            table.insert(enableInput,hit); table.insert(enableInput,knob)
             hit.Width:Set(slider.Width); hit.Height:Set(slider.Height); hit:SetSolidColor(C.transparent)
             hit.Depth:Set(function() return slider.Depth()+1 end)
             L(knob):Width(16):Height(24)
@@ -127,11 +168,16 @@ function Create(parent, layout, session)
                 local function finish()
                     if not alive then return end
                     alive=false; cancelDrag=nil; pressX,pressV=nil,nil
-                    drag.OnMove=function() end; drag.OnRelease=drag.OnMove
+                    drag.OnMove=function() end; drag.OnRelease=drag.OnMove; drag.OnCancel=drag.OnMove
                     drag:Destroy()
                     if not closed and not IsDestroyed(knob) then knob:SetTexture(thumb..'.png') end
                 end
                 cancelDrag=finish
+                drag.OnCancel=function()
+                    if not alive then return end
+                    finish()
+                    if not closed and not IsDestroyed(slider) then slider:SetValue(Settings.Value(spec,option:Get())) end
+                end
                 drag.OnMove=function(_,x,y)
                     if alive and not closed then slider:SetValue(slider:CalculateValueFromMouse(x,y)) end
                 end
@@ -148,7 +194,7 @@ function Create(parent, layout, session)
             end
             hit.HandleEvent=function(self,event)
                 if closed or not visible or event.Type=='ButtonDClick' or (event.Type=='ButtonPress' and
-                    (not primary(event) or not inside(hit,event))) then return true end
+                    (cancelDrag or not primary(event) or not inside(hit,event))) then return true end
                 return hitEvent(self,event)
             end
             local original=slider.CalculateValueFromMouse
@@ -182,18 +228,26 @@ function Create(parent, layout, session)
         if status then status:SetText(statusText()) end
     end
     function root:BeforeParentHide()
-        visible=false; generation=generation+1
+        visible=false
         if cancelDrag then cancelDrag() end
     end
     function root:AfterParentShow()
         if closed then return end
         visible=true
-        if built then root.OnLanguageChanged(); return end
+        if built then
+            for _,control in ipairs(enableInput) do control:EnableHitTest(false) end
+            root.OnLanguageChanged(); return
+        end
         built=true
         local y=0
         for _,spec in ipairs(Settings.Schema) do y=add(spec,y) end
         status=text(root,0,y,C.warning); status:SetText(statusText())
         if layout.setSize then layout.setSize(width,y+M.rowHeight) end
+    end
+    local previousHide=root.OnHide
+    root.OnHide=function(self,hidden)
+        if hidden then self:BeforeParentHide() end
+        if previousHide then return previousHide(self,hidden) end
     end
     local previous=root.OnDestroy
     root.OnDestroy=function(self)

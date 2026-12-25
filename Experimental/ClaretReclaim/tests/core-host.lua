@@ -91,7 +91,7 @@ return function(f,g,supplied,control,game,world)
         if not spec.noCore and not spec.badUID then
             local cm=g.import('/mods/ClaretCore/Main.lua')
             g.import('/mods/ClaretCore/Options.lua')
-            mods.ClaretCore.language:Set('en') -- known value, no independent Core migration in this fixture
+            g.ReUI.Options.Mods.ClaretCore.language:Set('en') -- known value, no independent Core migration in this fixture
             f.core=cm.Main(replay);g.ReUI.ClaretCore=f.core
             if spec.invalidAPI then g.ReUI.ClaretCore={HasCapability=function()return true end,APIv1={Version=9}} end
             if spec.noCapability then g.ReUI.ClaretCore={HasCapability=function()return false end} end
