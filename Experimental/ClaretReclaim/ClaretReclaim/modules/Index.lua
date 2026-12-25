@@ -169,26 +169,49 @@ end
 function Query(s, q, minimum, limit, metrics)
     local result = {count=0,mass=0,items={}}
     if not q then return result end
-    local frontier, fullCells = {}, {}
-    local cells, tested, pops = 0,0,0
+    local frontier, boundary = {}, {}
+    local cells, tested, pops, probes, occupied = 0,0,0,0,0
+    -- Boundary records have already paid for an exact containment test. Keep
+    -- their best k in a worst-first heap instead of later popping thousands
+    -- of heavier, unseen objects from the source bucket a second time.
+    local function retain(e)
+        if limit <= 0 or e.mass < minimum then return end
+        local n = len(boundary)
+        if n < limit then
+            local i = n + 1
+            while i > 1 do
+                local j = floor(i/2)
+                if not first(boundary[j],e) then break end
+                boundary[i],i = boundary[j],j
+            end
+            boundary[i]=e
+        elseif first(e,boundary[1]) then
+            local i=1
+            while i*2<=n do
+                local j=i*2
+                if j<n and first(boundary[j],boundary[j+1]) then j=j+1 end
+                if not first(e,boundary[j]) then break end
+                boundary[i],i=boundary[j],j
+            end
+            boundary[i]=e
+        end
+    end
     local function consider(c)
         cells = cells+1
         local kind = classify(q,s.area,c)
         if kind == -1 then return end
         if kind == 1 then
-            fullCells[c] = true
             result.count,result.mass = result.count+len(c.heap),result.mass+c.mass
         else
-            local found = false
             for i=1,len(c.heap) do
                 local e = c.heap[i]
                 tested = tested+1
                 if inside(q,s.area,e) then
                     result.count,result.mass = result.count+1,result.mass+e.mass
-                    found = true
+                    retain(e)
                 end
             end
-            if not found then return end
+            return
         end
         if limit > 0 and c.heap[1].mass >= minimum then up(frontier,len(frontier)+1,c.heap[1]) end
     end
@@ -196,25 +219,34 @@ function Query(s, q, minimum, limit, metrics)
     if (x1-x0+1)*(z1-z0+1) <= len(s.cells)*2 then
         for x=x0,x1 do
             local column=s.columns[x]
-            if column then for z=z0,z1 do if column[z] then consider(column[z]) end end end
+            if column then for z=z0,z1 do probes=probes+1; if column[z] then consider(column[z]) end end end
         end
     else
         for i=1,len(s.cells) do
+            occupied=occupied+1
             local c=s.cells[i]
             if c.x>=x0 and c.x<=x1 and c.z>=z0 and c.z<=z1 then consider(c) end
         end
     end
-    while frontier[1] and len(result.items) < limit do
+    table.sort(boundary,first)
+    local bi=1
+    while (frontier[1] or boundary[bi]) and len(result.items) < limit do
+        if boundary[bi] and (not frontier[1] or first(boundary[bi],frontier[1])) then
+            result.items[len(result.items)+1]=boundary[bi]
+            bi=bi+1
+        else
         local e=frontier[1]
         remove(frontier,1)
         pops=pops+1
-        if fullCells[e.cell] or inside(q,s.area,e) then result.items[len(result.items)+1]=e end
+        result.items[len(result.items)+1]=e
         local h=e.cell.heap
         for i=e.slot*2,e.slot*2+1 do
             if h[i] and h[i].mass>=minimum then up(frontier,len(frontier)+1,h[i]) end
         end
+        end
     end
     if metrics then
+        metrics.bucketProbes=probes; metrics.occupiedVisited=occupied; metrics.boundarySorted=len(boundary)
         metrics.cells=cells; metrics.boundaryTests=tested; metrics.frontierPops=pops
     end
     return result
