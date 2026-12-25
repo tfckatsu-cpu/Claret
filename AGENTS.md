@@ -1,6 +1,6 @@
 # Claret agent guide
 
-Claret is a set of client-side FAF UI mods. For a different mod, use the standalone [FAF guide](KnowledgeBase/README.md) and that project's rules.
+Claret is a set of client-side FAF UI mods. For a different mod, follow that project's rules. The standalone [FAF guide](KnowledgeBase/README.md) is an optional reference, not a required workflow.
 
 ## Scope and permissions
 
@@ -18,7 +18,7 @@ Claret is a set of client-side FAF UI mods. For a different mod, use the standal
 
 ## Sources and documentation
 
-Read the relevant code in the chosen tree. Use the [maintainer map](Context/README.md) to locate unfamiliar features. Check `Main.lua`, `mod_info.lua` and the loaded build for version-sensitive claims. For third-party work follow [source](Context/README.md#sources) and [licence](Context/license-audit.md) rules. Keep project documentation in English. Update the owning page when documented behaviour changes.
+Read the relevant code in the chosen tree. The [maintainer map](Context/README.md) and standalone guide are optional lookup aids for an open question. For an unfamiliar stock API, inspect its definition and a real caller in the target FAF source. Check `Main.lua`, `mod_info.lua` and the loaded build for version-sensitive claims; label a source-only revision or an unverified API accordingly. For third-party work follow [source](Context/README.md#sources) and [licence](Context/license-audit.md) rules. Keep project documentation in English. Update the owning page when documented behaviour changes.
 
 ## Verification
 
