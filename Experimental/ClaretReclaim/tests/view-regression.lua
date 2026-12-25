@@ -31,7 +31,7 @@ local function attachMethod(path,env,owner,name)
     local body=assert(string.match(read(stock..'/'..path),'\n    '..name..' = (function%b()%s.-\n    end),'),'missing method '..name)
     owner[name]=assert(load('return '..body,'@stock/'..path..':'..name,'t',env))()
 end
-local function make()
+local function make(viewFile)
     local f={mouse={-20,-20},projected=0,projectionCalls=0,singleCalls=0,batchCalls=0,unprojected=0,controls={},writes=0,queries=0,measured=0,cameras={}}
     local gl=setmetatable({table=copy(table),math=copy(math),__language='us'},{__index=_G})
     gl._G=gl; gl.table.getn=function(t)return #t end; gl.math.mod=math.fmod; gl.math.huge=nil
@@ -101,7 +101,7 @@ local function make()
     ind.Query=function(...) f.queries=f.queries+1;return query(...)end
     f.data=ind;inputs['/mods/ClaretReclaim/modules/Index.lua']=ind
     local settings=loadModule(setPath);inputs['/mods/ClaretReclaim/modules/Settings.lua']=settings
-    f.module=loadModule(modules..'/View.lua');f.index=ind.New();f.layout=layout
+    f.module=loadModule(viewFile or modules..'/View.lua');f.index=ind.New();f.layout=layout
     f.opts={version=1,claret_exact_probe=1,claret_exact_command=1,claret_exact_font=11,claret_exact_markers=256,claret_exact_min=0,
         theme={Colors={hudMass='ff97fd65',warning='fff0b64d',danger='fff06b7a',text='ffe8e8e6',muted='ff929394',hudValue='ffffffff',success='ff99bd69',hudEnergy='ffffd426',hudDamage='ffff676d'},
                Fonts={body='Nunito',heading='Nunito SemiBold'},Metrics={caption=12,label=13,secondaryText=14,text=16}}}
@@ -431,6 +431,89 @@ run('hovered ground lens can change while viewport quadrilateral and camera rema
     w.lensShift=40;f.step(1/144);has(f.slot.groundDetail.txt,'1 / 60 M','actual local geometry next frame')
     eq(f.queries,q+1,'only changed lens queries');eq(f.projected,0,'zero selected markers')
     f.step(1/144);eq(f.queries,q+1,'identical local geometry cached')
+end)
+local function labelsByMass(f,checkRects)
+    local result,dots={},{}
+    for i=1,f.slot.nd do
+        local d=f.slot.dots[i]
+        dots[tostring(d._crEntry.mass)]=d
+    end
+    local boxes={}
+    for i=1,f.slot.nt do
+        local c=f.slot.labels[i]
+        local d=assert(dots[c.txt],'caption lacks an actual current icon')
+        local r={l=c.Left(),t=c.Top(),r=c.Left()+c:GetStringAdvance(c.txt),b=c.Top()+c.Height()}
+        local side=c.Left()>=d._crX and 1 or -1
+        result[c.txt]={control=c,id=d._crEntry.id,side=side,dx=c.Left()-d._crX,dy=c.Top()-d._crY}
+        if checkRects then
+            assert(r.l>=f.slot.left and r.t>=f.slot.top and r.r<=f.slot.right and r.b<=f.slot.bottom,'clipped text')
+            for j=1,f.slot.nd do
+                local icon=f.slot.dots[j]
+                assert(not (r.l<icon.Right() and r.r>icon.Left() and r.t<icon.Bottom() and r.b>icon.Top()),'label overlaps an actual icon')
+            end
+            for _,b in ipairs(boxes)do assert(not(r.l<b.r and r.r>b.l and r.t<b.b and r.b>b.t),'caption overlaps caption')end
+            boxes[#boxes+1]=r
+        end
+    end
+    return result
+end
+local function tiny(viewFile,strict)
+    local f=make(viewFile);f.layout.SetPixelScaleFactor(1.25)
+    local data={[1]=rec(250,100.8,0,180),[2]=rec(45,143.75,0,180),['1']=rec(972,320,0,75),[4]=rec(18,490,0,90)}
+    f.apply(data);local previous,flips,jump,rebind,shown=nil,0,0,0,0
+    for i=0,80 do
+        f.world0.zoom=1+.002*(1-math.abs(i%40-20)/20)
+        f.step(1/120)
+        local now=labelsByMass(f,strict)
+        if strict then eq(f.slot.nt,4,'all feasible separated labels visible') end
+        shown=shown+f.slot.nt
+        if previous then for mass,r in pairs(now)do local o=previous[mass];if o then
+            if r.side~=o.side then flips=flips+1 end
+            if r.control~=o.control then rebind=rebind+1 end
+            jump=math.max(jump,math.abs(r.dx-o.dx),math.abs(r.dy-o.dy))
+        end end end
+        previous=now
+    end
+    return shown,flips,jump,rebind
+end
+run('tiny continuous zoom: no false tile-triggered flip or label pool rebind',function()
+    local shown,flips,jump,rebind=tiny(nil,true)
+    eq(shown,324,'81 frames x four labels');eq(flips,0,'no artificial full-side switches');eq(rebind,0,'no visible raw-ID rebinding')
+    assert(jump<=1.05,'relative anchor jerk '..tostring(jump))
+    print(('  81 tiny zoom frames: shown=%d flips=%d max anchor-relative jump=%.3fpx rebound=%d'):format(shown,flips,jump,rebind))
+    if arg[6] then
+        local a,b,c,d=tiny(arg[6],false)
+        print(('  old renderer same frames: shown=%d flips=%d jump=%.3fpx rebound=%d'):format(a,b,c,d))
+        assert(b>0 and c>10,'negative control does not trigger old tile jitter')
+    end
+end)
+run('caption control stays with opaque identity during re-ranking, hide/removal and immediate legal return',function()
+    local f=make();f.world0.Width:Set(1600);f.world0.Height:Set(700)
+    local data={}
+    for i=1,120 do data[i]=rec(20+i,40+((i-1)%12)*126,0,45+math.floor((i-1)/12)*60)end
+    data['120']=rec(401,40,0,670);f.apply(data);f.set('claret_exact_markers',256);f.step(1/144)
+    eq(f.slot.nd,121,'all real icons retained');eq(f.slot.nt,96,'caption cap');labelsByMass(f,true)
+    local first=assert(f.slot.captionControls['120']);local other=assert(f.slot.captionControls[120])
+    local changed=rec(950,data[120].position[1],0,data[120].position[3]);f.apply({[120]=changed});data[120]=changed;f.step(1/144)
+    eq(f.slot.captionControls['120'],first,'opaque string control independent of numeric lookalike')
+    eq(f.slot.captionControls[120],other,'same ID retains native Text while rank changes');eq(other.txt,'950','new true mass immediately')
+    f.apply({['120']=false});f.step(1/144);eq(f.slot.captionControls['120'],nil,'deleted identity gone')
+    f.apply({['120']=rec(700,1300,0,640)});f.step(1/144)
+    eq(f.slot.captionControls['120'].txt,'700','reused raw ID displays new mass')
+    assert((f.slot.captionFreeCount or 0)+f.slot.nt<=96,'bounded active plus retired text pool')
+    f.module.Frame(f.slot,f.index,f.opts,1/144,false)
+    eq(f.slot.nt,0,'icons-only retires all text');eq(f.slot.captionFreeCount,96,'all allocated captions returned to bounded pool')
+    f.module.Frame(f.slot,f.index,f.opts,1/144,true);eq(f.slot.nt,96,'full upgrade immediate');labelsByMass(f,true)
+    assert(f.slot.captionFreeCount+f.slot.nt<=96,'no control proliferation on mode switches')
+end)
+run('moving a genuine blocker releases label immediately on same legal frame',function()
+    local f=make();local w=f.world0
+    f.apply({[1]=rec(500,100,0,120),[2]=rec(120,74,0,120),[3]=rec(121,125,0,120)})
+    f.step(1/144)
+    assert(not f.slot.captionControls[1],'real neighbors occupy both actual label corridors')
+    f.apply({[3]=rec(121,350,0,120)});f.step(1/144)
+    eq(f.slot.captionControls[1].txt,'500','physically newly legal label returns immediately');
+    labelsByMass(f,true)
 end)
 if arg[5]=='--pressure' then
     run('50k cursor edge: exact ground work is not bounded by the 32 painted-dot check',function()

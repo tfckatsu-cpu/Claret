@@ -115,24 +115,138 @@ local function badge(v,text,groundText)
     assign(v.groundDetail,'_crText',groundText,label); assign(v.groundDetail,'_crShow',groundText~='',visible)
 end
 
--- Numbers have no world-space displacement: only their adjacent callouts are
--- decluttered. Every colored dot is anchored on its actual wreck. A limited
--- fixed-height text lane per screen tile keeps layout cost bounded.
-local function occupy(used,x,y,w,h,step,force)
-    local i0,i1=floor(x/step),floor((x+w-1)/step)
-    local j0,j1=floor(y/step),floor((y+h-1)/step)
-    if not force then
-        for j=j0,j1 do
-            local row=used[j]
-            if row then for i=i0,i1 do if row[i] then return false end end end
+-- Screen cells only accelerate exact half-open rectangle checks. A shared
+-- cell is NOT a collision: subpixel movement must not toggle a legal side.
+local function addRect(grid,rect)
+    local step=grid.step
+    for j=floor(rect.t/step),floor(rect.b/step) do
+        local row=grid.rows[j]
+        if not row then row={}; grid.rows[j]=row end
+        for i=floor(rect.l/step),floor(rect.r/step) do
+            local cell=row[i]
+            if not cell then cell={n=0}; row[i]=cell end
+            local n=cell.n+1
+            cell.n,cell[n]=n,rect
         end
     end
-    for j=j0,j1 do
-        local row=used[j]
-        if not row then row={}; used[j]=row end
-        for i=i0,i1 do row[i]=true end
+end
+
+local function collides(grid,x,y,w,h,pad)
+    local step=grid.step
+    local l,t,r,b=x-pad,y-pad,x+w+pad,y+h+pad
+    local stamp=grid.stamp+1
+    grid.stamp=stamp
+    for j=floor(t/step),floor(b/step) do
+        local row=grid.rows[j]
+        if row then
+            for i=floor(l/step),floor(r/step) do
+                local cell=row[i]
+                if cell then
+                    for k=1,cell.n do
+                        local rect=cell[k]
+                        if rect.seen~=stamp then
+                            rect.seen=stamp
+                            if l<rect.r and r>rect.l and t<rect.b and b>rect.t then return true end
+                        end
+                    end
+                end
+            end
+        end
     end
-    return true
+    return false
+end
+
+local function textMeasure(v,mass)
+    local m=v.measures[mass]
+    if not m then
+        local text=number(mass)
+        m={text=text,width=max(1,math.ceil(v.measure:GetStringAdvance(text)))}
+        v.measures[mass]=m
+    end
+    return m
+end
+
+-- Keep deterministic mass/ID order. A still-legal previous side wins over
+-- the alternative, regardless of which spatial cell now contains the icon.
+-- A newly legal caption appears on this same frame; never add a re-entry
+-- delay or extra exclusion margin to achieve superficial steadiness.
+local function placements(v,grid,nd,width,height)
+    local result,history={},{}
+    local previous=v.captionHistory or {}
+    local n,h=0,v.measureHeight
+    local base=max(1,floor(v.scale+.5))
+    local gap=base+max(1,floor(2*v.scale+.5))
+    for i=1,nd do
+        local dot=v.dots[i]
+        local e=dot._crEntry
+        local side=previous[e.id] or 1
+        history[e.id]=side
+        if n<96 and h<=height then
+            local m=textMeasure(v,e.mass)
+            local w=m.width
+            -- Round relative to the actual icon bounds, not independently
+            -- to a cell. On a vertical edge keep the entire adjacent caption
+            -- in the view while its icon still intersects it.
+            local y=max(0,min(floor(height-h),floor(dot._crY-v.top-h/2+.5)))
+            local leftX=dot._crLeft-v.left-gap-w
+            local rightX=dot._crLeft-v.left+dot._crW+gap
+            local function at(side)
+                local x=side==1 and rightX or leftX
+                if x<0 or x+w>width then return nil end
+                if collides(grid,x,y,w,h,base) then return nil end
+                return x
+            end
+            local x=at(side)
+            if x==nil then side=-side; x=at(side) end
+            if x~=nil then
+                n=n+1
+                history[e.id]=side
+                result[n]={entry=e,text=m.text,x=x,y=y,side=side}
+                addRect(grid,{l=x,t=y,r=x+w,b=y+h})
+            end
+        end
+    end
+    v.captionHistory=history
+    return result,n
+end
+
+-- A label belongs to its actual raw EntityId for its visible lifetime.
+-- Reuse an unclaimed native control only after retiring its old identity.
+-- Active list order follows the mass/ID ranking; total controls never
+-- exceed the historical 96-caption budget.
+local function paintCaptions(v,wanted,n,font,scale)
+    local keep,byId,active={},{},{}
+    local old=v.captionControls or {}
+    local free=v.captionFree or {}
+    local fn=v.captionFreeCount or 0
+    for i=1,n do keep[wanted[i].entry.id]=true end
+    for i=1,v.nt or 0 do
+        local c=v.labels[i]
+        if not keep[c._crLabelId] then
+            assign(c,'_crShow',false,visible)
+            c._crLabelId,c._crLabelMass,c._crSide=nil,nil,nil
+            fn=fn+1; free[fn]=c
+        end
+    end
+    for i=1,n do
+        local d=wanted[i]
+        local e=d.entry
+        local c=old[e.id]
+        if not c then
+            if fn>0 then c=free[fn]; free[fn]=nil; fn=fn-1
+            else c=newText(v.layer,font,v.font) end
+        end
+        if c._crFont~=font or c._crScale~=scale then
+            c:SetFont(v.font,font); c._crFont,c._crScale=font,scale
+        end
+        c._crLabelId,c._crLabelMass,c._crSide=e.id,e.mass,d.side
+        assign(c,'_crText',d.text,label)
+        assign(c,'_crColor',v.palette[tier(e.mass)],ink)
+        assign(c,'_crLeft',v.left+d.x,left); assign(c,'_crTop',v.top+d.y,top)
+        assign(c,'_crShow',true,visible)
+        active[i],byId[e.id]=c,c
+    end
+    v.labels,v.captionControls,v.captionFree,v.captionFreeCount=active,byId,free,fn
 end
 
 -- Reserve every actual icon rectangle before laying out captions. Icons
@@ -140,12 +254,10 @@ end
 -- UV cropping preserves the icon's original scale/center at view edges.
 local function paint(v,opts,details)
     local q,points=v.result,v.projected
-    local used=details and {} or nil
+    local grid=details and {step=max(12,floor(24*v.scale+.5)),rows={},stamp=0} or nil
     local nd,nt=0,0
     local scale,font=v.scale,opts.claret_exact_font
     local width,height=v.right-v.left,v.bottom-v.top
-    local step=max(2,floor(4*scale))
-    local labels=v.labels
     for i=1,v.itemCount do
         local p=points[i]
         local x0,y0=p and p[1],p and p[2]
@@ -177,49 +289,19 @@ local function paint(v,opts,details)
             dot._crX,dot._crY,dot._crEntry,dot._crRadius=px,py,e,diameter/2
             assign(dot,'_crColor',v.palette[colorTier],tint)
             assign(dot,'_crShow',true,visible)
-            if details then occupy(used,cl-v.left,ct-v.top,dw,dh,step,true) end
-        end
-    end
-    if details then
-        local h=v.measureHeight
-        local gap=step+1
-        for i=1,nd do
-            if nt>=96 then break end
-            local dot=v.dots[i]
-            local e=dot._crEntry
-            local m=v.measures[e.mass]
-            if not m then
-                local text=number(e.mass)
-                m={text=text,width=max(1,v.measure:GetStringAdvance(text))}
-                v.measures[e.mass]=m
-            end
-            local w=m.width
-            local x0,y0=dot._crX-v.left,dot._crY-v.top
-            local x,y=floor(x0+dot._crRadius+gap+.5),floor(y0-h/2+.5)
-            local function fits(at)
-                return at>=0 and y>=0 and at+w<=width and y+h<=height
-                    and occupy(used,at,y,w+scale,h+scale,step)
-            end
-            local fit=fits(x)
-            if not fit then x=floor(x0-dot._crRadius-w-gap); fit=fits(x) end
-            if fit then
-                local c=labels[nt+1]
-                if not c then c=newText(v.layer,font,v.font); labels[nt+1]=c end
-                nt=nt+1
-                if c._crFont~=font or c._crScale~=scale then
-                    c:SetFont(v.font,font); c._crFont,c._crScale=font,scale
-                end
-                assign(c,'_crText',m.text,label)
-                assign(c,'_crColor',v.palette[tier(e.mass)],ink)
-                assign(c,'_crLeft',v.left+x,left); assign(c,'_crTop',v.top+y,top)
-                assign(c,'_crShow',true,visible)
+            if details then
+                local x,y=cl-v.left,ct-v.top
+                addRect(grid,{l=x,t=y,r=x+dw,b=y+dh})
             end
         end
     end
+    local wanted={}
+    if details then wanted,nt=placements(v,grid,nd,width,height)
+    else v.captionHistory={} end
+    paintCaptions(v,wanted,nt,font,scale)
     for i=nd+1,v.nd or 0 do
         assign(v.dots[i],'_crShow',false,visible); v.dots[i]._crEntry=nil
     end
-    for i=nt+1,v.nt or 0 do assign(labels[i],'_crShow',false,visible) end
     v.nd,v.nt=nd,nt
     v.paintVersion=(v.paintVersion or 0)+1
 end
