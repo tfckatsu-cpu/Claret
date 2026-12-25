@@ -1,8 +1,8 @@
-"""Generate original monochrome Claret Rally point masks (development only).
+"""Generate original monochrome Claret Rally point and stroke masks (development only).
 
 Runtime tints masks with the Core theme. No external artwork or font assets.
 Usage: python tools/generate_markers.py [output directory]
-Requires Pillow; generated 64×64 RGBA PNGs are checked in.
+Requires Pillow; 64×64 points, 1024×1024 diagonal, and 16×16 solid PNGs are checked in.
 """
 from pathlib import Path
 from PIL import Image, ImageDraw
@@ -30,3 +30,13 @@ def mask(kind):
 
 for kind in ('origin', 'step', 'terminal'):
     mask(kind).save(out / (kind + '.png'), optimize=True)
+
+# Original one-texel-FWHM diagonal alpha stripe. Runtime stretches and maps
+# signed UVs, not an engine rotation API. A solid tile handles exact axes.
+line_size = 1024
+line = Image.new('RGBA', (line_size, line_size), (255, 255, 255, 0))
+for y in range(line_size):
+    for x in range(max(0, y-1), min(line_size, y+2)):
+        line.putpixel((x,y), (255,255,255,255 if x == y else 128))
+line.save(out / 'line-diagonal.png', optimize=True)
+Image.new('RGBA', (16,16), (255,255,255,255)).save(out / 'line-solid.png', optimize=True)

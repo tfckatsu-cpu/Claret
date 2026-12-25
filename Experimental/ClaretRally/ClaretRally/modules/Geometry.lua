@@ -15,7 +15,7 @@ function Build(origin,queue)
         local d=sqrt(dx*dx+dy*dy+dz*dz)
         if d>0 then
             links[table.getn(links)+1]={a=vector(a),b=vector(p),start=total,finish=total+d,
-                first=a,last=p,length=d,kind=b.kind}
+                first=a,last=p,length=d,kind=b.kind,index=i}
             total=total+d
         end
         table.insert(markers,{point=vector(p),kind=i==table.getn(queue) and 'terminal' or 'step',

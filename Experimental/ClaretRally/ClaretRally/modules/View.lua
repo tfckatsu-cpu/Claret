@@ -6,6 +6,7 @@ local Layout=import('/lua/maui/layouthelpers.lua')
 local UI=import('/lua/ui/uiutil.lua')
 local Ledger=import('/mods/ClaretRally/modules/Ledger.lua')
 local Geometry=import('/mods/ClaretRally/modules/Geometry.lua')
+local ScreenLines=import('/mods/ClaretRally/modules/ScreenLines.lua')
 local floor,min,max=math.floor,math.min,math.max
 local len=table.getn
 local ID='ClaretRally.RouteShapes'
@@ -19,6 +20,10 @@ end
 
 local function owns(slot)
     local view=slot.view
+    if slot.backend=='screen' then
+        return view and not IsDestroyed(view) and slot.layer and not IsDestroyed(slot.layer)
+            and not (type(view.Shapes)=='table' and view.Shapes[ID])
+    end
     return slot.shape~=nil and view and not IsDestroyed(view) and type(view.Shapes)=='table' and view.Shapes[ID]==slot.shape
 end
 function Owns(slot) return slot and not slot.dead and owns(slot) end
@@ -124,7 +129,7 @@ end
 function Destroy(slot)
     if not slot or slot.cleaned then return end
     slot.dead,slot.cleaned=true,true
-    if owns(slot) then
+    if slot.backend=='native' and owns(slot) then
         local ok,err=pcall(slot.view.RemoveShape,slot.view,ID)
         if not ok then WARN('[Claret Rally] Shape detach: '..tostring(err)) end
     end
@@ -133,10 +138,10 @@ end
 
 function Attach(owner,view)
     if not view or IsDestroyed(view) then return nil,'destroyed-view' end
-    if type(view.Shapes)~='table' or type(view.AddShape)~='function' then return nil,'shape-api-missing' end
-    if view.Shapes[ID] then return nil,'foreign-shape' end
-    if type(UI_DrawLine)~='function' then return nil,'draw-api-missing' end
-    local slot={owner=owner,view=view,icons={},labels={},labelBacks={}}
+    local native=type(UI_DrawLine)=='function' and type(view.Shapes)=='table' and type(view.AddShape)=='function' and type(view.RemoveShape)=='function'
+    if type(view.Shapes)=='table' and view.Shapes[ID] then return nil,'foreign-shape' end
+    local slot={owner=owner,view=view,icons={},labels={},labelBacks={},backend=native and 'native' or 'screen'}
+    if not native then slot.strokePools={{},{},{}} end
     local ok,err=pcall(function()
         local layer=Group(view)
         slot.layer=layer
@@ -150,17 +155,21 @@ function Attach(owner,view)
         slot.status.Right:Set(function() return max(slot.status.Left(),layer.Right()-4) end)
         slot.status:SetClipToWidth(true)
         show(slot.status,false)
-        local shape={OnRender=true}
-        slot.shape=shape
-        function shape:Render() render(slot) end
-        function shape:Destroy()
-            -- Trash owns retired registrations too. Never remove by ID
-            -- here or let an old view's destructor affect a new owner.
-            slot.dead=true
-            if slot.layer and not IsDestroyed(slot.layer) then slot.layer:Destroy() end
+        if native then
+            local shape={OnRender=true}
+            slot.shape=shape
+            function shape:Render() render(slot) end
+            function shape:Destroy()
+                -- Trash owns retired registrations too. Never remove by ID
+                -- here or let an old view's destructor affect a new owner.
+                slot.dead=true
+                if slot.layer and not IsDestroyed(slot.layer) then slot.layer:Destroy() end
+            end
+            view:AddShape(shape,ID)
+            if slot.dead or not owns(slot) then error('shape registration failed') end
+        else
+            slot.status.Depth:Set(function() return layer.Depth()+7 end)
         end
-        view:AddShape(shape,ID)
-        if slot.dead or not owns(slot) then error('shape registration failed') end
     end)
     if not ok then
         Destroy(slot)
@@ -223,11 +232,19 @@ function Frame(slot)
     local opacity=owner.config.opacity*fade
     local grid={step=max(16,floor(24*scale+.5)),rows={}}
     local count,candidates=0,{}
+    local screenRoutes={}
     for _,record in ipairs(owner.plan) do
         if visibleRecord(owner,record) then
-            for _,mark in ipairs(record.geometry.markers) do
+            local points
+            if slot.backend=='screen' then
+                points={}
+                table.insert(screenRoutes,{record=record,points=points})
+            end
+            for index,mark in ipairs(record.geometry.markers) do
                 local x,y=projection(view,mark.point)
+                if not Owns(slot) or owner.paused then Hide(slot);return false end
                 if x then
+                    if points then points[index]={x=l+x,y=t+y} end
                     x,y=floor(l+x+.5),floor(t+y+.5)
                     local size=max(4,floor(SIZES[mark.kind]*scale+.5))
                     -- All three point glyphs have their true center on
@@ -242,6 +259,7 @@ function Frame(slot)
                         local icon=slot.icons[count]
                         if not icon then
                             icon=Bitmap(slot.layer);icon:DisableHitTest();slot.icons[count]=icon
+                            if points then icon.Depth:Set(function() return slot.layer.Depth()+4 end) end
                         end
                         local color=mark.kind=='terminal' and C.accentText or
                             mark.kind=='origin' and C.muted or C.accentText
@@ -262,6 +280,14 @@ function Frame(slot)
                 end
             end
         end
+    end
+    if slot.backend=='screen' then
+        if not Owns(slot) or not owner.canDraw(view) then Hide(slot);return false end
+        local ok=ScreenLines.Frame(slot,screenRoutes,l,t,r,b,scale,function(p)
+            local x,y=projection(view,p)
+            if x then return {x=l+x,y=t+y} end
+        end)
+        if not ok then Hide(slot);return false end
     end
     slot.visibleCount=count
     for i=count+1,len(slot.icons) do show(slot.icons[i],false) end
@@ -284,6 +310,7 @@ function Frame(slot)
             if not back then
                 back=Bitmap(slot.layer);back:DisableHitTest()
                 back:SetSolidColor(C.canvas)
+                if slot.backend=='screen' then back.Depth:Set(function() return slot.layer.Depth()+5 end) end
                 c=text(slot.layer,M.caption,F.body)
                 c.Depth:Set(function() return back.Depth()+1 end)
                 slot.labelBacks[used],slot.labels[used]=back,c

@@ -1,7 +1,7 @@
 name = 'Claret Rally (experimental)'
 uid = '68badd4a-fca0-41e6-bfcb-51cb09334bed'
-version = 2
-ReUI = 'ClaretRally=0.1.1'
+version = 3
+ReUI = 'ClaretRally=0.1.2'
 requires = {'claret-core-067'}
 description = [[
 [EN] Shows known own-factory rally queues on the map. Requires Claret Core and ReUI.

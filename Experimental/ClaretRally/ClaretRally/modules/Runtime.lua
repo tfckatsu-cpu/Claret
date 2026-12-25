@@ -62,7 +62,7 @@ function Start(scope,opts,theme,language,finishRetirement)
         -- receipt so routine discovery cannot exhaust visibility evidence.
         if reports>=16 then return end
         local _,keyGraph=NativeBusy()
-        local slots,markers,rendered,strokes,views,capable=0,0,0,0,0,0
+        local slots,markers,rendered,strokes,screenStrokes,views,capable=0,0,0,0,0,0,0
         for i=1,2 do
             local view=i==1 and World.viewLeft or World.viewRight
             if i==1 then view=World.viewLeft end
@@ -76,6 +76,7 @@ function Start(scope,opts,theme,language,finishRetirement)
                 slots=slots+1;markers=markers+(slot.visibleCount or 0)
                 if slot.hasRendered then rendered=rendered+1 end
                 strokes=strokes+(slot.drawCount or 0)
+                screenStrokes=screenStrokes+(slot.screenCount or 0)
             end
         end
         local tracked=o.ledger.count>0
@@ -83,7 +84,7 @@ function Start(scope,opts,theme,language,finishRetirement)
         local attempted=o.lastAttach~=nil
         local drawn=rendered>0
         local projected=markers>0
-        local stroked=strokes>0
+        local stroked=strokes>0 or screenStrokes>0
         local milestone=(tracked and not seenTracked) or (admitted and not seenPlan) or (attempted and not seenAttach)
             or (drawn and not seenDraw) or (projected and not seenProjected) or (stroked and not seenStroke)
         if not milestone and (reports>=10 or beatIndex<nextReport) then return end
@@ -94,8 +95,8 @@ function Start(scope,opts,theme,language,finishRetirement)
         for _,k in ipairs({'api','origin','queue-type','queue-key','queue-gap','entry-type','command-type','position','command-id','valid-terminal','command-Attack','command-Guard','command-Capture','command-Ferry','command-Nuke','command-Tactical','command-TransportLoadUnits','command-TransportReverseLoadUnits','command-TransportUnloadUnits','command-OverCharge','command-Reclaim','command-Repair','command-Sacrifice','command-Teleport','command-BuildFactory','command-Upgrade','command-Stop','unknown'}) do
             if o.ledger.queueFaults[k] then table.insert(queueFault,k..'='..o.ledger.queueFaults[k]);table.insert(queueKinds,k) end
         end
-        local msg=string.format('state=%s gate=%s frame=%s attach=%s selected=%d idle=%d tracked=%d pending=%d routes=%d empty=%d unknown=%d limited=%d plan=%d views=%d shapes-capable=%d slots=%d projected=%d render-callbacks=%d draw-calls=%d reject=[%s] queue=[%s]',
-            reason,keyGraph,o.lastFrame or 'not-called',o.lastAttach or 'not-attempted',selectedCount,idleCount,o.ledger.count,math.max(0,o.ledger.tail-o.ledger.head+1),len(o.ledger.routes),o.ledger.empty,o.ledger.unknown,o.ledger.limited,len(o.plan),views,capable,slots,markers,rendered,strokes,table.concat(rejection,','),table.concat(queueFault,','))
+        local msg=string.format('state=%s gate=%s frame=%s attach=%s selected=%d idle=%d tracked=%d pending=%d routes=%d empty=%d unknown=%d limited=%d plan=%d views=%d shapes-capable=%d slots=%d projected=%d render-callbacks=%d draw-calls=%d screen-strokes=%d reject=[%s] queue=[%s]',
+            reason,keyGraph,o.lastFrame or 'not-called',o.lastAttach or 'not-attempted',selectedCount,idleCount,o.ledger.count,math.max(0,o.ledger.tail-o.ledger.head+1),len(o.ledger.routes),o.ledger.empty,o.ledger.unknown,o.ledger.limited,len(o.plan),views,capable,slots,markers,rendered,strokes,screenStrokes,table.concat(rejection,','),table.concat(queueFault,','))
         -- Signature records stages, not cumulative counters or changing
         -- factory counts. The log still gives actual counts for diagnosis.
         local signature=table.concat({reason,keyGraph,o.lastFrame or 'not-called',o.lastAttach or 'not-attempted',
@@ -385,12 +386,21 @@ function Start(scope,opts,theme,language,finishRetirement)
                 if not slot and shown then
                     local attachReason
                     slot,attachReason=View.Attach(o,view);o.slots[i]=slot
-                    o.lastAttach=slot and 'attached' or attachReason or 'failed'
+                    o.lastAttach=slot and slot.backend or attachReason or 'failed'
                     if not slot then o.failed[i]=view end
                 end
-                if slot and not View.Frame(slot) then
-                    o.lastFrame='view-failed'
-                    View.Destroy(slot);o.slots[i]=nil
+                if slot then
+                    local ok,shown=pcall(View.Frame,slot)
+                    if not ok or not shown then
+                        o.lastFrame=ok and 'view-failed' or 'view-error'
+                        View.Hide(slot)
+                        View.Destroy(slot)
+                        if o.slots[i]==slot then o.slots[i]=nil end
+                        if not ok then
+                            o.failed[i]=view
+                            WARN('[Claret Rally] View frame failed; owned layer retired')
+                        end
+                    end
                 end
             end
         end
@@ -398,7 +408,7 @@ function Start(scope,opts,theme,language,finishRetirement)
         if not seenDraw or not seenProjected or not seenStroke then
             for i=1,2 do
                 local slot=o.slots[i]
-                if slot and ((not seenDraw and slot.hasRendered) or (not seenProjected and (slot.visibleCount or 0)>0) or (not seenStroke and (slot.drawCount or 0)>0)) then firstVisual=true end
+                if slot and ((not seenDraw and slot.hasRendered) or (not seenProjected and (slot.visibleCount or 0)>0) or (not seenStroke and ((slot.drawCount or 0)>0 or (slot.screenCount or 0)>0))) then firstVisual=true end
             end
         end
         if frameSample or firstVisual then Report(frameSample and 'frame-sampled' or 'frame-outcome',true) end

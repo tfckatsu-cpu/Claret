@@ -1,4 +1,4 @@
-# Claret Rally 0.1.1 (experimental)
+# Claret Rally 0.1.2 (experimental)
 
 A temporary, opt-in Core add-on for visible **known own-factory rally queues**.
 
@@ -19,4 +19,4 @@ Caps protect dense screens: 256 observed factory records, at most 64 queue entri
 4. Change width, opacity, highlight and numbering; zoom/pan, split/restore and hide/show HUD → anchors stay attached to the map, settings apply, no overlay steals input.
 5. Destroy/transfer a factory or disable the feature → its own lines disappear without touching stock orders or other mods.
 
-This is a diagnostic test build, not a Vault release. The prior 0.1.0 native test reported no visible overlay despite actual enabled options and a visible stock destination in a running game. The cause is not yet established. The game log now includes bounded `[Claret Rally]` count/state summaries (startup, native graph, discovery, accepted/rejected queues, renderer attachment and actual projected markers; no unit IDs, positions or player data). Native engine input, drawing, settings persistence and performance still need real FAF confirmation.
+This is a test build, not a Vault release. The 0.1.1 native log identified the visibility failure: the route was found but this client had no `UI_DrawLine` binding. 0.1.2 uses a click-through MAUI screen-space line renderer whenever native drawing/shape support is missing. Both paths use the same actual route, points, fade and settings. The fallback projects the endpoints each visible UI frame, clips to the view, and uses pooled transparent diagonal or solid bitmaps with logical widths 2/3/4.5 pixels before UI scale (not native world-line thickness); extreme spans may make the thinnest diagonal slightly wider. No inferred line when a native endpoint projection is unavailable. The game log retains bounded `[Claret Rally]` stage/count diagnostics, including the selected backend and actual screen strokes, with no unit IDs, positions or player data. Native engine input, drawing, settings persistence and performance still need real FAF confirmation.

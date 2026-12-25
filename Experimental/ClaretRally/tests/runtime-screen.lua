@@ -1,0 +1,257 @@
+table.getn=table.getn or function(t) return #t end
+math.mod=math.mod or math.fmod
+local target=(arg and arg[1]) or 'ClaretRally'
+local NAME='ClaretRally.Routes'
+local SHAPE='ClaretRally.RouteShapes'
+local function callback(t)
+ for k,v in pairs(t) do if type(k)=='string' and (k==NAME or k:sub(1,#NAME+1)==NAME..'.') then return v end end
+end
+local function World()
+ local w={scale=1,shift=false,focus=1,replay=false,observer=false,selected={},idle={},units={},controls={},lines={},sync={},observers={},beats={},warn={},faults={},scope={clean={},alive=true}}
+ local env=setmetatable({},{__index=_G})
+ w.env=env
+ local function metric(v)
+  return setmetatable({v=v},{__call=function(self) if type(self.v)=='function' then return self.v() else return self.v end end,
+   __index={Set=function(self,x) self.v=x end,SetValue=function(self,x) self.v=x end}})
+ end
+ local function control(parent)
+  local c={parent=parent,Left=metric(0),Top=metric(0),Width=metric(400),Height=metric(300),Depth=metric(0),visible=true,children={}}
+  c.Right=metric(function() return c.Left()+c.Width() end);c.Bottom=metric(function() return c.Top()+c.Height() end)
+  function c:IsHidden() return not self.visible end
+  function c:DisableHitTest() self.passive=true end
+  function c:SetNeedsFrameUpdate(on) self.frame=on end
+  function c:Destroy() if self.dead then return end;self.dead=true;for _,p in ipairs(self.children) do p:Destroy() end;if self.OnDestroy then self:OnDestroy() end end
+  function c:Hide() self.visible=false end
+  function c:Show() self.visible=true end
+  function c:SetDropShadow() end
+  function c:SetColor() end
+  function c:SetColorMask() end
+  function c:SetTexture(v) if w.failTexture and v:find('line-diagonal',1,true) then error('injected MAUI line texture fault') end;self.texture=v end
+  function c:SetUV(...) self.uv={...} end
+  function c:SetAlpha(v) self.alpha=v end
+  function c:SetSolidColor(v) self.solid=v end
+  function c:SetText(s) self.text=s end
+  function c:SetClipToWidth(v) self.clip=v end
+  function c:SetFont(name,size) self.fontCalls=(self.fontCalls or 0)+1;self.font=size;self.Height:Set(math.floor(size*w.scale)) end
+  function c:GetStringAdvance(s) self.measureCalls=(self.measureCalls or 0)+1;return string.len(s)*5*w.scale end
+  if parent then parent.children[#parent.children+1]=c end
+  w.controls[#w.controls+1]=c
+  return c
+ end
+ local parent=control(nil)
+ local function view(left)
+  local c=control(parent)
+  c.Left:Set(left);c.Shapes={};c.trash={};c.Width:Set(500);c.Height:Set(500)
+  function c:AddShape(shape,id) self.Shapes[id]=shape;self.trash[#self.trash+1]=shape end
+  function c:RemoveShape(id) self.Shapes[id]=nil end
+  function c:Project(p) return {x=p[1],y=p[3]} end
+  return c
+ end
+ w.world={viewLeft=view(0)}
+ function w:NewView(x) return view(x or 20) end
+ w.game={OriginalFocusArmy=1,gameUIHidden=false,GetGameParent=function() return parent end,
+  AddBeatFunction=function(cb) w.beats[cb]=cb end,
+  RemoveBeatFunction=function(cb) w.beats[cb]=nil end,
+  ObserveSelection={AddObserver=function(_,cb,id) w.observers[id]=cb end}}
+ env.AddOnSyncCallback=function(cb,id) w.sync[id]=cb end
+ env.RemoveOnSyncCallback=function(id) w.sync[id]=nil end
+ env.UnitData={}
+ env.GetFocusArmy=function() return w.focus end
+ env.IsKeyDown=function(key) assert(key=='Shift');return w.shift end
+ env.GetSystemTimeSeconds=function() return 0 end
+ env.SessionIsReplay=function() return w.replay end
+ env.IsObserver=function() return w.observer end
+ env.IsDestroyed=function(u) return not u or u.deadControl end
+ -- Real unit dead status and control lifecycle are separate mock state.
+ env.IsDestroyed=function(u) return not u or u.deadControl or (u.children~=nil and u.dead) end
+ env.GetSelectedUnits=function() if w.faults.selection then error('selection read fault') end return w.selected end
+ env.GetIdleFactories=function() if w.faults.idle then error('idle read fault') end return w.idle end
+ env.GetUnitById=function(id) return w.units[id] end
+ env.SelectUnits=function() error('FORBIDDEN selection write') end
+ env.IssueMove=function() error('FORBIDDEN move') end
+ env.DeleteCommand=function() error('FORBIDDEN delete') end
+ env.SimCallback=function() error('FORBIDDEN sim') end
+ env.Vector=function(x,y,z) return {x,y,z} end
+ env.UI_DrawLine=function(a,b,color,weight) w.lines[#w.lines+1]={a=a,b=b,color=color,weight=weight} end
+ env.WARN=function(s) w.warn[#w.warn+1]=s end
+ function w:Factory(id,army,categories)
+  local u={id=id,army=army,category=categories or {FACTORY=true,STRUCTURE=true},queue={},pos={1,0,1}}
+  function u:GetEntityId() return self.id end
+  function u:GetArmy() return self.army end
+  function u:IsInCategory(k) return self.category[k] end
+  function u:IsDead() return self.dead end
+  function u:GetFractionComplete() return 1 end
+  function u:GetInterpolatedPosition() return self.pos end
+  function u:GetCommandQueue() if self.fault then error('queue read fault') end return self.queue end
+  self.units[id]=u
+  return u
+ end
+ local scope=w.scope
+ function scope:Defer(f) self.clean[#self.clean+1]=f end
+ function scope:Own(c) self:Defer(function() c:Destroy() end);w.driver=c;return c end
+ function scope:Guard(cb) return function(...) if self.alive then local ok,result=pcall(cb,...);if not ok then env.WARN(result) end;return result end end end
+ function scope:Dispose() if not self.alive then return end;self.alive=false;for i=#self.clean,1,-1 do self.clean[i]() end;self.clean={} end
+ local layout={SetDimensions=function(c,x,y) c.Width:Set(x);c.Height:Set(y) end,
+  AtLeftTopIn=function(c,p,x,y) c.Left:Set(p.Left()+(x or 0));c.Top:Set(p.Top()+(y or 0)) end,
+  FillParent=function(c,p)c.Left:Set(p.Left);c.Top:Set(p.Top);c.Width:Set(p.Width);c.Height:Set(p.Height) end,
+  GetPixelScaleFactor=function() return w.scale end}
+ -- FillParent callable values handled as functions to mirror native lazyvars.
+ layout.FillParent=function(c,p)c.Left:Set(function()return p.Left()end);c.Top:Set(function()return p.Top()end);c.Width:Set(function()return p.Width()end);c.Height:Set(function()return p.Height()end)end
+ local graph=setmetatable({},{__index=env})
+ w.graph=graph;w.graphCalls={}
+ graph.OnCommandGraphShow=function(v) w.graphCalls[#w.graphCalls+1]={'show',v};if w.onStock then w.onStock('show',v) end;return v,nil,'stock show' end
+ graph.OnCommandDragBegin=function() w.graphCalls[#w.graphCalls+1]={'begin'};if w.onStock then w.onStock('begin') end;return 'stock begin' end
+ graph.OnCommandDragEnd=function(ev,id) w.graphCalls[#w.graphCalls+1]={'end',ev,id};if w.onStock then w.onStock('end',ev,id) end;return ev,nil,id end
+ assert(loadfile(target..'/hook/lua/ui/game/commandgraph.lua','t',graph))()
+ local modules={['/lua/ui/game/commandgraph.lua']=graph,['/lua/ui/game/gamemain.lua']=w.game,['/lua/ui/game/worldview.lua']=w.world,
+ ['/lua/maui/group.lua']={Group=function(p) local c=control(p);if p==parent then w.driver=c end;return c end},['/lua/maui/bitmap.lua']={Bitmap=function(p) local c=control(p);c.kind='bitmap';return c end},['/lua/maui/layouthelpers.lua']=layout,
+ ['/lua/ui/uiutil.lua']={CreateText=function(p,s,size,font)local c=control(p);c.Height:Set(10);c.Width:Set(10);c.text=s;return c end}}
+ env.import=function(path)
+  if modules[path] then return modules[path] end
+  local rel=assert(path:match('^/mods/ClaretRally/(.*)$'),path)
+  local m=setmetatable({},{__index=env});modules[path]=m
+  assert(loadfile(target..'/'..rel,'t',m))()
+  return m
+ end
+ local function opt(v)return {Get=function() return v end}end
+ local opts={opacity=opt(70),width=opt(2),numbers=opt(false),flow=opt(false)}
+ local theme={Colors={accentText='ffffffff',canvas='ff000000',text='ffffffff',hudValue='ff000000',muted='ff000000',warning='ff000000'},
+ Metrics={caption=12},Fonts={body='Arial'}}
+ local language={Text=function() return '%d' end}
+ function w:Start() self.controlWanted=env.import('/mods/ClaretRally/modules/Runtime.lua').Start(scope,opts,theme,language,function() self.finishes=(self.finishes or 0)+1 end) end
+ function w:Beat() for cb in pairs(self.beats) do cb() end end
+ function w:Frame(dt) if self.driver and self.driver.frame then self.driver.OnFrame(self.driver,dt) end end
+ function w:Selection(v)
+  self.selected=v
+  local cb=callback(self.observers);if cb then cb({newSelection=v}) end
+ end
+ function w:Sync(v) local cb=callback(self.sync);if cb then cb(v) end end
+ function w:Render()
+  self.lines={}
+  local seen={}
+  for i=1,2 do local v=i==1 and self.world.viewLeft or self.world.viewRight; if i==1 then v=self.world.viewLeft end;if v and not seen[v] then seen[v]=true;local s=v.Shapes[SHAPE];if s and s.OnRender then s:Render() end end end
+  return self.lines
+ end
+ function w:HasLine(x)
+  for _,l in ipairs(self:Render()) do if l.b[1]==x then return true end end
+  return false
+ end
+ return w
+end
+local function r(id,x,y,z) return {ID=id,type='Move',position={x,y,z}} end
+local passed,failed=0,0
+local function test(s,f)
+ local ok,err=pcall(f);if ok then passed=passed+1;print('PASS '..s) else failed=failed+1;print('FAIL '..s..': '..tostring(err)) end
+end
+
+local function visible(c)
+ while c do if c.dead or not c.visible then return false end;c=c.parent end
+ return true
+end
+local function marker(w,kind)
+ for _,c in ipairs(w.controls) do
+  if c.texture and c.texture:find(kind..'.png',1,true) and visible(c) then return c end
+ end
+end
+local function strokes(w)
+ local out={}
+ for _,c in ipairs(w.controls) do
+  if c.kind=='bitmap' and visible(c) and (c.solid or c.texture) and not (c.texture and (c.texture:find('origin.png',1,true) or c.texture:find('step.png',1,true) or c.texture:find('terminal.png',1,true))) then out[#out+1]=c end
+ end
+ return out
+end
+test('no WorldView shape API, projected line and marker visible without touching foreign renderer',function()
+ local w=World();local a=w:Factory('a',1)
+ a.pos={60,0,50};a.queue={r(1,150,0,180),r(2,240,0,250)};w.selected={a}
+ local left=w.world.viewLeft;local sentinel={};left.Shapes={['Foreign.RouteShapes']=sentinel}
+ local touched=0;left.AddShape=function() touched=touched+1;error('native shape unavailable') end
+ left.RemoveShape=left.AddShape
+ w.env.UI_DrawLine=nil
+ w:Start();w:Frame()
+ assert(marker(w,'terminal'),'MAUI terminal missing')
+ assert(#strokes(w)>0,'MAUI fallback missing actual stroke')
+ assert(touched==0 and left.Shapes['Foreign.RouteShapes']==sentinel,'touched unrelated shape owner')
+ for _,c in ipairs(strokes(w)) do assert(c.passive and c.Left()>=left.Left() and c.Top()>=left.Top() and c.Right()<=left.Right() and c.Bottom()<=left.Bottom(),'fallback bounds/capture') end
+ w.graph.OnCommandGraphShow(true);assert(not marker(w,'terminal') and #strokes(w)==0)
+ w.graph.OnCommandDragBegin();w.graph.OnCommandGraphShow(false);w:Frame();assert(not marker(w,'terminal') and #strokes(w)==0)
+ a.queue={r(1,300,0,310)}
+ w.graph.OnCommandDragEnd({},1);w:Frame();local m=assert(marker(w,'terminal'))
+ assert(m.Left()>280 and #strokes(w)>0,'fresh fallback after drag')
+ w:Sync({FocusArmyChanged={new=2}});assert(not marker(w,'terminal') and #strokes(w)==0)
+ w.scope:Dispose();assert(left.Shapes['Foreign.RouteShapes']==sentinel and touched==0)
+end)
+test('shape API entirely absent; clipping, direct driver retirement',function()
+ local w=World();local a=w:Factory('a',1)
+ a.pos={-200,0,200};a.queue={r(1,700,0,220)};w.idle={a}
+ local left=w.world.viewLeft;left.Shapes=nil;left.AddShape=nil;left.RemoveShape=nil
+ w.env.UI_DrawLine=nil;w:Start();w:Frame()
+ assert(not marker(w,'terminal') and #strokes(w)>0,'crossing visible line between two offscreen points')
+ for _,c in ipairs(strokes(w)) do assert(c.passive and c.Left()>=0 and c.Top()>=0 and c.Right()<=500 and c.Bottom()<=500) end
+ w.driver:Destroy();assert(#strokes(w)==0 and not marker(w,'terminal') and not next(w.beats) and not next(w.sync))
+ w.scope:Dispose()
+end)
+
+test('frame fault after old screen path cannot leave visible stale or partial route',function()
+ local w=World();local a=w:Factory('a',1);a.pos={50,0,50};a.queue={r(1,150,0,50)};w.idle={a}
+ w.env.UI_DrawLine=nil;w:Start();w:Frame()
+ assert(marker(w,'terminal') and #strokes(w)>0,'healthy fallback visible')
+ w.failTexture=true;a.queue={r(1,200,0,250)};w:Beat();w:Frame()
+ assert(not marker(w,'terminal') and #strokes(w)==0,'partial or stale stroke visible after frame fault')
+ w.scope:Dispose()
+end)
+
+test('same-name shape reservation refuses second overlay even without native draw',function()
+ local w=World();local a=w:Factory('a',1);a.queue={r(1,150,0,180)};w.idle={a}
+ local left=w.world.viewLeft;local sentinel={};left.Shapes['ClaretRally.RouteShapes']=sentinel
+ left.AddShape=function() error('foreign reservation touched') end;left.RemoveShape=left.AddShape
+ w.env.UI_DrawLine=nil;w:Start();w:Frame()
+ assert(not marker(w,'terminal') and #strokes(w)==0 and left.Shapes['ClaretRally.RouteShapes']==sentinel)
+ w.scope:Dispose();assert(left.Shapes['ClaretRally.RouteShapes']==sentinel)
+end)
+
+test('late native same-name reservation retires screen overlay without touching successor',function()
+ local w=World();local a=w:Factory('a',1);a.queue={r(1,150,0,180)};w.idle={a}
+ local left=w.world.viewLeft;w.env.UI_DrawLine=nil;w:Start();w:Frame()
+ assert(marker(w,'terminal') and #strokes(w)>0)
+ local sentinel={};left.Shapes['ClaretRally.RouteShapes']=sentinel
+ left.RemoveShape=function() error('late foreign reservation touched') end
+ w:Frame();assert(not marker(w,'terminal') and #strokes(w)==0 and left.Shapes['ClaretRally.RouteShapes']==sentinel)
+ w.scope:Dispose();assert(left.Shapes['ClaretRally.RouteShapes']==sentinel)
+end)
+test('dense whole-route budget and pooled screen strokes',function()
+ local w=World()
+ for i=1,7 do
+  local f=w:Factory('factory'..i,1);f.pos={10,0,20+i*30};f.queue={}
+  for j=1,64 do f.queue[j]=r(j,15+3*j,0,20+i*30+(j%2)*4) end
+  w.idle[#w.idle+1]=f
+ end
+ w.env.UI_DrawLine=nil;w:Start();w:Frame()
+ local terminals=0
+ for _,c in ipairs(w.controls) do if c.texture and c.texture:find('terminal.png',1,true) and visible(c) then terminals=terminals+1 end end
+ assert(terminals==5 and #strokes(w)==640,'only fully admitted routes, 320 legs with two strokes each')
+ local allocated=#w.controls
+ for i=1,4 do w:Frame() end
+ assert(#w.controls==allocated,'no recreated controls on unchanged frames')
+ w.scope:Dispose();assert(#strokes(w)==0)
+end)
+test('screen projection follows split origin, zoom and graph reentry',function()
+ local w=World();local a=w:Factory('a',1);a.pos={50,0,60};a.queue={r(1,150,0,160)};w.idle={a}
+ local left=w.world.viewLeft
+ left.Left:Set(100);left.Top:Set(30)
+ w.env.UI_DrawLine=nil;w:Start();w:Frame()
+ local m=assert(marker(w,'terminal'))
+ assert(math.abs(m.Left()+m.Width()/2-250)<=.5 and math.abs(m.Top()+m.Height()/2-190)<=.5,'actual view origin added once')
+ left.Project=function(_,p)return {x=2*p[1],y=2*p[3]}end
+ w:Frame();m=assert(marker(w,'terminal'))
+ assert(math.abs(m.Left()+m.Width()/2-400)<=.5 and math.abs(m.Top()+m.Height()/2-350)<=.5,'zoom moves visible terminal to exact current projection')
+ local fired=false
+ left.Project=function(_,p)
+  if not fired then fired=true;w.graph.OnCommandGraphShow(true) end
+  return {x=p[1],y=p[3]}
+ end
+ w:Frame();assert(not marker(w,'terminal') and #strokes(w)==0,'reentrant graph acquisition cannot reveal old layer')
+ w.graph.OnCommandGraphShow(false);w:Frame()
+ assert(marker(w,'terminal') and #strokes(w)>0,'fresh fallback after graph release')
+ w.scope:Dispose()
+end)
+print('Independent fallback holdout',passed,failed);assert(failed==0)
