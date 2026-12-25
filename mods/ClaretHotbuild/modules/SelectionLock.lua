@@ -56,6 +56,7 @@ function Create(config)
         or type(builder.IsCurrent) ~= 'function' or type(builder.Apply) ~= 'function'
         or type(config.CanBuildSelection) ~= 'function' then builder = nil end
     local current
+    local explicit, selectingExplicit
     local service = {}
     local box
     if builder and config.Owner and type(rawget(builder, 'AttachBox')) == 'function' then
@@ -81,6 +82,7 @@ function Create(config)
     end
     function service:FocusChanged(army)
         expectedFocus = army
+        explicit = nil
         generation, builderEpoch = generation + 1, builderEpoch + 1
     end
     local function ArmyLocks(army)
@@ -188,7 +190,7 @@ function Create(config)
 
     local function CaptureBox(frame)
         local gesture = box.Take()
-        if gesture and frame and not frame.restoring and not correcting and not frame.bypassLock
+        if gesture and frame and not frame.explicit and not frame.restoring and not correcting and not frame.bypassLock
             and config.CanBuildSelection() then
             frame.box = gesture
             frame.boxArmy = GetFocusArmy()
@@ -323,7 +325,45 @@ function Create(config)
         return filtered, changed
     end
 
+    -- A programmatic Spending row is a deliberate roster, not a map gesture.
+    -- Only its first synchronous, exact selection notification may bypass the
+    -- optional builder/assist/box policies. Native and lock filtering remain.
+    function service:SelectExplicitRoster(army, selection)
+        if not alive or selectingExplicit or current or restoring > 0 or correcting
+            or config.IsIgnored() or army ~= GetFocusArmy() or not FocusReady(army)
+            or not config.CanBuildSelection() then return false end
+        local stamp = generation
+        local roster, _, count = CopyRoster(selection)
+        if not count or count == 0 then return false end
+        for _, unit in ipairs(roster) do
+            if not Valid(unit, army) then return false end
+        end
+        -- A row click cannot own a previous map gesture. Older providers
+        -- have only the one-shot Take; current peers can retire held input.
+        if box then
+            local cancel = rawget(box, 'CancelGesture') or box.Take
+            if type(cancel) ~= 'function' or not pcall(cancel) then return false end
+        end
+        if not alive or selectingExplicit or current or restoring > 0 or correcting
+            or config.IsIgnored() or not config.CanBuildSelection()
+            or army ~= GetFocusArmy() or not FocusReady(army) or generation ~= stamp then return false end
+        -- Retire earlier deferred corrections even if the engine emits no
+        -- notification for an unchanged selection.
+        generation, builderEpoch = generation + 1, builderEpoch + 1
+        selectingExplicit = true
+        explicit = { army = army, roster = roster, generation = generation }
+        local ok, err = pcall(SelectUnits, roster)
+        explicit, selectingExplicit = nil, false
+        if not ok then
+            WARN('[ClaretHotbuild] Explicit selection failed: ' .. tostring(err))
+            return false
+        end
+        return true
+    end
+
     function service:ObserveSelection(original, ignored, old, candidate, added, removed)
+        local request = explicit
+        explicit = nil
         if not alive or not FocusReady(GetFocusArmy()) then return original(old, candidate, added, removed) end
         builderEpoch = builderEpoch + 1
         local previous, frame = current, nil
@@ -339,7 +379,19 @@ function Create(config)
             end
             frame = { generation = generation, candidate = candidate, restoring = restoring > 0,
                 builderEpoch = builderEpoch, bypassLock = bypassLock }
-            if builder and not frame.restoring and not correcting then
+            if request and request.generation + 1 == generation then
+                local ok, matches = pcall(function()
+                    local roster, _, count = CopyRoster(candidate)
+                    if not count or count == 0 or request.army ~= GetFocusArmy()
+                        or not SameSelection(request.roster, roster) then return false end
+                    for _, unit in ipairs(roster) do
+                        if not Valid(unit, request.army) then return false end
+                    end
+                    return frame.generation == generation and request.army == GetFocusArmy()
+                end)
+                frame.explicit = ok and matches
+            end
+            if builder and not frame.restoring and not correcting and not frame.explicit then
                 pcall(CaptureBuilder, frame, old, added)
             end
         end
@@ -396,6 +448,7 @@ function Create(config)
 
     function service:Destroy()
         alive = false
+        explicit = nil
         locks = {}
         if box then
             local previous = box

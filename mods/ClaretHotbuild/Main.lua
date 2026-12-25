@@ -363,6 +363,12 @@ function Main(isReplay)
 
     return {
         SelectionLockScaleV1 = lockScale,
+        -- nil means there is no selection host in this session. A refusal
+        -- by a live host is false and must not trigger an unguarded retry.
+        SelectExplicitRosterV1 = function(army, roster)
+            if not selectionLock then return nil end
+            return selectionLock:SelectExplicitRoster(army, roster)
+        end,
         RegisterAction = function(definition)
             if not service then return false, 'Claret Hotbuild session is not ready' end
             return service:RegisterAction(definition)

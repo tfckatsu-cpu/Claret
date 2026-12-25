@@ -759,3 +759,26 @@ for _, sensor in ipairs(driver.sensors) do
     removed[sensor] = true
 end
 print('PASS: selection locks, mixed boxes, stock coexistence, and explicit double-click')
+
+
+-- Host-owned selection lease: this test runs even on Hotbuild's own
+-- branch without the Spending UI consumer. Match exact native handles.
+do
+    Reset();Builder()
+    selected={b};reentryAdded={c,off}
+    assert(lock:SelectExplicitRoster(1,{b,c,off}))
+    Sequence(selected,{b,c,off},'exact explicit selection bypasses builder policy')
+    assert(captures==0 and not next(jobs) and Last()==selected,'explicit selection still forwards native notification')
+    selected={b}
+    Choose({b,c,off},ObservedStock,{c,off})
+    RunJob();Sequence(selected,{b,c},'next manual selection still filters')
+    local before=table.getn(writes); off.army=2
+    assert(not lock:SelectExplicitRoster(1,{b,off}) and table.getn(writes)==before)
+    off.army=1
+    writeMode='silent'
+    assert(lock:SelectExplicitRoster(1,{b,c,off}));writeMode=nil
+    selected={b}
+    Choose({b,c,off},ObservedStock,{c,off});RunJob()
+    Sequence(selected,{b,c},'silent native selection retires explicit lease')
+end
+print('PASS: explicit owned roster API is one synchronous receipt, manual filtering unchanged')

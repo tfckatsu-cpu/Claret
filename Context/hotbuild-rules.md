@@ -91,6 +91,8 @@ First distinguish the input path (source checked 2026-12-16: QoL 0.1.16, Hotbuil
 
 Compare entity IDs at [selection entry](../KnowledgeBase/engine.md#selection), after `DeselectSelens` and after correction. If the ID is already missing before `ApplyBox`, this filter cannot restore it. `SelectionTrace.lua` is opt-in; its fixture does not establish a live drag result.
 
+- The optional `SelectExplicitRosterV1` bridge accepts a Spending row's exact current owned roster for its first synchronous selection notification; it bypasses builder/assist/box policy only, preserves native filtering and selection locks, invalidates the old gesture, and refuses stale focus/roster claims without retrying outside the host.
+
 ## Current data model
 
 - `ClaretHotbuildKeyboard` owns the slots for a chord: preset, composite or action, plus an optional double action. Compare saved maps, the merged map and any temporary runtime overlay before concluding which action the physical key invokes. A saved pair alone is not permission to reclaim a key reassigned in FAF.
