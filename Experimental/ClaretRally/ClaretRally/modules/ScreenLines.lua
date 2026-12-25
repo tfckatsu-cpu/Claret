@@ -3,10 +3,10 @@
 -- by signed UVs gives a continuous line with screen-space thickness.
 local Bitmap=import('/lua/maui/bitmap.lua').Bitmap
 local Geometry=import('/mods/ClaretRally/modules/Geometry.lua')
+local RoleTexture=import('/mods/ClaretRally/modules/RoleTexture.lua')
 local floor,ceil,min,max,abs,sqrt=math.floor,math.ceil,math.min,math.max,math.abs,math.sqrt
 local len=table.getn
 local BAND=1/1024
-local PREFIX='/mods/ClaretRally/textures/'
 local function finite(n) return type(n)=='number' and n-n==0 end
 
 -- Clip the centerline to an expanded viewport. A partially visible stroke
@@ -91,19 +91,20 @@ end
 local function draw(slot,pool,index,depth,q,color,alpha)
     local c=pool[index]
     if not c then
+        slot.frameStage='stroke-create'
         c=Bitmap(slot.layer);c:DisableHitTest();pool[index]=c
+        slot.frameStage='stroke-depth'
         c.Depth:Set(function() return slot.layer.Depth()+depth end)
     end
-    if c._rallyKind~=q.kind then
-        c._rallyKind=q.kind;c:SetTexture(PREFIX..'line-'..q.kind..'.png',0)
-        c._rallyU0,c._rallyColor,c._rallyAlpha=nil,nil,nil
-    end
-    if c._rallyColor~=color then c._rallyColor=color;c:SetColorMask(color) end
+    RoleTexture.Apply(slot,c,'line-'..q.kind,depth==1 and 'shadow' or depth==2 and 'accent' or 'white',color,0,'stroke')
+    slot.frameStage='stroke-layout'
     setPosition(c,q)
+    slot.frameStage='stroke-uv'
     if c._rallyU0~=q.u0 or c._rallyV0~=q.v0 or c._rallyU1~=q.u1 or c._rallyV1~=q.v1 then
         c._rallyU0,c._rallyV0,c._rallyU1,c._rallyV1=q.u0,q.v0,q.u1,q.v1
         c:SetUV(q.u0,q.v0,q.u1,q.v1)
     end
+    slot.frameStage='stroke-alpha-show'
     if c._rallyAlpha~=alpha then c._rallyAlpha=alpha;c:SetAlpha(alpha) end
     shown(c,true)
 end
@@ -134,6 +135,7 @@ function Frame(slot,routes,l,t,r,bottom,scale,project)
         local count=0
         local function stroke(a,b,alpha)
             if not a or not b or alpha<=0 or not live() then return end
+            slot.frameStage='stroke-quad'
             local q=Quad(a.x,a.y,b.x,b.y,size,l,t,r,bottom)
             if q then
                 count=count+1
@@ -149,6 +151,7 @@ function Frame(slot,routes,l,t,r,bottom,scale,project)
                         stroke(item.points[link.index],item.points[link.index+1],opacity)
                     end
                 elseif time then
+                    slot.frameStage='stroke-flow-project'
                     local a,b,c,d,coverage=Geometry.Pulse(record.geometry,time,record.serial)
                     if coverage then
                         local shine=min(1,cfg.opacity*1.14)*min(1,coverage*2)*fade

@@ -393,13 +393,11 @@ function Start(scope,opts,theme,language,finishRetirement)
                     local ok,shown=pcall(View.Frame,slot)
                     if not ok or not shown then
                         o.lastFrame=ok and 'view-failed' or 'view-error'
+                        if not ok then View.ReportFailure(slot,shown,false) end
                         View.Hide(slot)
                         View.Destroy(slot)
                         if o.slots[i]==slot then o.slots[i]=nil end
-                        if not ok then
-                            o.failed[i]=view
-                            WARN('[Claret Rally] View frame failed; owned layer retired')
-                        end
+                        if not ok then o.failed[i]=view end
                     end
                 end
             end

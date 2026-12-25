@@ -8,7 +8,17 @@ local function callback(t)
 end
 local function World()
  local w={scale=1,shift=false,focus=1,replay=false,observer=false,selected={},idle={},units={},controls={},lines={},sync={},observers={},beats={},warn={},faults={},scope={clean={},alive=true}}
- local env=setmetatable({},{__index=_G})
+ -- Actual LuaPlus 51b37d2 LuaTableLibTests.cpp: numeric concat errors.
+ -- PUC/modern Lua silently coerces, which hid the .1.2 native failure.
+ local strictTable={}
+ for k,v in pairs(table) do strictTable[k]=v end
+ strictTable.concat=function(values,sep,first,last)
+  for i=first or 1,last or table.getn(values) do
+   if type(values[i])~='string' then error('table contains non-strings') end
+  end
+  return table.concat(values,sep,first,last)
+ end
+ local env=setmetatable({table=strictTable},{__index=_G})
  w.env=env
  local function metric(v)
   return setmetatable({v=v},{__call=function(self) if type(self.v)=='function' then return self.v() else return self.v end end,
@@ -25,15 +35,17 @@ local function World()
   function c:Show() self.visible=true end
   function c:SetDropShadow() end
   function c:SetColor() end
-  function c:SetColorMask() end
-  function c:SetTexture(v) if w.failTexture and v:find('line-diagonal',1,true) then error('injected MAUI line texture fault') end;self.texture=v end
+  if w.maskFault~='missing' then
+   function c:SetColorMask() if w.maskFault=='throw' then error('optional mask unavailable') end end
+  end
+  function c:SetTexture(v) if w.failTexture and v:find('line-diagonal',1,true) then error('injected MAUI line texture fault C:/private/user.txt entity 123456') end;self.texture=v;self.uv=nil end
   function c:SetUV(...) self.uv={...} end
   function c:SetAlpha(v) self.alpha=v end
   function c:SetSolidColor(v) self.solid=v end
   function c:SetText(s) self.text=s end
   function c:SetClipToWidth(v) self.clip=v end
   function c:SetFont(name,size) self.fontCalls=(self.fontCalls or 0)+1;self.font=size;self.Height:Set(math.floor(size*w.scale)) end
-  function c:GetStringAdvance(s) self.measureCalls=(self.measureCalls or 0)+1;return string.len(s)*5*w.scale end
+  function c:GetStringAdvance(s) if w.failMeasure and string.find(s,'^%d+$') then error('injected measure fault at C:/private/user.txt') end;self.measureCalls=(self.measureCalls or 0)+1;return string.len(s)*5*w.scale end
   if parent then parent.children[#parent.children+1]=c end
   w.controls[#w.controls+1]=c
   return c
@@ -114,7 +126,7 @@ local function World()
   return m
  end
  local function opt(v)return {Get=function() return v end}end
- local opts={opacity=opt(70),width=opt(2),numbers=opt(false),flow=opt(false)}
+ local opts={opacity=opt(70),width=opt(2),numbers={Get=function()return w.numbers==true end},flow=opt(false)}
  local theme={Colors={accentText='ffffffff',canvas='ff000000',text='ffffffff',hudValue='ff000000',muted='ff000000',warning='ff000000'},
  Metrics={caption=12},Fonts={body='Arial'}}
  local language={Text=function() return '%d' end}
@@ -197,6 +209,10 @@ test('frame fault after old screen path cannot leave visible stale or partial ro
  assert(marker(w,'terminal') and #strokes(w)>0,'healthy fallback visible')
  w.failTexture=true;a.queue={r(1,200,0,250)};w:Beat();w:Frame()
  assert(not marker(w,'terminal') and #strokes(w)==0,'partial or stale stroke visible after frame fault')
+ local receipt=false
+ for _,msg in ipairs(w.warn) do if msg:find('stage=stroke-texture class=texture-error',1,true) then
+  receipt=true;assert(not msg:find('private',1,true) and not msg:find('123456',1,true)) end end
+ assert(receipt,'mandatory failure must report sanitized stage/class')
  w.scope:Dispose()
 end)
 
@@ -254,4 +270,30 @@ test('screen projection follows split origin, zoom and graph reentry',function()
  assert(marker(w,'terminal') and #strokes(w)>0,'fresh fallback after graph release')
  w.scope:Dispose()
 end)
+test('optional number failure keeps actual route and sanitizes diagnostic',function()
+ local w=World();local a=w:Factory('a',1);a.pos={50,0,50};a.queue={r(1,150,0,180)};w.idle={a}
+ w.numbers=true;w.failMeasure=true;w.env.UI_DrawLine=nil;w:Start();w:Frame()
+ assert(marker(w,'terminal') and #strokes(w)>0,'optional label failure may not hide route')
+ local found=false
+ for _,msg in ipairs(w.warn) do
+  if msg:find('stage=label-measure',1,true) then found=true;assert(not msg:find('private',1,true)) end
+ end
+ assert(found,'sanitized optional stage reported')
+ for _,c in ipairs(w.controls) do if c.text=='1' then assert(not visible(c),'failed optional label remained visible') end end
+ local before=#w.warn;w:Frame();assert(#w.warn==before,'optional failure must not retry/log every frame')
+ w.scope:Dispose()
+end)
+for _,fault in ipairs({'missing','throw'}) do
+ test('optional tint '..fault..' keeps actual precolored route',function()
+  local w=World();local a=w:Factory('a',1);a.pos={50,0,50};a.queue={r(1,150,0,180)};w.idle={a}
+  w.maskFault=fault;w.env.UI_DrawLine=nil;w:Start();w:Frame()
+  local terminal=assert(marker(w,'terminal'))
+  assert(terminal.texture:find('fallback/accent/terminal.png',1,true) and #strokes(w)>0)
+  local warnings=#w.warn
+  for i=1,20 do w:Frame() end
+  assert(#w.warn==warnings,'optional capability must not warn every frame')
+  w.graph.OnCommandGraphShow(true);assert(not marker(w,'terminal') and #strokes(w)==0)
+  w.scope:Dispose()
+ end)
+end
 print('Independent fallback holdout',passed,failed);assert(failed==0)

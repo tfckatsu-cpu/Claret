@@ -40,3 +40,19 @@ for y in range(line_size):
         line.putpixel((x,y), (255,255,255,255 if x == y else 128))
 line.save(out / 'line-diagonal.png', optimize=True)
 Image.new('RGBA', (16,16), (255,255,255,255)).save(out / 'line-solid.png', optimize=True)
+
+# Optional binary SetColorMask fallback: bake exactly Core .46/.49 role RGB
+# into the same existing masks, preserving every alpha sample. These assets
+# are never selected on clients whose native tint binder works.
+from PIL import ImageChops
+role_colors = {'muted': (146,147,148), 'accent': (229,161,176), 'shadow': (8,12,10)}
+role_masks = {'muted': ['origin'], 'accent': ['step','terminal','line-diagonal','line-solid'],
+              'shadow': ['line-diagonal','line-solid']}
+for role, names in role_masks.items():
+    dest=out / 'fallback' / role
+    dest.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        source=Image.open(out / (name+'.png')).convert('RGBA')
+        rgb=ImageChops.multiply(source.convert('RGB'), Image.new('RGB',source.size,role_colors[role]))
+        rgb.putalpha(source.getchannel('A'))
+        rgb.save(dest / (name+'.png'),optimize=True)
