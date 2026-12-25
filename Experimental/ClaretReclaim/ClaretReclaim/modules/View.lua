@@ -57,7 +57,7 @@ function Create(view,config)
 end
 
 function Hide(v)
-    if v and v.shown then v.layer:Hide(); v.shown=false; v.sample=nil; v.probeSample=nil; v.probePaint=nil end
+    if v and v.shown then v.layer:Hide(); v.shown=false; v.sample=nil; v.marginSample=nil; v.probeSample=nil; v.probePaint=nil end
 end
 function Destroy(v)
     if v and not IsDestroyed(v.layer) then v.layer:Destroy() end
@@ -107,6 +107,32 @@ local function groundSample(a,b,c,d)
         result[k],result[k+1],result[k+2]=x,y,z
     end
     return result
+end
+
+-- Keep invalid/off-view projection receipts isolated from the real footprint.
+-- A malformed vector as well as an exception is a missing margin, not a
+-- reason to retire an otherwise working interior renderer.
+local function sampleMargin(v,view,l,t,r,b)
+    local a,b1,c,d=ground(view,l,t,r,b)
+    local shape,changed=groundChanges(v.marginSample,a,b1,c,d)
+    local sample,raw=v.marginSample,v.marginRaw
+    if changed then sample=groundSample(a,b1,c,d) end
+    if shape then raw=Index.Footprint(a,b1,c,d) end
+    return sample,raw
+end
+
+local function sameFootprint(a,b)
+    if a==b then return true end
+    if not a or not b then return false end
+    if a.left~=b.left or a.right~=b.right or a.top~=b.top or a.bottom~=b.bottom then return false end
+    for i=1,4 do
+        for j=1,4 do if a.edges[i][j]~=b.edges[i][j] then return false end end
+    end
+    return true
+end
+
+local function diameter(level,scale,markerScale)
+    return max(4,floor((8+2*level)*scale*markerScale*.01+.5))
 end
 
 local function badge(v,text,groundText)
@@ -253,45 +279,52 @@ end
 -- may coincide when true anchors do; no shift, fake representative or sum.
 -- UV cropping preserves the icon's original scale/center at view edges.
 local function paint(v,opts,details)
-    local q,points=v.result,v.projected
+    local points=v.projected
     local grid=details and {step=max(12,floor(24*v.scale+.5)),rows={},stamp=0} or nil
-    local nd,nt=0,0
+    local nd,nt,edgeDots=0,0,0
     local scale,font=v.scale,opts.claret_exact_font
     local width,height=v.right-v.left,v.bottom-v.top
     for i=1,v.itemCount do
+        if nd>=v.limit then break end
         local p=points[i]
         local x0,y0=p and p[1],p and p[2]
-        if finite(x0) and finite(y0) and x0>=0 and x0<width and y0>=0 and y0<height then
-            local e=q.items[i]
+        if finite(x0) and finite(y0) then
+            local e=v.selection[i]
             local colorTier=tier(e.mass)
-            local dot=v.dots[nd+1]
-            if not dot then
-                dot=Bitmap(v.layer)
-                dot:SetTexture(v.texture)
-                dot:DisableHitTest()
-                v.dots[nd+1]=dot
-            end
-            nd=nd+1
-            local diameter=max(4,floor((8+2*colorTier)*scale+.5))
+            local size=diameter(colorTier,scale,v.markerScale)
             local px,py=v.left+x0,v.top+y0
-            local rawX,rawY=floor(px-diameter/2+.5),floor(py-diameter/2+.5)
+            local rawX,rawY=floor(px-size/2+.5),floor(py-size/2+.5)
             local cl,ct=max(v.left,rawX),max(v.top,rawY)
-            local dw,dh=min(v.right,rawX+diameter)-cl,min(v.bottom,rawY+diameter)-ct
-            local u0,v0=(cl-rawX)/diameter,(ct-rawY)/diameter
-            local u1,v1=(cl+dw-rawX)/diameter,(ct+dh-rawY)/diameter
-            if dot._crW~=dw then dot.Width:SetValue(dw); dot._crW=dw end
-            if dot._crH~=dh then dot.Height:SetValue(dh); dot._crH=dh end
-            if dot._crU0~=u0 or dot._crV0~=v0 or dot._crU1~=u1 or dot._crV1~=v1 then
-                dot:SetUV(u0,v0,u1,v1)
-                dot._crU0,dot._crV0,dot._crU1,dot._crV1=u0,v0,u1,v1
-            end
-            assign(dot,'_crLeft',cl,left); assign(dot,'_crTop',ct,top)
-            dot._crX,dot._crY,dot._crEntry,dot._crRadius=px,py,e,diameter/2
-            assign(dot,'_crColor',v.palette[colorTier],tint)
-            assign(dot,'_crShow',true,visible)
-            if details then
-                local x,y=cl-v.left,ct-v.top
-                addRect(grid,{l=x,t=y,r=x+dw,b=y+dh})
+            local dw,dh=min(v.right,rawX+size)-cl,min(v.bottom,rawY+size)-ct
+            -- A true icon rectangle can still intersect the viewport after
+            -- its center has crossed an edge. Strict positive device extent
+            -- decides visibility; the true center is never clamped/moved.
+            if dw>0 and dh>0 then
+                local dot=v.dots[nd+1]
+                if not dot then
+                    dot=Bitmap(v.layer)
+                    dot:SetTexture(v.texture)
+                    dot:DisableHitTest()
+                    v.dots[nd+1]=dot
+                end
+                nd=nd+1
+                if not v.groundCandidates[e.id] then edgeDots=edgeDots+1 end
+                local u0,v0=(cl-rawX)/size,(ct-rawY)/size
+                local u1,v1=(cl+dw-rawX)/size,(ct+dh-rawY)/size
+                if dot._crW~=dw then dot.Width:SetValue(dw); dot._crW=dw end
+                if dot._crH~=dh then dot.Height:SetValue(dh); dot._crH=dh end
+                if dot._crU0~=u0 or dot._crV0~=v0 or dot._crU1~=u1 or dot._crV1~=v1 then
+                    dot:SetUV(u0,v0,u1,v1)
+                    dot._crU0,dot._crV0,dot._crU1,dot._crV1=u0,v0,u1,v1
+                end
+                assign(dot,'_crLeft',cl,left); assign(dot,'_crTop',ct,top)
+                dot._crX,dot._crY,dot._crEntry,dot._crRadius=px,py,e,size/2
+                assign(dot,'_crColor',v.palette[colorTier],tint)
+                assign(dot,'_crShow',true,visible)
+                if details then
+                    local x,y=cl-v.left,ct-v.top
+                    addRect(grid,{l=x,t=y,r=x+dw,b=y+dh})
+                end
             end
         end
     end
@@ -302,7 +335,7 @@ local function paint(v,opts,details)
     for i=nd+1,v.nd or 0 do
         assign(v.dots[i],'_crShow',false,visible); v.dots[i]._crEntry=nil
     end
-    v.nd,v.nt=nd,nt
+    v.nd,v.nt,v.edgeDots=nd,nt,edgeDots
     v.paintVersion=(v.paintVersion or 0)+1
 end
 
@@ -310,35 +343,61 @@ local function header(v,opts)
     local caption
     if v.foot then
         local q=v.result
-        caption=string.format(v.T('area'),number(q.mass),v.nd or 0,q.count)
+        if v.edgeDots and v.edgeDots>0 then
+            caption=string.format(v.T('area_edge'),number(q.mass),q.count,v.nd or 0)
+        else caption=string.format(v.T('area'),number(q.mass),v.nd or 0,q.count) end
         if v.rewound then caption=caption..v.T('partial') end
         if opts.claret_exact_min>0 then caption=caption..string.format('  |  ≥%d M',opts.claret_exact_min) end
     else caption=v.T('unavailable') end
     assign(v.header,'_crText',caption,label)
 end
 
--- Distinguish a changed selection's actual records from a changed geometry.
--- Reuse the ordered XYZ input only; a matching input does not establish that
--- the engine's current projection is unchanged.
-local function adopt(v,q)
-    local old=v.result
-    local n=len(q.items)
+-- Two independent exact bounded queries: the actual ground footprint
+-- always owns the uncapped count/mass. Its top-k remains eligible even if
+-- high-mass expanded-margin candidates are later found to be offscreen.
+-- Merge the two ordered top-k streams by real typed ID; at most 2*k inputs
+-- are projected per view. Paint ranks only actual intersecting rectangles
+-- from that bounded union, never count a margin prop as ground mass.
+local function before(a,b)
+    return a.mass>b.mass or a.mass==b.mass and Index.IdBefore(a.id,b.id)
+end
+
+local function adopt(v,q,expanded)
+    local orig=q.items
+    local extras=expanded and expanded.items or {}
+    local originalCount,extraCount=len(orig),len(extras)
+    local items,groundIds={},{}
+    local i,j,n=1,1,0
+    while i<=originalCount or j<=extraCount do
+        local a,b=orig[i],extras[j]
+        local e
+        if a and b and a.id==b.id then
+            e=a; groundIds[a.id]=true; i,j=i+1,j+1
+        elseif a and (not b or before(a,b)) then
+            e=a; groundIds[a.id]=true; i=i+1
+        else
+            e=b; j=j+1
+        end
+        n=n+1; items[n]=e
+    end
+    local old=v.selection
     local positionsChanged=n~=v.itemCount
     local entriesChanged=positionsChanged
     if not positionsChanged then
-        for i=1,n do
-            local a,b=old.items[i],q.items[i]
+        for k=1,n do
+            local a,b=old[k],items[k]
             if a~=b then
                 entriesChanged=true
                 local p,r=a.position,b.position
                 if p[1]~=r[1] or p[2]~=r[2] or p[3]~=r[3] then positionsChanged=true end
             end
+            if (v.groundCandidates[b.id]==true)~=(groundIds[b.id]==true) then entriesChanged=true end
         end
     end
-    v.result,v.itemCount=q,n
+    v.result,v.selection,v.itemCount,v.groundCandidates=q,items,n,groundIds
     if positionsChanged or not v.positions then
         local points={}
-        for i=1,n do points[i]=q.items[i].position end
+        for k=1,n do points[k]=items[k].position end
         v.positions=points
     end
     return entriesChanged
@@ -423,7 +482,8 @@ local function probe(v,index,opts,layoutDirty,conf)
     for i=1,v.nd or 0 do
         local dot=v.dots[i]
         local dx,dy=dot._crX-x,dot._crY-y
-        if abs(dx)<=r and abs(dy)<=r then
+        if (abs(dx)<=r and abs(dy)<=r) or (x>=dot._crLeft and x<dot._crLeft+dot._crW
+            and y>=dot._crTop and y<dot._crTop+dot._crH) then
             drawn=drawn+1
             local dist=dx*dx+dy*dy
             local at=1
@@ -465,25 +525,50 @@ function Frame(v,index,opts,dt,details)
     local scale=Layout.GetPixelScaleFactor()
     local resized=v.left~=l or v.right~=r or v.top~=t or v.bottom~=b
     local scaleChanged=v.scale~=scale
+    local markerScale=opts.claret_exact_marker_scale
+    if not finite(markerScale) then markerScale=100 else markerScale=max(50,min(250,markerScale)) end
+    local markerScaleChanged=v.markerScale~=markerScale
     local fontChanged=details and (v.detailScale~=scale or v.labelFont~=opts.claret_exact_font)
     local modeChanged=v.details~=details
     v.details=details
     local configChanged=v.config~=opts.version
-    local filterChanged=v.minimum~=opts.claret_exact_min or v.limit~=opts.claret_exact_markers
+    local limitChanged=v.limit~=opts.claret_exact_markers
+    local filterChanged=v.minimum~=opts.claret_exact_min or limitChanged
     local a,h,c,d=ground(view,l,t,r,b)
     local shapeChanged,cornerChanged=groundChanges(v.sample,a,h,c,d)
-    local layoutDirty=opened or resized or scaleChanged or fontChanged or modeChanged
+    local layoutDirty=opened or resized or scaleChanged or fontChanged or markerScaleChanged or modeChanged or limitChanged
     local indexChanged=v.index~=index
     local dataDirty=indexChanged or Index.Affects(index,v.version,v.foot)
+    local oldVersion=v.version
     v.left,v.top,v.right,v.bottom,v.scale=l,t,r,b,scale
+    v.markerScale=markerScale
     v.version,v.config,v.index=index.version,opts.version,index
     v.minimum,v.limit=opts.claret_exact_min,opts.claret_exact_markers
     v.rewound=index.rewound
     if cornerChanged then v.sample=groundSample(a,h,c,d) end
     if shapeChanged then v.foot=Index.Footprint(a,h,c,d) end
+    -- Screen-space padding is conservative by the largest real icon
+    -- radius, plus one pixel for rounding. Outside-view UnProject is not
+    -- guaranteed: invalid/degenerate/error receipts drop only the margin
+    -- query, never forge a point or substitute map-wide data.
+    local pad=math.ceil(diameter(3,scale,markerScale)/2)+1
+    local ok,marginSample,marginRaw=pcall(sampleMargin,v,view,l-pad,t-pad,r+pad,b+pad)
+    if ok then v.marginSample,v.marginRaw=marginSample,marginRaw
+    else v.marginSample,v.marginRaw=nil,nil end
+    local margin=v.foot and v.marginRaw
+    if sameFootprint(margin,v.foot) then margin=nil end
+    local marginDirty=margin~=v.marginFoot or (margin and (indexChanged or filterChanged
+        or Index.Affects(index,oldVersion,margin)))
+    v.marginFoot=margin
+    if marginDirty then
+        if margin then v.marginResult=Index.Query(index,margin,v.minimum,v.limit)
+        else v.marginResult=nil end
+    end
     local entryDirty=false
-    if shapeChanged or dataDirty or filterChanged or not v.result then
-        entryDirty=adopt(v,Index.Query(index,v.foot,v.minimum,v.limit))
+    local originalDirty=shapeChanged or dataDirty or filterChanged or not v.result
+    if originalDirty or marginDirty or not v.selection then
+        local q=originalDirty and Index.Query(index,v.foot,v.minimum,v.limit) or v.result
+        entryDirty=adopt(v,q,v.marginResult)
     end
     if fontChanged then
         v.labelFont,v.detailScale=opts.claret_exact_font,scale
@@ -493,10 +578,10 @@ function Frame(v,index,opts,dt,details)
     end
     if entryDirty or fontChanged or not v.measures then v.measures={} end
     local pixelsChanged=project(v)
-    local oldDrawn=v.nd
+    local oldDrawn,oldEdges=v.nd,v.edgeDots
     if pixelsChanged or entryDirty or layoutDirty or not v.nd then paint(v,opts,details) end
     if details then
-        if modeChanged or oldDrawn~=v.nd or opened or shapeChanged or dataDirty or filterChanged or configChanged or fontChanged or entryDirty then header(v,opts) end
+        if modeChanged or oldDrawn~=v.nd or oldEdges~=v.edgeDots or opened or shapeChanged or dataDirty or filterChanged or configChanged or fontChanged or entryDirty then header(v,opts) end
         assign(v.header,'_crShow',true,visible)
         probe(v,index,opts,layoutDirty,configChanged)
     elseif modeChanged then

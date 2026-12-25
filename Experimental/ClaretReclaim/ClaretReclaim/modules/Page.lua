@@ -167,6 +167,7 @@ function Create(parent, layout, session)
             paint=update
         else
             local value=text(row,0,3,C.accentText)
+            local function display(n) value:SetText(tostring(n)..(spec.unit or '')) end
             local slider=Slider(row,false,spec.min,spec.max,1,thumb..'.png',thumb..'-over.png',thumb..'-down.png')
             L(slider):AtLeftTopIn(row,16,24):Width(width-32):Height(28)
             slider.Depth:Set(function() return row.Depth()+1 end)
@@ -246,11 +247,11 @@ function Create(parent, layout, session)
                 else raw=original(self,x-knob.Width()/2,mouseY) end
                 return math.max(spec.min,math.min(spec.max,spec.min+math.floor((raw-spec.min)/spec.step+.5)*spec.step))
             end
-            slider.OnValueChanged=function(_,n) if not closed then value:SetText(tostring(n)) end end
+            slider.OnValueChanged=function(_,n) if not closed then display(n) end end
             slider.OnValueSet=function(_,n) if not painting and not closed and visible then save(option,n) end end
             paint=function()
                 painting=true
-                local n=Settings.Value(spec,option:Get()); slider:SetValue(n); value:SetText(tostring(n))
+                local n=Settings.Value(spec,option:Get()); slider:SetValue(n); display(n)
                 painting=false
             end
         end

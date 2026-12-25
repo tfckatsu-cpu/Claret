@@ -5,7 +5,8 @@ Schema = {
     }},
     {key='claret_exact_markers', text='markers', default=256, min=32, max=1024, step=32, legacy=true},
     {key='claret_exact_min', text='minimum', default=0, min=0, max=500, step=10, legacy=true},
-    {key='claret_exact_font', text='font', default=11, min=8, max=20, step=1, legacy=true},
+    {key='claret_exact_font', text='font', default=11, min=8, max=40, step=1, legacy=true},
+    {key='claret_exact_marker_scale', text='marker_scale', default=100, min=50, max=250, step=10, unit='%'},
     {key='claret_exact_probe', text='probe', default=true, toggle=true, legacy=true},
     {key='claret_exact_command', text='command', default=true, toggle=true, legacy=true},
 }
@@ -46,15 +47,15 @@ end
 
 Strings = {
     en={title='Reclaim', auto='Auto display', auto_off='Off', auto_icons='Icons', auto_full='Full', markers='Maximum dots per view', minimum='Minimum mass for dots',
-        font='Mass label size', probe='Inspect wrecks under the pointer', command='Show for reclaim orders',
+        font='Mass label size', marker_scale='Marker size', probe='Inspect wrecks under the pointer', command='Show for reclaim orders',
         failed='Could not save this setting.', inactive='The stock reclaim display is in use.', moving='Reclaim: moving view…',
-        area='Area: %s M  |  dots %d/%d', partial='  |  partial since replay reset',
+        area='Area: %s M  |  dots %d/%d', area_edge='Area: %s M | ground %d | dots %d', partial='  |  partial since replay reset',
         unavailable='Reclaim: view unavailable', ground='Ground box: %d / %s M',
         noGround='Ground box: unavailable', painted='Pointer: %d dots', largest='Pointer: ground, largest'},
     ru={title='Реклейм', auto='Автопоказ', auto_off='Выкл.', auto_icons='Иконки', auto_full='Полный', markers='Максимум точек на вид', minimum='Минимум массы для точек',
-        font='Размер цифр массы', probe='Обломки под курсором', command='Показ при команде реклейма',
+        font='Размер цифр массы', marker_scale='Размер маркеров', probe='Обломки под курсором', command='Показ при команде реклейма',
         failed='Не удалось сохранить настройку.', inactive='Используется штатный показ реклейма.', moving='Реклейм: движение камеры…',
-        area='В области: %s M  |  точек %d/%d', partial='  |  только данные после сброса повтора',
+        area='В области: %s M  |  точек %d/%d', area_edge='В области: %s M | обломков %d | точек %d', partial='  |  только данные после сброса повтора',
         unavailable='Реклейм: область не определена', ground='Участок земли: %d / %s M',
         noGround='Участок земли: не определён', painted='Курсор: точек %d', largest='Курсор: на земле, по массе'},
 }

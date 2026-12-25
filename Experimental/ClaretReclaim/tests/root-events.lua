@@ -2,14 +2,16 @@
 -- Optional FAF3841 root uses actual stock Slider code. Geometry/hit selection are
 -- model, not native input; ambiguous event variants are compatibility tests.
 -- Arguments: FAF3841 root, optional baseline Page.lua or '-', --require-fixed,
--- optional alternate Core source folder, optional ReUI Options 2.0.1 source folder.
+-- optional alternate Core source folder, optional ReUI Options 2.0.1 source folder,
+-- optional --auto-menu and --size-menu in either of the last two slots.
 local stock=assert(arg[1])
 local function read(p)local f=assert(io.open(p,'rb'));local s=f:read('*a');f:close();return s end
 local fixture=dofile('Experimental/ClaretReclaim/tests/fixture.lua')
 local function rect(c,x,y)return x>=c.Left() and x<c.Right() and y>=c.Top() and y<c.Bottom()end
 local function mid(c)return c.Left()+c.Width()*.5,c.Top()+c.Height()*.5 end
-local function boot(store)
+local function boot(store,screen)
  local f=fixture({coreRoot=arg[4]},store);local g=f.globals
+ if screen then f.root.Width:Set(screen.w);f.root.Height:Set(screen.h);f.scale=screen.pixel end
  if arg[5] then dofile('Experimental/ClaretReclaim/tests/reui-options-stock.lua')(f,g,arg[5]) end
  local function layouter(scale)
   local L={ScaleNumber=function(_,n)return math.floor(n*scale)end}
@@ -115,7 +117,9 @@ local function boot(store)
   calibrate()
   for _,c in ipairs(f.controls) do if c.text==s and not c.dead and not c:IsHidden() then return c end end
  end
- f.create(true);f.options=g.ReUI.Options.Mods.ClaretReclaim; if arg[5] then f.saves={} end;calibrate();f.f10();calibrate()
+ f.create(true);f.options=g.ReUI.Options.Mods.ClaretReclaim
+ if screen then g.ReUI.Options.Mods.ClaretCore.menuScale:Set(screen.menu) end
+ if arg[5] then f.saves={} end;calibrate();f.f10();calibrate()
  for _,c in ipairs(f.controls)do if c.frames and c.OnFrame and not c.dead then c:OnFrame(.20) end end
  local tile=assert(f.find('Reclaim'),'Reclaim tile missing')
  local x,y=mid(tile.parent)
@@ -235,7 +239,7 @@ if arg[3]=='--require-fixed' then
 end
 -- The automatic mode is intentionally orthogonal to the old five options.
 -- opt-in flag allows the same root model to diagnose pre-mode builds too.
-if arg[6]=='--auto-menu' then
+if arg[6]=='--auto-menu' or arg[7]=='--auto-menu' then
     local function expectSelected(f,name)
         local button=assert(f.find(name),'missing mode label '..name).parent
         local theme=f.core.APIv1.GetTheme().Colors
@@ -305,4 +309,113 @@ if arg[6]=='--auto-menu' then
     f.core.Localization.SetLanguage('ru');expectSelected(f,'Иконки');clickMode(f,'Полный');hasMode(f,'full');expectSelected(f,'Полный')
     f.root:Destroy()
     print('PASS auto menu: malformed fallback, no old-profile migration, wrong button, cancel/late/outside release, close/reopen, rollback, live RU')
+end
+
+-- Root-dispatched size edits must use the actual slider limits and leave all
+-- previously saved keys intact. UI scale and the Core shell's size option are
+-- distinct inputs; test both against ordinary and constrained screen bounds.
+if arg[6]=='--size-menu' or arg[7]=='--size-menu' then
+    local function namedSlider(f,name)
+        local caption=assert(f.find(name),'missing size row: '..name)
+        local slider
+        for _,c in ipairs(caption.parent.children) do if c.kind=='stock-slider' then slider=c end end
+        assert(slider,'no native slider for '..name)
+        return slider
+    end
+    local function valueText(slider,expected)
+        for _,c in ipairs(slider.parent.children) do if c.kind=='text' and c.text==expected then return c end end
+        error('size display not found: '..expected)
+    end
+    local function bounded(f,c)
+        assert(c.Left()>=0 and c.Top()>=0 and c.Right()<=f.root.Width() and c.Bottom()<=f.root.Height(),
+            'setting outside screen: '..tostring(c.text or c.kind))
+        local parent=c.parent
+        if parent then assert(c.Left()>=parent.Left() and c.Top()>=parent.Top() and c.Right()<=parent.Right()+1 and c.Bottom()<=parent.Bottom()+1,
+            'setting outside its fitted host') end
+    end
+    local function endpoint(f,slider,high,events)
+        local x=high and slider.Right()-1 or slider.Left()+1
+        f.click(x,slider.Top()+slider.Height()/2,events)
+    end
+    local cases={
+        {w=1920,h=1080,pixel=1,menu=100}, {w=1920,h=1080,pixel=1.25,menu=125},
+        {w=1920,h=1080,pixel=1.5,menu=150}, {w=1024,h=600,pixel=1,menu=100},
+        {w=1024,h=600,pixel=1.25,menu=125}, {w=1024,h=600,pixel=1.5,menu=150},
+    }
+    for i,screen in ipairs(cases) do
+        local store={old={claret_exact_marker_scale=250,claret_exact_font=20},own={
+            claret_exact_markers=384,claret_exact_min=20,claret_exact_font=16,
+            claret_exact_probe=false,claret_exact_command=false, claret_exact_auto='icons',future='kept'},foreign={sentinel=77}}
+        local f=boot(store,screen)
+        local settings=f.globals.import('/mods/ClaretReclaim/modules/Settings.lua')
+        local config=settings.Session(f.core.APIv1,f.options)
+        local changed=0
+        local scope=f.globals.import('/mods/ClaretCore/modules/Lifecycle.lua').Create(function(owner)
+            config.bind(owner,function() changed=changed+1 end)
+        end,error)
+        assert(scope:SetEnabled(true),'settings binding did not start')
+        local font=namedSlider(f,'Mass label size')
+        local marker=namedSlider(f,'Marker size')
+        assert(font._startValue==8 and font._endValue==40 and marker._startValue==50 and marker._endValue==250,'incorrect slider limits')
+        assert(font:GetValue()==16 and marker:GetValue()==100,'legacy font or default marker changed')
+        assert(config.claret_exact_font==16 and config.claret_exact_marker_scale==100,'initial binding not normalized')
+        valueText(marker,'100%');valueText(font,'16')
+        assert(#f.reads==5 and #f.saves==0 and f.flushes==0,'stock migration or menu writes invalid')
+        for _,key in ipairs(f.reads) do assert(key~='claret_exact_marker_scale','new key read from stock prefs') end
+        for _,slider in ipairs({font,marker}) do bounded(f,slider);bounded(f,slider.parent);bounded(f,slider._background) end
+        bounded(f,assert(f.find('Show for reclaim orders')).parent)
+        local receipts=(i%2==0 and shape.modifier or shape.rawzero)
+        local before=changed
+        endpoint(f,font,true,receipts)
+        assert(font:GetValue()==40 and config.claret_exact_font==40 and config.claret_exact_marker_scale==100,'font max not applied independently')
+        assert(store.own.claret_exact_font==40 and #f.saves==1 and changed>before,'font max did not persist/notify')
+        endpoint(f,marker,true,receipts)
+        assert(marker:GetValue()==250 and config.claret_exact_marker_scale==250 and config.claret_exact_font==40,'marker max not applied independently')
+        assert(store.own.claret_exact_marker_scale==250 and #f.saves==2,'marker max save missing');valueText(marker,'250%')
+        endpoint(f,font,false,receipts)
+        assert(font:GetValue()==8 and store.own.claret_exact_font==8 and config.claret_exact_font==8 and #f.saves==3,'font min')
+        endpoint(f,marker,false,receipts)
+        assert(marker:GetValue()==50 and store.own.claret_exact_marker_scale==50 and config.claret_exact_marker_scale==50 and #f.saves==4,'marker min')
+        valueText(marker,'50%')
+        -- Drag by 25% of actual thumb travel: exactly +50 percentage points.
+        local x,y=mid(marker._thumb);local travel=marker.Width()-marker._thumb.Width()
+        f.dispatch(receipts('ButtonPress',x,y))
+        local d=assert(f.drag,'size thumb not captured');d:OnMove(x+travel*.25,y)
+        assert(marker:GetValue()==100 and #f.saves==4 and config.claret_exact_marker_scale==50,'pre-release preview persisted')
+        d:OnRelease(x+travel*.25,y)
+        assert(marker:GetValue()==100 and config.claret_exact_marker_scale==100 and store.own.claret_exact_marker_scale==100 and #f.saves==5,'thumb release incorrect')
+        -- Cancel a new drag and fire its previously cached release afterwards.
+        x,y=mid(marker._thumb);f.dispatch(receipts('ButtonPress',x,y));d=assert(f.drag);local late=d.OnRelease
+        d:OnMove(x+travel*.1,y);assert(marker:GetValue()==120,'step10 thumb preview incorrect');assert(d.OnCancel,'missing cancel')
+        d:OnCancel();late(d,x+travel*.1,y)
+        assert(marker:GetValue()==100 and config.claret_exact_marker_scale==100 and #f.saves==5,'cancel changed profile or left transient slider')
+        x,y=mid(marker._thumb);f.dispatch(receipts('ButtonPress',x,y));d=assert(f.drag);late=d.OnRelease
+        f.toggleF10();for j=1,8 do for _,c in ipairs(f.controls) do if c.frames and c.OnFrame and not c.dead then c:OnFrame(.20) end end end
+        assert(not f.core.APIv1.IsMenuOpen(),'size page did not close')
+        late(d,x+travel*.3,y);assert(config.claret_exact_marker_scale==100 and #f.saves==5,'retired size slider saved')
+        assert(store.own.claret_exact_markers==384 and store.own.claret_exact_min==20 and store.own.claret_exact_probe==false and
+            store.own.claret_exact_command==false and store.own.claret_exact_auto=='icons' and store.own.future=='kept' and store.foreign.sentinel==77,
+            'unrelated preference changed')
+        assert(store.old.claret_exact_marker_scale==250 and store.old.claret_exact_font==20,'old stock preference changed')
+        for _,key in ipairs(f.saves) do assert(key=='claret_exact_font' or key=='claret_exact_marker_scale','unexpected saved key') end
+        scope:Destroy();f.root:Destroy()
+        local restart=boot(store,screen)
+        font=namedSlider(restart,'Mass label size');marker=namedSlider(restart,'Marker size')
+        assert(font:GetValue()==8 and marker:GetValue()==100 and #restart.saves==0,'persisted sizes were lost or rewritten')
+        restart.core.Localization.SetLanguage('ru');assert(namedSlider(restart,'Размер маркеров')==marker,'RU marker size not translated live')
+        endpoint(restart,marker,true,receipts);assert(restart.store.own.claret_exact_marker_scale==250)
+        restart.failSave=true;endpoint(restart,marker,false,receipts)
+        assert(marker:GetValue()==250 and restart.options.claret_exact_marker_scale:Get()==250 and store.own.claret_exact_marker_scale==250,'failed marker save did not roll back')
+        valueText(marker,'250%')
+        restart.failSave=true;endpoint(restart,font,true,receipts)
+        assert(font:GetValue()==8 and restart.options.claret_exact_font:Get()==8 and store.own.claret_exact_font==8,'failed font save did not roll back')
+        restart.root:Destroy()
+        print('PASS size menu '..screen.w..'x'..screen.h..' scale '..screen.pixel..' menu '..screen.menu..': endpoints, step, preview, bound layout, cancel, storage/restart, RU')
+    end
+    local malformed=boot({old={},own={claret_exact_marker_scale='invalid',claret_exact_font=99},foreign={sentinel=77}})
+    local marker=namedSlider(malformed,'Marker size');local font=namedSlider(malformed,'Mass label size')
+    assert(marker:GetValue()==100 and font:GetValue()==40 and #malformed.saves==0,'safe normalized display or read-only mount failed')
+    assert(malformed.store.own.claret_exact_marker_scale=='invalid' and malformed.store.own.claret_exact_font==99,'mount rewrote malformed own values')
+    malformed.root:Destroy()
+    print('PASS size menu malformed values normalized without profile rewrite')
 end

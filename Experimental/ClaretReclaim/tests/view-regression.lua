@@ -11,7 +11,7 @@ local function run(name,fn)
     local ok,err=pcall(fn); print((ok and 'PASS ' or 'FAIL ')..name..(ok and '' or ': '..tostring(err)))
     if ok then passed=passed+1 else failed=failed+1 end
 end
-local function eq(got,want,label) assert(got==want, label..': got '..tostring(got)..', expected '..tostring(want)) end
+local function eq(got,want,label) assert(got==want, (label or 'value')..': got '..tostring(got)..', expected '..tostring(want)) end
 local function has(s,sub,label) assert(s and string.find(s,sub,1,true),label..': '..tostring(s)) end
 local function read(path) local f=assert(io.open(path,'rb'));local s=f:read('*a');f:close();return s end
 local function copy(t)local q={};for k,v in pairs(t) do q[k]=v end;return q end
@@ -119,7 +119,7 @@ local function make(viewFile)
         local function actual(w,p)
             if w.nilProject or w.missingX==p[1] then return nil end
             local x=(p[1]-(w.renderPan or w.pan))*(w.renderZoom or w.zoom)
-            local y=(p[3]-(w.renderPitch or w.pitch)*p[2])*(w.renderZoom or w.zoom)
+            local y=(p[3]-(w.renderPitch or w.pitch)*p[2]-(w.renderZ or w.panZ or 0))*(w.renderZoom or w.zoom)
             local a=w.renderRotation or 0
             return {x=x*math.cos(a)-y*math.sin(a),y=x*math.sin(a)+y*math.cos(a)}
         end
@@ -153,7 +153,13 @@ local function make(viewFile)
     -- functions are inverse at Y=0, not for elevated wrecks.
     gl.UnProject=function(w,p)
         f.unprojected=f.unprojected+1;if w.invalid then return nil end
-        local x,y=(p[1]-w.Left())/w.zoom+w.pan,(p[2]-w.Top())/w.zoom
+        if w.invalidMargin and (p[1]<w.Left() or p[1]>w.Right() or p[2]<w.Top() or p[2]>w.Bottom()) then
+            if w.invalidMargin=='error' then error('outside native ray') end
+            if w.invalidMargin=='collapsed' then return {0,0,0} end
+            if w.invalidMargin=='scalar' then return 7 end
+            return nil
+        end
+        local x,y=(p[1]-w.Left())/w.zoom+w.pan,(p[2]-w.Top())/w.zoom+(w.panZ or 0)
         if w.lensShift and x>50 and x<250 and y>50 and y<250 then x=x+w.lensShift end
         return {x,0,y}
     end
@@ -245,30 +251,54 @@ run('actual render cadence: 60/144Hz pan, zoom, sync changes, reverse, no stale 
                 else local e=rec(100+frame,80+theta*3,20,110);all[id]=e;f.apply({[id]=e}) end
             end
             f.aim(70,80)
+            local projectedBefore=f.projected
             f.step(1/hz)
-            local exact,amount,n={},0,0
+            local exact,expanded,amount,n={},{},0,0
+            local pad=8 -- largest stock-size radius 7 + one rounding pixel at scale1
             for id,e in pairs(all) do
                 local x,y,z=table.unpack(e.position)
+                local record={id=id,mass=e.mass,xyz=e.position}
                 if x>=w.pan and x<=w.pan+w.Width()/w.zoom and z>=0 and z<=w.Height()/w.zoom then
-                    exact[#exact+1]={id=id,mass=e.mass,xyz=e.position};amount=amount+e.mass;n=n+1
+                    exact[#exact+1]=record;amount=amount+e.mass;n=n+1
                 end
+                if x>=w.pan-pad/w.zoom and x<=w.pan+(w.Width()+pad)/w.zoom
+                    and z>=-pad/w.zoom and z<=(w.Height()+pad)/w.zoom then expanded[#expanded+1]=record end
             end
-            table.sort(exact,function(a,b)return a.mass>b.mass or a.mass==b.mass and a.id<b.id end)
+            local function order(a,b)return a.mass>b.mass or a.mass==b.mass and a.id<b.id end
+            table.sort(exact,order);table.sort(expanded,order)
             eq(f.slot.result.count,n,'current footprint count');eq(f.slot.result.mass,amount,'same-frame full mass')
-            local active=0
+            local union,seenIds,groundIds={},{},{}
             for i=1,math.min(64,#exact) do
-                local e=exact[i];local x,y,z=table.unpack(e.xyz)
-                eq(f.slot.result.items[i].id,e.id,'current exact ID priority')
+                local e=exact[i];eq(f.slot.result.items[i].id,e.id,'current ground exact ID priority')
+                union[#union+1]=e;seenIds[e.id]=true;groundIds[e.id]=true
+            end
+            for i=1,math.min(64,#expanded) do
+                local e=expanded[i];if not seenIds[e.id] then union[#union+1]=e;seenIds[e.id]=true end
+            end
+            table.sort(union,order)
+            eq(f.slot.itemCount,#union,'bounded deduplicated candidate count')
+            eq(f.projected-projectedBefore,#union,'exactly one stock projection per current candidate')
+            local active,outer=0,0
+            for i,e in ipairs(union)do
+                eq(f.slot.selection[i].id,e.id,'deterministic merged raw ID order')
+                local x,y,z=table.unpack(e.xyz)
                 local px,py=(x-w.pan)*w.zoom,(z-w.pitch*y)*w.zoom
-                if px>=0 and px<w.Width() and py>=0 and py<w.Height() then
-                    active=active+1;local d=f.slot.dots[active]
+                local diameter=e.mass>=500 and 14 or e.mass>=100 and 12 or 10
+                local rawX,rawY=math.floor(w.Left()+px-diameter/2+.5),math.floor(w.Top()+py-diameter/2+.5)
+                local l,t=math.max(w.Left(),rawX),math.max(w.Top(),rawY)
+                local dw,dh=math.min(w.Right(),rawX+diameter)-l,math.min(w.Bottom(),rawY+diameter)-t
+                if active<64 and dw>0 and dh>0 then
+                    active=active+1;if not groundIds[e.id] then outer=outer+1 end
+                    local d=f.slot.dots[active]
                     eq(d._crEntry.id,e.id,'visible exact ID')
-                    eq(d._crX,w.Left()+px,'current screen x')
-                    eq(d._crY,w.Top()+py,'current screen y')
+                    eq(d._crX,w.Left()+px,'current screen x');eq(d._crY,w.Top()+py,'current screen y')
+                    eq(d.Left(),l,'clipped x');eq(d.Top(),t,'clipped y');eq(d.Width(),dw,'clipped width');eq(d.Height(),dh,'clipped height')
                     eq(d.texture,'/game/build-ui/icon-mass_bmp.dds','stock mass texture')
                 end
             end
-            eq(f.slot.nd,active,'actual uncropped marker count')
+            eq(f.slot.nd,active,'actual intersecting marker count');eq(f.slot.edgeDots,outer,'unproven-ground drawn marker count')
+            if outer>0 then has(f.slot.header.txt,('ground %d | dots %d'):format(n,active),'truthful separated counters')
+            else has(f.slot.header.txt,('dots %d/%d'):format(active,n),'ordinary ground ratio') end
             assert(not string.find(f.slot.header.txt,'moving',1,true),'stale camera summary')
             checked=checked+1;seen=seen+active
         end
@@ -328,7 +358,10 @@ run('same-cadence cache vs forced-recompute renderer, exact matched outputs',fun
         if segment==1 or segment==4 then w.pan=frame%30*2 else w.pan=0 end
         a.aim(115+(frame%90>60 and frame%7 or 0),140)
         if frame%30==15 then a.apply({[2]=rec(31+math.floor(frame/30),270,3,200)}) end
-        if always then a.slot.sample,a.slot.projected,a.slot.index,a.slot.probeIndex=nil,nil,nil,nil end
+        if always then
+            a.slot.sample,a.slot.projected,a.slot.index,a.slot.probeIndex=nil,nil,nil,nil
+            a.slot.marginSample,a.slot.marginRaw,a.slot.marginFoot,a.slot.marginResult=nil,nil,nil,nil
+        end
         a.step(1/144)
     end
     for i=1,180 do
@@ -514,6 +547,83 @@ run('moving a genuine blocker releases label immediately on same legal frame',fu
     f.apply({[3]=rec(121,350,0,120)});f.step(1/144)
     eq(f.slot.captionControls[1].txt,'500','physically newly legal label returns immediately');
     labelsByMass(f,true)
+end)
+local function cropOracle(f,d,e,pct,view)
+    view=view or f.world0
+    local p=assert(view:actual(e.position))
+    local tier=e.mass>=500 and 3 or e.mass>=100 and 2 or 1
+    local size=math.max(4,math.floor((8+2*tier)*f.slot.scale*pct/100+.5))
+    local x,y=view.Left()+p.x,view.Top()+p.y
+    local rawX,rawY=math.floor(x-size/2+.5),math.floor(y-size/2+.5)
+    local l,t=math.max(view.Left(),rawX),math.max(view.Top(),rawY)
+    local dw,dh=math.min(view.Right(),rawX+size)-l,math.min(view.Bottom(),rawY+size)-t
+    eq(d._crX,x,'never clamp real center');eq(d._crY,y,'never clamp real center')
+    eq(d.Left(),l,'crop left');eq(d.Top(),t,'crop top');eq(d.Width(),dw,'crop width');eq(d.Height(),dh,'crop height')
+    for i,value in ipairs{(l-rawX)/size,(t-rawY)/size,(l+dw-rawX)/size,(t+dh-rawY)/size}do eq(d.uv[i],value,'exact UV')end
+    assert(dw>0 and dh>0,'nonintersecting icon drawn')
+end
+run('size 50/100/250 × UI 100/125/150: all four one-pixel intersecting margins, no inflated ground totals',function()
+    for _,scale in ipairs{1,1.25,1.5}do for _,pct in ipairs{50,100,250}do
+        local f=make();local w=f.world0;w.pan,w.panZ=200,200
+        f.layout.SetPixelScaleFactor(scale);f.set('claret_exact_marker_scale',pct);f.set('claret_exact_font',40)
+        local function size(m)local tier=m>=500 and 3 or m>=100 and 2 or 1;return math.max(4,math.floor((8+2*tier)*scale*pct/100+.5))end
+        local r1,r2,r3,r4=size(10)/2,size(200)/2,size(600)/2,size(21)/2
+        local data={
+            [1]=rec(10,200+1-r1,0,200+95),[2]=rec(200,200+w.Width()-1+r2,0,200+230),
+            [3]=rec(600,200+220,0,200+1-r3),[4]=rec(21,200+580,0,200+w.Height()-1+r4),
+            [5]=rec(80,200+420,0,200+175),
+        }
+        f.apply(data);f.step(1/144)
+        eq(f.slot.nd,5,'four partials plus one grounded');eq(f.slot.edgeDots,4);eq(f.slot.result.mass,80);eq(f.slot.result.count,1)
+        has(f.slot.header.txt,'Area: 80 M | ground 1 | dots 5','margin not reported as ground')
+        for i=1,f.slot.nd do local d=f.slot.dots[i];local id=d._crEntry.id;cropOracle(f,d,data[id],pct)
+            if id<=2 then eq(d.Width(),1,'one remaining horizontal device pixel')elseif id<=4 then eq(d.Height(),1,'one remaining vertical device pixel')end
+        end
+        labelsByMass(f,true)
+        local changes={}
+        changes[1]=rec(10,data[1].position[1]-1,0,data[1].position[3])
+        changes[2]=rec(200,data[2].position[1]+1,0,data[2].position[3])
+        changes[3]=rec(600,data[3].position[1],0,data[3].position[3]-1)
+        changes[4]=rec(21,data[4].position[1],0,data[4].position[3]+1)
+        f.apply(changes);f.step(1/144);eq(f.slot.nd,1,'no pixel intersection no marker')
+        has(f.slot.header.txt,'dots 1/1','ordinary ground ratio returns immediately');eq(f.slot.edgeDots,0)
+        f.apply(data);f.step(1/144);eq(f.slot.nd,5,'partials return current frame')
+        local q,p,u,wr=f.queries,f.projected,f.unprojected,f.writes
+        for _=1,5 do f.step(1/144)end
+        eq(f.queries,q,'settled margin and original cached');eq(f.writes,wr,'settled UI unchanged')
+        eq(f.projected,p+5*f.slot.itemCount,'mandatory actual selected union projection');eq(f.unprojected,u+5*8,'both ground footprints sampled each frame')
+    end end
+end)
+run('edge size/deduped cap change on unchanged union; enlarged clipped hover and actual ground independent',function()
+    local f=make();local w=f.world0;w.pan,w.panZ=200,200
+    f.layout.SetPixelScaleFactor(1.5);f.set('claret_exact_marker_scale',250);f.set('claret_exact_markers',2)
+    f.apply({[1]=rec(900,185,0,310),[2]=rec(972,200+w.Width()+15,0,355),
+        [3]=rec(80,340,0,290),[4]=rec(50,530,0,390)})
+    f.step(1/144);eq(f.slot.itemCount,4,'both original top2 and expanded top2 bounded merge')
+    eq(f.slot.nd,2,'cap2 only true highest visible intersections');eq(f.slot.dots[1]._crEntry.id,2,'higher partial wins');eq(f.slot.dots[2]._crEntry.id,1)
+    f.set('claret_exact_markers',32);f.step(1/144);eq(f.slot.nd,4,'cap rises even with unchanged union')
+    f.set('claret_exact_markers',2);f.step(1/144);eq(f.slot.nd,2,'cap shrinks even with unchanged union')
+    f.set('claret_exact_markers',32);f.step(1/144);eq(f.slot.nd,4,'cap expands immediately again')
+    local d=f.slot.dots[2]
+    -- Actual left clipped pixel is inside the enlarged bitmap, far from its
+    -- real offscreen center (outside the unchanged seven-pixel ground lens).
+    f.aim(.5,d._crY-w.Top());f.step(1/144)
+    has(f.slot.detail.txt,'#1: 900 M','actual clipped icon hit beyond center lens')
+    has(f.slot.groundDetail.txt,'Ground box: 0 / 0 M','ground box remains narrow and separate')
+    f.aim(-1,d._crY-w.Top());f.step(1/144);assert(f.slot.detail.hidden,'outside view cannot pick clipped icon')
+    f.set('claret_exact_marker_scale',50);f.step(1/144);eq(f.slot.nd,2,'same camera small size correctly retires margins')
+    has(f.slot.header.txt,'dots 2/2','ordinary ratio after shrinking')
+end)
+run('bad off-view ground receipts fail safely to exact original selection; retry without invented points',function()
+    local f=make();local w=f.world0;w.pan,w.panZ=200,200
+    f.apply({[1]=rec(30,197,0,300),[2]=rec(80,320,0,300)});f.step(1/144);eq(f.slot.nd,2)
+    for _,bad in ipairs{'nil','error','collapsed','scalar'}do
+        w.invalidMargin=bad;f.step(1/144);eq(f.slot.nd,1,'only real original selection on invalid expansion')
+        eq(f.slot.result.count,1);eq(f.slot.result.mass,80);has(f.slot.header.txt,'dots 1/1','no false ground extension')
+        local q=f.queries;f.step(1/144);eq(f.queries,q,'unchanged invalid expansion no repeated dataset query')
+        w.invalidMargin=nil;f.step(1/144);eq(f.slot.nd,2,'valid expanded receipt recovers next frame')
+        has(f.slot.header.txt,'ground 1 | dots 2','separated count restored')
+    end
 end)
 if arg[5]=='--pressure' then
     run('50k cursor edge: exact ground work is not bounded by the 32 painted-dot check',function()
