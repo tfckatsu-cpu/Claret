@@ -30,8 +30,10 @@ local function visibleRecord(owner,record)
 end
 
 local function render(slot)
+    slot.drawCount=0
     local owner=slot.owner
     if not Owns(slot) or not owner.canDraw(slot.view) then return end
+    slot.hasRendered=true
     local cfg,colors=owner.config,owner.theme.Colors
     local fade=owner.alpha or 1
     if fade<=0 then return end
@@ -60,6 +62,7 @@ local function render(slot)
             if owner.ledger.records[record.id]==record and record.geometry then
                 for _,l in ipairs(record.geometry.links) do
                     UI_DrawLine(l.a,l.b,under and shadow or line,under and weight*1.9 or weight)
+                    slot.drawCount=slot.drawCount+1
                 end
 
             end
@@ -74,8 +77,8 @@ local function render(slot)
                     -- pulsing fixed waypoints, adding geometry or changing
                     -- the regular base line.
                     local shine=tint(colors.hudValue,min(1,cfg.opacity*1.14)*min(1,coverage*2)*fade)
-                    if a then UI_DrawLine(a,b,shine,weight*.85) end
-                    if c then UI_DrawLine(c,d,shine,weight*.85) end
+                    if a then UI_DrawLine(a,b,shine,weight*.85);slot.drawCount=slot.drawCount+1 end
+                    if c then UI_DrawLine(c,d,shine,weight*.85);slot.drawCount=slot.drawCount+1 end
                 end
             end
         end
@@ -129,8 +132,10 @@ function Destroy(slot)
 end
 
 function Attach(owner,view)
-    if not view or IsDestroyed(view) or type(view.Shapes)~='table'
-        or view.Shapes[ID] or type(view.AddShape)~='function' or type(UI_DrawLine)~='function' then return nil end
+    if not view or IsDestroyed(view) then return nil,'destroyed-view' end
+    if type(view.Shapes)~='table' or type(view.AddShape)~='function' then return nil,'shape-api-missing' end
+    if view.Shapes[ID] then return nil,'foreign-shape' end
+    if type(UI_DrawLine)~='function' then return nil,'draw-api-missing' end
     local slot={owner=owner,view=view,icons={},labels={},labelBacks={}}
     local ok,err=pcall(function()
         local layer=Group(view)
@@ -160,7 +165,7 @@ function Attach(owner,view)
     if not ok then
         Destroy(slot)
         WARN('[Claret Rally] View attach: '..tostring(err))
-        return nil
+        return nil,'attach-error'
     end
     return slot
 end
@@ -258,6 +263,7 @@ function Frame(slot)
             end
         end
     end
+    slot.visibleCount=count
     for i=count+1,len(slot.icons) do show(slot.icons[i],false) end
     -- Stable total ordering: terminals first, then originating factory /
     -- queue order. Actual anchors never move to solve label collisions.

@@ -14,9 +14,15 @@ function Start(scope,opts,theme,language,finishRetirement)
     local World=import('/lua/ui/game/worldview.lua')
     local Graph=import('/lua/ui/game/commandgraph.lua')
     local army=Game.OriginalFocusArmy
-    if SessionIsReplay() or type(army)~='number' or army<1 then return end
+    if SessionIsReplay() or type(army)~='number' or army<1 then
+        pcall(LOG,'[Claret Rally] start skipped: replay or original focus unavailable')
+        return
+    end
     local parent=Game.GetGameParent()
-    if not parent or IsDestroyed(parent) then return end
+    if not parent or IsDestroyed(parent) then
+        pcall(LOG,'[Claret Rally] start skipped: game parent unavailable')
+        return
+    end
     local o={ledger=Ledger.New(army),theme=theme,plan={},slots={},failed={},omitted=0,
         config=Settings.Read(opts),active=true,needSeed=true,alpha=0,wanted=true,ready=false}
     o.localize=function(key) return language.Text(key) end
@@ -26,14 +32,92 @@ function Start(scope,opts,theme,language,finishRetirement)
     local expected
     local graphEpoch=0
     local driver,driverDestroying
+    local forceSample,lastBusy=false,false
     local function NativeBusy()
         -- The physical Shift predicate covers startup with the graph already
         -- shown, as well as a callback that was replaced by another UI mod.
         local ok,shift=pcall(IsKeyDown,'Shift')
-        if not ok or type(shift)~='boolean' or shift then return true end
-        if type(Graph.ClaretRallyWatchGraph)~='function' then return true end
+        if not ok then return true,'key-error' end
+        if type(shift)~='boolean' then return true,'key-'..type(shift) end
+        if shift then return true,'shift-held' end
+        if type(Graph.ClaretRallyWatchGraph)~='function' then return true,'graph-watch-missing' end
         local graphOK,busy=pcall(Graph.ClaretRallyGraphBusy)
-        return not graphOK or busy~=false
+        if not graphOK then return true,'graph-error' end
+        if busy~=false then
+            local reasonOK,reason=pcall(Graph.ClaretRallyGraphReason)
+            if busy==true and reasonOK and (reason=='shown' or reason=='dragging' or reason=='dispatch' or reason=='fault') then
+                return true,'graph-'..reason
+            end
+            return true,busy==true and 'graph-busy' or 'graph-'..type(busy)
+        end
+        return false,'clear'
+    end
+    local reports,lastReport,beatIndex,nextReport=0,nil,0,1
+    local seenTracked,seenPlan,seenAttach,seenDraw,seenProjected,seenStroke=false,false,false,false,false,false
+    local selectedCount,idleCount=0,0
+    local function ReportInner(reason,force)
+        if not force then beatIndex=beatIndex+1 end
+        -- At most 16 meaningful state changes. Reserve milestones for the
+        -- first accepted factory, admitted route and actual marker/render
+        -- receipt so routine discovery cannot exhaust visibility evidence.
+        if reports>=16 then return end
+        local _,keyGraph=NativeBusy()
+        local slots,markers,rendered,strokes,views,capable=0,0,0,0,0,0
+        for i=1,2 do
+            local view=i==1 and World.viewLeft or World.viewRight
+            if i==1 then view=World.viewLeft end
+            if i==2 and view==World.viewLeft then view=nil end
+            if view and not IsDestroyed(view) then
+                views=views+1
+                if type(view.Shapes)=='table' and type(view.AddShape)=='function' and type(UI_DrawLine)=='function' then capable=capable+1 end
+            end
+            local slot=o.slots[i]
+            if slot and View.Owns(slot) then
+                slots=slots+1;markers=markers+(slot.visibleCount or 0)
+                if slot.hasRendered then rendered=rendered+1 end
+                strokes=strokes+(slot.drawCount or 0)
+            end
+        end
+        local tracked=o.ledger.count>0
+        local admitted=len(o.plan)>0
+        local attempted=o.lastAttach~=nil
+        local drawn=rendered>0
+        local projected=markers>0
+        local stroked=strokes>0
+        local milestone=(tracked and not seenTracked) or (admitted and not seenPlan) or (attempted and not seenAttach)
+            or (drawn and not seenDraw) or (projected and not seenProjected) or (stroked and not seenStroke)
+        if not milestone and (reports>=10 or beatIndex<nextReport) then return end
+        local rejection,queueFault,rejectionKinds,queueKinds={},{},{},{}
+        for _,k in ipairs({'nil','dead','army','id','lookup','category','api'}) do
+            if o.ledger.rejects[k] then table.insert(rejection,k..'='..math.min(o.ledger.rejects[k],99999));table.insert(rejectionKinds,k) end
+        end
+        for _,k in ipairs({'api','origin','queue-type','queue-key','queue-gap','entry-type','command-type','position','command-id','valid-terminal','command-Attack','command-Guard','command-Capture','command-Ferry','command-Nuke','command-Tactical','command-TransportLoadUnits','command-TransportReverseLoadUnits','command-TransportUnloadUnits','command-OverCharge','command-Reclaim','command-Repair','command-Sacrifice','command-Teleport','command-BuildFactory','command-Upgrade','command-Stop','unknown'}) do
+            if o.ledger.queueFaults[k] then table.insert(queueFault,k..'='..o.ledger.queueFaults[k]);table.insert(queueKinds,k) end
+        end
+        local msg=string.format('state=%s gate=%s frame=%s attach=%s selected=%d idle=%d tracked=%d pending=%d routes=%d empty=%d unknown=%d limited=%d plan=%d views=%d shapes-capable=%d slots=%d projected=%d render-callbacks=%d draw-calls=%d reject=[%s] queue=[%s]',
+            reason,keyGraph,o.lastFrame or 'not-called',o.lastAttach or 'not-attempted',selectedCount,idleCount,o.ledger.count,math.max(0,o.ledger.tail-o.ledger.head+1),len(o.ledger.routes),o.ledger.empty,o.ledger.unknown,o.ledger.limited,len(o.plan),views,capable,slots,markers,rendered,strokes,table.concat(rejection,','),table.concat(queueFault,','))
+        -- Signature records stages, not cumulative counters or changing
+        -- factory counts. The log still gives actual counts for diagnosis.
+        local signature=table.concat({reason,keyGraph,o.lastFrame or 'not-called',o.lastAttach or 'not-attempted',
+            tostring(selectedCount>0),tostring(idleCount>0),tostring(tracked),tostring(admitted),
+            tostring(o.ledger.empty>0),tostring(o.ledger.unknown>0),tostring(o.ledger.limited>0),
+            tostring(views),tostring(capable),tostring(slots),tostring(projected),tostring(rendered),tostring(stroked),
+            table.concat(rejectionKinds,','),table.concat(queueKinds,',')},'|')
+        if milestone or signature~=lastReport then
+            pcall(LOG,'[Claret Rally] '..msg)
+            reports=reports+1;lastReport=signature;nextReport=beatIndex+10
+            seenTracked=seenTracked or tracked;seenPlan=seenPlan or admitted;seenAttach=seenAttach or attempted
+            seenDraw=seenDraw or drawn;seenProjected=seenProjected or projected;seenStroke=seenStroke or stroked
+        end
+    end
+    local diagnosticFailed=false
+    local function Report(reason,force)
+        if diagnosticFailed then return end
+        local ok=pcall(ReportInner,reason,force)
+        if not ok then
+            diagnosticFailed=true
+            pcall(LOG,'[Claret Rally] diagnostic unavailable; feature remains unchanged')
+        end
     end
     local function Pause()
         o.paused=true
@@ -44,9 +128,13 @@ function Start(scope,opts,theme,language,finishRetirement)
         end
     end
     local function Own()
+        if not o.active then return false,'inactive' end
+        if Game.GetGameParent()~=parent then return false,'parent' end
+        if SessionIsReplay() or IsObserver() then return false,'observer-replay' end
+        if Game.OriginalFocusArmy~=army then return false,'original-focus' end
         local actual=GetFocusArmy()
-        return o.active and Game.GetGameParent()==parent and not SessionIsReplay() and not IsObserver() and Game.OriginalFocusArmy==army
-            and actual==army and (expected==nil or expected==actual)
+        if actual~=army or (expected~=nil and expected~=actual) then return false,'focus' end
+        return true,'own'
     end
     o.canDraw=function(view)
         return Own() and not NativeBusy() and not o.paused and (not Game.gameUIHidden or o.alpha>0) and not IsDestroyed(parent)
@@ -120,7 +208,12 @@ function Start(scope,opts,theme,language,finishRetirement)
     end
     local function Selected(event)
         if Own() and event then
+            selectedCount=len(event.newSelection or {})
             for _,unit in ipairs(event.newSelection or {}) do Ledger.Observe(o.ledger,unit) end
+            -- Native selection can change while the simulation is paused.
+            -- Wake one fresh UI-frame sample, not a per-frame census.
+            forceSample=true
+            if driver and not IsDestroyed(driver) then driver:SetNeedsFrameUpdate(true) end
         end
     end
     local function Sync(data)
@@ -140,8 +233,10 @@ function Start(scope,opts,theme,language,finishRetirement)
     end
 
     local function Beat()
-        if not Own() then
+        local own,reason=Own()
+        if not own then
             if not o.needSeed then Clear() end
+            Report(reason)
             FinishOff()
             return
         end
@@ -150,11 +245,12 @@ function Start(scope,opts,theme,language,finishRetirement)
             o.ready=false
             Detach()
             driver:SetNeedsFrameUpdate(false)
+            Report('hud-hidden')
             FinishOff()
             return
         end
         local startedBusy=NativeBusy()
-        if startedBusy then Pause();FinishOff() end
+        if startedBusy then lastBusy=true;Pause();FinishOff() end
         if not o.active then return end
         local epoch=o.ledger.epoch
         local sampledGraph=graphEpoch
@@ -165,15 +261,17 @@ function Start(scope,opts,theme,language,finishRetirement)
                     if epoch~=o.ledger.epoch or not Own() then return end
                     Ledger.Observe(o.ledger,unit)
                 end
+                return len(units)
             end
+            return 0
         end
         if o.needSeed then
             Seed(UnitData)
-            ObserveList(GetSelectedUnits)
+            selectedCount=ObserveList(GetSelectedUnits) or 0
             if epoch~=o.ledger.epoch or not Own() then return end
             o.needSeed=false
         end
-        ObserveList(GetIdleFactories)
+        idleCount=ObserveList(GetIdleFactories) or 0
         if epoch~=o.ledger.epoch or not Own() then return end
         Ledger.Discover(o.ledger,128)
         if epoch~=o.ledger.epoch or not Own() then return end
@@ -193,23 +291,49 @@ function Start(scope,opts,theme,language,finishRetirement)
         -- Never reveal a possibly provisional snapshot captured during a drag.
         if not startedBusy and sampledGraph==graphEpoch and not NativeBusy() then
             o.paused=false
+            forceSample=false
+            lastBusy=false
             if not Game.gameUIHidden and o.wanted then o.ready=true end
         end
         o.config=Settings.Read(opts)
         if not IsDestroyed(driver) then driver:SetNeedsFrameUpdate(true) end
+        Report(o.paused and 'native-priority' or 'sampled')
     end
 
     local function Frame(_,delta)
         if not o.active then return end
+        o.lastFrame='called'
         if not Own() then
+            o.lastFrame='not-own'
             if not o.needSeed then Clear() end
             driver:SetNeedsFrameUpdate(false)
             FinishOff()
             return
         end
-        if NativeBusy() then Pause();FinishOff() end
+        local busy=NativeBusy()
+        if busy then
+            lastBusy=true
+            Pause();FinishOff()
+        elseif lastBusy then
+            lastBusy=false
+            forceSample=true
+        end
         if not o.active then return end
+        local frameSample=false
+        if forceSample and not busy and not Game.gameUIHidden then
+            -- Sim beats need not arrive while paused. Read the actual queue
+            -- once on the next safe UI frame after graph/drag release or
+            -- delivered selection, with the same snapshot/focus/epoch fences.
+            forceSample=false
+            Beat()
+            -- A foreign reentrant callback during the read invalidates its
+            -- snapshot; do not spin a new sample every frame on that fault.
+            forceSample=false
+            frameSample=true
+            if not o.active then return end
+        end
         if o.paused then
+            o.lastFrame='native-priority'
             -- Keep the pooled layer hidden. It is refreshed from a fresh
             -- stock beat before revealing again; no per-frame recreation.
             -- Retire a replaced/hidden native view even while paused.
@@ -233,6 +357,7 @@ function Start(scope,opts,theme,language,finishRetirement)
         local step=type(delta)=='number' and delta-delta==0 and delta>0 and delta/.15 or 1
         o.alpha=math.min(o.alpha+step,math.max(o.alpha-step,target))
         if o.alpha<=0 and target==0 then
+            o.lastFrame='not-visible'
             if Game.gameUIHidden then o.plan,o.omitted={},0;o.ready=false end
             Detach()
             driver:SetNeedsFrameUpdate(false)
@@ -258,14 +383,25 @@ function Start(scope,opts,theme,language,finishRetirement)
             if o.failed[i]~=view then o.failed[i]=nil end
             if any and view and o.canDraw(view) and not o.failed[i] then
                 if not slot and shown then
-                    slot=View.Attach(o,view);o.slots[i]=slot
+                    local attachReason
+                    slot,attachReason=View.Attach(o,view);o.slots[i]=slot
+                    o.lastAttach=slot and 'attached' or attachReason or 'failed'
                     if not slot then o.failed[i]=view end
                 end
                 if slot and not View.Frame(slot) then
+                    o.lastFrame='view-failed'
                     View.Destroy(slot);o.slots[i]=nil
                 end
             end
         end
+        local firstVisual=not seenAttach and o.lastAttach~=nil
+        if not seenDraw or not seenProjected or not seenStroke then
+            for i=1,2 do
+                local slot=o.slots[i]
+                if slot and ((not seenDraw and slot.hasRendered) or (not seenProjected and (slot.visibleCount or 0)>0) or (not seenStroke and (slot.drawCount or 0)>0)) then firstVisual=true end
+            end
+        end
+        if frameSample or firstVisual then Report(frameSample and 'frame-sampled' or 'frame-outcome',true) end
         if not any or (not o.wanted and not o.slots[1] and not o.slots[2]) then
             o.alpha=0
             driver:SetNeedsFrameUpdate(false)
@@ -287,11 +423,14 @@ function Start(scope,opts,theme,language,finishRetirement)
         table.insert(cleanups,Graph.ClaretRallyWatchGraph(function()
             if o.active then
                 graphEpoch=graphEpoch+1
+                forceSample=true
                 Pause()
                 FinishOff()
+                if o.active and not IsDestroyed(driver) then driver:SetNeedsFrameUpdate(true) end
             end
         end))
     end
+    pcall(LOG,'[Claret Rally] feature started; sampling known own factories')
     Beat()
     return function(wanted)
         if not o.active then return false end

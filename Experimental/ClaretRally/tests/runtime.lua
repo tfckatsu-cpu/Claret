@@ -12,6 +12,7 @@ local selected,idle,unitData={},{},{}
 local sync,beat,selectionObserver,driver
 local game,world
 local counts={warnings=0,measure=0,font=0,remove=0}
+local logLines={}
 local function property(n)
     return setmetatable({Set=function(self,x) n=x end,SetValue=function(self,x) n=x end}, {__call=function()
         if type(n)=='function' then return n() end
@@ -94,7 +95,7 @@ local function load(name)
     if module[name] then return module[name] end
     local env=setmetatable({UnitData=unitData,GetFocusArmy=function()return focus end,IsObserver=function()return observer end,SessionIsReplay=function()return replay end,IsKeyDown=function(key)assert(key=='Shift');if keyFault then error('key query fault')end;return shift end,GetSelectedUnits=function()return selected end,GetIdleFactories=function()return idle end,AddOnSyncCallback=function(f)sync=f end,RemoveOnSyncCallback=function()sync=nil end,SelectUnits=function()error('must not change selection')end,SetIgnoreSelection=function()error('must not alter selection flags')end,Vector=function(x,y,z)return {x,y,z}end,
       GetUnitById=function(id)return units[id]end,IsDestroyed=function(o)return o==nil or o.destroyed end,
-      WARN=function()counts.warnings=counts.warnings+1 end,GetSystemTimeSeconds=function()return clock end,
+      LOG=function(msg)logLines[#logLines+1]=msg end,WARN=function()counts.warnings=counts.warnings+1 end,GetSystemTimeSeconds=function()return clock end,
       UI_DrawLine=function(a,b,c,w)draws[#draws+1]={a=a,b=b,c=c,w=w}end},
       {__index=_G})
     env.import=function(id) return mocks[id] or load(assert(id:match('modules/([^/]+)%.lua$'),id)) end
@@ -135,14 +136,30 @@ frame()
 local l=render(left)
 assert(contains(l,3) and contains(l,7) and not contains(l,9),'own selected AND unselected busy known; foreign excluded')
 local n=#l
+-- Diagnostic reports describe actual visible native-shaped drawing stages,
+-- not merely feature registration. No raw unit IDs/coordinates in logs.
+assert(logLines[1]:find('feature started',1,true) and logLines[2]:find('routes=2',1,true))
+render(right);frame() -- initial renderer receipt, even without stock beat
+local beforeLog=#logLines
+for i=1,9 do frame();render(left) end
+assert(#logLines==beforeLog,'no per-frame diagnostic spam')
+for i=1,12 do beat();frame();render(left);render(right) end
+local summary=logLines[#logLines]
+assert(summary:find('slots=2',1,true) and summary:find('projected=10',1,true) and summary:find('render-callbacks=2',1,true) and tonumber(summary:match('draw%-calls=(%d+)'))>0,'diagnostic observes actual visible shapes and markers')
+assert(summary:find('selected=1',1,true),'selection count only')
+assert(not summary:find('busy,',1,true) and not summary:find('450',1,true),'diagnostic no raw identifiers/positions')
 shift=true;beat();frame()
 assert(#render(left)==0 and #render(right)==0,'physical Shift hides custom world drawing')
 local function shownLayer(v)
     for _,c in ipairs(controls) do if c.parent==v and c.kind=='group' and c.shown and not c.destroyed then return true end end
 end
 assert(not shownLayer(left) and not shownLayer(right),'physical Shift hides pooled layers')
-shift=false;frame();assert(#render(left)==0,'no stale reveal before fresh stock beat')
-beat();frame();assert(#render(left)==n and shownLayer(left),'fresh beat reveals actual queue')
+b.queue[1].position={780,7,320}
+shift=false;frame();local fresh=render(left)
+local moved=false
+for _,d in ipairs(fresh) do if d.b[1]==780 or d.a[1]==780 then moved=true end end
+assert(moved and shownLayer(left),'paused Shift release reads fresh actual queue without stock Beat')
+b.queue[1].position={450,7,100};beat();frame();assert(#render(left)==n and shownLayer(left),'normal beat retains actual queue')
 -- Callback state is authoritative even when Shift is physically false.
 local x,y,z=graph.OnCommandGraphShow(true)
 assert(x==true and y==nil and z=='stock show' and nativeCalls.show==1)
@@ -151,23 +168,36 @@ assert(graph.OnCommandDragBegin()=='stock begin' and nativeCalls.begin==1)
 graph.OnCommandGraphShow(false);beat();frame()
 assert(#render(left)==0 and not shownLayer(left),'graph-out before drag-end still suppresses overlay')
 -- Unselected waypoint moves while dragging. Continue sampling actual queue,
--- but do not expose a potentially provisional point until a fresh beat.
+-- but do not expose a potentially provisional point until a fresh safe read.
 b.queue[1].position={780,7,320};beat();frame();assert(#render(left)==0)
+b.queue[1].position={450,7,100}
 local packet={kind='native'};local e,m,q=graph.OnCommandDragEnd(packet,42)
 assert(e==packet and m==nil and q==42 and nativeCalls.ending==1)
-frame();assert(#render(left)==0,'drag-end does not reveal stale provisional frame')
-b.queue[1].position={450,7,100};beat();frame();assert(#render(left)==n and shownLayer(left))
+frame();local committed=render(left)
+for _,d in ipairs(committed) do assert(d.a[1]~=780 and d.b[1]~=780,'paused drag release never displays stale provisional endpoint') end
+assert(#committed==n and shownLayer(left))
 -- Reentrant graph begin/end during snapshot invalidates reveal.
 b.onRead=function()graph.OnCommandDragBegin();graph.OnCommandDragEnd({},2)end
 beat();frame();assert(#render(left)==0,'drag ABA during sampling must wait for fresh snapshot')
 b.onRead=nil;beat();frame();assert(#render(left)==n)
 graph.OnCommandDragBegin()
 b.onRead=function()graph.OnCommandDragEnd({},5)end
-beat();frame();assert(#render(left)==0,'sample started under drag must not reveal')
-b.onRead=nil;beat();frame();assert(#render(left)==n)
+beat();assert(#render(left)==0,'sample started under drag must not reveal before fresh read')
+b.onRead=nil;frame();assert(#render(left)==n,'next safe frame reads after drag ended during prior sample')
+beat();frame();assert(#render(left)==n)
 keyFault=true;frame();assert(#render(left)==0 and not shownLayer(left),'failed native key query fails closed')
 keyFault=false;beat();frame();assert(#render(left)==n)
 
+-- Selected new factory discovered during a paused simulation, no stock
+-- beat; only one frame sample, then stable per-frame projection.
+local newly=factory('paused-new',1,{800,14,100},{{850,14,150}})
+local reads=0;newly.onRead=function()reads=reads+1 end
+selectionObserver({newSelection={newly}});frame()
+assert(contains(render(left),14),'paused selection wakes a real route sample')
+local afterReads=reads
+for i=1,5 do frame();render(left) end
+assert(reads==afterReads,'paused selection does not poll queues every frame')
+newly.dead=true;beat();frame()
 -- World geometry remains identical when a view zooms/pans: native per-frame
 -- projection is not a cache key for line positions.
 right.mult=2;frame();assert(#render(right)==n and contains(draws,7),'split view zoom retains actual queue world anchors')

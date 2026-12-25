@@ -12,6 +12,15 @@ function ClaretRallyGraphBusy()
     return shown or dragging or depth>0 or faulted
 end
 
+-- Bounded reason enum for visibility diagnostics; no command data.
+function ClaretRallyGraphReason()
+    if depth>0 then return 'dispatch' end
+    if faulted then return 'fault' end
+    if dragging then return 'dragging' end
+    if shown then return 'shown' end
+    return 'clear'
+end
+
 function ClaretRallyWatchGraph(fn)
     listener=fn
     return function()
