@@ -32,11 +32,12 @@ local function attachMethod(path,env,owner,name)
     owner[name]=assert(load('return '..body,'@stock/'..path..':'..name,'t',env))()
 end
 local function make()
-    local f={mouse={-20,-20},projected=0,unprojected=0,controls={}}
+    local f={mouse={-20,-20},projected=0,projectionCalls=0,unprojected=0,controls={},writes=0,queries=0,measured=0,cameras={}}
     local gl=setmetatable({table=copy(table),math=copy(math),__language='us'},{__index=_G})
     gl._G=gl; gl.table.getn=function(t)return #t end; gl.math.mod=math.fmod; gl.math.huge=nil
     gl.IsDestroyed=function(c)return c.dead==true end
     gl.Vector2=function(x,y)return {x,y} end; gl.GetMouseScreenPos=function()return f.mouse end
+    gl.GetCamera=function(name)return f.cameras[name] end
     local layout=setmetatable({pixelScaleFactor=1,MathFloor=math.floor,MathCeil=math.ceil},{__index=gl})
     if stock then
         for _,n in ipairs({'SetPixelScaleFactor','GetPixelScaleFactor','ScaleNumber','AtLeftIn','AtTopIn','AtRightIn','AtBottomIn','AnchorToBottom','FillHorizontally','FillVertically','AtLeftTopIn','FillParent','Below'}) do
@@ -66,18 +67,26 @@ local function make()
         f.controls[#f.controls+1]=c;if parent then parent.kids[#parent.kids+1]=c end
         c.Left,c.Top,c.Width,c.Height,c.Depth=lazy(0),lazy(0),lazy(1),lazy(1),lazy(0)
         c.Right,c.Bottom=lazy(function()return c.Left()+c.Width()end),lazy(function()return c.Top()+c.Height()end)
-        function c:GetStringAdvance(s) return (utf8.len(s) or #s)*self.fontPx*.53 end
+        for _,key in ipairs{'Left','Top','Width','Height','Depth','Right','Bottom'} do
+            local prop=c[key];local old=prop.Set
+            local function changed(self,value) f.writes=f.writes+1;return old(self,value)end
+            prop.Set,prop.SetValue,prop.SetFunction=changed,changed,changed
+        end
+        function c:GetStringAdvance(s) f.measured=f.measured+1;return (utf8.len(s) or #s)*self.fontPx*.53 end
         c.TextAdvance=function()return c:GetStringAdvance(c.txt)end
         function c:SetNewFont(font,points) self.fontFamily,self.fontPx=font,points;self.Height:Set(points) end
-        function c:SetText(s) self.txt=s end;function c:SetColor(s) self.color=s end;c.SetSolidColor=c.SetColor
+        function c:SetText(s) self.txt=s;f.writes=f.writes+1 end
+        function c:SetColor(s) self.color=s;f.writes=f.writes+1 end;c.SetSolidColor=c.SetColor;c.SetColorMask=c.SetColor
+        function c:SetTexture(s) self.texture=s;f.writes=f.writes+1 end
+        function c:SetUV(a,b,d,e) self.uv={a,b,d,e};f.writes=f.writes+1 end
         function c:SetDropShadow(v) self.shadow=v end;function c:SetNewClipToWidth(v) self.clip=v end
         function c:DisableHitTest() self.transparent=true end
-        function c:Hide() self.hidden=true end;function c:Show() self.hidden=false end
+        function c:Hide() self.hidden=true;f.writes=f.writes+1 end;function c:Show() self.hidden=false;f.writes=f.writes+1 end
         function c:IsHidden() return self.hidden or (self.parent and self.parent:IsHidden()) or false end
         function c:Destroy() if self.dead then return end;self.dead=true;for _,k in ipairs(self.kids)do k:Destroy()end end
         return c
     end
-    local ui=setmetatable({bodyFont='native',fontColor='ffffffff',LOC=function(s)return s end,
+    local ui=setmetatable({bodyFont='native',fontColor='ffffffff',LOC=function(s)return s end,UIFile=function(name)return name end,
         Text=function(p)return control('text',p)end},{__index=gl})
     if stock then attachGlobal('lua/ui/uiutil.lua',ui,'CreateText')
     else function ui.CreateText(p,s,n,font,shadow)local c=ui.Text(p);c:SetFont(font,n);c:SetText(s);c:SetDropShadow(shadow);return c end end
@@ -87,7 +96,10 @@ local function make()
         local m=setmetatable({}, {__index=gl});assert(loadfile(file,'t',m))();return m
     end
     gl.import=function(path)return assert(inputs[path],path)end
-    local ind=loadModule(idxPath);f.data=ind;inputs['/mods/ClaretReclaim/modules/Index.lua']=ind
+    local ind=loadModule(idxPath)
+    local query=ind.Query
+    ind.Query=function(...) f.queries=f.queries+1;return query(...)end
+    f.data=ind;inputs['/mods/ClaretReclaim/modules/Index.lua']=ind
     local settings=loadModule(setPath);inputs['/mods/ClaretReclaim/modules/Settings.lua']=settings
     f.module=loadModule(modules..'/View.lua');f.index=ind.New();f.layout=layout
     f.opts={version=1,claret_exact_probe=1,claret_exact_command=1,claret_exact_font=11,claret_exact_markers=256,claret_exact_min=0,
@@ -98,9 +110,15 @@ local function make()
     function f.set(k,val)f.opts[k]=val;f.opts.version=f.opts.version+1 end
     function f.world(l,t,w,h,pan)
         local view=control('world')
-        view.Left:Set(l);view.Top:Set(t);view.Width:Set(w);view.Height:Set(h);view.pan=pan or 0;view.zoom=1
-        function view:Project(p)return {x=(p[1]-self.pan)*self.zoom,y=(p[3]-.5*p[2])*self.zoom} end
+        view.Left:Set(l);view.Top:Set(t);view.Width:Set(w);view.Height:Set(h);view.pan=pan or 0;view.zoom=1;view.pitch=.5
+        view._cameraName='fixture-'..tostring(view)
+        f.cameras[view._cameraName]={SaveSettings=function()
+            if view.unknownCamera then return nil end
+            return {Focus={x=view.pan,y=0,z=0},Heading=0,Pitch=view.pitch,Zoom=view.zoom}
+        end}
+        function view:Project(p)return {x=(p[1]-self.pan)*self.zoom,y=(p[3]-self.pitch*p[2])*self.zoom} end
         function view:ProjectMultiple(points)
+            f.projectionCalls=f.projectionCalls+1;if self.nilBatch then return end
             local sc={};for i,world in ipairs(points) do local p=self:Project(world);sc[i]={p.x,p.y} end
             f.projected=f.projected+#points;return sc
         end
@@ -127,8 +145,8 @@ run('returned-to-sampled-camera does not leave a stale pose or moving HUD',funct
     local f=make();f.apply({[18]=rec(80,160,20,145)});f.step()
     f.world0.pan=12;f.step(.11)
     local start=f.slot.dots[1].Left()
-    f.world0.pan=29;f.step(.036);assert(f.slot.dots[1].Left()~=start,'intermediate did not repaint');has(f.slot.header.txt,'moving','tracking header')
-    f.world0.pan=12;f.step(.066);for _=1,120 do f.step(1/60) end
+    f.world0.pan=29;f.step(.036);assert(f.slot.dots[1].Left()~=start,'intermediate did not repaint');has(f.slot.header.txt,'80 M','full current total on moving frame')
+    f.world0.pan=12;f.step(.001);eq(f.slot.dots[1].Left(),start,'immediate A/B/A');for _=1,120 do f.step(1/60) end
     eq(f.slot.dots[1].Left(),start,'settled x after A/B/A');has(f.slot.header.txt,'80 M','settled total')
     local projections=f.projected;for _=1,120 do f.step(1/60) end;eq(f.projected,projections,'no settled prop projections')
 end)
@@ -183,6 +201,129 @@ run('replacement and dual views retire old UI without changing the new one',func
     f.module.Destroy(f.slot);f.module.Destroy(f.slot);assert(f.slot.layer.dead and not b.layer.dead,'teardown not isolated')
     for _,c in ipairs(f.slot.layer.kids)do assert(c.dead,'retired pooled child survives')end
     w.invalid=true;f.step(.12,b);eq(b.nd,0,'invalid footprint');has(b.header.txt,'unavailable','unknown is not empty map')
+end)
+run('actual render cadence: 60/144Hz pan, zoom, sync changes, reverse, no stale totals or IDs',function()
+    for _,hz in ipairs{60,144} do
+        local f=make();local all={};local w=f.world0
+        for i=1,400 do all[i]=rec(10+i%41,30+17*i%1200,i%9,30+11*i%300) end
+        f.apply(all); f.set('claret_exact_markers',64)
+        local checked,seen=0,0
+        for frame=1,180 do
+            local theta=frame<=90 and frame or 180-frame
+            w.pan=theta*2.5
+            w.zoom=1+theta/180
+            w.pitch=.5+theta/720
+            if frame%3==0 then
+                local id=frame*2%400+1
+                if frame%2==0 then all[id]=nil;f.apply({[id]=false})
+                else local e=rec(100+frame,80+theta*3,20,110);all[id]=e;f.apply({[id]=e}) end
+            end
+            f.aim(70,80)
+            f.step(1/hz)
+            local exact,amount,n={},0,0
+            for id,e in pairs(all) do
+                local x,y,z=table.unpack(e.position)
+                if x>=w.pan and x<=w.pan+w.Width()/w.zoom and z>=0 and z<=w.Height()/w.zoom then
+                    exact[#exact+1]={id=id,mass=e.mass,xyz=e.position};amount=amount+e.mass;n=n+1
+                end
+            end
+            table.sort(exact,function(a,b)return a.mass>b.mass or a.mass==b.mass and a.id<b.id end)
+            eq(f.slot.result.count,n,'current footprint count');eq(f.slot.result.mass,amount,'same-frame full mass')
+            local active=0
+            for i=1,math.min(64,#exact) do
+                local e=exact[i];local x,y,z=table.unpack(e.xyz)
+                eq(f.slot.result.items[i].id,e.id,'current exact ID priority')
+                local px,py=(x-w.pan)*w.zoom,(z-w.pitch*y)*w.zoom
+                if px>=0 and px<w.Width() and py>=0 and py<w.Height() then
+                    active=active+1;local d=f.slot.dots[active]
+                    eq(d._crEntry.id,e.id,'visible exact ID')
+                    eq(d._crX,w.Left()+px,'current screen x')
+                    eq(d._crY,w.Top()+py,'current screen y')
+                    eq(d.texture,'/game/build-ui/icon-mass_bmp.dds','stock mass texture')
+                end
+            end
+            eq(f.slot.nd,active,'actual uncropped marker count')
+            assert(not string.find(f.slot.header.txt,'moving',1,true),'stale camera summary')
+            checked=checked+1;seen=seen+active
+        end
+        print(('  %dHz: %d/180 exact next-frame samples; %d marker anchors; project batches=%d'):format(hz,checked,seen,f.projectionCalls))
+        local queries,projections,writes,measure=f.queries,f.projectionCalls,f.writes,f.measured
+        for _=1,144 do f.step(1/hz) end
+        eq(f.queries,queries,'settled query count');eq(f.projectionCalls,projections,'settled prop batches')
+        eq(f.writes,writes,'settled writes');eq(f.measured,measure,'settled width measurements')
+    end
+end)
+run('current 3D pose alone invalidates elevated projection, without querying unchanged ground geometry',function()
+    local f=make();f.apply({[1]=rec(40,100,40,120)});f.step(1/144)
+    local q,p,y=f.queries,f.projectionCalls,f.slot.dots[1]._crY
+    f.world0.pitch=.75;f.step(1/144)
+    eq(f.queries,q,'pose-only unchanged footprint');eq(f.projectionCalls,p+1,'pose-only projection')
+    eq(f.slot.dots[1]._crY,y-10,'current elevated anchor')
+    f.world0.unknownCamera=true;f.world0.pitch=1;f.step(1/144)
+    eq(f.slot.dots[1]._crY,y-20,'unknown pose fails safe with current projection')
+end)
+run('batch null is false visibility, recovers immediately at same pose/data; UV restores when clipped pool slot moves',function()
+    local f=make();local w=f.world0
+    f.apply({[1]=rec(12,0,0,0),[2]=rec(5,400,0,200)})
+    w.nilBatch=true;f.step(1/144)
+    eq(f.slot.result.mass,17,'ground known despite batch fault');eq(f.slot.nd,0,'no stale marker')
+    w.nilBatch=false;f.step(1/144)
+    eq(f.slot.nd,2,'retry next render frame');local d=f.slot.dots[1]
+    eq(d._crX,w.Left(),'0,0 legitimate corner fallback');assert(d.uv[1]>0 and d.uv[2]>0,'cropped UV absent')
+    f.apply({[1]=rec(12,200,0,100)});f.step(1/144)
+    distinct(f.slot.header.txt,{'17 M','dots 2/2'});eq(d.uv[1],0,'u0 restored');eq(d.uv[2],0,'v0 restored');eq(d.uv[3],1,'u1 restored');eq(d.uv[4],1,'v1 restored')
+    w.nilBatch=true;w.pan=1;f.step(1/144);eq(f.slot.nd,0,'old controls hidden on live projection failure')
+    w.nilBatch=false;f.step(1/144);eq(f.slot.nd,2,'same pose recovery')
+end)
+run('revision independently handles offscreen updates, new selected mass, clipped/hidden/scale and cursor in same frame',function()
+    local f=make();local w=f.world0;f.apply({[1]=rec(40,120,0,110)})
+    f.aim(120,110);f.step(1/144)
+    local q,p=f.queries,f.projectionCalls
+    f.apply({[9000]=rec(10,10000,0,10000)});f.step(1/144)
+    eq(f.queries,q,'outside both queries');eq(f.projectionCalls,p,'outside projection')
+    f.apply({[1]=rec(75,120,0,110)});f.step(1/144)
+    eq(f.slot.result.mass,75,'mass only current');eq(f.projectionCalls,p,'unchanged xyz')
+    has(f.slot.detail.txt,'75 M','same-frame pointer')
+    f.apply({[1]=false});f.step(1/144);eq(f.slot.nd,0,'same-frame tombstone');has(f.slot.header.txt,'0 M','same-frame deletion')
+    f.apply({[1]=rec(11,120,0,110)});f.step(1/144);f.aim(600,180);f.step(1/144)
+    assert(f.slot.detail.hidden,'cursor-only next-frame cleanup')
+    w:Hide();f.step(1/144);assert(f.slot.layer.hidden)
+    f.apply({[1]=rec(21,200,0,170)});w:Show();f.aim(200,170);f.step(1/144)
+    eq(f.slot.nd,1,'restore current data');has(f.slot.header.txt,'21 M','restore ground')
+    has(f.slot.detail.txt,'21 M','restore cursor')
+end)
+run('same-cadence cache vs forced-recompute renderer, exact matched outputs',function()
+    local f,g=make(),make();local data={}
+    for i=1,800 do data[i]=rec(10+i%50,40+i*23%1200,i%6,40+i*13%280) end
+    f.apply(data);g.apply(data);f.set('claret_exact_markers',128);g.set('claret_exact_markers',128)
+    local function step(a,frame,always)
+        local w=a.world0
+        local segment=math.floor((frame-1)/30)%6
+        if segment==1 or segment==4 then w.pan=frame%30*2 else w.pan=0 end
+        a.aim(115+(frame%90>60 and frame%7 or 0),140)
+        if frame%30==15 then a.apply({[2]=rec(31+math.floor(frame/30),270,3,200)}) end
+        if always then a.slot.sample,a.slot.pose,a.slot.index,a.slot.probeIndex=nil,nil,nil,nil end
+        a.step(1/144)
+    end
+    for i=1,180 do
+        step(f,i,false);step(g,i,true)
+        eq(f.slot.header.txt,g.slot.header.txt,'equal ground header')
+        eq(f.slot.detail.txt,g.slot.detail.txt,'equal pointer detail')
+        eq(f.slot.groundDetail.txt,g.slot.groundDetail.txt,'equal ground detail')
+        eq(f.slot.nd,g.slot.nd,'same painted count')
+        eq(f.slot.nt,g.slot.nt,'same caption count')
+        for d=1,f.slot.nd do
+            local a,b=f.slot.dots[d],g.slot.dots[d]
+            eq(a._crEntry.id,b._crEntry.id,'same ID');eq(a._crX,b._crX,'same X');eq(a._crY,b._crY,'same Y')
+            eq(a.Left(),b.Left(),'same left');eq(a.Top(),b.Top(),'same top');eq(a.Width(),b.Width(),'same width');eq(a.Height(),b.Height(),'same height')
+        end
+        for k=1,f.slot.nt do
+            local a,b=f.slot.labels[k],g.slot.labels[k];eq(a.txt,b.txt,'same caption');eq(a.Left(),b.Left(),'same caption left');eq(a.Top(),b.Top(),'same caption top')
+        end
+    end
+    assert(f.queries<g.queries and f.projected<g.projected,'no cache benefit')
+    print(('  same 180 render frames and exact visible output: cached/forced Query=%d/%d, projected XYZ=%d/%d, text measurements=%d/%d, writes=%d/%d'):format(
+        f.queries,g.queries,f.projected,g.projected,f.measured,g.measured,f.writes,g.writes))
 end)
 if arg[5]=='--pressure' then
     run('50k cursor edge: exact ground work is not bounded by the 32 painted-dot check',function()

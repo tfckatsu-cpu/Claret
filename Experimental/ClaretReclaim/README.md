@@ -2,7 +2,7 @@
 
 ## Current draft: optional Claret Core add-on
 
-[Claret Reclaim](ClaretReclaim/README.md) shows one dot per delivered reclaimable object. The installable folder is `ClaretReclaim/`; it plugs into **F10 → Claret**, not ClaretUI or the stock Interface options. Requires the matching Claret Core and its ReUI framework; **ReUI.Reclaim is a separate, optional comparison mod, not a dependency**. See [verification](VERIFICATION.md) for source tests, measured limits and the remaining native check. No shipped Claret mirror is modified.
+[Claret Reclaim](ClaretReclaim/README.md) shows a stock mass icon at each selected delivered reclaimable object. The installable folder is `ClaretReclaim/`; it plugs into **F10 → Claret**, not ClaretUI or the stock Interface options. Requires the matching Claret Core and its ReUI framework; **ReUI.Reclaim is a separate, optional comparison mod, not a dependency**. See [verification](VERIFICATION.md) for source tests, measured limits and the remaining native check. No shipped Claret mirror is modified.
 
 The `606a970` draft was the standalone import. Its old install ZIP, file layout, native options page and benchmarks are not the current add-on. Do not copy the historical integration patch or old folder over a running installation.
 
