@@ -1,0 +1,107 @@
+-- Real production queue reader + geometry using a synthetic native handle.
+-- Run from Experimental/ClaretRally, PUC 5.0.3 or modern Lua host.
+table.getn=table.getn or function(t) local i=0;while t[i+1]~=nil do i=i+1 end;return i end
+local function module(path,env)
+    local f
+    if setfenv then f=assert(loadfile(path));setfenv(f,env)
+    else f=assert(loadfile(path,'t',env)) end
+    f()
+    return env
+end
+local all={}
+local calls=0
+local env=setmetatable({
+    IsDestroyed=function(u)return u.destroyed==true end,
+    GetUnitById=function(id)return all[id] end,
+    Vector=function(x,y,z)return {x,y,z} end,
+},{__index=_G})
+local ledger=module('ClaretRally/modules/Ledger.lua',env)
+local geom=module('ClaretRally/modules/Geometry.lua',setmetatable({Vector=env.Vector},{__index=_G}))
+local function unit(id,army)
+    local a={id=id,army=army,queue={},factory=true,structure=true,complete=1}
+    function a:GetEntityId()return self.id end
+    function a:GetArmy()return self.army end
+    function a:IsDead()return self.dead==true end
+    function a:IsInCategory(c)return (c=='FACTORY' and self.factory) or (c=='STRUCTURE' and self.structure) end
+    function a:GetFractionComplete()return self.complete end
+    function a:GetInterpolatedPosition()return self.origin or {0,2,0} end
+    function a:GetCommandQueue()calls=calls+1;if self.fault then error('queue unavailable') end
+        if self.onRead then self.onRead() end
+        return self.queue
+    end
+    all[id]=a;return a
+end
+local function command(id,x,y,z,kind)return {ID=id,type=kind or 'Move',position={x,y,z}}end
+local checks=0
+local function check(ok,msg) checks=checks+1;assert(ok,msg) end
+local a=unit('007',1)
+a.queue={command(9,8,2,4),command(12,30,3,7,'Patrol')}
+local o=ledger.New(1)
+ledger.Observe(o,a);ledger.Sample(o)
+local rec=o.routes[1]
+check(rec and rec.id=='007' and rec.unit==a and table.getn(rec.queue)==2,'own ordered native queue')
+check(rec.queue[1].id==9 and rec.queue[2].id==12 and rec.queue[2].kind=='Patrol','command IDs and type')
+local native=a.queue[2].position
+native[1]=31
+check(rec.queue[2].position[1]==30,'mutable native Vector is copied by value')
+-- No selection dependency: edit an already known, unselected busy factory.
+ledger.Sample(o)
+check(o.routes[1]==rec and rec.queue[2].position[1]==31 and table.getn(rec.queue)==2,'drag updates existing ID, no phantom append')
+native[1]=30;ledger.Sample(o)
+check(rec.queue[2].position[1]==30 and table.getn(rec.queue)==2,'canceled move restores only actual native queue')
+a.queue={a.queue[2],a.queue[1]};ledger.Sample(o)
+check(rec.queue[1].id==12 and rec.queue[2].id==9,'native reorder order')
+local g=geom.Build(rec.origin,rec.queue)
+check(table.getn(g.links)==2 and g.markers[3].kind=='terminal' and g.markers[3].index==2,'geometry terminal at actual last anchor')
+check(g.markers[3].point[1]==8 and g.markers[3].point[2]==2,'terminal keeps exact coordinate')
+local shadow=unit('007',2);all['007']=a
+ledger.Observe(o,shadow);ledger.Sample(o)
+check(o.routes[1]==rec,'stale foreign observation cannot evict actual live owner')
+local rawNumber=unit(7,1);rawNumber.queue={command(6,0,0,11)}
+ledger.Observe(o,rawNumber);ledger.Sample(o)
+check(table.getn(o.routes)==2 and o.records[7]~=o.records['007'],'opaque raw IDs do not merge')
+a.complete=.5;ledger.Sample(o)
+check(o.records['007']==rec,'unfinished known structure factory permitted only actual reported queue')
+a.fault=true;ledger.Sample(o)
+check(table.getn(o.routes)==1 and o.unknown==1 and not rec.queue,'failed queue suppresses old route')
+a.fault=false
+a.queue={}
+ledger.Sample(o);check(table.getn(o.routes)==1 and o.unknown==0,'empty confirmed queue removes route')
+a.queue={[1]=command(1,1,1,1),[3]=command(3,3,3,3)}
+ledger.Sample(o);check(o.unknown==1 and not rec.queue,'sparse native queue cannot invent missing segment')
+for _,q in ipairs({{type='BuildFactory',position={1,2,3}},{type='Move',position={x=2,z=3}},
+    {type='Move',position={0/0,2,3}},{type='Move',position={1e20,2,3}}}) do
+    a.queue={q};ledger.Sample(o)
+    check(o.unknown==1 and not rec.queue,'invalid native command/position no stale or guessed segment')
+end
+a.queue={}
+for i=1,65 do a.queue[i]=command(i,i,0,i) end
+ledger.Sample(o);check(o.limited==1 and not rec.queue,'over-limit chain is not truncated and mislabeled terminal')
+a.queue={command(1,8,2,9)}
+a.onRead=function()ledger.Reset(o)end
+ledger.Sample(o);check(not o.routes[1] and o.count==0,'synchronous focus reset during native read does not publish pre-reset route')
+a.onRead=nil;ledger.Observe(o,a);ledger.Sample(o)
+check(o.routes[1] and o.routes[1].unit==a,'fresh observation restores route after reset')
+all['007']=shadow;ledger.Sample(o)
+check(o.count==0 and not o.routes[1],'reused raw ID retires original')
+local x=unit('new',1);x.queue={command(4,4,0,5)}
+ledger.Enqueue(o,'new');ledger.Release(o,'new');ledger.Discover(o,128)
+check(o.count==0,'release tombstones pending delivered ID')
+ledger.Enqueue(o,'new');ledger.Discover(o,128);ledger.Sample(o)
+check(o.routes[1] and o.routes[1].unit==x,'new genuine receipt discovers exact own unit')
+x.army=2;ledger.Sample(o);check(o.count==0 and not o.routes[1],'transfer removes old own route')
+print('PASS Rally ledger + actual geometry: '..checks..' assertions')
+-- Highlight moves only along ordered world segments; phase crosses a real
+-- corner in two bounded strokes rather than a diagonal synthetic connector.
+math.mod=math.mod or math.fmod
+local route=geom.Build({0,0,0},{{kind='Move',position={10,0,0}},{kind='Move',position={10,0,10}}})
+local period=math.max(3.2,math.min(6,20/18+2.6))
+local a1,b1,c1,d1,fade=geom.Pulse(route,period*11/(20+2.4),7)
+assert(a1 and b1 and c1 and d1 and fade>0.99)
+assert(math.abs(a1[3])<1e-8 and math.abs(b1[1]-10)<1e-8 and
+    math.abs(c1[1]-10)<1e-8 and math.abs(d1[1]-10)<1e-8 and math.abs(d1[3]-1)<1e-8)
+assert(route.links[1].a[1]==0 and route.links[1].b[1]==10 and route.markers[3].point[3]==10)
+assert(not geom.Pulse(route,0,7))
+local _,_,c2,d2,fade2=geom.Pulse(route,period*22/(20+2.4),7)
+assert(c2 and d2 and fade2<0.25,'highlight exits with a short fading stroke')
+print('PASS Rally flow: ordered corner, exact stable anchors and entry/exit fade')
