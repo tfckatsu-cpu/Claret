@@ -1,8 +1,10 @@
 # Claret Reclaim experiment
 
-## Current draft: exact per-object overlay
+## Current draft: optional Claret Core add-on
 
-Install [Claret Exact Reclaim](ClaretReclaim/README.md); see [verification and comparison](VERIFICATION.md) for what was actually tested. The installable folder is `ClaretReclaim/`. This is a separate, optional UI-only experiment; it does not change any shipped mod. Do not apply the historical patch to install it.
+[Claret Reclaim](ClaretReclaim/README.md) shows one dot per delivered reclaimable object. The installable folder is `ClaretReclaim/`; it plugs into **F10 → Claret**, not ClaretUI or the stock Interface options. Requires the matching Claret Core and its ReUI framework; **ReUI.Reclaim is a separate, optional comparison mod, not a dependency**. See [verification](VERIFICATION.md) for source tests, measured limits and the remaining native check. No shipped Claret mirror is modified.
+
+The `606a970` draft was the standalone import. Its old install ZIP, file layout, native options page and benchmarks are not the current add-on. Do not copy the historical integration patch or old folder over a running installation.
 
 ## Original grid prototype (archive)
 

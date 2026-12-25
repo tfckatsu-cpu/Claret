@@ -1,5 +1,4 @@
 local Index = import('/mods/ClaretReclaim/modules/Index.lua')
-local T = import('/mods/ClaretReclaim/modules/Settings.lua').T
 local Group = import('/lua/maui/group.lua').Group
 local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
 local Layout = import('/lua/maui/layouthelpers.lua')
@@ -7,16 +6,17 @@ local UI = import('/lua/ui/uiutil.lua')
 local floor,min,max,abs = math.floor,math.min,math.max,math.abs
 local len = table.getn
 
-local palette = {'ff9bd0b6','ffffd57b','ffff966d'}
 local function tier(m)
     if m >= 500 then return 3 elseif m >= 100 then return 2 else return 1 end
 end
 local function number(n)
     if n == floor(n) then return tostring(n) end
-    return string.format('%.2f',n):gsub('0+$',''):gsub('%.$','')
+    local result=string.gsub(string.format('%.2f',n),'0+$','')
+    result=string.gsub(result,'%.$','')
+    return result
 end
-local function newText(parent,size)
-    local c=UI.CreateText(parent,' ',size,UI.bodyFont,true)
+local function newText(parent,size,font)
+    local c=UI.CreateText(parent,' ',size,font,true)
     c:DisableHitTest()
     return c
 end
@@ -29,20 +29,28 @@ local function label(c,v) c:SetText(v) end
 local function visible(c,v) if v then c:Show() else c:Hide() end end
 local function ink(c,v) c:SetColor(v) end
 local function tint(c,v) c:SetSolidColor(v) end
+local function clipLine(c,layer)
+    c.Right:Set(function() return max(c.Left(), layer.Right()-floor(4*Layout.GetPixelScaleFactor())) end)
+    c:SetClipToWidth(true)
+end
 
-function Create(view)
+function Create(view,config)
     local layer=Group(view)
     layer:DisableHitTest()
     Layout.FillParent(layer,view)
     layer.Depth:Set(function() return view.Depth()+2 end)
-    local header, detail,measure=newText(layer,11),newText(layer,11),newText(layer,11)
+    local C,M,F=config.theme.Colors,config.theme.Metrics,config.theme.Fonts
+    local function caption() return newText(layer,M.caption,F.body) end
+    local header,detail,groundDetail,measure=caption(),caption(),caption(),caption()
     Layout.AtLeftTopIn(header,layer,8,7)
-    Layout.Below(detail,header,1)
-    detail:SetColor('ffe8e8e8')
+    Layout.Below(detail,header,1); Layout.Below(groundDetail,detail,1)
+    clipLine(header,layer); clipLine(detail,layer); clipLine(groundDetail,layer)
+    header:SetColor(C.hudValue); detail:SetColor(C.text); groundDetail:SetColor(C.text)
     Layout.AtLeftTopIn(measure,layer)
-    measure:Hide(); detail:Hide()
-    local v={view=view,layer=layer,header=header,detail=detail,measure=measure,dots={},labels={},
-        version=-1,config=-1,elapsed=1,sample=nil,shown=false}
+    measure:Hide(); detail:Hide(); groundDetail:Hide()
+    local v={view=view,layer=layer,header=header,detail=detail,groundDetail=groundDetail,measure=measure,dots={},labels={},
+        version=-1,config=-1,elapsed=1,sample=nil,shown=false,font=F.body,captionSize=M.caption,
+        T=config.text,palette={C.success,C.warning,C.danger}}
     return v
 end
 
@@ -72,10 +80,10 @@ local function remember(a,b,c,d)
     end
 end
 
-local function badge(v,text)
-    local c=v.detail
-    assign(c,'_crText',text,label)
-    assign(c,'_crShow',text~='',visible)
+local function badge(v,text,groundText)
+    groundText=groundText or ''
+    assign(v.detail,'_crText',text,label); assign(v.detail,'_crShow',text~='',visible)
+    assign(v.groundDetail,'_crText',groundText,label); assign(v.groundDetail,'_crShow',groundText~='',visible)
 end
 
 -- Numbers have no world-space displacement: only their adjacent callouts are
@@ -127,13 +135,16 @@ local function paint(v,opts,moving)
             end
             nd=nd+1
             local diameter=max(2,floor((2+colorTier)*scale+.5))
-            if dot._crSize ~= diameter then
-                dot.Width:SetValue(diameter); dot.Height:SetValue(diameter); dot._crSize=diameter
-            end
             local px,py=v.left+x0,v.top+y0
-            assign(dot,'_crLeft',floor(px-diameter/2+.5),left)
-            assign(dot,'_crTop',floor(py-diameter/2+.5),top)
-            assign(dot,'_crColor',palette[colorTier],tint)
+            local rawX,rawY=floor(px-diameter/2+.5),floor(py-diameter/2+.5)
+            local cl,ct=max(v.left,rawX),max(v.top,rawY)
+            local dw,dh=min(v.right,rawX+diameter)-cl,min(v.bottom,rawY+diameter)-ct
+            if dot._crW~=dw then dot.Width:SetValue(dw); dot._crW=dw end
+            if dot._crH~=dh then dot.Height:SetValue(dh); dot._crH=dh end
+            assign(dot,'_crLeft',cl,left); assign(dot,'_crTop',ct,top)
+            -- Keep the actual projected center, not the clipped bitmap's center.
+            dot._crX,dot._crY,dot._crEntry=px,py,e
+            assign(dot,'_crColor',v.palette[colorTier],tint)
             assign(dot,'_crShow',true,visible)
             if nt<maxText then
                 local text=number(e.mass)
@@ -146,13 +157,13 @@ local function paint(v,opts,moving)
                     local c=v.labels[nt+1]
                     if not c and newTextCount>=8 then wantMore=true
                     else
-                        if not c then c=newText(v.layer,font); v.labels[nt+1]=c; newTextCount=newTextCount+1 end
+                        if not c then c=newText(v.layer,font,v.font); v.labels[nt+1]=c; newTextCount=newTextCount+1 end
                         nt=nt+1
                         if c._crFont~=font or c._crScale~=scale then
-                            c:SetFont(UI.bodyFont,font); c._crFont,c._crScale=font,scale
+                            c:SetFont(v.font,font); c._crFont,c._crScale=font,scale
                         end
                         assign(c,'_crText',text,label)
-                        assign(c,'_crColor',palette[colorTier],ink)
+                        assign(c,'_crColor',v.palette[colorTier],ink)
                         assign(c,'_crLeft',v.left+x,left); assign(c,'_crTop',v.top+y,top)
                         assign(c,'_crShow',true,visible)
                     end
@@ -162,16 +173,47 @@ local function paint(v,opts,moving)
     end
     for i=nd+1,v.nd or 0 do assign(v.dots[i],'_crShow',false,visible) end
     for i=nt+1,v.nt or 0 do assign(v.labels[i],'_crShow',false,visible) end
+    for i=nd+1,v.nd or 0 do v.dots[i]._crEntry=nil end
     v.nd,v.nt,v.filling=nd,nt,wantMore
+    v.intermediate=moving==true
+    v.paintVersion=(v.paintVersion or 0)+1
     local caption
     if moving then
-        caption=T('Reclaim: moving view…','Реклейм: движение камеры…')
+        caption=v.T('moving')
     elseif v.foot then
-        caption=string.format(T('Area: %s M  |  dots %d/%d','В области: %s M  |  точек %d/%d'),number(q.mass),nd,q.count)
-        if v.rewound then caption=caption..T('  |  only resynced since rewind','  |  только данные после перемотки') end
+        caption=string.format(v.T('area'),number(q.mass),nd,q.count)
+        if v.rewound then caption=caption..v.T('partial') end
         if opts.claret_exact_min>0 then caption=caption..string.format('  |  ≥%d M',opts.claret_exact_min) end
-    else caption=T('Reclaim: view unavailable','Реклейм: область не определена') end
+    else caption=v.T('unavailable') end
     assign(v.header,'_crText',caption,label)
+end
+
+-- ID type is part of identity. Never parse numeric-looking strings, and never
+-- allow control characters inside an opaque ID to create another HUD line.
+local function idText(id)
+    if type(id)=='number' then return '#'..tostring(id) end
+    local escaped=string.gsub(id,'[%c\128-\255\\"]',function(ch)
+        if ch=='"' or ch=='\\' then return '\\'..ch end
+        return string.format('\\%03d',string.byte(ch))
+    end)
+    return '["'..escaped..'"]'
+end
+local function formatEntry(e)
+    return idText(e.id)..': '..number(e.mass)..' M'
+end
+
+-- Show whole IDs only. If some do not fit, +N always describes this row's
+-- own scope (painted dots or all ground records), not the other counter.
+local function fitIds(v,heading,records,total)
+    local available=max(0,v.right-v.left-12*v.scale)
+    local parts={}
+    for i=1,len(records) do parts[i]=formatEntry(records[i].entry) end
+    for n=len(parts),0,-1 do
+        local rest=total-n
+        local suffix=rest>0 and ('  (+'..tostring(rest)..')') or ''
+        local line=heading..(n>0 and ('  |  '..table.concat(parts,' · ',1,n)) or '')..suffix
+        if n==0 or v.detail:GetStringAdvance(line)<=available then return line end
+    end
 end
 
 local function probe(v,index,opts,dirty)
@@ -180,20 +222,42 @@ local function probe(v,index,opts,dirty)
     if opts.claret_exact_probe~=1 or not v.foot or not x or not y or x~=x or y~=y or x<v.left or x>=v.right or y<v.top or y>=v.bottom then
         v.mx,v.my=nil,nil; badge(v,''); return
     end
-    if not dirty and v.mx==x and v.my==y then return end
-    v.mx,v.my=x,y
+    if not dirty and v.mx==x and v.my==y and v.probePaint==v.paintVersion then return end
+    v.mx,v.my,v.probePaint=x,y,v.paintVersion
     local r=max(3,floor(7*v.scale+.5))
     local small=Index.Footprint(ground(v.view,max(v.left,x-r),max(v.top,y-r),min(v.right,x+r),min(v.bottom,y+r)))
     local q=Index.Query(index,small,0,3)
-    if not q.items[1] then badge(v,''); return end
-    local parts={}
-    for i=1,len(q.items) do
-        parts[i]=string.format('#%d: %s M',q.items[i].id,number(q.items[i].mass))
+    local near,drawn={},0
+    -- At most the configured dot budget; no whole-army or all-record projection.
+    -- The ground quadrilateral is NOT a screen-box cull for elevated props.
+    for i=1,v.nd or 0 do
+        local dot=v.dots[i]
+        local dx,dy=dot._crX-x,dot._crY-y
+        if abs(dx)<=r and abs(dy)<=r then
+            drawn=drawn+1
+            local dist=dx*dx+dy*dy
+            local at=1
+            while at<=len(near) do
+                local prev=near[at]
+                if dist<prev.dist or (dist==prev.dist and Index.IdBefore(dot._crEntry.id,prev.entry.id)) then break end
+                at=at+1
+            end
+            if at<=3 then
+                for j=min(3,len(near)+1),at+1,-1 do near[j]=near[j-1] end
+                near[at]={entry=dot._crEntry,dist=dist}
+            end
+        end
     end
-    local extra=q.count-len(q.items)
-    local rest=extra>0 and ('  (+'..tostring(extra)..')') or ''
-    badge(v,string.format(T('Pointer: %d / %s M  |  %s%s','Под курсором: %d / %s M  |  %s%s'),
-        q.count,number(q.mass),table.concat(parts,' · '),rest))
+    if drawn==0 and q.count==0 then badge(v,''); return end
+    local groundText=small and string.format(v.T('ground'),q.count,number(q.mass))
+        or v.T('noGround')
+    if drawn>0 then
+        badge(v,fitIds(v,string.format(v.T('painted'),drawn),near,drawn),groundText)
+    else
+        local ranked={}
+        for i=1,len(q.items) do ranked[i]={entry=q.items[i]} end
+        badge(v,fitIds(v,v.T('largest'),ranked,q.count),groundText)
+    end
 end
 
 -- Sample the real camera footprint in UI time, also while simulation is paused.
@@ -238,9 +302,14 @@ function Frame(v,index,opts,dt)
             v.result=Index.Query(index,v.foot,opts.claret_exact_min,opts.claret_exact_markers)
             v.positions={}
             for i=1,len(v.result.items) do v.positions[i]=v.result.items[i].position end
-            if conf then v.measure:SetFont(UI.bodyFont,opts.claret_exact_font) end
+            if conf then
+                v.measure:SetFont(v.font,opts.claret_exact_font)
+                v.header:SetFont(v.font,v.captionSize); v.detail:SetFont(v.font,v.captionSize); v.groundDetail:SetFont(v.font,v.captionSize)
+            end
             paint(v,opts)
-        elseif v.filling then paint(v,opts) end
+        -- A sampled camera can return exactly to its last queried pose after a
+        -- between-sample repaint. The index is still right; the painted pose isn't.
+        elseif v.filling or v.intermediate then paint(v,opts) end
         v.tracked=v.sample
         probe(v,index,opts,dirty)
     elseif moved then

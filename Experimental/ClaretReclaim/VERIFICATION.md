@@ -1,37 +1,64 @@
-# Experimental reclaim verification
+# Claret Reclaim: verification and limits
 
-**Decision:** a standalone UI-only draft beside the archived grid prototype, not a change to any shipped mirror. The competing overlay is a behavior/performance reference; this package contains no ReUI code or assets. No game executable, live graphics, mouse driver, Vault upload or PR merge was used to verify this draft.
+The installable tree is `ClaretReclaim/`, not the historical `ClaretUI/` grid prototype. This is a UI-only **Claret Core add-on** (0.1.1, manifest 2), with the original experimental UID; it is not merged into a shipped mod or uploaded to the Vault. The source-level gates below do not substitute for a game or graphics run.
 
 ## Reproduce from the repository root
 
-Use Lua 5.3+ or `texlua` (the fixtures provide FAF 5.0 compatibility shims; product files target FAF LuaPlus). No dependency download for these three tests.
-
 ```sh
 texlua Experimental/ClaretReclaim/tests/test.lua
+texlua Experimental/ClaretReclaim/tests/core-integration.lua
 texlua Experimental/ClaretReclaim/tests/index.lua
+texlua Experimental/ClaretReclaim/tests/index-contract.lua
 texlua Experimental/ClaretReclaim/tests/edge-bench.lua
+texlua Experimental/ClaretReclaim/tests/replay-epoch.lua
+texlua Experimental/ClaretReclaim/tests/view-regression.lua
+texlua Experimental/ClaretReclaim/tests/view-binary-ids.lua
 ```
 
-- **UI fixture:** loads the installable game hooks and settings, including a handler cached before CreateUI. Checks inputs untouched, real XYZ anchoring with nonzero origin and fractional UI scale, separate points, filtering and transparent caps, overlapping inspector records, hidden/idle/split/paused behavior, settings, cleanup, rewind, and pass-through when ReUI.Reclaim is enabled. Its projection double deliberately returns **only numeric [1],[2]** from the batch API; [FAF's native extension](https://github.com/FAForever/FA-Binary-Patches/blob/b8f962b56d62271301041801eb7390f1fd582135/include/utility.h#L51-L58) does not give these results named x/y fields.
-- **Index differential:** the candidate queries and a separate flat scan+sort oracle receive the same input. Includes 100/1k/10k/50k props, dense and sparse scenes, translated and rotated windows, playable-area shrink/expand, fractional masses, moves, deletion/reuse, stable ties, elevated close neighbors and caps. Expected results are exact totals, IDs and all XYZ coordinates, not arbitrary 0–100 ratings.
-- **Hostile edge:** 49,999 heavy props beyond an edge and one much lighter one just inside, all in one coarse bucket. An earlier version visited 50,000 records and popped 50,000 frontier entries; the current version returns the right ID with zero boundary-record tests and one pop on that 50k fixture. Elapsed milliseconds are informational, not a test threshold.
-- **Independent review:** a separate source-backed harness ran the pinned [FAF 3841 Prop producer](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/sim/Prop.lua#L387-L421), [UserSync consumer](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/UserSync.lua#L264-L275), stock option saving and the mod hooks with mocked engine/MAUI. It checked split views, observer mode, no hook ownership alongside ReUI.Reclaim and no prop projections/control setters over 120 settled identical UI frames. A seeded additional differential passed 9,060 mixed updates over 755 viewport comparisons. Neither a source harness nor an operation count establishes live-game FPS.
+`core-integration.lua` also runs in unmodified **PUC Lua 5.0.3**; its optional argument is a compatible Core source folder with a trailing slash. The stock-source UI checks optionally take a **local** [FAF 3841 source tree](https://github.com/FAForever/fa/tree/f643861f1a37c4f7d72d66582d7cd495c442a515):
 
-## Why spatial buckets don't lose the wrecks
+```sh
+texlua Experimental/ClaretReclaim/tests/page-input-stock.lua "$FAF3841"
+texlua Experimental/ClaretReclaim/tests/view-regression.lua Experimental/ClaretReclaim/ClaretReclaim/modules "$FAF3841"
+```
 
-Each entity ID has its own mass and copied XYZ. New data updates a bucket heap; a busy 32-unit bucket is refined into four-unit sub-buckets. A deletion removes the ID. Buckets accelerate queries and sum mass; **no bucket position enters the renderer**. Fully contained buckets contribute exact counts and sums without scanning individual props. Partial buckets test records against the actual polygon and playable area; a small bounded heap competes with the best entries of fully contained buckets. Ties are deterministic. Worst case, a visible edge crossing a dense terminal leaf still requires a linear pass. Memory scales with known IDs; the index still receives and buffers the normal stream while the overlay is hidden.
+For parser and upvalue checks use the **[official Lua 5.0.3 compiler](https://www.lua.org/ftp/lua-5.0.3.tar.gz)**, not `luac` from a modern distribution. Source tar SHA-256: `1193a61b0e08acaa6eee0eecf29709179ee49c71baebc59b682a25c3b5a45671`. Build the stock release with `make`; set `LUA50` to that build's absolute root. Parse the shipped files directly; no dialect rewrites, copied bytecode or extra runtime in the mod:
 
-The geometry/selection pass (about every 100 ms while visible) is separate from cached camera projections and a limited pool of non-interactive controls. Offscreen-only updates can skip a stable view. The camera checks four ground corners even when the visible overlay is idle: “no prop scans/projections” does not mean “zero CPU”.
+```sh
+"$LUA50/bin/luac" -v
+# One invocation per file, fail the whole gate if any compile fails.
+list=$(mktemp)
+find Experimental/ClaretReclaim/ClaretReclaim -type f -name '*.lua' | sort > "$list"
+test -s "$list" || exit 1
+while IFS= read -r f; do "$LUA50/bin/luac" -p -l "$f" || exit 1; done < "$list"
+rm "$list"
+"$LUA50/bin/lua" Experimental/ClaretReclaim/tests/core-integration.lua
+"$LUA50/bin/lua" Experimental/ClaretReclaim/tests/replay-epoch.lua
+"$LUA50/bin/lua" Experimental/ClaretReclaim/tests/view-binary-ids.lua
+```
 
-## Matched source-level comparison, not a frame-rate benchmark
+All 11 installable Lua files compiled. Across 156 compiled functions/chunks the largest closure captured 22 upvalues (compiler calibration: 32 accepted, 33 rejected); maximum stack listing: 49 slots. This is a 5.0-family parser/VM gate, not FAF LuaPlus or a game launch.
 
-A direct run of **4z0t's ReUI.Reclaim 1.2.1** selection paths (exact and optional distance grouping), a stock 3841 source harness, and the Claret index used the same deterministic workloads. ReUI's full-scan, exact-copy/grouping and pool sort paths were measured outside this repo; no reference mod was redistributed. The 64 ReUI configurations (100–50,000 props; sparse/dense; full view, 1%-area, small pan and one changed prop; grouping off/on) agreed on footprint mass with the flat oracle. Camera/project/render/MAUI costs are not included. Synthetic zooms used for the grouping comparison: 2048 for full, 205 for local views; default ratio 0.012. A 256-marker display limit was used in all arms, not ReUI's default.
+## What the tests establish
 
-| Input (50,000 known props) | ReUI 1.2.1 behavior | Claret exact selection |
-|---|---|---|
-| Sparse whole map | Exact: scanned and sorted 50,000 records (822,716 comparisons). Grouping: 70,657,985 distance comparisons, 2,918 groups before cap. | 4,096 populated spatial buckets, no boundary-record tests, 256 frontier pops; all record masses count toward 12,987,500 M. |
-| Sparse, 1% view after whole map | 50,000 visits. Exact: 737,733 comparisons with the retained high-water pool. There are 484 original props totalling 126,319 M. | 49 bucket probes, 336 boundary-record tests, 152 frontier pops; up to 256 **actual** prop IDs selected, same uncapped total. |
-| Dense whole field | Exact: scanned/sorted 50,000. With batching: 49,999 distance comparisons and one centroid marker for the entire 12,987,500 M. | One occupied coarse bucket, no boundary-record tests, 256 frontier pops; up to 256 real-ID markers, no fabricated centroid. |
-| Pan cutting across a dense field | Exact mode visits all 50,000; 18,190 records in this view. | 12,519 boundary-record tests, 96 frontier pops (plus boundary selection). Correct 4,724,067.5 M; not constant time. |
+The reviewed candidate passed 184 integration assertions (including observer-failure boundaries) against each of Core .46/.47/.48/.49 on both PUC Lua 5.0.3 and texlua. The installable source was compiled independently; the 58 UI assertions, 26,969 differential assertions, 667 additional index contracts, 14 replay checks, six stock-slider groups, eight view groups plus one 50,000-record pressure test, and three raw-ID display/tombstone checks passed. The pinned real stock source harness separately passed 50 feed/lifecycle and 20 fault-isolation checks. These are source/model tests; the game did not run.
 
-A cell test, an edge test, a heap operation, a distance comparison and a sort comparison do **not** cost the same. In the dense grouped example, ReUI asks the UI to draw just one label while this mod can draw hundreds of dots. There is no basis to claim higher FPS in every scene. The next comparison is two actual runs of the same replay using the steps in the [player guide](ClaretReclaim/README.md#quick-native-acceptance-check).
+
+- **Ownership and UI:** uses the real Core `Main`, public v1 registry, launcher (`F10 → Claret → Reclaim`), localization, theme and feature lifecycle, with synthetic MAUI, ReUI options and game services. Covers cached pre-CreateUI packets, EN/RU live updates, no writes while mounting, the add-on's five keys only, native-scope masks and rollback, true/false persistence, replacement parents, late callbacks, duplicated registrations and missing/incorrect providers. When ReUI.Reclaim wins no presentation wrapper is installed. While eligible but unstarted/retired, the native functions are authoritative. An add-on observer exception must not interrupt later fields in the same stock packet; exceptions from the stock predecessor still propagate. The exact stock command-mode API has two keyed callback slots with no getters: after teardown the token-only callbacks are inert, not claimed to be unregistered. They do not accumulate on repeated starts.
+- **Real stock slider and layout paths:** validated symbolic/numeric/raw left input hands only `LBUTTON` to `PostDragger`; destroying or hiding a page mid-drag cannot save or touch retired controls; right/middle or ambiguous releases cannot toggle settings. The fitted page uses the Core switch, shared theme and three first-party Claret thumb PNGs. Core menu tests are not screenshots. Stock-derived projection fixtures use numeric `[1],[2]` from `ProjectMultiple`, not fabricated `.x/.y` fields. Separate regressions cover viewport origin, fractional/live UI scale, width clipping, stable camera after a pan reversal, painted-vs-ground pointer identity, split views, raw-byte IDs, and no prop projection or control setters over 120 settled identical UI frames.
+- **Data and replay:** the differential uses an independent flat oracle for unfiltered footprint count/mass plus retained raw IDs and all XYZ. It covers insertion/update, crossed-cell moves, tombstones, ID reuse, mixed type ties, cap/filter, playable-area changes and rotated/boundary footprints. Tests exercise the pre-cached [stock UserSync readers](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/UserSync.lua#L264-L275) and the [FAF prop producer](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/sim/Prop.lua#L387-L421). The optional native replay-replacement callback covers equal or forward first ticks as well as a rewind. Old overlay layers disappear immediately on detected replacement, and subsequent totals are labelled partial. No seek is issued, no missing records are fabricated.
+- **Spatial index:** buckets accelerate count/sum and candidate selection. Busy buckets refine; individual records keep their own positions. A boundary crossing a dense final bucket can still visit every record. An adversarial pointer query on a 50,000-record terminal leaf performed 50,000 boundary-record tests despite zero new prop projections. The selected display is bounded, not all computation. There is no drawing at a bucket centroid. A rational oracle on 1,500 Float32 edge-heavy polygons / 60,000 input points found 129 mismatching original view queries and zero after the relative-coordinate boundary correction. On the official 5.0.3 CPU host, 7 alternating 8,192-prop sparse full-view queries improved from median 159.73 to 4.25 ms after explicit heap lengths and bounded roots; this is not a native frame benchmark.
+
+## Matched timing: selection only, not FPS
+
+An external, unmodified **PUC Lua 5.0.3** comparison used the same deterministic workloads, camera footprints and **256** display cap for Claret and **ReUI.Reclaim 1.2.1 exact mode** (grouping off). On all **32/32** matched workload cases the count, mass and selected XYZ agreed with the independent oracle. The comparison mod, its code, assets and bytecode are **not shipped here**. Sample medians for 50,000 known props:
+
+| Selection workload | ReUI.Reclaim exact | Claret exact |
+|---|---:|---:|
+| Sparse, whole map | 66.409 ms | 6.274 ms |
+| Dense, panned footprint | 65.696 ms | 8.513 ms |
+| Sparse, tiny footprint | 34.640 ms | 0.047 ms |
+
+Initial indexing of 50,000 records cost about **151–212 ms** on these hosts. The timed selection functions exclude sim delivery, rendering, UI control allocation, input, camera projection and GPU work. A static camera, a map-wide update and a boundary cutting through a pile have different costs. ReUI's optional grouping can display a single marker where Claret draws hundreds. These numbers do not promise better frame times in every scene.
+
+**Still unverified natively:** installation/loader behavior in a real match or replay, actual visual readability, mouse/key delivery, physical scaling, backward/forward seeks on the player's engine, and frame-time benefit. Home/End split on the primary display is implemented; separate physical multi-monitor is not. Next step is the [matched player check](ClaretReclaim/README.md#native-acceptance-check). The old standalone import and its archival grid prototype remain history, not installation instructions or proof for this build.
