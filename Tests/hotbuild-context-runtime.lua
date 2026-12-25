@@ -1405,8 +1405,15 @@ assert(service.keyboardBindings:Set({kind='composite',id='pair_other'},'Z',{}),
 chordPair=preferences.ClaretHotbuildKeyboard.assignments.Z
 assert(chordPair.composite=='pair_other' and chordPair.preset=='pair_preset',
     'replacing the composite preserves the preset slot')
-assert(service.keyboardBindings:Set({kind='preset',id='pair_preset_2'},'Z',{}),
-    'setting an occupied preset slot replaces that slot without confirmation')
+do
+local replacementPreset={kind='preset',id='pair_preset_2'}
+local canReplace,_,replacementReceipt=service.keyboardBindings:Validate(replacementPreset,'Z',{})
+assert(not canReplace and replacementReceipt and replacementReceipt.kind=='conflict',
+    'changing the occupied construction slot needs explicit consent')
+assert(not service.keyboardBindings:Set(replacementPreset,'Z',{}),'unconfirmed replacement must not save')
+assert(service.keyboardBindings:Set(replacementPreset,'Z',{},replacementReceipt.id),
+    'confirmed replacement changes only construction slot')
+end
 assert(preferences.ClaretHotbuildKeyboard.assignments.Z.preset=='pair_preset_2'
     and preferences.ClaretHotbuildKeyboard.assignments.Z.composite=='pair_other',
     'replacing the preset preserves the composite slot')

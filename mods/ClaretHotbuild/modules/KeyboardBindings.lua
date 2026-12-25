@@ -610,7 +610,7 @@ function Create(runtime)
             end
             local generated=not occupant and ForeignAt(chord,PairId(chord))=='Hotbuild modifier'
             local label=generated and T('hotbuild.keyboard_bindings.s019')
-                or (occupant and (Mapper.GetActionName(occupant) or occupant))
+                or (occupant and (OwnIds()[occupant] and Label(OwnIds()[occupant]) or Mapper.GetActionName(occupant) or occupant))
             local message=label and (T('hotbuild.keyboard_bindings.s020')..tostring(label)..'?')
                 or T('hotbuild.keyboard_bindings.s021')
             -- The editor may stay open while FAF changes the occupant. A
@@ -658,7 +658,8 @@ function Create(runtime)
                     end
                 end
             end
-            return false,T('hotbuild.keyboard_bindings.s029')..tostring(Mapper.GetActionName(foreign) or foreign),{kind='conflict',id=foreign}
+            local own=OwnIds()[foreign]
+            return false,T('hotbuild.keyboard_bindings.s029')..tostring(own and Label(own) or Mapper.GetActionName(foreign) or foreign),{kind='conflict',id=foreign}
         end
         return true
     end
@@ -690,7 +691,10 @@ function Create(runtime)
                         ..':'..Enc(tostring(command))..':'..Enc(tostring(effectiveCommand)))
                     if index<=2 or not named[id] then
                         local label=own[id] and Label(own[id]) or Mapper.GetActionName(id) or id
-                        table.insert(layers,layerNames[index]..': ['..tostring(id)..'] '..tostring(label))
+                        -- The receipt still includes the exact ID above. Show the
+                        -- readable action, not an encoded wrapper that can
+                        -- consume the whole visible line.
+                        table.insert(layers,layerNames[index]..': '..tostring(label))
                     end
                     named[id]=true
                 end
@@ -793,11 +797,14 @@ function Create(runtime)
         if not ok and not (details and (details.kind=='conflict' or details.kind=='multiple')) then return ok,message,details end
         if ok and details and details.unchanged then return ok,message,details end
         local chord=Chord(key,mods)
-        if ok and not MultipleOwners(chord) then return ok,message,details end
+        local pair=pairsByKey[chord]
+        local replacingPreset=ok and ref.kind=='preset' and pair and pair.preset and pair.preset~=ref.id
+        if ok and not replacingPreset and not MultipleOwners(chord) then return ok,message,details end
         local token,layers,multiple=ConflictReceipt(ref,chord)
         if not token then return false,T('hotbuild.keyboard_bindings.damaged') end
         if table.getn(layers)>8 then return false,T('hotbuild.keyboard_bindings.s028') end
-        if not ok or multiple then
+        if not ok or multiple or replacingPreset then
+            if replacingPreset then message=T('hotbuild.keyboard.preset.replace') end
             local stale=details and details.stale
             -- Do not infer a new direct pair from a contested map. Preserve
             -- an already mapped pair's unrelated slots; replace stale pairs.

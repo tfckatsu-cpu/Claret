@@ -1,4 +1,4 @@
-# Claret Hotbuild 0.10.113
+# Claret Hotbuild 0.10.114
 
 Ctrl-Move rearming has moved to Claret QoL; Hotbuild alone no longer enables it.
 
@@ -74,7 +74,7 @@ Building cycle menu: when a builder presses a binding, a panel shows available b
 
 Open **F10 → Claret → Hotbuild → Keyboard**. Click a key to assign a Claret preset, a multifunction binding, a standalone action or a native FAF command. A multifunction binding runs directly: a normal binding keeps its behavior based on the selection context, while an absolute binding uses only the empty-selection action regardless of the current selection. Actions from the empty-selection context work regardless of the current selection. All T1–T3 land, air and naval factories can each be selected directly across the map. The same three actions are offered in the Empty selection context. For eligible standalone actions, the editor offers a double-tap action for the same unit type.
 
-The header shows the selected shortcut and its **Build** and **Actions** slots. Hover over a shortened name to see it in full. A clear button appears only when you can remove that assignment.
+The header shows the selected shortcut and its **Build** and **Actions** slots. Replacing an occupied Build slot requires confirmation, including each occupied chord when using + Shift. The Actions slot and its double action stay intact when compatible. Hover over a shortened name to see it in full. A clear button appears only when you can remove that assignment.
 
 Choose **Claret** for **Actions**, **Exclusives**, **Multifunction** or **Hotbuild presets**. For the game's commands, choose **FAF → Standard** or **FAF → Technical**. Each list remembers its search, scroll position and expanded categories while the picker is open. Search FAF commands by name, ID, category or current shortcut. Hover over a command to see its ID and assigned keys.
 

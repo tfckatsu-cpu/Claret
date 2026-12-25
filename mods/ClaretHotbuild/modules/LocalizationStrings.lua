@@ -501,6 +501,8 @@ Strings.en['hotbuild.keyboard.native.technical'] = 'Technical'; Strings.ru['hotb
 Strings.en['hotbuild.keyboard.native.advanced'] = 'Advanced orders'; Strings.ru['hotbuild.keyboard.native.advanced'] = 'Дополнительные приказы'
 Strings.en['hotbuild.keyboard.native.hint'] = 'FAF uses the whole shortcut. Assign Shift variants separately.'
 Strings.ru['hotbuild.keyboard.native.hint'] = 'FAF займёт всё сочетание. Вариант с Shift назначьте отдельно.'
+Strings.en['hotbuild.keyboard.preset.replace'] = 'Replace the building preset on this shortcut?'
+Strings.ru['hotbuild.keyboard.preset.replace'] = 'Заменить строительный пресет на этом сочетании?'
 Strings.en['hotbuild.keyboard.native.replace'] = 'The FAF command will replace all assignments on this shortcut.'
 Strings.ru['hotbuild.keyboard.native.replace'] = 'Команда FAF заменит все назначения на этом сочетании.'
 Strings.en['hotbuild.keyboard.native.unavailable'] = 'Could not load the FAF command list.'

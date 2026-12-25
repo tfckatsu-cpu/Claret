@@ -419,7 +419,10 @@ function Create(parent, service, embedded, perf)
             local function IsLeft(e)
                 if e.Modifiers and (e.Modifiers.Right or e.Modifiers.Middle) then return false end
                 if e.KeyCode~=nil and e.KeyCode~='LBUTTON' and e.KeyCode~=1 then return false end
-                if e.RawKeyCode~=nil and e.RawKeyCode~=1 then return false end
+                -- Native MAUI emits RawKeyCode=0 for mouse events. Zero is
+                -- absent evidence, not a competing button; explicit KeyCode
+                -- (or documented numeric mouse code) must still identify release.
+                if e.RawKeyCode~=nil and e.RawKeyCode~=0 and e.RawKeyCode~=1 then return false end
                 return e.KeyCode=='LBUTTON' or e.KeyCode==1 or e.RawKeyCode==1
                     or (e.Type=='ButtonPress' and e.Modifiers and e.Modifiers.Left==true)
             end
