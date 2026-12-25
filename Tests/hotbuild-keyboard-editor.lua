@@ -146,8 +146,15 @@ function service:GetChoiceAvailability(ref)
 end
 function service:GetDoubleChoices(id) return id=='action' and {{id='all_same',label='Все такие юниты'}} or {} end
 function service:GetDoubleForKey() return self.double end
-function service:SetDoubleForKey(key,mods,first,second) self.double={first=first,second=second,key=key}; return true end
-function service:ClearDoubleForKey() self.double=nil; return true end
+function service:DoubleReceipt(key,mods,first) self.doubleReceipt={key=key,first=first}; return self.doubleReceipt end
+function service:SetDoubleForKey(key,mods,first,second,receipt)
+    assert(receipt==self.doubleReceipt and receipt.key==key and receipt.first==first,'double save uses its current preview')
+    self.double={first=first,second=second,key=key}; return true
+end
+function service:ClearDoubleForKey(key,mods,receipt,first)
+    assert(receipt==self.doubleReceipt and receipt.key==key and receipt.first==first,'double clear uses its current preview')
+    self.double=nil; return true
+end
 function service:Validate(ref,key,mods)
     calls.validates[#calls.validates+1]={ref=ref,key=key,mods=mods}
     local available,reason=self:GetChoiceAvailability(ref)

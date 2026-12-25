@@ -403,11 +403,12 @@ end
 do
     local attach, capture=provider.AttachBox,provider.CaptureBoxPolicy
     local startN=n
-    for _,missing in ipairs({'recovery','validation','policy'}) do
+    for _,missing in ipairs({'recovery','validation','cancel','policy'}) do
         provider.AttachBox=function(owner)
             local controller=attach(owner)
             if missing=='recovery' then controller.MissingSACUsV2=nil end
             if missing=='validation' then controller.IsCurrentGesture=nil end
+            if missing=='cancel' then controller.CancelGesture=nil end
             return controller
         end
         provider.CaptureBoxPolicy=capture
@@ -422,6 +423,77 @@ do
     end
     provider.AttachBox,provider.CaptureBoxPolicy=attach,capture
     print('capability fallback assertions:',n-startN)
+end
+-- Real mouse packets have zero RawKeyCode; only keyboard mapping sets it.
+do
+    local startN=n
+    local function prepare(method,priority)
+        prefs.selectionSkipAssist.value,prefs.selectionSkipAssistEngineers.value=false,false
+        active();selected={}
+        local ground=model(701,130,128,land)
+        local fly=model(702,132,126,air)
+        local sacu=model(703,135,130,canonical)
+        box.UnitData={}
+        option.value,options.selectionBoxLandFirst.value=method,priority
+        return ground,fly,sacu
+    end
+    local function mousePress(px,py,key,raw)
+        down,x,y=true,px,py
+        view:HandleEvent({Type='ButtonPress',MouseX=x,MouseY=y,KeyCode=key or 'LBUTTON',RawKeyCode=raw or 0,Modifiers={Left=true}})
+    end
+    local function mouseRelease(px,py,key,raw)
+        down,x,y=false,px,py
+        view:HandleEvent({Type='ButtonRelease',MouseX=x,MouseY=y,KeyCode=key or 'LBUTTON',RawKeyCode=raw or 0,Modifiers={}})
+    end
+    local function finish(roster,ids,name)
+        native(roster);drain();expect(selected,ids,name)
+    end
+    local a,b,c=prepare('off',true)
+    mousePress(100,100); mouseRelease(160,160)
+    finish({a,b},'701','native mouse raw-zero land priority')
+    a,b,c=prepare('wheel',false)
+    mousePress(100,100)
+    pointer(160,160)
+    assert(view:HandleEvent({Type='WheelRotation',MouseX=x,MouseY=y,RawKeyCode=0,Modifiers={Left=true},WheelRotation=120,WheelDelta=120}), 'wheel is consumed for a native raw-zero gesture')
+    mouseRelease(160,160)
+    finish({a,b},'702','native raw-zero wheel chooses air without land priority')
+    a,b,c=prepare('direction',true)
+    mousePress(160,100);mouseRelease(100,160)
+    finish({a,b},'702','native raw-zero leftward direction selects air')
+    a,b,c=prepare('off',true)
+    box.UnitData={[703]={}}
+    mousePress(100,100);mouseRelease(160,160)
+    finish({b},'703','native raw-zero press and release identify omitted completed SACU')
+    a,b,c=prepare('off',true)
+    box.UnitData={[703]={}}
+    mousePress(100,100)
+    down,x,y=true,145,145
+    sensors[1]:HandleEvent({Type='MouseEnter',MouseX=x,MouseY=y,RawKeyCode=0,Modifiers={Left=true}})
+    down,x,y=false,160,160
+    sensors[1]:HandleEvent({Type='MouseExit',MouseX=x,MouseY=y,RawKeyCode=0,Modifiers={}})
+    finish({b},'703','native raw-zero press and paired up-state hover authorize omitted SACU')
+    a,b,c=prepare('off',true)
+    down,x,y=true,100,100
+    view:HandleEvent({Type='ButtonPress',MouseX=x,MouseY=y,RawKeyCode=0,Modifiers={Left=true}})
+    mouseRelease(160,160)
+    finish({a,b},'701','raw zero without named press still uses explicit left modifier')
+    a,b,c=prepare('off',true)
+    mousePress(100,100,'LBUTTON',2);mouseRelease(160,160)
+    finish({a,b},'701,702','nonzero contradictory raw press is still rejected')
+    a,b,c=prepare('off',true)
+    mousePress(100,100);mouseRelease(160,160,'RBUTTON',0)
+    finish({a,b},'701,702','named other-button release with raw zero still rejected')
+    a,b,c=prepare('off',true)
+    mousePress(100,100);mouseRelease(160,160,'LBUTTON',2)
+    finish({a,b},'701,702','nonzero contradictory raw release still rejected')
+    a,b,c=prepare('off',true)
+    box.UnitData={[703]={}};mousePress(100,100);mouseRelease(160,160)
+    lock:FocusChanged(2);native({b});assert(not next(jobs),'early focus notification does not consume old receipt')
+    focus=2;assert(not lock:HasLocks());lock:FocusChanged(1);focus=1
+    native({b},{},{});drain();expect(selected,'702','unconsumed gesture retired across notified A-B-A')
+    selected={};mousePress(100,100);mouseRelease(160,160)
+    finish({b},'703','fresh gesture after focus return retains recovery')
+    print('native mouse payload and focus invalidation assertions:',n-startN)
 end
 lock:Destroy()
 end

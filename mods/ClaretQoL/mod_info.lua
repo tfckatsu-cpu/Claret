@@ -1,7 +1,7 @@
 name = 'Claret QoL'
 icon = '/mods/ClaretQoL/icon.png'
 uid = 'claret-qol-026'
-version = 28
+version = 32
 description = [[
 [EN] Requires Claret Core and ReUI.
 Customize unit selection and show who assists whom with stars and links. Includes instant assist, mixed-engineer auto-assist with Hotbuild, starting land factory placement, Ctrl-Move, and an FPS limit.
@@ -15,4 +15,4 @@ selectable = true
 enabled = true
 exclusive = false
 ui_only = true
-ReUI = 'ClaretQoL=0.1.25'
+ReUI = 'ClaretQoL=0.1.29'

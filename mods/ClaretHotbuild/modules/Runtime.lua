@@ -104,6 +104,7 @@ function Create(isReplay)
     local Prefs = import('/lua/user/prefs.lua')
     local service = { active = false, editor = nil, isReplay = isReplay }
     local saved = Prefs.GetFromCurrentProfile('ClaretHotbuild')
+    local initialPresetMissing=saved==nil
     if saved == nil then
         saved = { version = 1, bindings = {
             { id = 'b1', name = 'T1 air scout', key = '', entries = {
@@ -152,6 +153,7 @@ function Create(isReplay)
         end
     end
     service.model = Model.Create(saved)
+    local initialUnsavedPreset=initialPresetMissing and service.model:Export() or nil
     service.contextActions = ContextActions
     service.contextModel = ContextModel.Create(Prefs.GetFromCurrentProfile('ClaretHotbuildContexts'), ContextActions)
     local keyboardBindings=KeyboardBindings.Create(service)
@@ -649,13 +651,14 @@ function Create(isReplay)
     function service:ValidateKeyboardAssignment(ref,key,mods) return keyboardBindings:Validate(ref,key,mods) end
     function service:GetDoubleForKey(key,mods) return keyboardBindings:GetDoubleForKey(key,mods) end
     function service:GetDoubleChoices(actionId) return keyboardBindings:GetDoubleChoices(actionId) end
-    function service:SetDoubleForKey(key,mods,first,second)
-        local ok,message=keyboardBindings:SetDoubleForKey(key,mods,first,second)
+    function service:DoubleReceipt(key,mods,first) return keyboardBindings:DoubleReceipt(key,mods,first) end
+    function service:SetDoubleForKey(key,mods,first,second,receipt)
+        local ok,message=keyboardBindings:SetDoubleForKey(key,mods,first,second,receipt)
         if ok then continuation:Clear(); keyboardBindings:Refresh() end
         return ok,message
     end
-    function service:ClearDoubleForKey(key,mods)
-        local ok,message=keyboardBindings:ClearDoubleForKey(key,mods)
+    function service:ClearDoubleForKey(key,mods,receipt,first)
+        local ok,message=keyboardBindings:ClearDoubleForKey(key,mods,receipt,first)
         if ok then continuation:Clear(); keyboardBindings:Refresh() end
         return ok,message
     end
@@ -694,9 +697,11 @@ function Create(isReplay)
         context.keyboardAction=true
         local double=chord and keyboardBindings:GetDouble(chord)
         local second=double and double.first==actionId and ContextActions.Get(double.second)
+        local stopPair
         if second and (actionId=='stop' or actionId=='soft_stop') then
             -- The saved order of this pair does not change its selection-based behavior.
             second=context.factorySelection and ContextActions.Get('stop') or nil
+            stopPair=second~=nil
             actionId=second and 'soft_stop' or 'stop'
             action=ContextActions.Get(actionId)
         end
@@ -716,11 +721,15 @@ function Create(isReplay)
         if not ContextActions.Available(action,context) then return false,T('hotbuild.runtime.s012') end
         local continued,result,message=continuation:Continue(id,context)
         if continued then return result,message end
+        local stopReceipt=stopPair and continuation:BeginStopQuick(context)
         local called,executed=pcall(RunAction,action,context,id)
+        if stopPair then
+            continuation:FinishStopQuick(stopReceipt,quickId,second,context,called and executed)
+        end
         if not called then return false,tostring(executed) end
         if executed then
             continuation:Remember(id,action,context)
-            if second then
+            if second and not stopPair then
                 -- Native selection commands do not acknowledge that an ACU
                 -- was actually selected. Never arm its orders on a failed or
                 -- mixed selection, even if the command itself returned success.
@@ -871,15 +880,79 @@ function Create(isReplay)
         return true,warning
     end
 
+    -- A prompt owns a particular set and the precise assignments it lists.
+    -- Compare plain snapshots before the first profile write; this is not a
+    -- generalized profile switch or a new persistence mechanism.
+    function service:PrepareDelete(kind,id)
+        local model,field
+        if kind=='preset' then model=self.model; field='ClaretHotbuild'
+        elseif kind=='composite' then model=self.contextModel; field='ClaretHotbuildContexts'
+        else return nil,T('hotbuild.identity.unreadable') end
+        local row=model:Get(id)
+        if not row then return nil,T('hotbuild.keyboard_bindings.s037') end
+        local assignments,why=keyboardBindings:DeleteReceipt(kind,id)
+        if not assignments then return nil,why end
+        local plain=import('/mods/ClaretHotbuild/modules/FafPreset.lua')
+        local receipt,known=plain.PlainCopy({kind=kind,id=id,record=row,assignments=assignments,
+            saved=Prefs.GetFromCurrentProfile(field)})
+        if not known then return nil,T('hotbuild.identity.unreadable') end
+        if receipt.saved~=nil then
+            local stored=kind=='preset' and Model.Create(receipt.saved) or ContextModel.Create(receipt.saved,ContextActions)
+            if not plain.Same(stored:Export(),model:Export()) then return nil,T('hotbuild.keyboard_bindings.s037') end
+        elseif kind~='preset' or not initialUnsavedPreset or not plain.Same(initialUnsavedPreset,model:Export()) then
+            -- A removed persisted profile is not the never-saved default model.
+            return nil,T('hotbuild.keyboard_bindings.s037')
+        end
+        return receipt
+    end
+    local function CheckDelete(self,kind,id,receipt)
+        local live,why=self:PrepareDelete(kind,id)
+        if not live then return false,why end
+        if receipt~=nil then
+            local plain=import('/mods/ClaretHotbuild/modules/FafPreset.lua')
+            local copy,known=plain.PlainCopy(receipt)
+            if not known or type(copy)~='table' or not plain.Same(copy,live) then return false,T('hotbuild.keyboard_bindings.s037') end
+        elseif table.getn(live.assignments.keys)>0 then return false,T('hotbuild.runtime.s025') end
+        return true,nil,live.assignments
+    end
+
+    local function DeleteWrite(field,before,after)
+        local plain=import('/mods/ClaretHotbuild/modules/FafPreset.lua')
+        local old,oldKnown=plain.PlainCopy(before)
+        local proposed,newKnown=plain.PlainCopy(after)
+        if not oldKnown or not newKnown then return nil end
+        return {field=field,original=before,before=old,after=proposed}
+    end
+    local function ProfileMatches(write,value)
+        local plain=import('/mods/ClaretHotbuild/modules/FafPreset.lua')
+        local current,known=plain.PlainCopy(Prefs.GetFromCurrentProfile(write.field))
+        return known and plain.Same(current,value)
+    end
+    local function RestoreDeletedProfile(write)
+        if not ProfileMatches(write,write.before) then
+            -- Another owner may have changed the profile inside a save hook.
+            -- Do not overwrite that third value when compensating our write.
+            if not ProfileMatches(write,write.after) then return false end
+            local plain=import('/mods/ClaretHotbuild/modules/FafPreset.lua')
+            local original,known=plain.PlainCopy(write.original)
+            local value=write.before
+            if known and plain.Same(original,value) then value=write.original end
+            if not pcall(Prefs.SetToCurrentProfile,write.field,value) then return false end
+        end
+        return pcall(SavePreferences) and ProfileMatches(write,write.before)
+    end
+
     -- Save only after validation of the entire proposed configuration.
-    function service:Commit(binding, removeId)
+    function service:Commit(binding, removeId, receipt)
         if not self.model:CanWrite() then return false, T('hotbuild.runtime.s018') end
         if not removeId and type(binding)=='table' and type(binding.name)=='string' and string.find(binding.name, '[^ -~]') then
             return false, T('hotbuild.runtime.s019')
         end
+        local deleteAssignments
         if removeId then
-            local owned,reason=keyboardBindings:CanDeleteSlot('preset',removeId)
+            local owned,reason,assignments=CheckDelete(self,'preset',removeId,receipt)
             if not owned then return false,reason end
+            deleteAssignments=assignments
         end
         local blocked=NewSetBlock('preset',self.model,binding)
         if blocked then return false,blocked end
@@ -897,25 +970,30 @@ function Create(isReplay)
         ok, message = keys:Validate(candidate:List())
         if not ok then return false, message end
         local before = self.model:Export()
+        if removeId then before=Prefs.GetFromCurrentProfile('ClaretHotbuild') end
         local exported = candidate:Export()
+        local deletion=removeId and DeleteWrite('ClaretHotbuild',before,exported)
+        if removeId and not deletion then return false,T('hotbuild.identity.unreadable') end
+        initialUnsavedPreset=nil -- from the first attempted preset write onwards
         ok, message = pcall(function()
             Prefs.SetToCurrentProfile('ClaretHotbuild', exported)
             SavePreferences()
         end)
         if not ok then
-            Prefs.SetToCurrentProfile('ClaretHotbuild', before)
+            if removeId then
+                if not RestoreDeletedProfile(deletion) then return false,T('hotbuild.faf.restore_error') end
+            else Prefs.SetToCurrentProfile('ClaretHotbuild', before) end
             return false, 'Could not save: ' .. tostring(message)
         end
+        if deletion and not ProfileMatches(deletion,deletion.after) then return false,T('hotbuild.faf.restore_error') end
         if removeId and not keyboardBindings:GetPairError() then
-            local cleared,clearMessage=keyboardBindings:ClearPresetAssignments(removeId)
+            local cleared,clearMessage=keyboardBindings:ClearPresetAssignments(removeId,deleteAssignments)
             if not cleared then
-                pcall(function()
-                    Prefs.SetToCurrentProfile('ClaretHotbuild',before)
-                    SavePreferences()
-                end)
+                if not RestoreDeletedProfile(deletion) then return false,T('hotbuild.faf.restore_error') end
                 return false,clearMessage
             end
         end
+        if deletion and not ProfileMatches(deletion,deletion.after) then return false,T('hotbuild.faf.restore_error') end
         if removeId then self.model:Delete(removeId) else self.model:Put(binding) end
         continuation:Clear()
         self:RefreshKeys()
@@ -926,19 +1004,16 @@ function Create(isReplay)
         return self.model:RegisterAction(definition)
     end
 
-    function service:CommitContext(binding, removeId, confirmedDelete)
+    function service:CommitContext(binding, removeId, receipt)
         if not self.contextModel:CanSave() then return false, T('hotbuild.runtime.s022') end
+        local deleteAssignments
         if removeId then
-            local owned,reason=keyboardBindings:CanDeleteSlot('composite',removeId)
+            local owned,reason,assignments=CheckDelete(self,'composite',removeId,receipt)
             if not owned then return false,reason end
+            deleteAssignments=assignments
         end
         local blocked=NewSetBlock('composite',self.contextModel,binding)
         if blocked then return false,blocked end
-        if removeId then
-            if keyboardBindings:HasDirectAssignment({kind='composite',id=removeId}) and confirmedDelete~=true then
-                return false,T('hotbuild.runtime.s025')
-            end
-        end
         local before=Prefs.GetFromCurrentProfile('ClaretHotbuildContexts')
         local candidate=ContextModel.Create(self.contextModel:Export(),ContextActions)
         local ok,message
@@ -950,24 +1025,28 @@ function Create(isReplay)
             if not compatible then return false, message, details end
             compatibilityMessage=message
         end
+        local exported=candidate:Export()
+        local deletion=removeId and DeleteWrite('ClaretHotbuildContexts',before,exported)
+        if removeId and not deletion then return false,T('hotbuild.identity.unreadable') end
         ok,message=pcall(function()
-            Prefs.SetToCurrentProfile('ClaretHotbuildContexts',candidate:Export())
+            Prefs.SetToCurrentProfile('ClaretHotbuildContexts',exported)
             SavePreferences()
         end)
         if not ok then
-            Prefs.SetToCurrentProfile('ClaretHotbuildContexts',before)
+            if removeId then
+                if not RestoreDeletedProfile(deletion) then return false,T('hotbuild.faf.restore_error') end
+            else Prefs.SetToCurrentProfile('ClaretHotbuildContexts',before) end
             return false,T('hotbuild.runtime.s026')..tostring(message)
         end
+        if deletion and not ProfileMatches(deletion,deletion.after) then return false,T('hotbuild.faf.restore_error') end
         if removeId and not keyboardBindings:GetPairError() then
-            local cleared,clearMessage=keyboardBindings:ClearCompositeAssignments(removeId)
+            local cleared,clearMessage=keyboardBindings:ClearCompositeAssignments(removeId,deleteAssignments)
             if not cleared then
-                pcall(function()
-                    Prefs.SetToCurrentProfile('ClaretHotbuildContexts',before)
-                    SavePreferences()
-                end)
+                if not RestoreDeletedProfile(deletion) then return false,T('hotbuild.faf.restore_error') end
                 return false,clearMessage
             end
         end
+        if deletion and not ProfileMatches(deletion,deletion.after) then return false,T('hotbuild.faf.restore_error') end
         self.contextModel=candidate
         continuation:Clear()
         self:RefreshKeys()

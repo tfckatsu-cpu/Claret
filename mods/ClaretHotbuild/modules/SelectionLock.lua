@@ -57,6 +57,7 @@ function Create(config)
         or type(builder.IsCurrent) ~= 'function' or type(builder.Apply) ~= 'function'
         or type(config.CanBuildSelection) ~= 'function' then builder = nil end
     local current
+    local explicit, selectingExplicit
     local service = {}
     local box
     if builder and config.Owner and type(rawget(builder, 'AttachBox')) == 'function' then
@@ -72,39 +73,78 @@ function Create(config)
         if GetUnitById(id) == unit then return id end
     end
 
+    -- Focus changes in Union do not transfer unit ownership. Park each army's
+    -- deliberate locks without reading or projecting the inactive roster.
+    local expectedFocus
+    local function FocusReady(army)
+        if expectedFocus ~= nil and expectedFocus ~= army then return false end
+        expectedFocus = nil
+        return true
+    end
+    function service:FocusChanged(army)
+        expectedFocus = army
+        explicit = nil
+        generation, builderEpoch = generation + 1, builderEpoch + 1
+        -- The getter may not settle until after this notification. Retire
+        -- any not-yet-consumed box receipt even if the army later returns.
+        local cancel = box and rawget(box, 'CancelGesture')
+        if type(cancel) == 'function' then
+            local ok, err = pcall(cancel)
+            if not ok then WARN('[ClaretHotbuild] Box focus cleanup: ' .. tostring(err)) end
+        end
+    end
+    local function ArmyLocks(army)
+        return FocusReady(army) and locks[army] or empty
+    end
+
     local function Locked(unit, army)
         if IsDestroyed(unit) then return false end
         local id = unit:GetEntityId()
-        local entry = locks[id]
-        return entry and entry.unit == unit and entry.army == army and Valid(unit, army) == id
+        return ArmyLocks(army)[id] == unit and Valid(unit, army) == id
     end
 
     function service:Visit(visitor)
         local army = GetFocusArmy()
-        for id, entry in pairs(locks) do
-            if entry.army == army and Valid(entry.unit, army) == id then visitor(id, entry.unit)
-            else locks[id] = nil end
+        local roster = FocusReady(army) and locks[army]
+        if not roster then return end
+        for id, unit in pairs(roster) do
+            if IsDestroyed(unit) or unit:IsDead() or unit:GetArmy() ~= army or unit:GetEntityId() ~= id then
+                roster[id] = nil
+            else
+                local actual = GetUnitById(id)
+                if actual == unit then visitor(id, unit)
+                elseif actual then roster[id] = nil end
+                -- No current handle is not proof of death or replacement.
+            end
         end
+        if not next(roster) then locks[army] = nil end
     end
 
     function service:HasLocks()
-        return alive and next(locks) ~= nil
+        return alive and next(ArmyLocks(GetFocusArmy())) ~= nil
+    end
+
+    function service:CanFade(id, unit)
+        local army = GetFocusArmy()
+        return alive and FocusReady(army) and Valid(unit, army) == id
     end
 
     function service:Toggle()
         if not alive or restoring > 0 or config.IsIgnored() then return false end
         local army = GetFocusArmy()
+        if not FocusReady(army) then return false end
         local ids, unlock = {}, true
         for _, unit in ipairs(GetSelectedUnits() or empty) do
             local id = Valid(unit, army)
             if id then
                 ids[id] = unit
-                local entry = locks[id]
-                if not entry or entry.army ~= army or entry.unit ~= unit then unlock = false end
+                if ArmyLocks(army)[id] ~= unit then unlock = false end
             end
         end
         if not next(ids) then return false end
-        for id, unit in pairs(ids) do locks[id] = not unlock and { unit = unit, army = army } or nil end
+        local roster = locks[army] or {}
+        for id, unit in pairs(ids) do roster[id] = not unlock and unit or nil end
+        locks[army] = next(roster) and roster or nil
         return true
     end
 
@@ -113,9 +153,12 @@ function Create(config)
         local info = GetRolloverInfo()
         local unit = info and info.userUnit
         local army = GetFocusArmy()
+        if not FocusReady(army) then return false end
         local id = unit and Valid(unit, army)
         if not id or info.entityId ~= id or info.blueprintId ~= unit:GetUnitId() then return false end
-        locks[id] = not Locked(unit, army) and { unit = unit, army = army } or nil
+        local roster = locks[army] or {}
+        roster[id] = not Locked(unit, army) and unit or nil
+        locks[army] = next(roster) and roster or nil
         return true
     end
 
@@ -155,7 +198,7 @@ function Create(config)
 
     local function CaptureBox(frame, old, added, removed)
         local gesture = box.Take()
-        if gesture and frame and not frame.restoring and not correcting and not frame.bypassLock
+        if gesture and frame and not frame.explicit and not frame.restoring and not correcting and not frame.bypassLock
             and config.CanBuildSelection() then
             frame.box = gesture
             frame.boxArmy = GetFocusArmy()
@@ -193,6 +236,7 @@ function Create(config)
         local recover = rawget(box, 'MissingSACUsV2')
         local delta, additions
         if type(recover) == 'function' and type(rawget(box, 'IsCurrentGesture')) == 'function'
+            and type(rawget(box, 'CancelGesture')) == 'function'
             and policy and policy.context and builder.IsCurrent(policy.context) then
             delta, additions = CopyRoster(policy.delta)
             local ok, extra = pcall(recover, frame.box, policy.native)
@@ -353,8 +397,46 @@ function Create(config)
         return filtered, changed
     end
 
+    -- A programmatic Spending row is a deliberate roster, not a map gesture.
+    -- Only its first synchronous, exact selection notification may bypass the
+    -- optional builder/assist/box policies. Native and lock filtering remain.
+    function service:SelectExplicitRoster(army, selection)
+        if not alive or selectingExplicit or current or restoring > 0 or correcting
+            or config.IsIgnored() or army ~= GetFocusArmy() or not FocusReady(army)
+            or not config.CanBuildSelection() then return false end
+        local stamp = generation
+        local roster, _, count = CopyRoster(selection)
+        if not count or count == 0 then return false end
+        for _, unit in ipairs(roster) do
+            if not Valid(unit, army) then return false end
+        end
+        -- A row click cannot own a previous map gesture. Older providers
+        -- have only the one-shot Take; current peers can retire held input.
+        if box then
+            local cancel = rawget(box, 'CancelGesture') or box.Take
+            if type(cancel) ~= 'function' or not pcall(cancel) then return false end
+        end
+        if not alive or selectingExplicit or current or restoring > 0 or correcting
+            or config.IsIgnored() or not config.CanBuildSelection()
+            or army ~= GetFocusArmy() or not FocusReady(army) or generation ~= stamp then return false end
+        -- Retire earlier deferred corrections even if the engine emits no
+        -- notification for an unchanged selection.
+        generation, builderEpoch = generation + 1, builderEpoch + 1
+        selectingExplicit = true
+        explicit = { army = army, roster = roster, generation = generation }
+        local ok, err = pcall(SelectUnits, roster)
+        explicit, selectingExplicit = nil, false
+        if not ok then
+            WARN('[ClaretHotbuild] Explicit selection failed: ' .. tostring(err))
+            return false
+        end
+        return true
+    end
+
     function service:ObserveSelection(original, ignored, old, candidate, added, removed)
-        if not alive then return original(old, candidate, added, removed) end
+        local request = explicit
+        explicit = nil
+        if not alive or not FocusReady(GetFocusArmy()) then return original(old, candidate, added, removed) end
         builderEpoch = builderEpoch + 1
         local previous, frame = current, nil
         if not ignored then
@@ -369,7 +451,19 @@ function Create(config)
             end
             frame = { generation = generation, candidate = candidate, restoring = restoring > 0,
                 builderEpoch = builderEpoch, bypassLock = bypassLock }
-            if builder and not frame.restoring and not correcting then
+            if request and request.generation + 1 == generation then
+                local ok, matches = pcall(function()
+                    local roster, _, count = CopyRoster(candidate)
+                    if not count or count == 0 or request.army ~= GetFocusArmy()
+                        or not SameSelection(request.roster, roster) then return false end
+                    for _, unit in ipairs(roster) do
+                        if not Valid(unit, request.army) then return false end
+                    end
+                    return frame.generation == generation and request.army == GetFocusArmy()
+                end)
+                frame.explicit = ok and matches
+            end
+            if builder and not frame.restoring and not correcting and not frame.explicit then
                 pcall(CaptureBuilder, frame, old, added)
             end
         end
@@ -397,9 +491,9 @@ function Create(config)
         if not self:HasLocks() or restoring > 0 or config.IsIgnored()
             or not config.CanDoubleClick(view, event) then return false end
         local info = GetRolloverInfo()
-        local entry = info and locks[info.entityId]
-        local target = entry and entry.unit
         local army = GetFocusArmy()
+        local roster = ArmyLocks(army)
+        local target = info and roster[info.entityId]
         if not target or info.userUnit ~= target or not Locked(target, army)
             or target:GetUnitId() ~= info.blueprintId then return false end
         local width, height = view.Width(), view.Height()
@@ -417,7 +511,7 @@ function Create(config)
         end)
         table.sort(ids)
         local units = { target }
-        for _, id in ipairs(ids) do table.insert(units, locks[id].unit) end
+        for _, id in ipairs(ids) do table.insert(units, roster[id]) end
         if not SameSelection(GetSelectedUnits(), units) then
             SelectUnits(units)
         end
@@ -426,6 +520,7 @@ function Create(config)
 
     function service:Destroy()
         alive = false
+        explicit = nil
         locks = {}
         if box then
             local previous = box

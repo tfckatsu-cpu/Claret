@@ -21,7 +21,8 @@ F.Case('normal Claret Move plus foreign debug must be explicitly disclosed befor
     local receipt=Prompt(w,'F9')
     assert(type(receipt.layers)=='table','prompt must distinguish both keymap layers')
     local lines=table.concat(receipt.layers,'\n')
-    assert(lines:find(Action('move'),1,true) and lines:find('ForeignDebugAction',1,true),'receipt identifies both normal and debug owners')
+    assert(not lines:find(Action('move'),1,true) and lines:find('ForeignDebugAction',1,true),'discloses both owners but hides technical Claret wrapper')
+    assert(receipt.id:find(F.Enc(Action('move')),1,true),'exact receipt still includes native owner identity')
     Refused(w,function() return w.kb:Set(target,'F9',{}) end,'no implicit consent to erase debug binding')
     assert(w.kb:Set(target,'F9',{},receipt.id))
     assert(w.profile.UserKeyMap.F9==Pair('F9') and not w.profile.UserDebugKeyMap.F9 and w.kb:GetPair('F9').preset=='primary')
@@ -89,7 +90,7 @@ F.Case('actual collision dialog discloses both owners and rejects stale confirma
     local seed=F.Seed(); seed.UserKeyMap.F9=Action('move'); seed.UserDebugKeyMap.F9='ForeignDebugAction'
     local w=F.New(seed); w:Define('ForeignDebugAction'); w:Open(); w:Baseline(); w:OpenEditor()
     w:Click('F9'); w:Click('Пресеты Hotbuild'); w:Click('Primary')
-    assert(w:VisibleContains(Action('move')) and w:VisibleContains('ForeignDebugAction'), 'dialog displays both affected action IDs')
+    assert(not w:VisibleContains(Action('move')) and w:VisibleContains('ForeignDebugAction'), 'dialog displays friendly known action without technical wrapper')
     local oldConfirm=w:Button('Переназначить'); local before=w:Snapshot()
     local stack=#w.escape; assert(stack==2)
     w.escape[stack]()
@@ -102,6 +103,82 @@ F.Case('actual collision dialog discloses both owners and rejects stale confirma
     w:Event(current,'ButtonPress',{Left=true},'LBUTTON'); w:Event(current,'ButtonRelease',{},'LBUTTON')
     assert(w.flushes==0 and F.Equal(changed,w:Snapshot()),'active UI refuses a stale confirmation of modified command')
     w.frame:Destroy(); w:Close()
+end)
+F.Case('native RawKeyCode zero permits a complete deliberate replacement', function()
+    local seed=F.Seed(); seed.UserKeyMap.F9=Action('move'); seed.UserDebugKeyMap.F9='ForeignDebugAction'
+    local w=F.New(seed); w:Define('ForeignDebugAction'); w:Open(); w:Baseline(); w:OpenEditor()
+    w:Click('F9'); w:Click('Пресеты Hotbuild'); w:Click('Primary')
+    local b=w:Button('Переназначить')
+    local function clickEvent(kind,raw)
+        return b:HandleEvent({Type=kind,KeyCode='LBUTTON',RawKeyCode=raw,
+            Modifiers={Left=kind=='ButtonPress'},MouseX=b.Left()+b.Width()/2,MouseY=b.Top()+b.Height()/2})
+    end
+    clickEvent('ButtonPress',0); clickEvent('ButtonRelease',2)
+    assert(w.flushes==0,'contradictory nonzero code must not replace')
+    clickEvent('ButtonPress',0)
+    assert(w.flushes==0,'press alone is not consent')
+    clickEvent('ButtonRelease',0)
+    assert(w.flushes==1 and w.kb:GetPair('F9').preset=='primary' and not w.profile.UserDebugKeyMap.F9,
+        'native button release applies one authorized transaction')
+    w:Restart(); assert(w.kb:GetPair('F9').preset=='primary')
+    w:Close()
+end)
+F.Case('actual native Split Screen to Disable Split replacement succeeds on raw-zero release',function()
+    local seed=F.Seed(); seed.UserKeyMap.F9='split_screen_enable'
+    local w=F.New(seed)
+    -- FAF 3841 keyactions.lua, pinned f643861f, lines 1915–1922.
+    local actions={
+        split_screen_enable={action='UI_Lua import("/lua/ui/game/borders.lua").SplitMapGroup(true)',category='ui'},
+        split_screen_disable={action='UI_Lua import("/lua/ui/game/borders.lua").SplitMapGroup(false)',category='ui'},
+    }
+    w.modules['/lua/keymap/keyactions.lua']={keyActions=actions}
+    w.modules['/lua/keymap/debugkeyactions.lua']={debugKeyActions={}}
+    w.modules['/lua/keymap/keycategories.lua']={keyCategories={ui='UI'},keyCategoryOrder={'ui'}}
+    for id,d in pairs(actions) do w.profile.UserKeyActions[id]=d end
+    w.descriptions.split_screen_enable='Split Screen'
+    w.descriptions.split_screen_disable='Disable Split'
+    w:Open(); w:Baseline(); w:OpenEditor()
+    w:Click('F9'); w:Click('FAF'); w:Click('▸ UI'); w:Click('Disable Split')
+    assert(w:VisibleContains('Split Screen') and w.flushes==0)
+    local b=w:Button('Переназначить')
+    for _,kind in ipairs({'ButtonPress','ButtonRelease'}) do
+        b:HandleEvent({Type=kind,KeyCode='LBUTTON',RawKeyCode=0,Modifiers={Left=kind=='ButtonPress'},
+            MouseX=b.Left()+b.Width()/2,MouseY=b.Top()+b.Height()/2})
+    end
+    assert(w.flushes==1 and w.profile.UserKeyMap.F9=='split_screen_disable'
+        and w.engine.F9.action==actions.split_screen_disable.action)
+    w:Restart(); assert(w.profile.UserKeyMap.F9=='split_screen_disable')
+    w:Close()
+end)
+F.Case('occupied construction slots need separate exact consent in an atomic Shift batch',function()
+    local seed=F.Seed(); table.insert(seed.ClaretHotbuild.bindings,F.Preset('other','Other Preset'))
+    local w=F.New(seed); w:Open()
+    local other={kind='preset',id='other'}
+    assert(w.kb:SetWithShift(other,'J',{})); assert(w.kb:Set({kind='action',id='move'},'J',{}))
+    w:Baseline()
+    local a,b=Prompt(w,'J'),Prompt(w,'J',{shift=true})
+    Refused(w,function() return w.kb:Set(target,'J',{}) end,'no consent for occupied build slot')
+    Refused(w,function() return w.kb:SetWithShift(target,'J',{},a.id,nil) end,'Shift cannot overwrite its occupied slot without its own consent')
+    assert(w.kb:SetWithShift(target,'J',{},a.id,b.id))
+    assert(w.kb:GetPair('J').preset=='primary' and w.kb:GetPair('J').action=='move'
+        and w.kb:GetPair('Shift-J').preset=='primary' and w.flushes==1)
+    w:Restart()
+    assert(w.kb:GetPair('J').preset=='primary' and w.kb:GetPair('J').action=='move'
+        and w.kb:GetPair('Shift-J').preset=='primary')
+    w:Close()
+end)
+F.Case('occupied Build slot popup cancels cleanly and replaces only the preset',function()
+    local seed=F.Seed(); table.insert(seed.ClaretHotbuild.bindings,F.Preset('other','Other Preset'))
+    local w=F.New(seed); w:Open()
+    assert(w.kb:Set({kind='preset',id='other'},'J',{}))
+    assert(w.kb:Set({kind='action',id='move'},'J',{})); local before=w:Baseline()
+    w:OpenEditor(); w:Click('J'); w:Click('Пресеты Hotbuild'); w:Click('Primary')
+    assert(w:VisibleContains('Other Preset') and w:VisibleContains('Заменить строительный пресет'))
+    w:Click('Отмена')
+    assert(w.flushes==0 and F.Equal(before,w:Snapshot()))
+    w:Click('Primary'); w:Click('Переназначить')
+    assert(w.flushes==1 and w.kb:GetPair('J').preset=='primary' and w.kb:GetPair('J').action=='move')
+    w:Close()
 end)
 local function OpenShift(w)
     w:OpenEditor()

@@ -1,16 +1,18 @@
-# Claret Hotbuild 0.10.107
+# Claret Hotbuild 0.10.115
 
 Ctrl-Move rearming has moved to Claret QoL; Hotbuild alone no longer enables it.
 
 The build-cycle preview shows the available buildings while placing through Hotbuild. T1–T3 labels sit at the bottom center of each icon. The row fades in and out over 150 ms.
 
-Build 20261113-30: double-tap actions for compatible standalone actions can be configured on the **Keyboard** tab. When an action and a building preset share an assignment, the preset takes priority if the current builder can use it; otherwise, the action runs. Existing saved assignments and additional fields are preserved. In-game verification is pending.
+Build 20261113-30: double-tap actions for compatible standalone actions can be configured on the **Keyboard** tab. When an action and a building preset share an assignment, the preset takes priority if the current builder can use it; otherwise, the action runs. Existing saved assignments and additional fields are preserved. The double-press dialog checks that the same action still owns the key when you confirm. If the assignment changed, reopen the dialog. In-game verification is pending.
+
+With **Soft stop / Stop** paired, the first press uses native SoftStop for the selected factories (including support factories), and the second press uses native hard Stop within 1.5 seconds only for the same live unit handles and focus army. Temporary unavailable selection reads cannot retarget the second press; a conflicting selection change cancels it. FAF's protected queued T3 support-factory upgrade behavior is unchanged. The native result needs in-game verification.
 
 Selecting the ACU moves the camera to it. The **Select ACU** key can be configured to use Overcharge on a second press with the **Double-tap…** setting; the second press uses the ACU selected by the first press within 1.5 seconds. The same timing applies when an unavailable building preset shares the chord. A failed or mixed ACU selection does not arm its second order; loading selected cargo into selected transports remains an immediate contextual action.
 
 0.10.14: refined the depth of the modal keyboard assignment list and restoration of hover states. These fixes require in-game verification.
 
-Enable ReUI, Claret Core 0.10.45 or newer, and Claret Hotbuild 0.10.95, then start a new match. Hotbuild is always active; there is no menu toggle. A previously saved disable option is ignored; the profile and bindings are saved. Open the main menu with F10 → Claret → Hotbuild. Claret tabs have been removed from ReUI Options.
+Enable ReUI, Claret Core 0.10.45 or newer, and this version of Claret Hotbuild, then start a new match. Hotbuild is always active; there is no menu toggle. A previously saved disable option is ignored; the profile and bindings are saved. Open the main menu with F10 → Claret → Hotbuild. Claret tabs have been removed from ReUI Options.
 
 Hotbuild uses the shared Claret language setting. The interface follows the game language by default; choose **English** or **Russian** under F10 → Claret → Core → **Interface language** to override it. The setting is saved and applies to open Claret windows immediately.
 
@@ -34,11 +36,13 @@ Bindings are stored per chord in `ClaretHotbuildKeyboard` (`chord -> preset / co
 
 ## Multifunction bindings and unit selection
 
-Selection lock requires Claret QoL. It keeps locked units out of mixed selections while allowing them to be selected separately. Hold **Shift** while selecting to include locked units without unlocking them. In **Keyboard → Claret → Exclusives → Unit selection**, assign separate keys to toggle the selected units and the owned unit under the cursor; neither action has a default key. Press the same key again to unlock. A gold padlock marks locked units, and locks are cleared at the end of the match. The cursor action applies to the left world view; the lock is unavailable in replays or when Delis Better Selection Control v6 is active. Selection correction is deferred, so a locked unit in a transient mixed selection can still receive a command before correction.
+With a compatible Claret UI build, a Spending row explicitly selects its owned contributors without applying QoL map builder/assist/box filtering to that exact selection event. Native filtering and selection locks remain active; ordinary map selections are unchanged.
+
+Selection lock requires Claret QoL. It keeps locked units out of mixed selections while allowing them to be selected separately. Hold **Shift** while selecting to include locked units without unlocking them. In **Keyboard → Claret → Exclusives → Unit selection**, assign separate keys to toggle the selected units and the owned unit under the cursor; neither action has a default key. Press the same key again to unlock. A gold padlock marks locked units. Switching focus in Union parks the previous army’s locks without drawing them; returning to that army rechecks the exact living unit before showing a lock. A dead, transferred or replaced unit does not inherit it. All locks clear at the end of the match. The cursor action applies to the left world view; the lock is unavailable in replays or when Delis Better Selection Control v6 is active. Selection correction is deferred, so a locked unit in a transient mixed selection can still receive a command before correction.
 
 Move and resize the padlock under **UI → Indicators → Markers**. Without Claret UI, change its size under **QoL → Marker size**. Both menus use the same Hotbuild setting (50–200%, default 100%). The padlock fades in when a unit is locked and fades out when it is unlocked.
 
-Claret QoL 0.1.9 adds an optional **Box selection method** under **QoL → Smart Selection**. Hotbuild applies the requested domain to the whole unmodified box after locks and assist filtering. The wheel or drag direction affects only that box. Shift selections and assigned shortcuts retain their existing behavior. With QoL 0.1.25, confirmed missing SACUs may enter that same selection transaction: they must still pass assist, lock, stock priority and ownership checks. If either peer lacks the new recovery contract, the new peer does not add inferred units.
+Claret QoL 0.1.9 adds an optional **Box selection method** under **QoL → Smart Selection**. Hotbuild applies the requested domain to the whole unmodified box after locks and assist filtering. The wheel or drag direction affects only that box. Shift selections and assigned shortcuts retain their existing behavior. With the matched QoL 0.1.29 and Hotbuild 0.10.115 builds, confirmed missing SACUs may enter that same selection transaction: they must still pass assist, lock, stock priority and ownership checks. If either peer lacks the new recovery contract, the new peer does not add inferred units.
 
 In normal mode, a multifunction binding applies to the current selection according to its selected context. Absolute mode uses only the **Nothing selected** row, regardless of the current selection. Assign a multifunction binding in the **Actions** slot on the **Keyboard** page.
 
@@ -72,7 +76,7 @@ Building cycle menu: when a builder presses a binding, a panel shows available b
 
 Open **F10 → Claret → Hotbuild → Keyboard**. Click a key to assign a Claret preset, a multifunction binding, a standalone action or a native FAF command. A multifunction binding runs directly: a normal binding keeps its behavior based on the selection context, while an absolute binding uses only the empty-selection action regardless of the current selection. Actions from the empty-selection context work regardless of the current selection. All T1–T3 land, air and naval factories can each be selected directly across the map. The same three actions are offered in the Empty selection context. For eligible standalone actions, the editor offers a double-tap action for the same unit type.
 
-The header shows the selected shortcut and its **Build** and **Actions** slots. Hover over a shortened name to see it in full. A clear button appears only when you can remove that assignment.
+The header shows the selected shortcut and its **Build** and **Actions** slots. Replacing an occupied Build slot requires confirmation, including each occupied chord when using + Shift. The Actions slot and its double action stay intact when compatible. Hover over a shortened name to see it in full. A clear button appears only when you can remove that assignment.
 
 Choose **Claret** for **Actions**, **Exclusives**, **Multifunction** or **Hotbuild presets**. For the game's commands, choose **FAF → Standard** or **FAF → Technical**. Each list remembers its search, scroll position and expanded categories while the picker is open. Search FAF commands by name, ID, category or current shortcut. Hover over a command to see its ID and assigned keys.
 
@@ -133,6 +137,8 @@ A unit template is listed in the row of its faction and unit type, shows a burgu
 The identifier `claret_unit_template_<hash>` is computed from the member units, their order and their counts; the name and list index are not part of it. Renaming or reordering a source template therefore keeps the binding. A changed or deleted source makes the old binding unavailable and is never replaced by a neighboring template with the same index. Nothing is copied into the ClaretHotbuild profile and the `entries/grid` format does not change.
 
 Pressing a bound key with a factory selected queues every member in saved order with its saved count. Shift never repeats an order: a press queues the composition once, and a single-unit preset queues one unit. A template is offered only when the selected factory can queue every member: the blueprint must be in the engine list `GetUnitCommandData` → `EntityCategoryGetUnitList`, and one exception follows FAF's own rule — an entry may be queued when an earlier entry of the same template is a factory upgrade that unlocks it, so a T2 queue captured on a T2 factory works from a T1 factory that builds the upgrade first. Replays, observers and non-factory selections receive no order. Only the factories take part in a selection that also contains other units, and Claret restores the UI selection afterwards. Both queue templates and unit presets require all selected factories to share a domain and faction.
+
+Like FAF’s construction panel, Hotbuild sends one native Upgrade for each factory upgrade entry and keeps the saved count for each ordinary production entry. Template contents and IDs are not rewritten. When Shift-queueing through a subset of factories, restoring the selection leaves FAF’s issued-command state intact: releasing Shift can finish an existing Move or Patrol cursor just as it does with a fully eligible selection.
 
 A queue template is faction-bound: no cross-faction variants are created, and selecting it fills only the cell of its own faction. Create one template per faction if the same composition is needed there.
 

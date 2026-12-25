@@ -419,7 +419,10 @@ function Create(parent, service, embedded, perf)
             local function IsLeft(e)
                 if e.Modifiers and (e.Modifiers.Right or e.Modifiers.Middle) then return false end
                 if e.KeyCode~=nil and e.KeyCode~='LBUTTON' and e.KeyCode~=1 then return false end
-                if e.RawKeyCode~=nil and e.RawKeyCode~=1 then return false end
+                -- Native MAUI emits RawKeyCode=0 for mouse events. Zero is
+                -- absent evidence, not a competing button; explicit KeyCode
+                -- (or documented numeric mouse code) must still identify release.
+                if e.RawKeyCode~=nil and e.RawKeyCode~=0 and e.RawKeyCode~=1 then return false end
                 return e.KeyCode=='LBUTTON' or e.KeyCode==1 or e.RawKeyCode==1
                     or (e.Type=='ButtonPress' and e.Modifiers and e.Modifiers.Left==true)
             end
@@ -736,6 +739,9 @@ function Create(parent, service, embedded, perf)
             local function OpenDouble(ref)
                 local options=service:GetDoubleChoices(ref.id) or {}
                 if table.getn(options)==0 then return false end
+                local targetModifier=CloneModifiers(chosenModifier)
+                local receipt,why=service:DoubleReceipt(key,targetModifier,ref.id)
+                if not receipt then DialogStatus(why,true); return false end
                 local shield=Panel(box,0,0,760,760,C.transparent); shield.Depth:Set(function() return box.Depth()+25 end)
                 shield.HandleEvent=function() return true end
                 local popup=Group(shield); env.uiState.confirmation=shield
@@ -748,22 +754,28 @@ function Create(parent, service, embedded, perf)
                 local hint=(ref.id=='stop' or ref.id=='soft_stop') and 'hotbuild.keyboard_editor.stop_pair_hint'
                     or 'hotbuild.keyboard_editor.s009'
                 Text(popup,ReUI.ClaretCore.Localization.Text(hint),24,54,14,C.muted)
-                local current=service:GetDoubleForKey(key,chosenModifier)
-                local function Cancel() Escape.PopEscapeHandler(); env.uiState.confirmation=nil; shield:Destroy() end
+                local current=service:GetDoubleForKey(key,targetModifier)
+                local function Owns() return env.uiState.confirmation==shield and not IsDestroyed(shield) end
+                local function Cancel()
+                    if not Owns() then return end
+                    Escape.PopEscapeHandler(); env.uiState.confirmation=nil; shield:Destroy()
+                end
                 for i,option in ipairs(options) do
                     local choice=option
                     local selected=current and current.first==ref.id and current.second==choice.id
                     Button(popup,(selected and '✓ ' or '')..choice.label,24,76+(i-1)*40,552,34,function()
-                        local saved,message=service:SetDoubleForKey(key,chosenModifier,ref.id,choice.id)
+                        if not Owns() then return end
+                        local saved,message=service:SetDoubleForKey(key,targetModifier,ref.id,choice.id,receipt)
                         if saved==false then DialogStatus(message or ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s010'),true); return end
                         Cancel(); LoadAssignments(); Refresh(); UpdateSlots(); DialogStatus(ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s011'))
-                    end,selected)
+                    end,selected,nil,nil,Owns)
                 end
                 Button(popup,ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s012'),24,height-48,160,32,function()
-                    local saved,message=service:ClearDoubleForKey(key,chosenModifier)
+                    if not Owns() then return end
+                    local saved,message=service:ClearDoubleForKey(key,targetModifier,receipt,ref.id)
                     if saved==false then DialogStatus(message or ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s013'),true); return end
                     Cancel(); LoadAssignments(); Refresh(); UpdateSlots(); DialogStatus(ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s014'))
-                end,false)
+                end,false,nil,nil,Owns)
                 Button(popup,ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s015'),464,height-48,112,32,Cancel,false)
                 Escape.PushEscapeHandler(Cancel)
                 return true

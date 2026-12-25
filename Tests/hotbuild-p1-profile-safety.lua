@@ -76,7 +76,7 @@ for _,kind in ipairs({'preset','composite'}) do
 end
 local function Commit(service,kind,record,id)
     if kind=='preset' then return service:Commit(record,id) end
-    return service:CommitContext(record,id,true)
+    return service:CommitContext(record,id)
 end
 for _,kind in ipairs({'preset','composite'}) do
     F.Case(kind..': dangling keyboard pair cannot acquire a new target',function()

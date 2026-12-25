@@ -1,7 +1,7 @@
-# Claret QoL 0.1.25
+# Claret QoL 0.1.29
 
 Client-only Claret module requiring Claret Core 0.10.41 and ReUI. Its settings
-page is registered through Core API v1 and currently appears among extensions.
+page is registered through the official Core QoL entry in the Claret menu.
 It includes instant assist, startup land factory placement and a nominal 90/120/144 FPS
 cap (all off by default), plus the Ctrl move-order lock (on by default).
 Hotbuild 0.10.83 no longer installs the Ctrl listener.
@@ -26,7 +26,7 @@ rebinds the filter to the new left view and discards any unfinished gesture
 from the old view. The right view keeps its native input. Hover over any
 method for an animated example that reflects the current priority setting.
 
-With Hotbuild 0.10.107, QoL 0.1.25 and land priority enabled, a land box can include completed, owned SACUs skipped by native selection. A matching left release or a held-to-up sensor transition must pair with a nonempty native selection. QoL never uses the pointer in a later frame to extend the box. A contradictory explicit release cancels the optional gesture. With either older peer, the new peer permits only native-roster narrowing, not recovery.
+With Hotbuild 0.10.115, QoL 0.1.29 and land priority enabled, a land box can include completed, owned SACUs skipped by native selection. A matching left release or a held-to-up sensor transition must pair with a nonempty native selection. QoL never uses the pointer in a later frame to extend the box. A native left mouse event may carry RawKeyCode=0; a contradictory explicit release or focus change cancels the optional gesture. With either older peer, the new peer permits only native-roster narrowing, not recovery.
 
 QoL checks synced units, idle engineers, and still-valid SACUs discovered earlier in the match. A previously unseen working SACU may be unavailable. Selection locks, skip-assisting options, and stock low-priority exclusions apply. Projection uses unit centers, not the native mesh outline. Synthetic tests cover the supported receipts, but the availability and ordering of those receipts during physical FAF drags still require in-game verification.
 
@@ -95,8 +95,11 @@ The same Smart Selection page also offers an optional assist filter:
   **Always show links** is also off by default and draws direct Guard links
   between known owned units without hovering, even when both star types are
   hidden. Its yellow warning badge explains the possible FPS impact.
-  Each world view draws at most 32 lines; if both settings are on, the
-  hovered group has priority. Groups are not followed through chains.
+  Each world view draws at most 32 base links (building pulses are accents);
+  if both settings are on, the hovered group has priority. In hover mode, a
+  current sampled helper keeps one of those 32 slots even if it is later in
+  the group. A changed Guard target or recycled handle does not claim that
+  slot. Groups are not followed through chains.
   Between two structures, links up to 20 map units apart horizontally are
   red and drawn after the blue links between structures farther apart.
   Lines end at footprint edges; a farther line shifts sideways when it
@@ -131,22 +134,24 @@ remove every new addition if other units remain selected. Builder filters
 still require a match among the new additions.
 
 Mixed engineer assist is off by default. It finds the highest-tier selected
-owned engineer who can build the structure or the entire active build template.
+owned engineer who can build all structures or mobile experimentals tagged for
+engineer placement (`NEEDMOBILEBUILD`) reported in this placement.
 Selected engineers of the same or lower tier who cannot build the whole
 placement assist that engineer through the build queue. For templates, QoL
-reads `GetActiveBuildTemplate` before FAF can clear it and waits one UI frame
+uses the active template to recognize related commands, but counts only forwarded
+`BuildMobile` notifications (not unissued entries). It waits one UI frame
 after the first `BuildMobile` notification. This lets FAF queue the remaining
-structures before the Guard callback clears the helpers' queues. That callback
+placement orders before the Guard callback clears the helpers' queues. That callback
 also clears their previous orders with Shift. Guard may
-persist after the queue finishes. A newer unrelated order or a changed
-selection can cancel pending template assist. After issuing the order, QoL
-checks that the original selection is back. If only the temporary helpers
-are still selected, it retries once immediately. A persistent failure is
+persist after the queue finishes. A newer order cancels pending assist, including
+when another handler issues it while processing a single build. QoL restores
+its temporary helper selection only while it is still current in the same
+army; a later selection is left alone. It retries an owned restore once. A persistent failure is
 reported in the game log.
 
 The yellow **!** describes the Claret Hotbuild binding requirement for opening
 the build cursor with mixed engineers. Build `20261129-11` was checked in FAF
-with one UEF T1, one UEF T3 and a T3 power generator without Shift. Mixed
+with one UEF T1, one UEF T3 and a T3 power generator without Shift. Mobile experimental placements, mixed
 templates, Shift, rejected placements, and which engineer leads when several
 are equally capable still require an in-game check.
 

@@ -54,6 +54,9 @@ end
 local function LeftEventCode(event)
     local key, raw = event.KeyCode, event.RawKeyCode
     if key ~= nil and key ~= 1 and key ~= 'LBUTTON' then return false end
+    -- Native mouse packets initialise RawKeyCode to zero; only keyboard
+    -- packets populate the raw key. Zero is absent evidence, not a conflict.
+    if raw == 0 then raw = nil end
     if raw ~= nil and raw ~= 1 then return false end
     if key ~= nil or raw ~= nil then return true end
 end
@@ -569,7 +572,7 @@ local function CreateForView(owner, options, blocked, view, onFailure)
         Destroy()
         error(err, 0)
     end
-    return {Take=Take, Apply=Apply, MissingSACUsV2=MissingSACUsV2, IsCurrentGesture=IsCurrentGesture, Destroy=Destroy}
+    return {Take=Take, Apply=Apply, MissingSACUsV2=MissingSACUsV2, IsCurrentGesture=IsCurrentGesture, CancelGesture=Invalidate, Destroy=Destroy}
 end
 
 
@@ -679,6 +682,9 @@ function Create(owner, options, blocked)
         end,
         Apply=function(units, gesture, native)
             if Owns(gesture) then return controller.Apply(units, gesture, native) end
+        end,
+        CancelGesture=function()
+            if controller then controller.CancelGesture() end
         end,
         Destroy=Destroy,
     }

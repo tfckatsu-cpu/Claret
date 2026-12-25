@@ -26,6 +26,7 @@ local function Control(parent)
 end
 local owner, view = Control(), Control()
 local previousReturn, previousCalls, clicks, visits, failures, projection = nil, 0, 0, 0, 0, 0
+local focus, focusListeners = 1, {}
 local markerVisible, clickFailure, updateFailure, willConsume = true, false, false, true
 local markerPosition = {40, 0, 70}
 local function Previous()
@@ -51,12 +52,22 @@ deps['/mods/ClaretCore/modules/MarkerFade.lua'] = fade
 local env = setmetatable({
     import = function(path) return deps[path] end,
     IsDestroyed = function(c) return c.destroyed end,
+    GetFocusArmy = function() return focus end,
+    AddOnSyncHashedCallback = function(cb,cat,id)
+        assert(cat=='FocusArmyChanged' and not focusListeners[id]);focusListeners[id]=cb
+    end,
+    RemoveOnSyncHashedCallback = function(cat,id)
+        assert(cat=='FocusArmyChanged' and focusListeners[id]);focusListeners[id]=nil
+    end,
 }, {__index=_G})
+env._G=env
 local loaded, loadError = loadfile('../mods/ClaretHotbuild/modules/SelectionLockView.lua', 't', env)
 assert(loaded, loadError or 'selection lock view loads')
 loaded()
 local lock = {
-    HasLocks = function() return markerVisible end,
+    HasLocks = function() return markerVisible and focus==1 end,
+    CanFade = function() return focus==1 end,
+    FocusChanged = function() end,
     DoubleClick = function()
         clicks = clicks + 1
         if clickFailure then error('test click failure') end
@@ -65,7 +76,7 @@ local lock = {
     Visit = function(_, callback)
         visits = visits + 1
         if updateFailure then error('test update failure') end
-        if markerVisible then
+        if markerVisible and focus==1 then
             callback(9, {GetInterpolatedPosition=function() return markerPosition end, IsDead=function() return false end})
         end
     end,
@@ -163,5 +174,41 @@ assert(marker.alpha == 0.5 and root.updating and not marker.destroyed, 'unlockin
 root:OnFrame(0.075)
 assert(marker.destroyed and not root.updating, 'last padlock releases its control and stops updating')
 result:Destroy()
+
+-- Changing focus must drop the old army's drawable immediately. Returning
+-- must wake a sleeping view through the stock sync callback, not a poll.
+markerVisible=true
+result=env.Create(owner,gameMain,lock,Fail);root=controls[#controls];result:Wake()
+marker=controls[#controls];root:OnFrame(.15)
+local id,notify=next(focusListeners)
+assert(id and type(notify)=='function','live lock view subscribes to focus changes')
+local wasProjected=projection
+notify({old=1,new=2})
+assert(marker.destroyed and root.updating and projection==wasProjected)
+local clickedBefore=clicks
+for i=1,2 do root:OnFrame(.02);result:Wake() end
+assert(projection==wasProjected and not view:HandleEvent(dbl) and clicks==clickedBefore,
+    'an announced, delayed handoff never repaints old units or passes a stale lock gesture')
+focus=2;root:OnFrame(.02)
+assert(marker.destroyed and not root.updating and projection==wasProjected,'never project or fade an old army on focus handoff')
+focus=-1;notify({old=2,new=-1});assert(not root.updating and projection==wasProjected)
+focus=1;notify({old=-1,new=1})
+assert(root.updating and projection>wasProjected and not controls[#controls].destroyed,'returning focus wakes a parked lock without a new key')
+notify({old=1,new=2})
+for i=1,8 do root:OnFrame(.02) end
+assert(not root.updating,'bounded idle wait even if native getter never matches announced focus')
+notify({old=2,new=1});assert(root.updating,'a superseding confirmed event can wake after an incomplete handoff')
+result:Destroy();assert(not next(focusListeners),'remove only this view focus callback')
+local after=projection;notify({old=1,new=2});assert(projection==after,'retired callback cannot rearm a view')
+
+-- Stock hashed sync does not isolate a throwing consumer. Retire only our view.
+markerVisible=true
+result=env.Create(owner,gameMain,lock,Fail);root=controls[#controls];result:Wake()
+id,notify=next(focusListeners);local originalFocus=lock.FocusChanged;local beforeFailures=failures
+lock.FocusChanged=function() error('focus read failed') end
+local delivered=pcall(notify,{old=1,new=2})
+lock.FocusChanged=originalFocus
+assert(delivered and failures==beforeFailures+1 and root.destroyed and not next(focusListeners),
+    'a focus read fault does not escape into unrelated stock sync callbacks')
 
 print('PASS: view marker geometry, custom position, visibility, chaining, and failure isolation')
