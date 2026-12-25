@@ -11,11 +11,11 @@ local d,txt=f.read()
 equal(#d,2,'separate exact dots');check(txt:find('Area: 100 M  |  dots 2/2',1,true),txt)
 equal(d[1].Left(),math.floor(160+101-d[1].Width()/2+.5),'highest dot absolute x')
 equal(d[1].Top(),math.floor(90+106-d[1].Height()/2+.5),'highest dot absolute y')
-local oldP,oldW=f.project,f.writes;f.frame(120);equal(f.project,oldP,'no idle prop projections');equal(f.writes,oldW,'no idle control mutations')
+local oldP,oldW=f.project,f.writes;f.frame(120);equal(f.project,oldP+120*2,'each selected XYZ sampled on each idle visible callback');equal(f.writes,oldW,'no idle control mutations')
 for _,c in ipairs(f.controls) do if c.kind~='root' and c.kind~='world' then check(c.passthrough,c.kind..' can intercept clicks') end end
 -- Unseen deltas change the index but do not invalidate this view.
 f.source({[9999]={mass=900,position={2000,11,2200}}})
-f.frame(60); equal(f.project,oldP,'offscreen change does not project the same view')
+oldP=f.project; f.frame(60); equal(f.project,oldP+60*2,'offscreen update does not enlarge regular selected projection budget')
 f.source({[9999]=false})
 -- A real direction change during follow, including one last settled sample.
 f.world.viewLeft.pan=20;f.frame(8); f.world.viewLeft.pan=30;f.frame(3)

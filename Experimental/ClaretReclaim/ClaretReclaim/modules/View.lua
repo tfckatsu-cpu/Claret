@@ -56,14 +56,15 @@ function Create(view,config)
 end
 
 function Hide(v)
-    if v and v.shown then v.layer:Hide(); v.shown=false; v.sample=nil; v.pose=nil; v.probePaint=nil end
+    if v and v.shown then v.layer:Hide(); v.shown=false; v.sample=nil; v.probeSample=nil; v.probePaint=nil end
 end
 function Destroy(v)
     if v and not IsDestroyed(v.layer) then v.layer:Destroy() end
 end
 
--- Input is absolute screen space; view:ProjectMultiple returns view-local
--- device pixels. Add the absolute viewport origin exactly once when painting.
+-- Input is absolute screen space; the stock single-vector Project returns
+-- view-local device pixels (FAF's DisplayPing adds self.Left()/Top()).
+-- Add the absolute viewport origin exactly once when painting.
 local function ground(view,l,t,r,b)
     return UnProject(view,Vector2(l,t)),UnProject(view,Vector2(r,t)),
         UnProject(view,Vector2(r,b)),UnProject(view,Vector2(l,b))
@@ -105,27 +106,6 @@ local function groundSample(a,b,c,d)
         result[k],result[k+1],result[k+2]=x,y,z
     end
     return result
-end
-
--- SaveSettings is the current pose, not the target zoom. Ground corners
--- remain authoritative for footprint geometry. The pose also invalidates
--- elevated-anchor projections when corner XZ values happen not to move.
-local function cameraChanged(v)
-    local name=v.view._cameraName
-    local camera=name and GetCamera(name)
-    local p=camera and camera:SaveSettings()
-    local f=p and p.Focus
-    local x,y,z=f and (f.x or f[1]),f and (f.y or f[2]),f and (f.z or f[3])
-    if not f or not finite(x) or not finite(y) or not finite(z)
-        or not finite(p.Heading) or not finite(p.Pitch) or not finite(p.Zoom) then
-        v.pose=nil
-        return true -- unknown projection state: never reuse an old pose
-    end
-    local old=v.pose
-    if old and old[1]==x and old[2]==y and old[3]==z
-        and old[4]==p.Heading and old[5]==p.Pitch and old[6]==p.Zoom and old[7]==name then return false end
-    v.pose={x,y,z,p.Heading,p.Pitch,p.Zoom,name}
-    return true
 end
 
 local function badge(v,text,groundText)
@@ -253,8 +233,8 @@ local function header(v,opts)
 end
 
 -- Distinguish a changed selection's actual records from a changed geometry.
--- Reuse the native projected pixel list if its complete ordered XYZ input
--- is unchanged (a mass-only update or a total below the display threshold).
+-- Reuse the ordered XYZ input only; a matching input does not establish that
+-- the engine's current projection is unchanged.
 local function adopt(v,q)
     local old=v.result
     local n=len(q.items)
@@ -276,25 +256,29 @@ local function adopt(v,q)
         for i=1,n do points[i]=q.items[i].position end
         v.positions=points
     end
-    return entriesChanged,positionsChanged
+    return entriesChanged
 end
 
+-- Sample the stock single-vector projection for every selected real record
+-- on *every* native frame callback. Neither a saved camera pose nor identical
+-- ground corners prove the actual render transform (or batch result) current.
+-- Cache only copied pixel output to avoid redundant layout and native setters.
 local function project(v)
-    local points
-    if v.itemCount>0 then points=v.view:ProjectMultiple(v.positions) else points={} end
-    v.projectionUnavailable=not points
-    points=points or {}
+    local points=v.projected or {}
+    local oldCount=v.projectedCount or 0
+    local changed=not v.projected or oldCount~=v.itemCount
     for i=1,v.itemCount do
-        local p=points[i]
-        if p and p[1]==0 and p[2]==0 then
-            -- A batch result of (0,0) is ambiguous: ask the single-vector
-            -- Project API before accepting it; a valid real corner
-            -- may also have (0,0), so only reject an absent/invalid result.
-            local exact=v.view:Project(v.positions[i])
-            points[i]=exact and {exact.x or exact[1],exact.y or exact[2]}
-        end
+        local p=v.view:Project(v.positions[i])
+        local x,y=p and (p.x or p[1]),p and (p.y or p[2])
+        local old=points[i]
+        if finite(x) and finite(y) then
+            if not old then points[i]={x,y}; changed=true
+            elseif old[1]~=x or old[2]~=y then old[1],old[2]=x,y; changed=true end
+        elseif old then points[i]=nil; changed=true end
     end
-    v.projected=points
+    for i=v.itemCount+1,oldCount do points[i]=nil end
+    v.projected,v.projectedCount=points,v.itemCount
+    return changed
 end
 
 -- ID type is part of identity. Never parse numeric-looking strings, and never
@@ -325,24 +309,25 @@ local function fitIds(v,heading,records,total)
     end
 end
 
-local function probe(v,index,opts,cameraDirty,conf)
+local function probe(v,index,opts,layoutDirty,conf)
     local p=GetMouseScreenPos()
     local x,y=p and p[1],p and p[2]
     if opts.claret_exact_probe~=1 or not v.foot or not finite(x) or not finite(y) or x<v.left or x>=v.right or y<v.top or y>=v.bottom then
         if v.mx~=nil or v.detail._crShow or v.groundDetail._crShow then badge(v,'') end
-        v.mx,v.my,v.probeFoot,v.probeResult=nil,nil,nil,nil
+        v.mx,v.my,v.probeFoot,v.probeResult,v.probeSample=nil,nil,nil,nil,nil
         return
     end
     local r=max(3,floor(7*v.scale+.5))
-    local groundMoved=cameraDirty or v.mx~=x or v.my~=y or v.probeRadius~=r
+    -- Actual local ground geometry may change while the four outer corners
+    -- are identical. Sample the hovered lens independently on this frame.
+    local a,b,c,d=ground(v.view,max(v.left,x-r),max(v.top,y-r),min(v.right,x+r),min(v.bottom,y+r))
+    local shapeChanged,sampleChanged=groundChanges(v.probeSample,a,b,c,d)
+    if sampleChanged then v.probeSample=groundSample(a,b,c,d) end
+    if shapeChanged then v.probeFoot=Index.Footprint(a,b,c,d) end
+    local cursorMoved=v.mx~=x or v.my~=y or v.probeRadius~=r
     local relevant=v.probeIndex~=index or Index.Affects(index,v.probeVersion or -1,v.probeFoot)
-    local repaint=groundMoved or conf or relevant or v.probePaint~=v.paintVersion
-    if groundMoved then
-        v.probeFoot=Index.Footprint(ground(v.view,max(v.left,x-r),max(v.top,y-r),min(v.right,x+r),min(v.bottom,y+r)))
-    end
-    if groundMoved or relevant or not v.probeResult then
-        v.probeResult=Index.Query(index,v.probeFoot,0,3)
-    end
+    local repaint=shapeChanged or cursorMoved or layoutDirty or conf or relevant or v.probePaint~=v.paintVersion
+    if shapeChanged or relevant or not v.probeResult then v.probeResult=Index.Query(index,v.probeFoot,0,3) end
     v.mx,v.my,v.probePaint,v.probeRadius=x,y,v.paintVersion,r
     v.probeVersion,v.probeIndex=index.version,index
     if not repaint then return end
@@ -382,7 +367,7 @@ end
 
 -- Every native render callback can change the camera and data while paused.
 -- No elapsed-time gates or movement-only stale selection. Independent dirty
--- flags let unchanged views reuse queries, projected pixels and MAUI values.
+-- flags reuse safe spatial queries and identical *observed* screen values.
 function Frame(v,index,opts,dt)
     local view=v.view
     if view:IsHidden() then Hide(v); return end
@@ -397,8 +382,7 @@ function Frame(v,index,opts,dt)
     local filterChanged=v.minimum~=opts.claret_exact_min or v.limit~=opts.claret_exact_markers
     local a,h,c,d=ground(view,l,t,r,b)
     local shapeChanged,cornerChanged=groundChanges(v.sample,a,h,c,d)
-    local poseChanged=cameraChanged(v)
-    local cameraDirty=opened or resized or cornerChanged or poseChanged
+    local layoutDirty=opened or resized or fontChanged
     local indexChanged=v.index~=index
     local dataDirty=indexChanged or Index.Affects(index,v.version,v.foot)
     v.left,v.top,v.right,v.bottom,v.scale=l,t,r,b,scale
@@ -407,9 +391,9 @@ function Frame(v,index,opts,dt)
     v.rewound=index.rewound
     if cornerChanged then v.sample=groundSample(a,h,c,d) end
     if shapeChanged then v.foot=Index.Footprint(a,h,c,d) end
-    local entryDirty,positionDirty=false,false
+    local entryDirty=false
     if shapeChanged or dataDirty or filterChanged or not v.result then
-        entryDirty,positionDirty=adopt(v,Index.Query(index,v.foot,v.minimum,v.limit))
+        entryDirty=adopt(v,Index.Query(index,v.foot,v.minimum,v.limit))
     end
     if fontChanged then
         v.labelFont=opts.claret_exact_font
@@ -418,9 +402,9 @@ function Frame(v,index,opts,dt)
         v.header:SetFont(v.font,v.captionSize); v.detail:SetFont(v.font,v.captionSize); v.groundDetail:SetFont(v.font,v.captionSize)
     end
     if entryDirty or fontChanged or not v.measures then v.measures={} end
-    local projectionDirty=cameraDirty or positionDirty or not v.projected or v.projectionUnavailable
-    if projectionDirty then project(v) end
-    if projectionDirty or entryDirty or fontChanged or not v.nd then paint(v,opts) end
-    if projectionDirty or dataDirty or filterChanged or configChanged or fontChanged or entryDirty then header(v,opts) end
-    probe(v,index,opts,cameraDirty or fontChanged,configChanged)
+    local pixelsChanged=project(v)
+    local oldDrawn=v.nd
+    if pixelsChanged or entryDirty or layoutDirty or not v.nd then paint(v,opts) end
+    if oldDrawn~=v.nd or opened or shapeChanged or dataDirty or filterChanged or configChanged or fontChanged or entryDirty then header(v,opts) end
+    probe(v,index,opts,layoutDirty,configChanged)
 end

@@ -32,7 +32,7 @@ local function attachMethod(path,env,owner,name)
     owner[name]=assert(load('return '..body,'@stock/'..path..':'..name,'t',env))()
 end
 local function make()
-    local f={mouse={-20,-20},projected=0,projectionCalls=0,unprojected=0,controls={},writes=0,queries=0,measured=0,cameras={}}
+    local f={mouse={-20,-20},projected=0,projectionCalls=0,singleCalls=0,batchCalls=0,unprojected=0,controls={},writes=0,queries=0,measured=0,cameras={}}
     local gl=setmetatable({table=copy(table),math=copy(math),__language='us'},{__index=_G})
     gl._G=gl; gl.table.getn=function(t)return #t end; gl.math.mod=math.fmod; gl.math.huge=nil
     gl.IsDestroyed=function(c)return c.dead==true end
@@ -116,10 +116,34 @@ local function make()
             if view.unknownCamera then return nil end
             return {Focus={x=view.pan,y=0,z=0},Heading=0,Pitch=view.pitch,Zoom=view.zoom}
         end}
-        function view:Project(p)return {x=(p[1]-self.pan)*self.zoom,y=(p[3]-self.pitch*p[2])*self.zoom} end
+        local function actual(w,p)
+            if w.nilProject or w.missingX==p[1] then return nil end
+            local x=(p[1]-(w.renderPan or w.pan))*(w.renderZoom or w.zoom)
+            local y=(p[3]-(w.renderPitch or w.pitch)*p[2])*(w.renderZoom or w.zoom)
+            local a=w.renderRotation or 0
+            return {x=x*math.cos(a)-y*math.sin(a),y=x*math.sin(a)+y*math.cos(a)}
+        end
+        view.actual=actual
+        function view:Project(p)
+            f.projectionCalls=f.projectionCalls+1;f.singleCalls=f.singleCalls+1;f.projected=f.projected+1
+            local v=actual(self,p)
+            if v and self.sharedVector then
+                self.vector=self.vector or {};self.vector.x,self.vector.y=v.x,v.y;return self.vector
+            end
+            return v
+        end
         function view:ProjectMultiple(points)
-            f.projectionCalls=f.projectionCalls+1;if self.nilBatch then return end
-            local sc={};for i,world in ipairs(points) do local p=self:Project(world);sc[i]={p.x,p.y} end
+            f.projectionCalls=f.projectionCalls+1;f.batchCalls=f.batchCalls+1
+            if self.nilBatch then return end
+            local sc={}
+            for i,world in ipairs(points) do
+                local p=actual(self,world)
+                if p then
+                    if self.staleBatch and i>1 and self.lastBatch and self.lastBatch[i] then sc[i]=self.lastBatch[i]
+                    else sc[i]={p.x,p.y} end
+                end
+            end
+            self.lastBatch=sc
             f.projected=f.projected+#points;return sc
         end
         return view
@@ -129,7 +153,9 @@ local function make()
     -- functions are inverse at Y=0, not for elevated wrecks.
     gl.UnProject=function(w,p)
         f.unprojected=f.unprojected+1;if w.invalid then return nil end
-        return {(p[1]-w.Left())/w.zoom+w.pan,0,(p[2]-w.Top())/w.zoom}
+        local x,y=(p[1]-w.Left())/w.zoom+w.pan,(p[2]-w.Top())/w.zoom
+        if w.lensShift and x>50 and x<250 and y>50 and y<250 then x=x+w.lensShift end
+        return {x,0,y}
     end
     f.world0=f.world(93,41,860,360);f.slot=f.module.Create(f.world0,f.opts)
     function f.step(dt,slot)f.module.Frame(slot or f.slot,f.index,f.opts,dt or .12)end
@@ -148,7 +174,7 @@ run('returned-to-sampled-camera does not leave a stale pose or moving HUD',funct
     f.world0.pan=29;f.step(.036);assert(f.slot.dots[1].Left()~=start,'intermediate did not repaint');has(f.slot.header.txt,'80 M','full current total on moving frame')
     f.world0.pan=12;f.step(.001);eq(f.slot.dots[1].Left(),start,'immediate A/B/A');for _=1,120 do f.step(1/60) end
     eq(f.slot.dots[1].Left(),start,'settled x after A/B/A');has(f.slot.header.txt,'80 M','settled total')
-    local projections=f.projected;for _=1,120 do f.step(1/60) end;eq(f.projected,projections,'no settled prop projections')
+    local projections=f.projected;for _=1,120 do f.step(1/60) end;eq(f.projected,projections+120,'one actual selected projection per settled visible render callback')
 end)
 run('XYZ anchors respect viewport origin once at fractional scale',function()
     local f=make();f.layout.SetPixelScaleFactor(1.25);f.apply({[1]=rec(70,80.25,24,120),[2]=rec(200,150.5,50,175)});f.step()
@@ -246,10 +272,10 @@ run('actual render cadence: 60/144Hz pan, zoom, sync changes, reverse, no stale 
             assert(not string.find(f.slot.header.txt,'moving',1,true),'stale camera summary')
             checked=checked+1;seen=seen+active
         end
-        print(('  %dHz: %d/180 exact next-frame samples; %d marker anchors; project batches=%d'):format(hz,checked,seen,f.projectionCalls))
+        print(('  %dHz: %d/180 exact next-frame samples; %d marker anchors; native single calls=%d'):format(hz,checked,seen,f.singleCalls))
         local queries,projections,writes,measure=f.queries,f.projectionCalls,f.writes,f.measured
         for _=1,144 do f.step(1/hz) end
-        eq(f.queries,queries,'settled query count');eq(f.projectionCalls,projections,'settled prop batches')
+        eq(f.queries,queries,'settled query count');eq(f.projectionCalls,projections+144*f.slot.itemCount,'bounded actual projection each settled callback')
         eq(f.writes,writes,'settled writes');eq(f.measured,measure,'settled width measurements')
     end
 end)
@@ -262,27 +288,27 @@ run('current 3D pose alone invalidates elevated projection, without querying unc
     f.world0.unknownCamera=true;f.world0.pitch=1;f.step(1/144)
     eq(f.slot.dots[1]._crY,y-20,'unknown pose fails safe with current projection')
 end)
-run('batch null is false visibility, recovers immediately at same pose/data; UV restores when clipped pool slot moves',function()
+run('single projection null is false visibility, recovers immediately at same pose/data; UV restores when clipped pool slot moves',function()
     local f=make();local w=f.world0
     f.apply({[1]=rec(12,0,0,0),[2]=rec(5,400,0,200)})
-    w.nilBatch=true;f.step(1/144)
-    eq(f.slot.result.mass,17,'ground known despite batch fault');eq(f.slot.nd,0,'no stale marker')
-    w.nilBatch=false;f.step(1/144)
+    w.nilProject=true;f.step(1/144)
+    eq(f.slot.result.mass,17,'ground known despite single projection fault');eq(f.slot.nd,0,'no stale marker')
+    w.nilProject=false;f.step(1/144)
     eq(f.slot.nd,2,'retry next render frame');local d=f.slot.dots[1]
     eq(d._crX,w.Left(),'0,0 legitimate corner fallback');assert(d.uv[1]>0 and d.uv[2]>0,'cropped UV absent')
     f.apply({[1]=rec(12,200,0,100)});f.step(1/144)
     distinct(f.slot.header.txt,{'17 M','dots 2/2'});eq(d.uv[1],0,'u0 restored');eq(d.uv[2],0,'v0 restored');eq(d.uv[3],1,'u1 restored');eq(d.uv[4],1,'v1 restored')
-    w.nilBatch=true;w.pan=1;f.step(1/144);eq(f.slot.nd,0,'old controls hidden on live projection failure')
-    w.nilBatch=false;f.step(1/144);eq(f.slot.nd,2,'same pose recovery')
+    w.nilProject=true;w.pan=1;f.step(1/144);eq(f.slot.nd,0,'old controls hidden on live projection failure')
+    w.nilProject=false;f.step(1/144);eq(f.slot.nd,2,'same pose recovery')
 end)
 run('revision independently handles offscreen updates, new selected mass, clipped/hidden/scale and cursor in same frame',function()
     local f=make();local w=f.world0;f.apply({[1]=rec(40,120,0,110)})
     f.aim(120,110);f.step(1/144)
     local q,p=f.queries,f.projectionCalls
     f.apply({[9000]=rec(10,10000,0,10000)});f.step(1/144)
-    eq(f.queries,q,'outside both queries');eq(f.projectionCalls,p,'outside projection')
+    eq(f.queries,q,'outside both queries');eq(f.projectionCalls,p+1,'outside update keeps one selected projection')
     f.apply({[1]=rec(75,120,0,110)});f.step(1/144)
-    eq(f.slot.result.mass,75,'mass only current');eq(f.projectionCalls,p,'unchanged xyz')
+    eq(f.slot.result.mass,75,'mass only current');eq(f.projectionCalls,p+2,'same XYZ is independently projected to observe current transform')
     has(f.slot.detail.txt,'75 M','same-frame pointer')
     f.apply({[1]=false});f.step(1/144);eq(f.slot.nd,0,'same-frame tombstone');has(f.slot.header.txt,'0 M','same-frame deletion')
     f.apply({[1]=rec(11,120,0,110)});f.step(1/144);f.aim(600,180);f.step(1/144)
@@ -302,7 +328,7 @@ run('same-cadence cache vs forced-recompute renderer, exact matched outputs',fun
         if segment==1 or segment==4 then w.pan=frame%30*2 else w.pan=0 end
         a.aim(115+(frame%90>60 and frame%7 or 0),140)
         if frame%30==15 then a.apply({[2]=rec(31+math.floor(frame/30),270,3,200)}) end
-        if always then a.slot.sample,a.slot.pose,a.slot.index,a.slot.probeIndex=nil,nil,nil,nil end
+        if always then a.slot.sample,a.slot.projected,a.slot.index,a.slot.probeIndex=nil,nil,nil,nil end
         a.step(1/144)
     end
     for i=1,180 do
@@ -321,9 +347,90 @@ run('same-cadence cache vs forced-recompute renderer, exact matched outputs',fun
             local a,b=f.slot.labels[k],g.slot.labels[k];eq(a.txt,b.txt,'same caption');eq(a.Left(),b.Left(),'same caption left');eq(a.Top(),b.Top(),'same caption top')
         end
     end
-    assert(f.queries<g.queries and f.projected<g.projected,'no cache benefit')
+    assert(f.queries<g.queries,'no spatial cache benefit');eq(f.projected,g.projected,'both arms sample the same actual selected XYZ every rendered frame')
     print(('  same 180 render frames and exact visible output: cached/forced Query=%d/%d, projected XYZ=%d/%d, text measurements=%d/%d, writes=%d/%d'):format(
         f.queries,g.queries,f.projected,g.projected,f.measured,g.measured,f.writes,g.writes))
+end)
+-- Hold actual native projection separate from camera pose/ground receipts.
+-- Neither of these modeled faults is claimed as a reproduced native cause.
+local function fieldAll(f)
+    local data={[1]=rec(720,240,20,145),[2]=rec(183,360,40,120),['2']=rec(25,85,5,170),[4]=rec(13,145,3,95)}
+    f.apply(data);return data
+end
+local function exactAll(f,slot,w,data)
+    local expected={}
+    for id,e in pairs(data) do expected[#expected+1]={id=id,mass=e.mass,xyz=e.position} end
+    table.sort(expected,function(a,b)return a.mass~=b.mass and a.mass>b.mass or a.mass==b.mass and f.data.IdBefore(a.id,b.id) end)
+    local n=0
+    local represented={}
+    for _,e in ipairs(expected) do
+        local p=w:actual(e.xyz)
+        if p and p.x>=0 and p.x<w.Width() and p.y>=0 and p.y<w.Height() then
+            n=n+1;local d=assert(slot.dots[n],'missing visible control')
+            eq(d._crEntry.id,e.id,'all-tier raw ID');eq(d._crEntry.mass,e.mass,'all-tier mass')
+            eq(d._crX,w.Left()+p.x,'all-tier actual X');eq(d._crY,w.Top()+p.y,'all-tier actual Y')
+            local diameter=math.max(4,math.floor((e.mass>=500 and 14 or e.mass>=100 and 12 or 10)*slot.scale+.5))
+            eq(d.Left(),math.max(w.Left(),math.floor(d._crX-diameter/2+.5)),'actual native control left')
+            eq(d.Top(),math.max(w.Top(),math.floor(d._crY-diameter/2+.5)),'actual native control top')
+            assert(d.Right()<=w.Right() and d.Bottom()<=w.Bottom(),'actual viewport clipping')
+            represented[tostring(e.mass)]=true
+        end
+    end
+    eq(slot.nd,n,'all-tier visible count')
+    for i=1,slot.nt do
+        local c=slot.labels[i]
+        assert(represented[c.txt],'ordinary/high caption lost current marker receipt')
+        -- All separated test markers allow every visible caption; verify
+        -- captions remain vertically anchored to the corresponding icon.
+        for j=1,slot.nd do
+            local d=slot.dots[j]
+            if tostring(d._crEntry.mass)==c.txt then
+                eq(c.Top(),math.floor(d._crY-slot.measureHeight/2+.5),'caption follows its own exact projected marker')
+            end
+        end
+    end
+end
+run('negative control: actual transform moves despite identical SaveSettings + outer corners',function()
+    local f=make();local w=f.world0;local data=fieldAll(f);f.step(1/144)
+    exactAll(f,f.slot,w,data);local q=f.queries
+    for i=1,48 do
+        w.renderZoom=1+i/96;w.renderRotation=i*.002;w.renderPan=i/8
+        f.step(1/144);exactAll(f,f.slot,w,data)
+        eq(f.slot.result.mass,941,'uncapped ground independent of transform cache')
+    end
+    eq(f.queries,q,'unchanged ground shape does not requery');eq(f.singleCalls,#({1,2,3,4})*49,'every tier sampled every frame');eq(f.batchCalls,0,'no extension batch')
+end)
+run('negative control: extension batch can retain ordinary marks while first/heaviest moves',function()
+    local f=make();local w=f.world0;local data=fieldAll(f);f.step(1/144)
+    w.staleBatch=true
+    for i=1,30 do
+        w.pan=i*.75;w.zoom=1+i/90;w.pitch=.5+i/150
+        f.step(1/144);exactAll(f,f.slot,w,data)
+    end
+    eq(f.batchCalls,0,'single stock projection bypasses stale nonzero batch rows')
+end)
+run('shared native result and one nil ordinary projection do not poison other IDs, hide/recycle/split',function()
+    local f=make();local data=fieldAll(f);local w=f.world0
+    w.sharedVector=true;f.step(1/144);exactAll(f,f.slot,w,data)
+    w.missingX=85;w.renderZoom=1.3;f.step(1/144);exactAll(f,f.slot,w,data)
+    eq(f.slot.result.mass,941,'missing single pixel not missing ground mass')
+    w.missingX=nil;f.step(1/144);exactAll(f,f.slot,w,data)
+    w:Hide();f.step(1/144);local n=f.singleCalls;f.step(1/144);eq(f.singleCalls,n,'hidden has zero prop projections')
+    w:Show();w.renderZoom=.9;w.Left:Set(19);w.Top:Set(73);f.step(1/144);exactAll(f,f.slot,w,data)
+    local second=f.world(1200,33,500,350);local slot=f.module.Create(second,f.opts)
+    second.renderZoom=.8;second.renderPan=3;second.renderRotation=.04
+    f.step(1/144,slot);exactAll(f,slot,second,data)
+    f.module.Destroy(slot);assert(slot.layer.dead,'split disposal');exactAll(f,f.slot,w,data)
+end)
+run('hovered ground lens can change while viewport quadrilateral and camera remain stable',function()
+    local f=make();local w=f.world0
+    f.set('claret_exact_min',500)
+    f.apply({[1]=rec(200,100,0,100),[2]=rec(60,140,0,100)})
+    f.aim(100,100);f.step(1/144);has(f.slot.groundDetail.txt,'1 / 200 M','first independent lens')
+    local q=f.queries
+    w.lensShift=40;f.step(1/144);has(f.slot.groundDetail.txt,'1 / 60 M','actual local geometry next frame')
+    eq(f.queries,q+1,'only changed lens queries');eq(f.projected,0,'zero selected markers')
+    f.step(1/144);eq(f.queries,q+1,'identical local geometry cached')
 end)
 if arg[5]=='--pressure' then
     run('50k cursor edge: exact ground work is not bounded by the 32 painted-dot check',function()
@@ -342,11 +449,11 @@ if arg[5]=='--pressure' then
         end
         local before=f.projected
         f.aim(150,120);f.step()
-        eq(f.projected,before,'cursor-only motion must not project all records')
+        eq(f.projected,before+32,'cursor-only movement keeps per-frame 32 selected projections, not all records')
         local g=assert(measurements[1],'no ground selection')
         eq(g.limit,3,'ground identities only');eq(g.n,25000,'ground uncapped');
         has(f.slot.groundDetail.txt,'25000 / 500000 M','full ground mass at terminal edge')
-        print(string.format('Pressure: %d known, %d currently painted, %d ground hits, %d ground boundary checks, %d new prop projections (only moving pointer).',
+        print(string.format('Pressure: %d known, %d currently painted, %d ground hits, %d ground boundary checks, %d bounded selected native projections (only moving pointer).',
             50000,f.slot.nd,g.n,g.ops.boundaryTests,f.projected-before))
     end)
 end

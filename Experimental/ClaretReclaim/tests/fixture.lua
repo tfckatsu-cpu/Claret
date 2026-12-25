@@ -75,7 +75,7 @@ local function fixture(conflict,store)
         v.pan=pan or 0
         v._cameraName='fixture-camera-'..tostring(len(f.cameras)+1)..'-'..tostring(v)
         f.cameras[v._cameraName]={SaveSettings=function()return {Focus={x=v.pan,y=0,z=0},Heading=0,Pitch=1,Zoom=1}end}
-        function v:Project(p)return {x=p[1]-self.pan,y=p[3]}end
+        function v:Project(p) f.project=f.project+1;return {x=p[1]-self.pan,y=p[3]}end
         function v:ProjectMultiple(points)
             f.project=f.project+len(points)
             local out={}
