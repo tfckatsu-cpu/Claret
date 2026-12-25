@@ -574,3 +574,147 @@ do
     p:Destroy();assert(previewPanel.dead and not previewPanel.frameUpdates)
 end
 print('PASS: Spending fits changed frames, keeps preferred placement and rejects stale capture')
+
+-- The real RMB release path must not be interpreted as a manual QoL map
+-- selection. Use the actual host + builder filter, including its deferred
+-- correction and stock callback ordering (native publishes after callback).
+do
+    units,selection,env.UnitData={},{},{}
+    options.economyPassive:Set(false);options.economyLocked:Set(false)
+    local site=Unit(101,'site',{})
+    local lead=Unit(102,'lead',{massRequested=5,massConsumed=5},site)
+    local assist=Unit(103,'assist',{massRequested=2,massConsumed=2},lead)
+    local outsider=Unit(104,'other',{})
+    lead.canPause,assist.canPause=true,true
+    function assist:GetGuardedEntity() return lead end
+    for _,u in ipairs({lead,assist,outsider}) do
+        function u:IsInCategory(category) return category=='ENGINEER' end
+        u.bp.CategoriesHash={ENGINEER=true}
+    end
+    local policy=env.import('/mods/ClaretQoL/modules/SmartSelectionPolicy.lua')
+    local builder=policy.CreateBuilder(function()
+        return {selectionSkipAssist=Option(true),selectionSkipAssistEngineers=Option(true),
+            selectionFilterAssistFactories=Option(true)}
+    end,function() return false end)
+    local jobs, events, calls={},0,0
+    local lock=env.import('/mods/ClaretHotbuild/modules/SelectionLock.lua').Create({
+        FilterMixed=env.import('/mods/ClaretQoL/modules/SelectionLockFilter.lua').FilterMixed,
+        Builder=builder,CanBuildSelection=function() return true end,
+        IsIgnored=function() return false end,IsShiftHeld=function() return false end,
+        Notify=function() end,Fail=function(err) error(err) end,
+        Schedule=function(job) table.insert(jobs,job) end,
+    })
+    local function Stock(_,candidate)
+        events=events+1
+        return lock:ObserveFilter(function(s) return s,false end,candidate)
+    end
+    local native=env.SelectUnits
+    local fail, substituting, silent, transition
+    env.SelectUnits=function(roster)
+        calls=calls+1
+        if fail then error('native fault') end
+        if silent then return end
+        if transition then lock:FocusChanged(2);lock:FocusChanged(1);transition=false end
+        if substituting then roster={lead,assist};substituting=false end
+        local old=selection or {};local added,removed={},{}
+        for _,u in ipairs(roster) do
+            local present=false;for _,p in ipairs(old) do if p==u then present=true end end
+            if not present then table.insert(added,u) end
+        end
+        for _,u in ipairs(old) do
+            local present=false;for _,p in ipairs(roster) do if p==u then present=true end end
+            if not present then table.insert(removed,u) end
+        end
+        lock:ObserveSelection(Stock,false,old,roster,added,removed)
+        selection=roster
+    end
+    local function Drain()
+        while jobs[1] do table.remove(jobs,1)() end
+    end
+    env.ReUI.ClaretHotbuild={SelectExplicitRosterV1=function(army,roster)
+        -- Main delegates to this exact session method when a host exists.
+        local method=lock.SelectExplicitRoster
+        if method then return method(lock,army,roster) end
+    end}
+    local c=life.Create(function(scope) feature:Start(scope,false,options) end,env.WARN)
+    assert(c:SetEnabled(true));beat()
+    local row=HitFor('-7*')
+    -- UI bridge contract runs even on a standalone UI branch with the
+    -- older peer. No mocked native success is counted as a combined test.
+    local realAPI=env.ReUI.ClaretHotbuild.SelectExplicitRosterV1
+    local supplied
+    env.ReUI.ClaretHotbuild.SelectExplicitRosterV1=function(army,roster)
+        assert(army==1 and roster[1]==lead and roster[2]==assist and not roster[3],
+            'the UI supplies the exact current row participants')
+        supplied=true;return true
+    end
+    Click(row,nil,{Right=true})
+    assert(supplied and calls==0,'UI delegates once, no duplicate native write')
+    env.ReUI.ClaretHotbuild.SelectExplicitRosterV1=function() return false end
+    local previousZoom=zoom
+    Click(row,'ButtonDClick',{Right=true})
+    assert(calls==0 and zoom==previousZoom,'UI refuses retry on host rejection')
+    env.ReUI.ClaretHotbuild.SelectExplicitRosterV1=function() return nil end
+    Click(row,nil,{Right=true});Drain()
+    assert(selection[1]==lead and not selection[2],'absent capability uses actual legacy native assist filtering')
+    env.SelectUnits({});calls,events=0,0
+    env.ReUI.ClaretHotbuild.SelectExplicitRosterV1=realAPI
+    if type(lock.SelectExplicitRoster)=='function' then
+    Click(row,nil,{Right=true});Drain()
+    assert(selection[1]==lead and selection[2]==assist and not selection[3],
+        'explicit Spending RMB must retain both actual row participants despite active assist filtering')
+    assert(events==1 and calls==1,'one native selection with stock observer')
+    env.SelectUnits({});env.SelectUnits({lead,assist});Drain()
+    assert(selection[1]==lead and not selection[2],'manual map selection still removes assisting additions')
+    env.SelectUnits({outsider})
+    Click(row,nil,{Right=true,Shift=true});Drain()
+    assert(selection[1]==outsider and selection[2]==lead and selection[3]==assist,'additive RMB keeps prior selection')
+    -- Selection locks remain authoritative, even on explicit rows.
+    env.SelectUnits({assist});assert(lock:Toggle());env.SelectUnits({})
+    Click(row,nil,{Right=true});Drain()
+    assert(selection[1]==lead and not selection[2],'explicit Spending does not defeat selection locks')
+    env.SelectUnits({assist});assert(lock:Toggle());env.SelectUnits({})
+    local before=calls;assist.army=2
+    assert(not lock:SelectExplicitRoster(1,{lead,assist}) and calls==before,'foreign selection denied')
+    assist.army=1
+    local getUnit=env.GetUnitById
+    local changed=false
+    env.GetUnitById=function(id)
+        if not changed then changed=true;lock:FocusChanged(2);lock:FocusChanged(1) end
+        return getUnit(id)
+    end
+    assert(not lock:SelectExplicitRoster(1,{lead,assist}) and calls==before,
+        'focus transition during ownership validation must fail before native write')
+    env.GetUnitById=getUnit
+    env.SelectUnits({})
+    transition=true
+    assert(lock:SelectExplicitRoster(1,{lead,assist}));Drain()
+    assert(not selection[2],'focus ABA between native write and notification invalidates authorization')
+    env.SelectUnits({})
+    fail=true
+    assert(not lock:SelectExplicitRoster(1,{lead,assist}));fail=false;warning=nil
+    env.SelectUnits({lead,assist});Drain()
+    assert(not selection[2],'failed native call must not leak the bypass')
+    env.SelectUnits({})
+    silent=true;assert(lock:SelectExplicitRoster(1,{lead,assist}));silent=false
+    env.SelectUnits({lead,assist});Drain()
+    assert(not selection[2],'missing synchronous notification must not leave a pending bypass')
+    env.SelectUnits({})
+    substituting=true
+    assert(lock:SelectExplicitRoster(1,{outsider}));Drain()
+    assert(selection[1]==lead and not selection[2],'different actual roster does not inherit the authorization')
+    local api=env.ReUI.ClaretHotbuild.SelectExplicitRosterV1
+    local savedCalls,savedZoom=calls,zoom
+    env.ReUI.ClaretHotbuild.SelectExplicitRosterV1=function() return false end
+    Click(row,'ButtonDClick',{Right=true});assert(calls==savedCalls and zoom==savedZoom,
+        'live host refusal must not retry stock selection or zoom')
+    env.ReUI.ClaretHotbuild.SelectExplicitRosterV1=function() return nil end
+    Click(row,nil,{Right=true});Drain()
+    assert(calls>savedCalls and not selection[2],'absent host explicitly falls back to native selection')
+    env.ReUI.ClaretHotbuild.SelectExplicitRosterV1=api
+    print('PASS: matched Spending + Hotbuild + QoL exact roster, stock notifications and manual filters')
+    else
+        print('PASS: standalone UI exact roster API, refusal and actual legacy native fallback; matched peer regression requires new Hotbuild')
+    end
+    c:Destroy();lock:Destroy();env.SelectUnits=native;env.ReUI.ClaretHotbuild=nil
+end

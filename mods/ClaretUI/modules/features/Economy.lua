@@ -46,14 +46,31 @@ local function Run(scope, army, options)
                 end
             end
             for _, current in ipairs(GetSelectedUnits() or {}) do
-                if current:IsDead() or current:GetArmy() ~= army then return end
+                if IsDestroyed(current) or current:IsDead() or current:GetArmy() ~= army
+                    or GetUnitById(current:GetEntityId()) ~= current then return end
                 Append(current)
             end
             for _, value in ipairs(picked) do Append(value) end
             picked = selection
         end
         if not Interactive() then return end
-        SelectUnits(picked)
+        -- Spending owns an explicit contributor roster. The optional
+        -- Hotbuild host can exempt this exact native selection event from QoL
+        -- map-selection policies without suppressing stock notifications.
+        local loaded, selectExplicit = pcall(function()
+            return rawget(ReUI.ClaretHotbuild, 'SelectExplicitRosterV1')
+        end)
+        if loaded and type(selectExplicit) == 'function' then
+            local ok, accepted = pcall(selectExplicit, army, picked)
+            if not ok then
+                WARN('[ClaretUI] Spending selection failed: ' .. tostring(accepted))
+                return
+            end
+            if accepted == nil then SelectUnits(picked)
+            elseif accepted ~= true then return end
+        else
+            SelectUnits(picked)
+        end
         if modifiers.zoom and Interactive() then UIZoomTo(candidates) end
     end
     display = import('/mods/ClaretUI/modules/EconomyDisplay.lua').Create(scope, parent, options,
