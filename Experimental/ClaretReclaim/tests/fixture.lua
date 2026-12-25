@@ -16,7 +16,7 @@ local function fixture(conflict,store)
     local spec=type(conflict)=='table' and conflict or {conflict=conflict}
     store=store or {own={},old={},foreign={sentinel=77}}
     local f={tick=0,ctrl=false,mouse={-20,-20},project=0,writes=0,controls={},unproject=0,
-        cachedPackets={},stockAreas={},oldCalls=0,oldUI=0,scale=1.25,modules={},opts={}}
+        cachedPackets={},stockAreas={},oldCalls=0,oldUI=0,scale=1.25,modules={},opts={},cameras={}}
     local globals={table=tm,math=mm,__language='us',__active_mods={
         {name='Claret Reclaim (experimental)',uid='90ab7e28-0295-46e7-9fec-79582b6c1acc'},
         {name='Claret Core',uid=spec.badUID and 'claret-core-005' or 'claret-core-067'}}}
@@ -46,7 +46,9 @@ local function fixture(conflict,store)
         function c:OnDestroy() end
         function c:EnableHitTest() self.passthrough=false end
         function c:SetAlpha(v) self.alpha=v end
-        function c:SetTexture(v) self.texture=v end
+        function c:SetTexture(v) self.texture=v; f.writes=f.writes+1 end
+        function c:SetColorMask(v) self.mask=v; f.writes=f.writes+1 end
+        function c:SetUV(a,b,d,e) self.uv={a,b,d,e}; f.writes=f.writes+1 end
         function c:GetTopmostDepth()return 400 end
         function c:GetRootFrame()return f.root end
         function c:DisableHitTest() self.passthrough=true end
@@ -71,6 +73,8 @@ local function fixture(conflict,store)
     function f.view(l,t,w,h,pan)
         local v=control('world',nil); v.Left:Set(l);v.Top:Set(t);v.Width:Set(w);v.Height:Set(h)
         v.pan=pan or 0
+        v._cameraName='fixture-camera-'..tostring(len(f.cameras)+1)..'-'..tostring(v)
+        f.cameras[v._cameraName]={SaveSettings=function()return {Focus={x=v.pan,y=0,z=0},Heading=0,Pitch=1,Zoom=1}end}
         function v:Project(p)return {x=p[1]-self.pan,y=p[3]}end
         function v:ProjectMultiple(points)
             f.project=f.project+len(points)
@@ -85,6 +89,7 @@ local function fixture(conflict,store)
         return {p[1]-v.Left()+v.pan,0,p[2]-v.Top()}
     end
     globals.Vector2=function(x,y)return {x,y} end
+    globals.GetCamera=function(name)return f.cameras[name] end
     globals.IsDestroyed=function(c)return c.dead==true end
     globals.GameTick=function()return f.tick end
     globals.IsKeyDown=function(key)return key=='Control' and f.ctrl end
@@ -105,7 +110,7 @@ local function fixture(conflict,store)
     for k,v in pairs(f.native) do f.original[k]=v end
     local supplied={['/lua/maui/bitmap.lua']={Bitmap=function(p)return control('dot',p)end},
         ['/lua/maui/group.lua']={Group=function(p)return control('group',p)end},
-        ['/lua/ui/uiutil.lua']={bodyFont='body',CreateText=function(p,s,n,font)local c=control('text',p);c.text=s;c:SetFont(font or 'body',n);return c end},
+        ['/lua/ui/uiutil.lua']={bodyFont='body',UIFile=function(file)return file end,CreateText=function(p,s,n,font)local c=control('text',p);c.text=s;c:SetFont(font or 'body',n);return c end},
         ['/lua/maui/layouthelpers.lua']=layout,['/lua/ui/game/gamemain.lua']=game,['/lua/ui/game/worldview.lua']=world,
         ['/lua/ui/game/reclaim.lua']=f.native,['/lua/ui/game/commandmode.lua']=mode,
         ['/lua/user/prefs.lua']={GetFromCurrentProfile=function(path) local _,_,k=string.find(path,'^options%.(claret_exact_[a-z]+)$'); assert(k,path);table.insert(f.reads,k); return store.old[k] end}}
