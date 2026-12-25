@@ -91,10 +91,10 @@ local function render(slot)
     end
 end
 
-local function show(c,on)
-    if c._rallyShown~=on then
-        c._rallyShown=on
-        if on then c:Show() else c:Hide() end
+local function show(c)
+    if not c._rallyShown then
+        c._rallyShown=true
+        c:Show()
     end
 end
 local function text(parent,size,font)
@@ -158,10 +158,24 @@ function ReportFailure(slot,err,optional)
     end
 end
 
-function Hide(slot)
-    if slot and not slot.dead and slot.layer and not IsDestroyed(slot.layer) then
-        show(slot.layer,false)
-    end
+-- Never keep unused hidden render controls in a visible ancestor. Native
+-- SetHidden recurses into all children, so cached logical Hide can be undone.
+local function retireAt(pool,index)
+    local c=pool[index]
+    if c and not IsDestroyed(c) then c:Destroy() end
+    table.remove(pool,index)
+end
+local function retireTail(pool,count)
+    while len(pool)>count do retireAt(pool,len(pool)) end
+end
+local function retireLabels(slot)
+    if slot.labelLayer and not IsDestroyed(slot.labelLayer) then slot.labelLayer:Destroy() end
+    slot.labelLayer=nil
+    slot.labels,slot.labelBacks={},{}
+end
+local function retireStatus(slot)
+    if slot.status and not IsDestroyed(slot.status) then slot.status:Destroy() end
+    slot.status=nil
 end
 
 function Destroy(slot)
@@ -187,14 +201,6 @@ function Attach(owner,view)
         layer:DisableHitTest()
         Layout.FillParent(layer,view)
         layer.Depth:Set(function() return view.Depth()+2 end)
-        local theme=owner.theme
-        slot.frameStage='attach-status'
-        slot.status=text(layer,theme.Metrics.caption,theme.Fonts.body)
-        slot.status:SetColor(theme.Colors.warning)
-        Layout.AtLeftTopIn(slot.status,layer,8,7)
-        slot.status.Right:Set(function() return max(slot.status.Left(),layer.Right()-4) end)
-        slot.status:SetClipToWidth(true)
-        show(slot.status,false)
         if native then
             slot.frameStage='attach-native-shape'
             local shape={OnRender=true}
@@ -208,8 +214,6 @@ function Attach(owner,view)
             end
             view:AddShape(shape,ID)
             if slot.dead or not owns(slot) then error('shape registration failed') end
-        else
-            slot.status.Depth:Set(function() return layer.Depth()+7 end)
         end
     end)
     if not ok then
@@ -286,7 +290,7 @@ function Frame(slot)
             for index,mark in ipairs(record.geometry.markers) do
                 slot.frameStage='marker-project'
                 local x,y=projection(view,mark.point)
-                if not Owns(slot) or owner.paused then Hide(slot);return false end
+                if not Owns(slot) or owner.paused then return false end
                 if x then
                     if points then points[index]={x=l+x,y=t+y} end
                     x,y=floor(l+x+.5),floor(t+y+.5)
@@ -321,7 +325,7 @@ function Frame(slot)
                             icon._rallyU0,icon._rallyV0,icon._rallyU1,icon._rallyV1=u0,v0,u1,v1
                         end
                         slot.frameStage='marker-alpha-show'
-                        alpha(icon,opacity);show(icon,true)
+                        alpha(icon,opacity);show(icon)
                         reserve(grid,{l=cl,t=ct,r=cr,b=cb})
                         if owner.config.numbers and mark.index then
                             table.insert(candidates,{mark=mark,x=cr+floor(3*scale+.5),y=floor((ct+cb)/2),
@@ -334,25 +338,19 @@ function Frame(slot)
     end
     if slot.backend=='screen' then
         slot.frameStage='screen-strokes'
-        if not Owns(slot) or not owner.canDraw(view) then Hide(slot);return false end
+        if not Owns(slot) or not owner.canDraw(view) then return false end
         local ok=ScreenLines.Frame(slot,screenRoutes,l,t,r,b,scale,function(p)
             local x,y=projection(view,p)
             if x then return {x=l+x,y=t+y} end
         end)
-        if not ok then Hide(slot);return false end
+        if not ok then return false end
     end
     slot.visibleCount=count
-    slot.frameStage='marker-pool-hide'
-    for i=count+1,len(slot.icons) do show(slot.icons[i],false) end
+    slot.frameStage='marker-pool-retire'
+    retireTail(slot.icons,count)
     if not slot.labelsDisabled then
         local function Labels()
             slot.frameStage='labels-order'
-            if candidates[1] and not slot.labelLayer then
-                slot.frameStage='label-layer'
-                slot.labelLayer=Group(slot.layer)
-                slot.labelLayer:DisableHitTest()
-                Layout.FillParent(slot.labelLayer,slot.layer)
-            end
             -- Stable total ordering: terminals first, then originating factory /
             -- queue order. Actual anchors never move to solve label collisions.
             table.sort(candidates,function(a,b)
@@ -361,24 +359,34 @@ function Frame(slot)
                 return a.mark.index<b.mark.index
             end)
             local used=0
+            if slot.rejectedScale~=scale then
+                slot.rejectedScale=scale
+                slot.rejectedLabels={}
+            end
             local w,h=max(16,floor(24*scale+.5)),max(12,floor(17*scale+.5))
             for _,d in ipairs(candidates) do
                 if used>=LABEL_LIMIT then break end
                 local x,y=d.x,floor(d.y-h/2+.5)
                 local rect={l=x,t=y,r=x+w,b=y+h}
-                if x>=l and y>=t and rect.r<=r and rect.b<=b and not overlaps(grid,rect) then
-                    used=used+1
-                    local back,c=slot.labelBacks[used],slot.labels[used]
+                local str=tostring(d.mark.index)
+                if not slot.rejectedLabels[str] and x>=l and y>=t and rect.r<=r and rect.b<=b and not overlaps(grid,rect) then
+                    local index=used+1
+                    local back,c=slot.labelBacks[index],slot.labels[index]
                     if not back then
+                        if not slot.labelLayer then
+                            slot.frameStage='label-layer'
+                            slot.labelLayer=Group(slot.layer)
+                            slot.labelLayer:DisableHitTest()
+                            Layout.FillParent(slot.labelLayer,slot.layer)
+                        end
                         slot.frameStage='label-create'
                         back=Bitmap(slot.labelLayer);back:DisableHitTest()
                         back:SetSolidColor(C.canvas)
                         if slot.backend=='screen' then back.Depth:Set(function() return slot.layer.Depth()+5 end) end
                         c=text(slot.labelLayer,M.caption,F.body)
                         c.Depth:Set(function() return back.Depth()+1 end)
-                        slot.labelBacks[used],slot.labels[used]=back,c
+                        slot.labelBacks[index],slot.labels[index]=back,c
                     end
-                    local str=tostring(d.mark.index)
                     local changed=c._rallyText~=str
                     if c._rallyScale~=scale then
                         slot.frameStage='label-font'
@@ -392,32 +400,39 @@ function Frame(slot)
                     if changed then c._rallyWidth=c:GetStringAdvance(str) end
                     local tw=c._rallyWidth
                     if finite(tw) and tw<=w then
+                        used=index
                         slot.frameStage='label-layout'
                         position(back,x,y,w,h)
                         local tx,ty=x+floor((w-tw)/2),y+floor((h-c.Height())/2)
                         if c._rallyX~=tx then c._rallyX=tx;c.Left:SetValue(tx) end
                         if c._rallyY~=ty then c._rallyY=ty;c.Top:SetValue(ty) end
                         slot.frameStage='label-alpha-show'
-                        alpha(back,opacity*.88);alpha(c,opacity);show(back,true);show(c,true)
+                        alpha(back,opacity*.88);alpha(c,opacity);show(back);show(c)
                         reserve(grid,rect)
                     else
-                        show(back,false);show(c,false)
+                        slot.frameStage='label-retire'
+                        slot.rejectedLabels[str]=true
+                        retireAt(slot.labels,index)
+                        retireAt(slot.labelBacks,index)
                     end
                 end
             end
-            for i=used+1,len(slot.labels) do show(slot.labels[i],false);show(slot.labelBacks[i],false) end
+            slot.frameStage='label-pool-retire'
+            if used==0 then
+                retireLabels(slot)
+            else
+                retireTail(slot.labels,used)
+                retireTail(slot.labelBacks,used)
+            end
         end
         local ok,err=pcall(Labels)
         if not ok then
             slot.labelsDisabled=true
-            -- The optional label group owns every partial label/control.
-            -- Hide before destroy; a failure to hide escalates to retiring
-            -- the whole owned view so stale labels cannot remain visible.
-            if slot.labelLayer and not IsDestroyed(slot.labelLayer) then
-                slot.labelLayer:Hide()
-                pcall(slot.labelLayer.Destroy,slot.labelLayer)
-            end
+            -- The optional label group owns every partial child. Record the
+            -- fault then destroy it; a failed destruction escalates to the
+            -- whole owned view, never continue with stale hidden controls.
             ReportFailure(slot,err,true)
+            retireLabels(slot)
         end
     end
     local incomplete=owner.ledger.unknown>0 or owner.omitted+owner.ledger.limited>0 or owner.ledger.discoveryLimited
@@ -439,22 +454,36 @@ function Frame(slot)
                 if status~='' then status=status..'  |  ' end
                 status=status..owner.localize('claretrally.capacity')
             end
+            if status=='' then
+                slot.frameStage='status-retire'
+                retireStatus(slot)
+                return
+            end
+            if not slot.status then
+                slot.frameStage='status-create'
+                slot.status=text(slot.layer,M.caption,F.body)
+                slot.status:SetColor(C.warning)
+                Layout.AtLeftTopIn(slot.status,slot.layer,8,7)
+                slot.status.Right:Set(function() return max(slot.status.Left(),slot.layer.Right()-4) end)
+                slot.status:SetClipToWidth(true)
+                if slot.backend=='screen' then slot.status.Depth:Set(function() return slot.layer.Depth()+7 end) end
+            end
             slot.frameStage='status-font'
             if slot.status._rallyScale~=scale then slot.status._rallyScale=scale;slot.status:SetFont(F.body,M.caption) end
             slot.frameStage='status-alpha-show'
-            value(slot.status,status);alpha(slot.status,fade);show(slot.status,status~='')
+            value(slot.status,status);alpha(slot.status,fade);show(slot.status)
         end
         local ok,err=pcall(Status)
         if not ok then
             -- Never show an incomplete roster without its required warning.
             if incomplete then error(err,0) end
             slot.statusDisabled=true
-            slot.status:Hide()
             ReportFailure(slot,err,true)
+            retireStatus(slot)
         end
     end
-    if not Owns(slot) or not owner.canDraw(view) then Hide(slot);return false end
+    if not Owns(slot) or not owner.canDraw(view) then return false end
     slot.frameStage='layer-show'
-    show(slot.layer,true)
+    show(slot.layer)
     return true
 end

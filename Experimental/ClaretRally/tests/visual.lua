@@ -115,7 +115,7 @@ for _,slot in ipairs({s,t}) do
     for _,c in ipairs(slot.icons) do assert(c.noHit,'icons click-through') end
     for _,c in ipairs(slot.labels) do assert(c.noHit,'labels click-through') end
     for _,c in ipairs(slot.labelBacks) do assert(c.noHit,'label backs click-through') end
-    assert(slot.layer.noHit and slot.status.noHit,'layer and status click-through')
+    assert(slot.layer.noHit and not slot.status,'no unused hidden status control')
 end
 local c=s.labels[1];local back=s.labelBacks[1]
 assert(c.shown and c.Left()==back.Left()+math.floor((back.Width()-c:GetStringAdvance(c.value))/2),'initial dynamic text width')
@@ -130,7 +130,7 @@ assert(c.Top()==back.Top()+math.floor((back.Height()-c.Height())/2),'label measu
 -- Hidden state must not draw; bad projection cannot leave prior icon visible.
 visible=false;draws={};s.shape:Render();assert(#draws==0 and not V.Frame(s),'hidden owner does no draw')
 visible=true;s.view.projectFail=true;assert(V.Frame(s))
-for _,icon in ipairs(s.icons) do assert(icon.shown==false,'projection invalid retires visible controls') end
+assert(#s.icons==0,'projection invalid destroys visible controls')
 s.view.projectFail=false
 -- Old handle cannot paint even before next sample.
 units['a']=unit('a',1)
@@ -163,7 +163,7 @@ local icons,labels=0,0
 for _,c0 in ipairs(q.icons) do if c0.shown then icons=icons+1 end end
 for _,c0 in ipairs(q.labels) do if c0.shown then labels=labels+1 end end
 assert(icons==240 and labels==96,'dense label budget preserves exact markers')
-assert(q.status.value:find('claretrally.unknown: 2',1,true) and q.status.value:find('claretrally.limited: 7',1,true) and q.status.value:find('Capacity',1,true),'honest separate budget/unknown status')
+assert(q.status.noHit and q.status.value:find('claretrally.unknown: 2',1,true) and q.status.value:find('claretrally.limited: 7',1,true) and q.status.value:find('Capacity',1,true),'honest separate budget/unknown status')
 V.Destroy(q)
 
 -- New requested minimalist flow: actual ordered two-leg bent route, with no

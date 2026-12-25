@@ -31,8 +31,9 @@ local function World()
   function c:DisableHitTest() self.passive=true end
   function c:SetNeedsFrameUpdate(on) self.frame=on end
   function c:Destroy() if self.dead then return end;self.dead=true;for _,p in ipairs(self.children) do p:Destroy() end;if self.OnDestroy then self:OnDestroy() end end
-  function c:Hide() self.visible=false end
-  function c:Show() self.visible=true end
+  -- Exact x64 CMauiControl::SetHidden recursively updates every child.
+  function c:Hide() self.visible=false;for _,p in ipairs(self.children) do if not p.dead then p:Hide() end end end
+  function c:Show() self.visible=true;for _,p in ipairs(self.children) do if not p.dead then p:Show() end end end
   function c:SetDropShadow() end
   function c:SetColor() end
   if w.maskFault~='missing' then
@@ -126,7 +127,7 @@ local function World()
   return m
  end
  local function opt(v)return {Get=function() return v end}end
- local opts={opacity=opt(70),width=opt(2),numbers={Get=function()return w.numbers==true end},flow=opt(false)}
+ local opts={opacity=opt(70),width=opt(2),numbers={Get=function()return w.numbers==true end},flow={Get=function()return w.flow==true end}}
  local theme={Colors={accentText='ffffffff',canvas='ff000000',text='ffffffff',hudValue='ff000000',muted='ff000000',warning='ff000000'},
  Metrics={caption=12},Fonts={body='Arial'}}
  local language={Text=function() return '%d' end}
@@ -188,7 +189,14 @@ test('no WorldView shape API, projected line and marker visible without touching
  w.graph.OnCommandDragBegin();w.graph.OnCommandGraphShow(false);w:Frame();assert(not marker(w,'terminal') and #strokes(w)==0)
  a.queue={r(1,300,0,310)}
  w.graph.OnCommandDragEnd({},1);w:Frame();local m=assert(marker(w,'terminal'))
- assert(m.Left()>280 and #strokes(w)>0,'fresh fallback after drag')
+ assert(m.Left()>280 and #strokes(w)==2,'fresh one-leg fallback after drag has no prior stroke')
+ local terminalCount=0
+ for _,c in ipairs(w.controls) do if c.texture and c.texture:find('terminal.png',1,true) and visible(c) then terminalCount=terminalCount+1 end end
+ assert(terminalCount==1,'old terminal cannot resurrect through recursive native Show')
+ local oldLeft=m.Left();left.Project=function(_,p)return {x=p[1]*.5,y=p[3]*.5}end
+ for i=1,3 do
+  w:Frame();assert(#strokes(w)==2 and marker(w,'terminal')==m and m.Left()~=oldLeft,'zoom updates only current route, no static prior snapshot')
+ end
  w:Sync({FocusArmyChanged={new=2}});assert(not marker(w,'terminal') and #strokes(w)==0)
  w.scope:Dispose();assert(left.Shapes['Foreign.RouteShapes']==sentinel and touched==0)
 end)
@@ -213,6 +221,11 @@ test('frame fault after old screen path cannot leave visible stale or partial ro
  for _,msg in ipairs(w.warn) do if msg:find('stage=stroke-texture class=texture-error',1,true) then
   receipt=true;assert(not msg:find('private',1,true) and not msg:find('123456',1,true)) end end
  assert(receipt,'mandatory failure must report sanitized stage/class')
+ w.failTexture=false
+ w.graph.OnCommandGraphShow(true);w.graph.OnCommandGraphShow(false);w:Frame()
+ assert(not marker(w,'terminal') and #strokes(w)==0,'native graph cycle preserves same-view error quarantine')
+ w.world.viewLeft=w:NewView(100);w:Beat();w:Frame()
+ assert(marker(w,'terminal') and #strokes(w)>0,'replacement view may attach a fresh healthy display')
  w.scope:Dispose()
 end)
 
@@ -296,4 +309,74 @@ for _,fault in ipairs({'missing','throw'}) do
   w.scope:Dispose()
  end)
 end
+-- Native regression model: Hide may set logical visibility but leave the
+-- old pixels in the renderer. Only actual destruction removes this witness.
+local function gpuLive(c)
+ while c do if c.dead then return false end;c=c.parent end
+ return true
+end
+local function gpuCount(w,kind)
+ local result=0
+ for _,c in ipairs(w.controls) do
+  if gpuLive(c) then
+   if kind=='stroke' and c.texture and c.texture:find('line-',1,true) then result=result+1 end
+   if kind=='marker' and c.texture and (c.texture:find('origin.png',1,true) or c.texture:find('step.png',1,true) or c.texture:find('terminal.png',1,true)) then result=result+1 end
+   if kind=='label' and c.text and c.text:match('^%d+$') then result=result+1 end
+  end
+ end
+ return result
+end
+local function ghostWorld()
+ local w=World();local a=w:Factory('a',1);a.pos={50,0,50};a.queue={r(1,150,0,150),r(2,300,0,300)};w.idle={a}
+ w.env.UI_DrawLine=nil;w:Start();w:Frame()
+ return w,a
+end
+test('leaky Hide route shrink, flow off and unchanged frame reuse',function()
+ local w,a=ghostWorld()
+ assert(gpuCount(w,'marker')==3 and gpuCount(w,'stroke')==4)
+ local allocated=#w.controls;w:Frame();assert(#w.controls==allocated,'unchanged frame reuses live controls')
+ w.flow=true;w:Frame();assert(gpuCount(w,'stroke')>4,'flow controls genuinely created')
+ w.flow=false;w:Frame();assert(gpuCount(w,'stroke')==4,'obsolete flow strokes must be destroyed, not hidden')
+ a.queue={r(1,150,0,150)};w:Beat();w:Frame()
+ assert(gpuCount(w,'marker')==2 and gpuCount(w,'stroke')==2,'obsolete route tail must be destroyed')
+ local stable=#w.controls;w:Frame();assert(#w.controls==stable,'shrunk route now reuses valid live controls')
+ w.scope:Dispose();assert(gpuCount(w,'marker')==0 and gpuCount(w,'stroke')==0)
+end)
+test('leaky Hide projection clipping retires all old strokes and markers',function()
+ local w=ghostWorld();local view=w.world.viewLeft
+ view.Project=function()return nil end;w:Frame()
+ assert(gpuCount(w,'marker')==0 and gpuCount(w,'stroke')==0,'unprojectable route leaves no prior pixels')
+ view.Project=function(_,p)return {x=p[1],y=p[3]}end;w:Frame()
+ assert(gpuCount(w,'marker')==3 and gpuCount(w,'stroke')==4,'valid projection recreates current route only')
+ w.scope:Dispose()
+end)
+test('leaky Hide graph priority requires immediate destruction and fresh recreation',function()
+ local w=ghostWorld();w.graph.OnCommandGraphShow(true)
+ assert(gpuCount(w,'marker')==0 and gpuCount(w,'stroke')==0,'native graph must immediately retire own controls')
+ w.graph.OnCommandDragBegin();w.graph.OnCommandGraphShow(false);w:Frame()
+ assert(gpuCount(w,'marker')==0 and gpuCount(w,'stroke')==0,'graph hide cannot leave ghost during drag')
+ w.graph.OnCommandDragEnd({},1);w:Frame();assert(gpuCount(w,'marker')==3 and gpuCount(w,'stroke')==4)
+ w.scope:Dispose()
+end)
+test('leaky Hide numbered labels must be destroyed on opt-off',function()
+ local w=ghostWorld();w.numbers=true;w:Frame()
+ assert(gpuCount(w,'label')>0,'healthy actual number labels')
+ w.numbers=false;w:Frame();assert(gpuCount(w,'label')==0,'disabled labels must not linger')
+ assert(gpuCount(w,'marker')==3 and gpuCount(w,'stroke')==4,'other current route controls remain')
+ w.numbers=true;w:Frame();assert(gpuCount(w,'label')>0,'numbering recreated on enable')
+ w.scope:Dispose()
+end)
+test('obsolete status warning and dead unit leave no stale renderer control',function()
+ local w,a=ghostWorld()
+ a.queue={r(1,150,0,180)};a.queue[1].type='Unsupported';w:Beat();w:Frame()
+ local status
+ for _,c in ipairs(w.controls) do if c.text=='1' and gpuLive(c) then status=c end end
+ assert(status,'required incomplete-route warning is visible')
+ a.queue={r(1,150,0,180)};w:Beat();w:Frame()
+ assert(status.dead,'obsolete status destroyed when queue becomes valid')
+ assert(gpuCount(w,'marker')==2 and gpuCount(w,'stroke')==2)
+ a.dead=true;w:Frame() -- no stock sample yet; raw handle invalidation
+ assert(gpuCount(w,'marker')==0 and gpuCount(w,'stroke')==0,'dead unit retires actual controls before next beat')
+ w.scope:Dispose()
+end)
 print('Independent fallback holdout',passed,failed);assert(failed==0)

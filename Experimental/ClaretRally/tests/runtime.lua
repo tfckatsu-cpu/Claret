@@ -130,7 +130,7 @@ assert(beat and sync and selectionObserver and latestDriver(),'actual Runtime su
 driver=latestDriver()
 local id='ClaretRally.RouteShapes'
 local function frame(delta)driver:OnFrame(delta)end
-local function render(v)draws={};assert(v.Shapes[id]);v.Shapes[id]:Render();return draws end
+local function render(v)draws={};local shape=v.Shapes[id];if shape then shape:Render() end;return draws end
 local function contains(list,y)for _,d in ipairs(list)do if d.a[2]==y or d.b[2]==y then return true end end end
 frame()
 local l=render(left)
@@ -148,12 +148,14 @@ local summary=logLines[#logLines]
 assert(summary:find('slots=2',1,true) and summary:find('projected=10',1,true) and summary:find('render-callbacks=2',1,true) and tonumber(summary:match('draw%-calls=(%d+)'))>0,'diagnostic observes actual visible shapes and markers')
 assert(summary:find('selected=1',1,true),'selection count only')
 assert(not summary:find('busy,',1,true) and not summary:find('450',1,true),'diagnostic no raw identifiers/positions')
+local beforeShiftShape=left.Shapes[id]
 shift=true;beat();frame()
+draws={};beforeShiftShape:Render();assert(#draws==0 and not left.Shapes[id],'retired native shape callback remains inert')
 assert(#render(left)==0 and #render(right)==0,'physical Shift hides custom world drawing')
 local function shownLayer(v)
     for _,c in ipairs(controls) do if c.parent==v and c.kind=='group' and c.shown and not c.destroyed then return true end end
 end
-assert(not shownLayer(left) and not shownLayer(right),'physical Shift hides pooled layers')
+assert(not shownLayer(left) and not shownLayer(right) and not left.Shapes[id] and not right.Shapes[id],'physical Shift retires both native registrations and layers')
 b.queue[1].position={780,7,320}
 shift=false;frame();local fresh=render(left)
 local moved=false
@@ -163,7 +165,7 @@ b.queue[1].position={450,7,100};beat();frame();assert(#render(left)==n and shown
 -- Callback state is authoritative even when Shift is physically false.
 local x,y,z=graph.OnCommandGraphShow(true)
 assert(x==true and y==nil and z=='stock show' and nativeCalls.show==1)
-assert(#render(left)==0 and not shownLayer(left),'graph callback immediately hides both drawing layers')
+assert(#render(left)==0 and not shownLayer(left) and not left.Shapes[id],'graph callback immediately retires both drawing layers')
 assert(graph.OnCommandDragBegin()=='stock begin' and nativeCalls.begin==1)
 graph.OnCommandGraphShow(false);beat();frame()
 assert(#render(left)==0 and not shownLayer(left),'graph-out before drag-end still suppresses overlay')

@@ -120,13 +120,14 @@ function Start(scope,opts,theme,language,finishRetirement)
             pcall(LOG,'[Claret Rally] diagnostic unavailable; feature remains unchanged')
         end
     end
+    local Detach
     local function Pause()
         o.paused=true
         o.alpha=0
         o.ready=false
-        for i=1,2 do
-            if o.slots[i] then View.Hide(o.slots[i]) end
-        end
+        -- Native Show recurses into children and can resurrect cached hides.
+        -- Retire our entire display immediately; keep only the live ledger.
+        Detach(true)
     end
     local function Own()
         if not o.active then return false,'inactive' end
@@ -142,7 +143,7 @@ function Start(scope,opts,theme,language,finishRetirement)
             and not IsDestroyed(view) and not view:IsHidden()
             and (World.viewLeft==view or World.viewRight==view)
     end
-    local function Detach()
+    Detach=function(preserveFailures)
         for i=1,2 do
             local slot=o.slots[i]
             o.slots[i]=nil
@@ -151,7 +152,7 @@ function Start(scope,opts,theme,language,finishRetirement)
                 if not ok then WARN('[Claret Rally] View cleanup: '..tostring(err)) end
             end
         end
-        o.failed={}
+        if not preserveFailures then o.failed={} end
     end
     local function Clear()
         Ledger.Reset(o.ledger)
@@ -335,18 +336,8 @@ function Start(scope,opts,theme,language,finishRetirement)
         end
         if o.paused then
             o.lastFrame='native-priority'
-            -- Keep the pooled layer hidden. It is refreshed from a fresh
-            -- stock beat before revealing again; no per-frame recreation.
-            -- Retire a replaced/hidden native view even while paused.
-            for i=1,2 do
-                local slot=o.slots[i]
-                local view=slot and slot.view
-                if slot and (IsDestroyed(view) or view:IsHidden() or
-                    (World.viewLeft~=view and World.viewRight~=view) or not View.Owns(slot)) then
-                    View.Destroy(slot)
-                    o.slots[i]=nil
-                end
-            end
+            -- Pause retired the display synchronously. A fresh safe native
+            -- read attaches a new layer only after graph/drag release.
             return
         end
         -- Same 150 ms reversible frame-delta fade as Core MarkerFade.
@@ -393,11 +384,13 @@ function Start(scope,opts,theme,language,finishRetirement)
                     local ok,shown=pcall(View.Frame,slot)
                     if not ok or not shown then
                         o.lastFrame=ok and 'view-failed' or 'view-error'
-                        if not ok then View.ReportFailure(slot,shown,false) end
-                        View.Hide(slot)
+                        local fault=not ok and not slot.dead and o.slots[i]==slot
+                        if fault then View.ReportFailure(slot,shown,false) end
+                        -- Destroy is the authority for obsolete pixels; a
+                        -- separate Hide must not prevent final retirement.
                         View.Destroy(slot)
                         if o.slots[i]==slot then o.slots[i]=nil end
-                        if not ok then o.failed[i]=view end
+                        if fault then o.failed[i]=view end
                     end
                 end
             end

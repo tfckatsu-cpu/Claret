@@ -82,10 +82,10 @@ local function setPosition(c,q)
     if c._rallyW~=w then c._rallyW=w;c.Width:SetValue(w) end
     if c._rallyH~=h then c._rallyH=h;c.Height:SetValue(h) end
 end
-local function shown(c,on)
-    if c._rallyShown~=on then
-        c._rallyShown=on
-        if on then c:Show() else c:Hide() end
+local function shown(c)
+    if not c._rallyShown then
+        c._rallyShown=true
+        c:Show()
     end
 end
 local function draw(slot,pool,index,depth,q,color,alpha)
@@ -106,7 +106,7 @@ local function draw(slot,pool,index,depth,q,color,alpha)
     end
     slot.frameStage='stroke-alpha-show'
     if c._rallyAlpha~=alpha then c._rallyAlpha=alpha;c:SetAlpha(alpha) end
-    shown(c,true)
+    shown(c)
 end
 
 -- One pooled control per clipped stroke. Whole-route admission is already
@@ -161,7 +161,15 @@ function Frame(slot,routes,l,t,r,bottom,scale,project)
                 end
             end
         end
-        for i=count+1,len(pool) do shown(pool[i],false) end
+        -- A native ancestor Show recursively reveals retained children.
+        -- Remove obsolete strokes from both the render tree and the dense
+        -- LuaPlus array; continue reusing only current visible strokes.
+        slot.frameStage='stroke-retire'
+        while len(pool)>count do
+            local c=pool[len(pool)]
+            if c and not IsDestroyed(c) then c:Destroy() end
+            table.remove(pool)
+        end
         counts[pass]=count
     end
     slot.screenCount=counts[1]+counts[2]+counts[3]
