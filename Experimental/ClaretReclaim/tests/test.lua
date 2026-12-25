@@ -51,6 +51,7 @@ local function fixture(conflict)
     function f.view(l,t,w,h,pan)
         local v=control('world',nil); v.Left:Set(l);v.Top:Set(t);v.Width:Set(w);v.Height:Set(h)
         v.pan=pan or 0
+        function v:Project(p)return {x=p[1]-self.pan,y=p[3]}end
         function v:ProjectMultiple(points)
             f.project=f.project+#points
             local out={}
@@ -127,6 +128,20 @@ equal(d[1].Left(),math.floor(160+101-d[1].Width()/2+.5),'highest dot absolute x'
 equal(d[1].Top(),math.floor(90+106-d[1].Height()/2+.5),'highest dot absolute y')
 local oldP,oldW=f.project,f.writes;f.frame(120);equal(f.project,oldP,'no idle prop projections');equal(f.writes,oldW,'no idle control mutations')
 for _,c in ipairs(f.controls) do if c.kind~='root' and c.kind~='world' then check(c.passthrough,c.kind..' can intercept clicks') end end
+-- Unseen deltas change the index but do not invalidate this view.
+f.source({[9999]={mass=900,position={2000,11,2200}}})
+f.frame(60); equal(f.project,oldP,'offscreen change does not project the same view')
+f.source({[9999]=false})
+-- A real direction change during follow, including one last settled sample.
+f.world.viewLeft.pan=20;f.frame(8); f.world.viewLeft.pan=30;f.frame(3)
+f.world.viewLeft.pan=35;f.frame(14);d,txt=f.read()
+equal(d[1].Left(),math.floor(160+101-35-d[1].Width()/2+.5),'settled camera')
+check(txt:find('100 M',1,true),txt)
+f.world.viewLeft.pan=0;f.frame(12)
+-- Exactly co-located points keep their own amount and identity in the lens.
+f.mouse={260,194}; f.frame(8);d,txt=f.read()
+check(txt:find('#1001: 13 M',1,true) and txt:find('#1002: 87 M',1,true),txt)
+f.mouse={-20,-20}
 local r={98,103,109,108};f.area(r);f.frame(8);equal(f.stockAreas[1],r);d,txt=f.read();equal(#d,1);check(txt:find('87 M',1,true),txt)
 f.area({0,0,2000,2000});f.frame(8);equal(#f.read(),2,'re-enter on area expansion')
 local batch={[1001]=false,[1002]={mass=20.25,position={150,25,120}},[9300]={mass=300,position={200,0,175}}}
