@@ -1,5 +1,11 @@
 # Claret Reclaim experiment
 
+## Current draft: exact per-object overlay
+
+Install [Claret Exact Reclaim](ClaretReclaim/README.md); see [verification and comparison](VERIFICATION.md) for what was actually tested. The installable folder is `ClaretReclaim/`. This is a separate, optional UI-only experiment; it does not change any shipped mod. Do not apply the historical patch to install it.
+
+## Original grid prototype (archive)
+
 Archived from Claret UI 0.2.112, build 20261121-115, on 2026-11-21. This folder is outside the game's mod directory.
 
 `ClaretUI/` preserves the renderer, spatial index, data feed, and FAF reclaim hook with their original module paths. `integration.patch` records the options, RU/EN settings, and runtime registration relative to the Claret UI mod root. Review that patch against the current mod before restoring the feature. `claret-ui-reclaim.lua` is its standalone local regression test and expects the project root as the working directory.

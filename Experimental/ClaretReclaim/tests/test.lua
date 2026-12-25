@@ -138,7 +138,7 @@ f.world.viewLeft.pan=35;f.frame(14);d,txt=f.read()
 equal(d[1].Left(),math.floor(160+101-35-d[1].Width()/2+.5),'settled camera')
 check(txt:find('100 M',1,true),txt)
 f.world.viewLeft.pan=0;f.frame(12)
--- Exactly co-located points keep their own amount and identity in the lens.
+-- Close neighbors keep their own amount and identity in the same cursor lens.
 f.mouse={260,194}; f.frame(8);d,txt=f.read()
 check(txt:find('#1001: 13 M',1,true) and txt:find('#1002: 87 M',1,true),txt)
 f.mouse={-20,-20}
