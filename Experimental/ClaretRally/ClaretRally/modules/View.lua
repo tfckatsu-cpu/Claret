@@ -8,11 +8,11 @@ local Ledger=import('/mods/ClaretRally/modules/Ledger.lua')
 local Geometry=import('/mods/ClaretRally/modules/Geometry.lua')
 local ScreenLines=import('/mods/ClaretRally/modules/ScreenLines.lua')
 local RoleTexture=import('/mods/ClaretRally/modules/RoleTexture.lua')
+local Palette=import('/mods/ClaretRally/modules/Palette.lua')
 local floor,min,max=math.floor,math.min,math.max
 local len=table.getn
 local ID='ClaretRally.RouteShapes'
 local SIZES={origin=11,step=8,terminal=15}
-local LABEL_LIMIT=96
 local function finite(n) return type(n)=='number' and n-n==0 end
 
 local function tint(color,opacity)
@@ -44,7 +44,7 @@ local function render(slot)
     local fade=owner.alpha or 1
     if fade<=0 then return end
     local opacity=cfg.opacity*fade
-    local line=tint(colors.accentText,opacity)
+    local lineColors={}
     local shadow=tint(colors.canvas,min(1,cfg.opacity+.13)*fade)
     local width=cfg.width==3 and .27 or cfg.width==1 and .12 or .18
     local scale=Layout.GetPixelScaleFactor()
@@ -67,8 +67,28 @@ local function render(slot)
         for _,record in ipairs(visible) do
             if owner.ledger.records[record.id]==record and record.geometry then
                 for _,l in ipairs(record.geometry.links) do
-                    UI_DrawLine(l.a,l.b,under and shadow or line,under and weight*1.9 or weight)
+                    local line=shadow
+                    if not under then
+                        local role,color=Palette.Style(colors,record.domain,l.kind)
+                        line=lineColors[role]
+                        if not line then line=tint(color,opacity);lineColors[role]=line end
+                    end
+                    local rails,extra=Palette.Rails(record.tier)
+                    local body=weight+extra*.06*min(2,scale)
+                    UI_DrawLine(l.a,l.b,line,under and body+weight*.9 or body)
                     slot.drawCount=slot.drawCount+1
+                    if not under and rails>1 then
+                        -- Same actual endpoints: a dark inner strip leaves
+                        -- two colored rails, plus a center strip for TECH3.
+                        -- This approximates the screen material in world
+                        -- units without offsetting the route geometry.
+                        UI_DrawLine(l.a,l.b,shadow,body*(rails==2 and .35 or .64))
+                        slot.drawCount=slot.drawCount+1
+                        if rails==3 then
+                            UI_DrawLine(l.a,l.b,line,body*.23)
+                            slot.drawCount=slot.drawCount+1
+                        end
+                    end
                 end
 
             end
@@ -101,8 +121,8 @@ local function text(parent,size,font)
     local c=UI.CreateText(parent,' ',size,font,true)
     c:DisableHitTest();c:SetDropShadow(true);return c
 end
-local function texture(slot,c,kind,color)
-    RoleTexture.Apply(slot,c,kind,kind=='origin' and 'muted' or 'accent',color,1,'marker')
+local function texture(slot,c,kind,role,color)
+    RoleTexture.Apply(slot,c,kind,role,color,1,'marker')
 end
 local function position(c,x,y,w,h)
     if c._rallyX~=x then c._rallyX=x;c.Left:SetValue(x) end
@@ -168,11 +188,6 @@ end
 local function retireTail(pool,count)
     while len(pool)>count do retireAt(pool,len(pool)) end
 end
-local function retireLabels(slot)
-    if slot.labelLayer and not IsDestroyed(slot.labelLayer) then slot.labelLayer:Destroy() end
-    slot.labelLayer=nil
-    slot.labels,slot.labelBacks={},{}
-end
 local function retireStatus(slot)
     if slot.status and not IsDestroyed(slot.status) then slot.status:Destroy() end
     slot.status=nil
@@ -199,7 +214,7 @@ function Attach(owner,view)
     if not view or IsDestroyed(view) then return nil,'destroyed-view' end
     local native=type(UI_DrawLine)=='function' and type(view.Shapes)=='table' and type(view.AddShape)=='function' and type(view.RemoveShape)=='function'
     if type(view.Shapes)=='table' and view.Shapes[ID] then return nil,'foreign-shape' end
-    local slot={owner=owner,view=view,icons={},labels={},labelBacks={},backend=native and 'native' or 'screen'}
+    local slot={owner=owner,view=view,icons={},backend=native and 'native' or 'screen'}
     if not native then slot.strokePools={{},{}};slot.glintRecords={} end
     local ok,err=pcall(function()
         slot.frameStage='attach-layer'
@@ -243,33 +258,6 @@ local function projection(view,p)
     if ok and finite(x) and finite(y) then return x,y end
 end
 
--- Grid buckets accelerate exact pixel-rectangle overlap (the coarse cell
--- itself is NOT a collision). Labels are optional and never hide geometry.
-local function cells(rect,step,visit)
-    for y=floor(rect.t/step),floor((rect.b-1)/step) do
-        for x=floor(rect.l/step),floor((rect.r-1)/step) do
-            if visit(x,y) then return true end
-        end
-    end
-end
-local function reserve(grid,rect)
-    cells(rect,grid.step,function(x,y)
-        local row=grid.rows[y]
-        if not row then row={};grid.rows[y]=row end
-        local cell=row[x]
-        if not cell then cell={};row[x]=cell end
-        table.insert(cell,rect)
-    end)
-end
-local function overlaps(grid,rect)
-    return cells(rect,grid.step,function(x,y)
-        local row=grid.rows[y];local cell=row and row[x]
-        for _,q in ipairs(cell or {}) do
-            if rect.l<q.r and rect.r>q.l and rect.t<q.b and rect.b>q.t then return true end
-        end
-    end)
-end
-
 function Frame(slot)
     slot.frameStage='view-ownership'
     if not Owns(slot) then return false end
@@ -284,8 +272,7 @@ function Frame(slot)
     local C,M,F=owner.theme.Colors,owner.theme.Metrics,owner.theme.Fonts
     local fade=owner.alpha or 1
     local opacity=owner.config.opacity*fade
-    local grid={step=max(16,floor(24*scale+.5)),rows={}}
-    local count,candidates=0,{}
+    local count=0
     local screenRoutes={}
     for _,record in ipairs(owner.plan) do
         if visibleRecord(owner,record) then
@@ -318,9 +305,8 @@ function Frame(slot)
                             slot.frameStage='marker-depth'
                             if points then icon.Depth:Set(function() return slot.layer.Depth()+4 end) end
                         end
-                        local color=mark.kind=='terminal' and C.accentText or
-                            mark.kind=='origin' and C.muted or C.accentText
-                        texture(slot,icon,mark.kind,color)
+                        local role,color=Palette.Style(C,record.domain,mark.command)
+                        texture(slot,icon,mark.kind,role,color)
                         slot.frameStage='marker-layout'
                         position(icon,cl,ct,cr-cl,cb-ct)
                         -- LuaPlus table.concat accepts strings only. Keep the
@@ -333,11 +319,7 @@ function Frame(slot)
                         end
                         slot.frameStage='marker-alpha-show'
                         alpha(icon,opacity);show(icon)
-                        reserve(grid,{l=cl,t=ct,r=cr,b=cb})
-                        if owner.config.numbers and mark.index then
-                            table.insert(candidates,{mark=mark,x=cr+floor(3*scale+.5),y=floor((ct+cb)/2),
-                                terminal=mark.kind=='terminal',serial=record.serial})
-                        end
+
                     end
                 end
             end
@@ -355,93 +337,6 @@ function Frame(slot)
     slot.visibleCount=count
     slot.frameStage='marker-pool-retire'
     retireTail(slot.icons,count)
-    if not slot.labelsDisabled then
-        local function Labels()
-            slot.frameStage='labels-order'
-            -- Stable total ordering: terminals first, then originating factory /
-            -- queue order. Actual anchors never move to solve label collisions.
-            table.sort(candidates,function(a,b)
-                if a.terminal~=b.terminal then return a.terminal end
-                if a.serial~=b.serial then return a.serial<b.serial end
-                return a.mark.index<b.mark.index
-            end)
-            local used=0
-            if slot.rejectedScale~=scale then
-                slot.rejectedScale=scale
-                slot.rejectedLabels={}
-            end
-            local w,h=max(16,floor(24*scale+.5)),max(12,floor(17*scale+.5))
-            for _,d in ipairs(candidates) do
-                if used>=LABEL_LIMIT then break end
-                local x,y=d.x,floor(d.y-h/2+.5)
-                local rect={l=x,t=y,r=x+w,b=y+h}
-                local str=tostring(d.mark.index)
-                if not slot.rejectedLabels[str] and x>=l and y>=t and rect.r<=r and rect.b<=b and not overlaps(grid,rect) then
-                    local index=used+1
-                    local back,c=slot.labelBacks[index],slot.labels[index]
-                    if not back then
-                        if not slot.labelLayer then
-                            slot.frameStage='label-layer'
-                            slot.labelLayer=Group(slot.layer)
-                            slot.labelLayer:DisableHitTest()
-                            Layout.FillParent(slot.labelLayer,slot.layer)
-                        end
-                        slot.frameStage='label-create'
-                        back=Bitmap(slot.labelLayer);back:DisableHitTest()
-                        back:SetSolidColor(C.canvas)
-                        if slot.backend=='screen' then back.Depth:Set(function() return slot.layer.Depth()+5 end) end
-                        c=text(slot.labelLayer,M.caption,F.body)
-                        c.Depth:Set(function() return back.Depth()+1 end)
-                        slot.labelBacks[index],slot.labels[index]=back,c
-                    end
-                    local changed=c._rallyText~=str
-                    if c._rallyScale~=scale then
-                        slot.frameStage='label-font'
-                        c._rallyScale=scale;c:SetFont(F.body,M.caption);changed=true
-                    end
-                    slot.frameStage='label-text-color'
-                    value(c,str)
-                    local color=d.terminal and C.hudValue or C.accentText
-                    if c._rallyColor~=color then c._rallyColor=color;c:SetColor(color) end
-                    slot.frameStage='label-measure'
-                    if changed then c._rallyWidth=c:GetStringAdvance(str) end
-                    local tw=c._rallyWidth
-                    if finite(tw) and tw<=w then
-                        used=index
-                        slot.frameStage='label-layout'
-                        position(back,x,y,w,h)
-                        local tx,ty=x+floor((w-tw)/2),y+floor((h-c.Height())/2)
-                        if c._rallyX~=tx then c._rallyX=tx;c.Left:SetValue(tx) end
-                        if c._rallyY~=ty then c._rallyY=ty;c.Top:SetValue(ty) end
-                        slot.frameStage='label-alpha-show'
-                        alpha(back,opacity*.88);alpha(c,opacity);show(back);show(c)
-                        reserve(grid,rect)
-                    else
-                        slot.frameStage='label-retire'
-                        slot.rejectedLabels[str]=true
-                        retireAt(slot.labels,index)
-                        retireAt(slot.labelBacks,index)
-                    end
-                end
-            end
-            slot.frameStage='label-pool-retire'
-            if used==0 then
-                retireLabels(slot)
-            else
-                retireTail(slot.labels,used)
-                retireTail(slot.labelBacks,used)
-            end
-        end
-        local ok,err=pcall(Labels)
-        if not ok then
-            slot.labelsDisabled=true
-            -- The optional label group owns every partial child. Record the
-            -- fault then destroy it; a failed destruction escalates to the
-            -- whole owned view, never continue with stale hidden controls.
-            ReportFailure(slot,err,true)
-            retireLabels(slot)
-        end
-    end
     local incomplete=owner.ledger.unknown>0 or owner.omitted+owner.ledger.limited>0 or owner.ledger.discoveryLimited
     if slot.statusDisabled and incomplete then
         slot.frameStage='status-required'

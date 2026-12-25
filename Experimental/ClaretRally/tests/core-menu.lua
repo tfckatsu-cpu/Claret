@@ -56,13 +56,13 @@ local function assertLabels(f,want)
  for _,s in ipairs(want) do assert(got[s],'missing localization '..s) end
  for s in pairs(got) do assert(not s:match('^claretrally[_%.]') and not s:match('^rally%.'),'raw label '..s) end
 end
-local en={'Rally routes','Always show rally routes','Known own factories; queue links, not pathfinding.','Number waypoints','Flow highlight','Route opacity','Line weight','45%','70%','100%','1×','1.5×','2.25×'}
-local ru={'Точки сбора','Всегда показывать маршруты','Известные свои заводы; связи точек, не путь юнита.','Нумерация точек','Перелив линии','Прозрачность маршрута','Толщина линий','45%','70%','100%','1×','1.5×','2.25×'}
-local f=run();click(f,'Rally routes');assertLabels(f,en)
-assert(f.options.enabled:Get()==false and f.options.width:Get()==2 and f.options.numbers:Get()==false and f.options.flow:Get()==true and n(f.beats)==0)
+local en={'Rally routes','Always show rally routes','Known own factories; queue links, not pathfinding.','Flow highlight','Route opacity','Line weight','45%','70%','100%','1×','1.5×','2.25×'}
+local ru={'Точки сбора','Всегда показывать маршруты','Известные свои заводы; связи точек, не путь юнита.','Перелив линии','Прозрачность маршрута','Толщина линий','45%','70%','100%','1×','1.5×','2.25×'}
+local f=run({own={numbers=true},old={},foreign={sentinel=77}});click(f,'Rally routes');assertLabels(f,en)
+assert(f.options.enabled:Get()==false and f.options.width:Get()==2 and f.options.numbers==nil and f.options.flow:Get()==true and n(f.beats)==0)
 change(f,'Always show rally routes','enabled',true);assert(n(f.beats)==1 and n(f.sync)==1)
 local lines=render(f);local got=labels(f)
-assert(not got['1'] and not got['2'],'default numbers off not respected')
+assert(not got['1'] and not got['2'] and not got['Number waypoints'] and f.store.own.numbers==true,'old saved true ignored, no controls or menu row')
 assert(lineStyle(lines,.18*1.25,'b3') or lineStyle(lines,.18*1.25,'b2'),'default opacity 70% / width2 not effective')
 assert(#lines>4,'default flow highlight no extra overlaid segment')
 local last=lines[#lines];f.now=0.25
@@ -74,13 +74,11 @@ change(f,'100%','opacity',100);assert(lineStyle(render(f),.18*1.25,'ff'),'100% n
 change(f,'1×','width',1);assert(lineStyle(render(f),.12*1.25,'ff'),'1× width not applied')
 change(f,'2.25×','width',3);assert(lineStyle(render(f),.27*1.25,'ff'),'2.25× width not applied')
 change(f,'1.5×','width',2);assert(lineStyle(render(f),.18*1.25,'ff'),'1.5× width not restored')
-change(f,'Number waypoints','numbers',true);render(f);got=labels(f);assert(got['1'] and got['2'],'actual labels not enabled')
-change(f,'Number waypoints','numbers',false);render(f);got=labels(f);assert(not got['1'] and not got['2'],'actual labels remain despite disabled numbers')
 
 -- In-place language changes must remount localized row labels, and clicking
 -- translated controls calls the same live option, not a second registration.
 f.core.Localization.SetLanguage('ru');assertLabels(f,ru)
-change(f,'Нумерация точек','numbers',true);render(f);got=labels(f);assert(got['1'] and got['2'])
+render(f);got=labels(f);assert(not got['Нумерация точек'] and not got['1'] and not got['2'] and f.store.own.numbers==true)
 change(f,'Перелив линии','flow',true);assert(#render(f)>4)
 change(f,'Всегда показывать маршруты','enabled',false)
 assert(n(f.beats)==1,'bounded fade-out keeps exactly one scope')
@@ -98,11 +96,12 @@ assert(f.options.enabled:Get()==false and f.store.own.enabled==false and f.flush
 assert(n(f.beats)==0 and n(f.sync)==0 and not f.world.viewLeft.Shapes['ClaretRally.RouteShapes'])
 before=f.flushes;f.failSave=true;click(f,'45%')
 assert(f.options.opacity:Get()==100 and f.store.own.opacity==100 and f.flushes==before+1)
-assert(f.store.foreign.sentinel==77)
+assert(f.store.foreign.sentinel==77 and f.store.own.numbers==true)
+for _,key in ipairs(f.saves) do assert(key~='numbers','legacy pref must not be written') end
 f.root:Destroy();assert(n(f.beats)==0 and n(f.options.enabled.OnChanged.callbacks)==0)
 local saved=f.store
 f=run(saved);click(f,'Rally routes');assertLabels(f,en)
-assert(f.options.enabled:Get()==false and f.options.opacity:Get()==100 and f.options.width:Get()==2 and f.options.numbers:Get() and f.options.flow:Get())
+assert(f.options.enabled:Get()==false and f.options.opacity:Get()==100 and f.options.width:Get()==2 and f.options.numbers==nil and f.store.own.numbers==true and f.options.flow:Get())
 assert(f.flushes==0,'startup reloaded settings but should not flush')
 change(f,'Always show rally routes','enabled',true);assert(lineStyle(render(f),.18*1.25,'ff'),'persisted renderer settings lost')
 change(f,'Always show rally routes','enabled',false);f.frame(2)
@@ -112,4 +111,4 @@ assert(driver and n(f.beats)==1,'visual retirement driver still alive')
 driver:Destroy();assert(n(f.beats)==0 and n(f.sync)==0 and not f.world.viewLeft.Shapes['ClaretRally.RouteShapes'],'direct loss ends lease')
 change(f,'Always show rally routes','enabled',true);assert(lineStyle(render(f),.18*1.25,'ff'),'fresh enable after direct retire')
 f.root:Destroy();assert(n(f.beats)==0 and n(f.sync)==0 and n(f.options.enabled.OnChanged.callbacks)==0)
-print('PASS all actual Core menu controls, 3 widths, opacity, moving flow, numeric badges, EN/RU live labels, failed saves, restart and teardown: '..root)
+print('PASS all actual Core menu controls, 3 widths, opacity, moving flow, removed numeric badges, EN/RU live labels, failed saves, restart and teardown: '..root)

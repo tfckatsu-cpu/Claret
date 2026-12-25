@@ -37,7 +37,7 @@ local function World()
   function c:SetDropShadow() end
   function c:SetColor() end
   if w.maskFault~='missing' then
-   function c:SetColorMask() if w.maskFault=='throw' then error('optional mask unavailable') end end
+   function c:SetColorMask(v) if w.maskFault=='throw' then error('optional mask unavailable') end;self.mask=v end
   end
   function c:SetTexture(v) if w.failTexture and v:find('line-diagonal',1,true) then error('injected MAUI line texture fault C:/private/user.txt entity 123456') end;self.texture=v;self.uv=nil end
   function c:SetUV(...) self.uv={...} end
@@ -88,10 +88,10 @@ local function World()
  env.UI_DrawLine=function(a,b,color,weight) w.lines[#w.lines+1]={a=a,b=b,color=color,weight=weight} end
  env.WARN=function(s) w.warn[#w.warn+1]=s end
  function w:Factory(id,army,categories)
-  local u={id=id,army=army,category=categories or {FACTORY=true,STRUCTURE=true},queue={},pos={1,0,1}}
+  local u={id=id,army=army,category=categories or {FACTORY=true,STRUCTURE=true,LAND=true},queue={},pos={1,0,1}}
   function u:GetEntityId() return self.id end
   function u:GetArmy() return self.army end
-  function u:IsInCategory(k) return self.category[k] end
+  function u:IsInCategory(k) return self.category[k]==true end
   function u:IsDead() return self.dead end
   function u:GetFractionComplete() return 1 end
   function u:GetInterpolatedPosition() return self.pos end
@@ -127,8 +127,8 @@ local function World()
   return m
  end
  local function opt(v)return {Get=function() return v end}end
- local opts={opacity=opt(70),width=opt(2),numbers={Get=function()return w.numbers==true end},flow={Get=function()return w.flow==true end}}
- local theme={Colors={accentText='ffffffff',canvas='ff000000',text='ffffffff',hudValue='ff000000',muted='ff000000',warning='ff000000'},
+ local opts={opacity=opt(70),width=opt(2),numbers={Get=function()error('legacy numbers must not be read')end},flow={Get=function()return w.flow==true end}}
+ local theme={Colors={accentText='ffe5a1b0',canvas='ff080c0a',text='ffe8e8e6',hudValue='ffffffff',muted='ff929394',warning='fff0b64d'},
  Metrics={caption=12},Fonts={body='Arial'}}
  local language={Text=function() return '%d' end}
  function w:Start() self.controlWanted=env.import('/mods/ClaretRally/modules/Runtime.lua').Start(scope,opts,theme,language,function() self.finishes=(self.finishes or 0)+1 end) end
@@ -283,17 +283,11 @@ test('screen projection follows split origin, zoom and graph reentry',function()
  assert(marker(w,'terminal') and #strokes(w)>0,'fresh fallback after graph release')
  w.scope:Dispose()
 end)
-test('optional number failure keeps actual route and sanitizes diagnostic',function()
+test('legacy number getter is never read and no digits are created',function()
  local w=World();local a=w:Factory('a',1);a.pos={50,0,50};a.queue={r(1,150,0,180)};w.idle={a}
  w.numbers=true;w.failMeasure=true;w.env.UI_DrawLine=nil;w:Start();w:Frame()
- assert(marker(w,'terminal') and #strokes(w)>0,'optional label failure may not hide route')
- local found=false
- for _,msg in ipairs(w.warn) do
-  if msg:find('stage=label-measure',1,true) then found=true;assert(not msg:find('private',1,true)) end
- end
- assert(found,'sanitized optional stage reported')
- for _,c in ipairs(w.controls) do if c.text=='1' then assert(not visible(c),'failed optional label remained visible') end end
- local before=#w.warn;w:Frame();assert(#w.warn==before,'optional failure must not retry/log every frame')
+ assert(marker(w,'terminal') and #strokes(w)>0,'legacy flag cannot suppress route')
+ for _,c in ipairs(w.controls) do if c.text=='1' then error('legacy number control created') end end
  w.scope:Dispose()
 end)
 for _,fault in ipairs({'missing','throw'}) do
@@ -358,12 +352,12 @@ test('leaky Hide graph priority requires immediate destruction and fresh recreat
  w.graph.OnCommandDragEnd({},1);w:Frame();assert(gpuCount(w,'marker')==3 and gpuCount(w,'stroke')==4)
  w.scope:Dispose()
 end)
-test('leaky Hide numbered labels must be destroyed on opt-off',function()
+test('legacy numbering toggles never allocate route digits',function()
  local w=ghostWorld();w.numbers=true;w:Frame()
- assert(gpuCount(w,'label')>0,'healthy actual number labels')
- w.numbers=false;w:Frame();assert(gpuCount(w,'label')==0,'disabled labels must not linger')
- assert(gpuCount(w,'marker')==3 and gpuCount(w,'stroke')==4,'other current route controls remain')
- w.numbers=true;w:Frame();assert(gpuCount(w,'label')>0,'numbering recreated on enable')
+ assert(gpuCount(w,'label')==0,'legacy true never creates route labels')
+ w.numbers=false;w:Frame();assert(gpuCount(w,'label')==0)
+ assert(gpuCount(w,'marker')==3 and gpuCount(w,'stroke')==4,'current route unchanged')
+ w.numbers=true;w:Frame();assert(gpuCount(w,'label')==0)
  w.scope:Dispose()
 end)
 test('obsolete status warning and dead unit leave no stale renderer control',function()
@@ -377,6 +371,75 @@ test('obsolete status warning and dead unit leave no stale renderer control',fun
  assert(gpuCount(w,'marker')==2 and gpuCount(w,'stroke')==2)
  a.dead=true;w:Frame() -- no stock sample yet; raw handle invalidation
  assert(gpuCount(w,'marker')==0 and gpuCount(w,'stroke')==0,'dead unit retires actual controls before next beat')
+ w.scope:Dispose()
+end)
+local domains={LAND='ffe5a1b0',AIR='ff64b5f6',NAVAL='ff4db6ac',UNKNOWN='ff929394'}
+local orders={Move=false,Attack='ffff676d',AggressiveMove='ffff9b63',Patrol='ffc792ea'}
+local domainList={'LAND','AIR','NAVAL','UNKNOWN'}
+local tierList={'TECH1','TECH2','TECH3','UNKNOWN'}
+local orderList={'Move','Attack','AggressiveMove','Patrol'}
+local function paletteWorld(screen,missingTint)
+ local w=World()
+ local expected={}
+ for _,domain in ipairs(domainList) do for _,tier in ipairs(tierList) do for _,command in ipairs(orderList) do
+  local i=#expected+1;local x,z=20+((i-1)%8)*54,20+math.floor((i-1)/8)*54
+  local cats={FACTORY=true,STRUCTURE=true}
+  if domain~='UNKNOWN' then cats[domain]=true else cats.LAND=true;cats.AIR=true end
+  if tier~='UNKNOWN' then cats[tier]=true else cats.TECH1=true;cats.TECH2=true end
+  local f=w:Factory('styled-'..i,1,cats);f.pos={x,0,z};f.queue={{type=command,ID=i,position={x+25,0,z}}};w.idle[#w.idle+1]=f
+  local role=command=='Attack' and 'attack' or command=='AggressiveMove' and 'aggressive' or command=='Patrol' and 'patrol'
+   or domain=='LAND' and 'accent' or domain=='AIR' and 'air' or domain=='NAVAL' and 'naval' or 'muted'
+  expected[i]={x=x,z=z,tier=tier,domain=domain,color=orders[command] or domains[domain],role=role}
+ end end end
+ if screen then w.env.UI_DrawLine=nil end
+ if missingTint then w.maskFault='missing' end
+ w:Start();w:Frame()
+ return w,expected
+end
+for _,missing in ipairs({false,true}) do
+ test('actual screen 64 domain/tier/command combinations, one body each, tint missing='..tostring(missing),function()
+  local w,expected=paletteWorld(true,missing)
+  local centers,nodes={},{}
+  for _,c in ipairs(w.controls) do if c.texture and visible(c) then
+   if c.texture:find('line-',1,true) and c.Depth()-c.parent.Depth()==2 then centers[#centers+1]=c end
+   if c.texture:find('terminal.png',1,true) or c.texture:find('origin.png',1,true) then nodes[#nodes+1]=c end
+  end end
+  assert(#centers==64 and #nodes==128,'one visible body control and exact two points per real route')
+  for i,e in ipairs(expected) do
+   local body=centers[i]
+   local expectedKind=e.tier=='TECH2' and 'line-tier2-horizontal.png' or e.tier=='TECH3' and 'line-tier3-horizontal.png' or 'line-solid.png'
+   local expectedWidth=e.tier=='TECH2' and 5 or e.tier=='TECH3' and 7 or 3
+   assert(body.texture:find(expectedKind,1,true) and body.Height()==expectedWidth,'tier envelope/profile exact')
+   assert(nodes[2*i-1].Left()+nodes[2*i-1].Width()/2>=e.x-.5 and math.abs(nodes[2*i].Left()+nodes[2*i].Width()/2-(e.x+25))<=.5,'exact anchors')
+   if missing then
+    assert(body.texture:find('/fallback/'..e.role..'/',1,true) and nodes[2*i].texture:find('/fallback/'..e.role..'/',1,true),'baked command/domain role')
+   else
+    assert(body.mask==e.color and nodes[2*i].mask==e.color and nodes[2*i-1].mask==domains[e.domain],'actual domain/order tint')
+   end
+  end
+  assert(gpuCount(w,'label')==0,'no number overlay')
+  w.scope:Dispose()
+ end)
+end
+test('actual native 64 combinations preserve endpoints, body palette and tier rail passes',function()
+ local w,expected=paletteWorld(false,false)
+ local lines=w:Render()
+ local nextIndex=65 -- exactly 64 outer shadows precede every body
+ for i,e in ipairs(expected) do
+  local body=lines[nextIndex];local extra=e.tier=='TECH2' and 2 or e.tier=='TECH3' and 4 or 0
+  assert(body and math.abs(body.weight-(.18+extra*.06))<1e-8 and body.color:sub(3)==e.color:sub(3),'native body tint/width')
+  assert(body.a[1]==e.x and body.a[3]==e.z and body.b[1]==e.x+25 and body.b[3]==e.z,'exact native line endpoints')
+  nextIndex=nextIndex+1
+  if extra>0 then
+   local inner=lines[nextIndex];assert(inner and inner.color:sub(3)=='080c0a' and inner.a==body.a and inner.b==body.b and inner.weight<body.weight,'tier dark inner rail exact center')
+   nextIndex=nextIndex+1
+   if extra==4 then
+    local center=lines[nextIndex];assert(center and center.color==body.color and center.a==body.a and center.b==body.b and center.weight<inner.weight,'third colored rail exact center')
+    nextIndex=nextIndex+1
+   end
+  end
+ end
+ assert(nextIndex==#lines+1,'no invented return or extra route geometry')
  w.scope:Dispose()
 end)
 print('Independent fallback holdout',passed,failed);assert(failed==0)

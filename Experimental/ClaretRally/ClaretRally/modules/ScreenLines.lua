@@ -4,6 +4,7 @@
 local Bitmap=import('/lua/maui/bitmap.lua').Bitmap
 local Geometry=import('/mods/ClaretRally/modules/Geometry.lua')
 local RoleTexture=import('/mods/ClaretRally/modules/RoleTexture.lua')
+local Palette=import('/mods/ClaretRally/modules/Palette.lua')
 local floor,ceil,min,max,abs,sqrt=math.floor,math.ceil,math.min,math.max,math.abs,math.sqrt
 local len=table.getn
 local BAND=1/1024
@@ -34,7 +35,7 @@ end
 -- descending segments mirror V (native SetUV preserves signed endpoints).
 -- Long/extreme spans clamp the common UV scale, never independently stretch
 -- the endpoints. This can slightly increase the narrowest raster width.
-function Quad(x,y,xx,yy,width,l,t,r,b)
+function Quad(x,y,xx,yy,width,l,t,r,b,rails)
     if not (finite(x) and finite(y) and finite(xx) and finite(yy) and finite(width)) or width<=0 then return end
     local dx0,dy0=xx-x,yy-y
     if not finite(dx0) or not finite(dy0) then return end
@@ -53,15 +54,24 @@ function Quad(x,y,xx,yy,width,l,t,r,b)
         local pixels=max(1,floor(width+.5))
         local edge=floor(cy-pixels*.5+.5)
         left,top,right,bottom=max(l,floor(x)),max(t,edge),min(r,ceil(xx)),min(b,edge+pixels)
+        if rails and rails>1 then
+            kind='tier'..rails..'-horizontal'
+            v0,v1=(top-edge)/pixels,(bottom-edge)/pixels
+        end
     elseif abs(dx)<.00001 then
         local pixels=max(1,floor(width+.5))
         local edge=floor(cx-pixels*.5+.5)
         left,top,right,bottom=max(l,edge),max(t,floor(min(y,yy))),min(r,edge+pixels),min(b,ceil(max(y,yy)))
+        if rails and rails>1 then
+            kind='tier'..rails..'-vertical'
+            u0,u1=(left-edge)/pixels,(right-edge)/pixels
+        end
     else
         left,top,right,bottom=max(l,floor(x-margin)),max(t,floor(min(y,yy)-margin)),min(r,ceil(xx+margin)),min(b,ceil(max(y,yy)+margin))
         if right<=left or bottom<=top then return end
         local length=sqrt(dx*dx+dy*dy)
-        local du,dv=BAND*abs(dy)/(h*length),BAND*dx/(h*length)
+        local band=rails and rails>1 and 4*BAND or BAND
+        local du,dv=band*abs(dy)/(h*length),band*dx/(h*length)
         local sx=max(abs(left-cx),abs(right-cx))*du
         local sy=max(abs(top-cy),abs(bottom-cy))*dv
         local factor=min(1,.499/max(sx,sy,.0000001))
@@ -69,7 +79,7 @@ function Quad(x,y,xx,yy,width,l,t,r,b)
         if dy<0 then dv=-dv end
         u0,u1=.5+(left-cx)*du,.5+(right-cx)*du
         v0,v1=.5+(top-cy)*dv,.5+(bottom-cy)*dv
-        kind='diagonal'
+        kind=rails and rails>1 and 'tier'..rails..'-diagonal' or 'diagonal'
     end
     if right<=left or bottom<=top then return end
     return {l=left,t=top,r=right,b=bottom,u0=u0,v0=v0,u1=u1,v1=v1,kind=kind}
@@ -126,7 +136,7 @@ function RetireGlints(slot)
     end
     if failed then error(failed,0) end
 end
-local function draw(slot,pool,index,depth,q,color,alpha,item,geometry,l,t,r,bottom,scale)
+local function draw(slot,pool,index,depth,q,color,role,alpha,item,geometry,l,t,r,bottom,scale)
     local c=pool[index]
     if depth==3 and c and not sameGlint(c,item,geometry,l,t,r,bottom,scale) then
         slot.frameStage='glint-retire'
@@ -145,7 +155,7 @@ local function draw(slot,pool,index,depth,q,color,alpha,item,geometry,l,t,r,bott
         slot.frameStage='glint-layout'
         setPosition(c,q)
     end
-    RoleTexture.Apply(slot,c,'line-'..q.kind,depth==1 and 'shadow' or depth==2 and 'accent' or 'white',color,0,'stroke')
+    RoleTexture.Apply(slot,c,'line-'..q.kind,role,color,0,'stroke')
     if depth~=3 then
         slot.frameStage='stroke-layout'
         setPosition(c,q)
@@ -188,24 +198,30 @@ function Frame(slot,routes,l,t,r,bottom,scale,project)
     for pass=1,3 do
         if not live() or not owner.canDraw(slot.view) then return false end
         local pool=slot.strokePools[pass]
-        local size=pass==1 and width*1.9 or pass==3 and width*.85 or width
         local color=pass==1 and C.canvas or pass==3 and C.hudValue or C.accentText
         local opacity=(pass==1 and min(1,cfg.opacity+.13) or cfg.opacity)*fade
         local count=0
-        local function stroke(a,b,alpha,item,geometry,piece)
+        local function stroke(a,b,alpha,item,geometry,piece,legKind)
             if not a or not b or alpha<=0 or not live() then return end
+            local rails,extra=Palette.Rails(item.record.tier)
+            local body=width+extra*min(2,scale)
+            local size=pass==1 and body+width*.9 or pass==3 and width*.85 or body
             slot.frameStage='stroke-quad'
-            local q=Quad(a.x,a.y,b.x,b.y,size,l,t,r,bottom)
+            local q=Quad(a.x,a.y,b.x,b.y,size,l,t,r,bottom,pass==2 and rails or nil)
             if q then
                 count=count+1
+                local strokeColor,role=color,pass==1 and 'shadow' or 'white'
+                if pass==2 then
+                    role,strokeColor=Palette.Style(C,item.record.domain,legKind)
+                end
                 if pass==3 then
                     local record=item.record
                     local pieces=slot.glintRecords[record]
                     if not pieces then pieces={};slot.glintRecords[record]=pieces end
-                    draw(slot,pieces,piece,pass,q,color,alpha,item,geometry,l,t,r,bottom,scale)
+                    draw(slot,pieces,piece,pass,q,strokeColor,role,alpha,item,geometry,l,t,r,bottom,scale)
                     pieces[piece]._rallyGlintStamp=stamp
                 else
-                    draw(slot,pool,count,pass,q,color,alpha,item,geometry,l,t,r,bottom,scale)
+                    draw(slot,pool,count,pass,q,strokeColor,role,alpha,item,geometry,l,t,r,bottom,scale)
                 end
             end
         end
@@ -227,7 +243,7 @@ function Frame(slot,routes,l,t,r,bottom,scale,project)
             if owner.ledger.records[record.id]==record and record.geometry then
                 if pass<3 then
                     for _,link in ipairs(record.geometry.links) do
-                        stroke(item.points[link.index],item.points[link.index+1],opacity)
+                        stroke(item.points[link.index],item.points[link.index+1],opacity,item,nil,nil,link.kind)
                     end
                 elseif time and item.geometry==record.geometry then
                     slot.frameStage='stroke-flow-project'

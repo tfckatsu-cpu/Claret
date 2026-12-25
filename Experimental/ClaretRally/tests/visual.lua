@@ -83,7 +83,7 @@ local owner={config={opacity=.8,width=2,numbers=true,flow=false},theme={Colors={
       ledger=L.New(1),plan={},omitted=0,canDraw=function(v)return visible and not v.hidden end,
       localize=function(k)return k=='claretrally.capacity' and 'Capacity' or k..': %d' end}
 local function add(id,origin,points)
-    local r={id=id,unit=unit(id,1),serial=#owner.plan+1}
+    local r={id=id,unit=unit(id,1),serial=#owner.plan+1,domain='LAND'}
     local queue={}
     for i,p in ipairs(points) do queue[i]={kind='Move',position=p,id=i} end
     r.geometry=G.Build(origin,queue);owner.ledger.records[id]=r;owner.plan[#owner.plan+1]=r
@@ -113,20 +113,13 @@ for _,slot in ipairs({s,t}) do
     local terminal=slot.icons[2]
     assert(terminal.Left()==l+103 and terminal.Top()==top+68,'centered terminal ring anchor')
     for _,c in ipairs(slot.icons) do assert(c.noHit,'icons click-through') end
-    for _,c in ipairs(slot.labels) do assert(c.noHit,'labels click-through') end
-    for _,c in ipairs(slot.labelBacks) do assert(c.noHit,'label backs click-through') end
+    assert(not slot.labels and not slot.labelBacks and not slot.labelLayer,'no legacy number controls')
     assert(slot.layer.noHit and not slot.status,'no unused hidden status control')
 end
-local c=s.labels[1];local back=s.labelBacks[1]
-assert(c.shown and c.Left()==back.Left()+math.floor((back.Width()-c:GetStringAdvance(c.value))/2),'initial dynamic text width')
-local m=counts.measure
-first.geometry.markers[2].index=10
+-- Legacy number flag cannot create any labels; scale still updates points.
 scale=1.5
 assert(V.Frame(s))
-c=s.labels[1];back=s.labelBacks[1]
-assert(c.shown and c.value=='10' and counts.measure>m,'scale change and actual digit width refreshed')
-assert(c.Left()==back.Left()+math.floor((back.Width()-c:GetStringAdvance('10'))/2),'label natural measured centering')
-assert(c.Top()==back.Top()+math.floor((back.Height()-c.Height())/2),'label measured vertical centering')
+assert(not s.labels and not s.labelLayer and s.icons[2].Width()==23,'scale updates marker, not numbers')
 -- Hidden state must not draw; bad projection cannot leave prior icon visible.
 visible=false;draws={};s.shape:Render();assert(#draws==0 and not V.Frame(s),'hidden owner does no draw')
 visible=true;s.view.projectFail=true;assert(V.Frame(s))
@@ -150,7 +143,7 @@ assert(counts.remove==before,'before-acquisition failure must not RemoveShape ab
 a.addFail=true;assert(V.Attach(owner,a)==nil);assert(counts.remove==before+1 and a.Shapes[id]==nil,'after-acquisition failure cleans exact own key')
 a.addFail=false
 V.Destroy(t)
--- Dense, well-separated points: labels capped but never suppress anchors.
+-- Dense, well-separated points: exact anchors and status, no legacy digits.
 scale=1
 owner.plan={};owner.ledger.records={};owner.ledger.unknown=2;owner.ledger.limited=3;owner.ledger.discoveryLimited=true;owner.omitted=4
 local dense=view(0,0,3000,3000,1)
@@ -159,10 +152,9 @@ for i=1,120 do
     add('d'..i,{x,1,z},{{x+40,1,z+42}})
 end
 local q=assert(V.Attach(owner,dense));assert(V.Frame(q))
-local icons,labels=0,0
+local icons=0
 for _,c0 in ipairs(q.icons) do if c0.shown then icons=icons+1 end end
-for _,c0 in ipairs(q.labels) do if c0.shown then labels=labels+1 end end
-assert(icons==240 and labels==96,'dense label budget preserves exact markers')
+assert(icons==240 and not q.labels and not q.labelLayer,'dense actual markers without number controls')
 assert(q.status.noHit and q.status.value:find('claretrally.unknown: 2',1,true) and q.status.value:find('claretrally.limited: 7',1,true) and q.status.value:find('Capacity',1,true),'honest separate budget/unknown status')
 V.Destroy(q)
 
@@ -221,4 +213,4 @@ for _,scl in ipairs({1,1.25,2}) do
     assert(math.abs(ring.Left()+ring.Width()/2-120)<=.5 and math.abs(ring.Top()+ring.Height()/2-120)<=.5,'ring center true projected waypoint (pixel round only)')
 end
 V.Destroy(x1);V.Destroy(x2)
-print('Independent visual flow heldouts PASS: crossing, split clipping/UV/ring, scale 1/1.25/2, label digit metrics, glow bounded across bend/current segment, hidden/project failure, stale handle, foreign cleanup, two acquisition failures, density/cap status and noncapture.')
+print('Independent visual flow heldouts PASS: crossing, split clipping/UV/ring, scale 1/1.25/2, glow bounded across bend/current segment, hidden/project failure, stale handle, foreign cleanup, two acquisition failures, density/cap status and noncapture.')

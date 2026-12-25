@@ -1,5 +1,5 @@
-Version = '0.1.5'
-local BuildStamp = '20261226-6'
+Version = '0.1.6'
+local BuildStamp = '20261226-7'
 LOG('[Claret][build] rally='..Version..' stamp='..BuildStamp)
 ReUI.Require {
     'ClaretCore >= 0.10.46', 'ReUI.Core >= 1.7.0', 'ReUI.UI >= 1.0.0', 'ReUI.Options >= 1.2.0',
@@ -15,7 +15,7 @@ local function RegisterMenuStrings(core,strings)
     local legacy=rawget(core,'Localization')
     if type(legacy)~='table' or type(legacy.Register)~='function' or type(legacy.Text)~='function'
         or type(legacy.SearchText)~='function' or type(legacy.GetLanguage)~='function' then return false end
-    local keys={'enabled','explanation','numbers','flow','opacity','width'}
+    local keys={'enabled','explanation','flow','opacity','width'}
     if legacyOwner==legacy then
         local lang=legacy.GetLanguage()
         if not strings[lang] then return false end
@@ -95,7 +95,7 @@ function Main(isReplay)
     ok,err=api.RegisterModule {
         id='rally.overlay',title='Rally routes',titleKey='claretrally.title',
         toggles={{labelKey=MENU..'enabled',descriptionKey=MENU..'explanation',option=opts.enabled},
-            {labelKey=MENU..'numbers',option=opts.numbers},{labelKey=MENU..'flow',option=opts.flow}},
+            {labelKey=MENU..'flow',option=opts.flow}},
         selectors={{labelKey=MENU..'opacity',option=opts.opacity,values={
             {id=45,label='45%'},{id=70,label='70%'},{id=100,label='100%'}},segmented=true},
             {labelKey=MENU..'width',option=opts.width,values={

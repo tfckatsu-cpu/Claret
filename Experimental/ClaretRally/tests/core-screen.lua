@@ -45,14 +45,14 @@ local function getCenter(lines)
  return bydepth[levels[2]][1],#levels>2 and bydepth[levels[3]][1]
 end
 local function run(missingAPI,missingShape,scale)
- local f=make({coreRoot=root},{own={},old={},foreign={sentinel=77}})
+ local f=make({coreRoot=root},{own={numbers=true},old={},foreign={sentinel=77}})
  f.scale=scale;f.root.Width:Set(1920*scale);f.root.Height:Set(1080*scale)
  if missingAPI then f.globals.UI_DrawLine=nil end
  if missingShape then f.world.viewLeft.Shapes=nil;f.world.viewLeft.AddShape=nil end
  -- Horizontal true route makes width differences directly observable in device pixels.
  f.factory.pos={30,0,100};f.factory.queue={{type='Move',ID=100,position={100,0,100}},{type='Move',ID=101,position={250,0,100}}}
  f.create(false);assert(f.flushes==0);assert(f.f10);f.f10();click(f,'Rally routes')
- assert(f.options.enabled:Get()==false and f.options.width:Get()==2 and f.options.numbers:Get()==false and f.options.flow:Get()==true and n(f.beats)==0)
+ assert(f.options.enabled:Get()==false and f.options.width:Get()==2 and f.options.numbers==nil and f.options.flow:Get()==true and n(f.beats)==0)
  change(f,'Always show rally routes','enabled',true)
  local center,glint=getCenter(render(f));local width=center.Height();assert(math.abs(center.alpha-.7)<.001 and glint,'default opacity / flow not effective')
  local old=glint.Left();f.now=.75;center,glint=getCenter(render(f));assert(glint and glint.Left()~=old,'flow did not move')
@@ -62,8 +62,7 @@ local function run(missingAPI,missingShape,scale)
  change(f,'1×','width',1);center=getCenter(render(f));assert(center.Height()<width,'small width not smaller')
  change(f,'2.25×','width',3);center=getCenter(render(f));assert(center.Height()>width,'large width not larger')
  change(f,'1.5×','width',2);center=getCenter(render(f));assert(center.Height()==width,'middle width not restored')
- change(f,'Number waypoints','numbers',true);render(f);local got=labels(f);assert(got['1'] and got['2'],'numbers hidden')
- change(f,'Number waypoints','numbers',false);render(f);got=labels(f);assert(not got['1'] and not got['2'],'numbers left stale')
+ render(f);local got=labels(f);assert(not got['1'] and not got['2'] and not got['Number waypoints'] and f.store.own.numbers==true,'old numbering preference ignored without write')
  local graph=f.globals.import('/lua/ui/game/commandgraph.lua');graph.OnCommandGraphShow(true);f.frame(2);assert(#strokes(f)==0,'native graph not prioritized')
  graph.OnCommandGraphShow(false);render(f)
  change(f,'Always show rally routes','enabled',false);f.frame(15);assert(#strokes(f)==0 and n(f.beats)==0 and n(f.sync)==0,'disabled fallback leaked')

@@ -159,7 +159,7 @@ local function fixture(conflict,store)
     function factory:GetArmy() return self.army end
     function factory:GetInterpolatedPosition() return self.pos end
     function factory:IsDead() return false end
-    function factory:IsInCategory(k) return k=='STRUCTURE' or k=='FACTORY' end
+    function factory:IsInCategory(k) return k=='STRUCTURE' or k=='FACTORY' or k=='LAND' end
     function factory:GetCommandQueue() return self.queue end
     globals.GetUnitById=function(id) if id==factory.id then return factory end end
     globals.GetIdleFactories=function() return {factory} end

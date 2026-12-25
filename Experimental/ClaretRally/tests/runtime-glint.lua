@@ -75,10 +75,10 @@ local function World()
  env.UI_DrawLine=function(a,b,color,weight) w.lines[#w.lines+1]={a=a,b=b,color=color,weight=weight} end
  env.WARN=function(s) w.warn[#w.warn+1]=s end
  function w:Factory(id,army,categories)
-  local u={id=id,army=army,category=categories or {FACTORY=true,STRUCTURE=true},queue={},pos={1,0,1}}
+  local u={id=id,army=army,category=categories or {FACTORY=true,STRUCTURE=true,LAND=true},queue={},pos={1,0,1}}
   function u:GetEntityId() return self.id end
   function u:GetArmy() return self.army end
-  function u:IsInCategory(k) return self.category[k] end
+  function u:IsInCategory(k) return self.category[k]==true end
   function u:IsDead() return self.dead end
   function u:GetFractionComplete() return 1 end
   function u:GetInterpolatedPosition() return self.pos end
@@ -114,7 +114,7 @@ local function World()
   return m
  end
  local function opt(v)return {Get=function() return v end}end
- local opts={opacity=opt(70),width=opt(2),numbers=opt(true),flow={Get=function() return w.flow end}}
+ local opts={opacity=opt(70),width=opt(2),numbers={Get=function()error('legacy numbers must not be read')end},flow={Get=function() return w.flow end}}
  local theme={Colors={accentText='ffffffff',canvas='ff000000',text='ffffffff',hudValue='ff000000',muted='ff000000',warning='ff000000'},
  Metrics={caption=12},Fonts={body='Arial'}}
  local language={Text=function(key) return key:find('unknown',1,true) and 'unknown %d' or '%d' end}
@@ -247,7 +247,7 @@ test('flow off, fresh flow, unsupported queue, empty, death, graph precedence',f
  local w,a=setup()
  w.flow=false;w:Frame();assert(snap(w)==0)
  w.flow=true;w.time=1.5;w:Frame();assert(snap(w)==1)
- a.queue={{ID=5,type='Attack',position={300,0,300}}};w:Beat();w:Frame();assert(snap(w)==0)
+ a.queue={{ID=5,type='Guard',position={300,0,300}}};w:Beat();w:Frame();assert(snap(w)==0)
  a.queue={r(1,140,0,40),r(2,140,0,140)};w:Beat();w:Frame();assert(snap(w)==1)
  a.queue={};w:Beat();w:Frame();assert(snap(w)==0)
  a.queue={r(1,140,0,40),r(2,140,0,140)};w:Beat();w:Frame();assert(snap(w)==1)

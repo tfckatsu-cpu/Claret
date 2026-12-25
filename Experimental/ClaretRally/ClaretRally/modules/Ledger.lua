@@ -1,8 +1,8 @@
 -- Only delivered own structure-factory handles, no selection changes.
 local len=table.getn
 local MAX_TRACKED,MAX_QUEUE,MAX_PENDING=256,64,4096
-local MOVE={Move=true,Patrol=true,AggressiveMove=true}
-local KNOWN_OTHER={Attack=true,Guard=true,Capture=true,Ferry=true,Nuke=true,Tactical=true,
+local MOVE={Move=true,Patrol=true,AggressiveMove=true,Attack=true}
+local KNOWN_OTHER={Guard=true,Capture=true,Ferry=true,Nuke=true,Tactical=true,
     TransportLoadUnits=true,TransportReverseLoadUnits=true,TransportUnloadUnits=true,
     OverCharge=true,Reclaim=true,Repair=true,Sacrifice=true,Teleport=true,BuildFactory=true,Upgrade=true,Stop=true}
 
@@ -81,6 +81,24 @@ function Valid(unit,id,army)
     local ok,result,reason=pcall(valid,unit,id,army)
     return ok and result==true,ok and reason or 'api'
 end
+-- Only queried for an already admitted exact own structure factory.
+-- Ambiguous category combinations, unavailable category reads and no match
+-- remain neutral rather than guessing from production or current terrain.
+local function classify(unit,first,second,third)
+    local a,b,c=unit:IsInCategory(first),unit:IsInCategory(second),unit:IsInCategory(third)
+    if type(a)~='boolean' or type(b)~='boolean' or type(c)~='boolean' then return 'UNKNOWN' end
+    local count=(a and 1 or 0)+(b and 1 or 0)+(c and 1 or 0)
+    if count~=1 then return 'UNKNOWN' end
+    return a and first or b and second or third
+end
+function Domain(unit)
+    local ok,domain=pcall(classify,unit,'LAND','AIR','NAVAL')
+    return ok and domain or 'UNKNOWN'
+end
+function Tier(unit)
+    local ok,tier=pcall(classify,unit,'TECH1','TECH2','TECH3')
+    return ok and tier or 'UNKNOWN'
+end
 local function identity(unit)
     if not unit then return end
     local ok,id=pcall(function() return unit:GetEntityId() end)
@@ -114,8 +132,16 @@ function Observe(o,unit)
     if existing and existing.unit~=unit then Release(o,id);existing=nil end
     if existing then return end
     if o.count>=MAX_TRACKED then o.discoveryLimited=true;return end
+    local domain=Domain(unit)
+    -- Category getters can re-enter native callbacks. Revalidate before
+    -- reading the next category group and before publishing the receipt.
+    if epoch~=o.epoch or o.records[id]~=nil then return end
+    if not Valid(unit,id,o.army) or epoch~=o.epoch or o.records[id]~=nil then return end
+    local tier=Tier(unit)
+    if epoch~=o.epoch or o.records[id]~=nil then return end
+    if not Valid(unit,id,o.army) or epoch~=o.epoch or o.records[id]~=nil then return end
     o.serial=o.serial+1
-    o.records[id]={id=id,unit=unit,serial=o.serial}
+    o.records[id]={id=id,unit=unit,serial=o.serial,domain=domain,tier=tier}
     o.count=o.count+1
 end
 function Enqueue(o,id)

@@ -92,7 +92,7 @@ function Start(scope,opts,theme,language,finishRetirement)
         for _,k in ipairs({'nil','dead','army','id','lookup','category','api'}) do
             if o.ledger.rejects[k] then table.insert(rejection,k..'='..math.min(o.ledger.rejects[k],99999));table.insert(rejectionKinds,k) end
         end
-        for _,k in ipairs({'api','origin','queue-type','queue-key','queue-gap','entry-type','command-type','position','command-id','valid-terminal','command-Attack','command-Guard','command-Capture','command-Ferry','command-Nuke','command-Tactical','command-TransportLoadUnits','command-TransportReverseLoadUnits','command-TransportUnloadUnits','command-OverCharge','command-Reclaim','command-Repair','command-Sacrifice','command-Teleport','command-BuildFactory','command-Upgrade','command-Stop','unknown'}) do
+        for _,k in ipairs({'api','origin','queue-type','queue-key','queue-gap','entry-type','command-type','position','command-id','valid-terminal','command-Guard','command-Capture','command-Ferry','command-Nuke','command-Tactical','command-TransportLoadUnits','command-TransportReverseLoadUnits','command-TransportUnloadUnits','command-OverCharge','command-Reclaim','command-Repair','command-Sacrifice','command-Teleport','command-BuildFactory','command-Upgrade','command-Stop','unknown'}) do
             if o.ledger.queueFaults[k] then table.insert(queueFault,k..'='..o.ledger.queueFaults[k]);table.insert(queueKinds,k) end
         end
         local msg=string.format('state=%s gate=%s frame=%s attach=%s selected=%d idle=%d tracked=%d pending=%d routes=%d empty=%d unknown=%d limited=%d plan=%d views=%d shapes-capable=%d slots=%d projected=%d render-callbacks=%d draw-calls=%d screen-strokes=%d reject=[%s] queue=[%s]',

@@ -66,7 +66,7 @@ local function unit(id,army)
     function u:GetEntityId() return self.id end
     function u:GetArmy() return self.army end
     function u:IsDead() return self.dead end
-    function u:IsInCategory(k) return k=='FACTORY' or k=='STRUCTURE' end
+    function u:IsInCategory(k) return k=='FACTORY' or k=='STRUCTURE' or k=='LAND' end
     function u:GetInterpolatedPosition()return self.origin end
     function u:GetCommandQueue()if self.onRead then self.onRead() end;return self.queue end
     units[id]=u
@@ -105,7 +105,7 @@ end
 local Runtime=load('Runtime')
 local theme={Colors={accentText='ffe5a1b0',canvas='ff080c0a',text='ffe8e8e6',hudValue='ff64ccff',muted='ff929394',warning='fff0b64d'},Metrics={caption=12},Fonts={body='Nunito'}}
 local function option(v)return {Get=function()return v end}end
-local opts={opacity=option(70),numbers=option(true),width=option(2),flow=option(true)}
+local opts={opacity=option(70),numbers={Get=function()error('legacy numbers must not be read')end},width=option(2),flow=option(true)}
 local localize={Text=function(k)return k=='claretrally.capacity' and 'Capacity' or k..': %d' end}
 local closes,owned={},{}
 local scope={}
