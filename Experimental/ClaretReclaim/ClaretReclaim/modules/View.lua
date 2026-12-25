@@ -109,7 +109,14 @@ local function paint(v,opts,moving)
     -- Cap first-frame allocations, not data. More slots appear next frame.
     for i=1,len(q.items) do
         local p=points[i]
-        if p and p[1]>=0 and p[1]<width and p[2]>=0 and p[2]<height then
+        local x0,y0=p and p[1],p and p[2]
+        if x0==0 and y0==0 then
+            -- Some camera projections report (0,0) for an unprojectable prop.
+            -- Confirm the corner with the single-vector API before using it.
+            local exact=v.view:Project(q.items[i].position)
+            x0,y0=exact and (exact.x or exact[1]),exact and (exact.y or exact[2])
+        end
+        if x0 and y0 and x0>=0 and x0<width and y0>=0 and y0<height then
             local e=q.items[i]
             local colorTier=tier(e.mass)
             local dot=v.dots[nd+1]
@@ -123,7 +130,7 @@ local function paint(v,opts,moving)
             if dot._crSize ~= diameter then
                 dot.Width:SetValue(diameter); dot.Height:SetValue(diameter); dot._crSize=diameter
             end
-            local px,py=v.left+p[1],v.top+p[2]
+            local px,py=v.left+x0,v.top+y0
             assign(dot,'_crLeft',floor(px-diameter/2+.5),left)
             assign(dot,'_crTop',floor(py-diameter/2+.5),top)
             assign(dot,'_crColor',palette[colorTier],tint)
@@ -132,8 +139,8 @@ local function paint(v,opts,moving)
                 local text=number(e.mass)
                 local w,h=max(1,v.measure:GetStringAdvance(text)),max(1,v.measure.Height())
                 -- Try the other side at the right edge, never shift the dot.
-                local x,y=floor(p[1]+diameter/2+scale+.5),floor(p[2]-h/2+.5)
-                if x+w>width then x=floor(p[1]-diameter/2-w-scale) end
+                local x,y=floor(x0+diameter/2+scale+.5),floor(y0-h/2+.5)
+                if x+w>width then x=floor(x0-diameter/2-w-scale) end
                 if x>=0 and y>=0 and x+w<=width and y+h<=height
                     and occupy(used,x,y,w+2*scale,h+scale,max(4,floor(8*scale))) then
                     local c=v.labels[nt+1]
@@ -177,10 +184,16 @@ local function probe(v,index,opts,dirty)
     v.mx,v.my=x,y
     local r=max(3,floor(7*v.scale+.5))
     local small=Index.Footprint(ground(v.view,max(v.left,x-r),max(v.top,y-r),min(v.right,x+r),min(v.bottom,y+r)))
-    local q=Index.Query(index,small,0,1)
+    local q=Index.Query(index,small,0,3)
     if not q.items[1] then badge(v,''); return end
-    badge(v,string.format(T('Pointer: %d / %s M  |  largest #%d: %s M','Под курсором: %d / %s M  |  макс. #%d: %s M'),
-        q.count,number(q.mass),q.items[1].id,number(q.items[1].mass)))
+    local parts={}
+    for i=1,len(q.items) do
+        parts[i]=string.format('#%d: %s M',q.items[i].id,number(q.items[i].mass))
+    end
+    local extra=q.count-len(q.items)
+    local rest=extra>0 and ('  (+'..tostring(extra)..')') or ''
+    badge(v,string.format(T('Pointer: %d / %s M  |  %s%s','Под курсором: %d / %s M  |  %s%s'),
+        q.count,number(q.mass),table.concat(parts,' · '),rest))
 end
 
 -- Sample the real camera footprint in UI time, also while simulation is paused.

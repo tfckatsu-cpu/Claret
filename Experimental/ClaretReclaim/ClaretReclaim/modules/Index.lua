@@ -52,34 +52,79 @@ local function remove(t, slot, tracked)
     write(t, slot, last, tracked)
 end
 
-local function erase(s, e)
-    local c = e.cell
-    remove(c.heap, e.slot, true)
-    c.mass = c.mass - e.mass
-    s.byId[e.id] = nil
-    if not c.heap[1] then
-        local n = len(s.cells)
-        local last = s.cells[n]
-        s.cells[c.slot], last.slot = last, c.slot
-        s.cells[n] = nil
-        local column = s.columns[c.x]
-        column[c.z] = nil
-        if not next(column) then s.columns[c.x] = nil end
+-- Common terrain needs just one sparse 32-unit bucket. Refine only a
+-- crowded bucket, once, into up to 64 occupied four-unit leaves. Empty
+-- branches are removed. A conservative envelope needs no O(n) rescan on a
+-- deletion: an old extremum can cost extra work, never include a wrong point.
+local function addTotals(c,e)
+    c.n,c.mass=c.n+1,c.mass+e.mass
+    local x,z=e.position[1],e.position[3]
+    if c.x0 then
+        c.x0,c.x1,c.z0,c.z1=min(c.x0,x),max(c.x1,x),min(c.z0,z),max(c.z1,z)
+    else c.x0,c.x1,c.z0,c.z1=x,x,z,z end
+end
+
+local function insertLeaf(c,e)
+    e.cell=c
+    up(c.heap,len(c.heap)+1,e,true)
+    addTotals(c,e)
+end
+
+local function childOf(c,e)
+    local x=floor((e.position[1]-c.x*size)/4)
+    local z=floor((e.position[3]-c.z*size)/4)
+    local key=1+x+8*z
+    local child=c.children[key]
+    if not child then
+        child={parent=c,key=key,heap={},mass=0,n=0}
+        c.children[key]=child
+    end
+    return child
+end
+
+local function erase(s,e)
+    local leaf=e.cell
+    remove(leaf.heap,e.slot,true)
+    leaf.n,leaf.mass=leaf.n-1,leaf.mass-e.mass
+    local c=leaf.parent or leaf
+    if c~=leaf then
+        if leaf.n==0 then c.children[leaf.key]=nil end
+        c.n,c.mass=c.n-1,c.mass-e.mass
+    end
+    s.byId[e.id]=nil
+    if c.n==0 then
+        local n=len(s.cells)
+        local last=s.cells[n]
+        s.cells[c.slot],last.slot=last,c.slot
+        s.cells[n]=nil
+        local column=s.columns[c.x]
+        column[c.z]=nil
+        if not next(column) then s.columns[c.x]=nil end
     end
 end
 
-local function put(s, id, mass, p)
-    local x, z = floor(p[1] / size), floor(p[3] / size)
-    local column = s.columns[x]
-    if not column then column = {}; s.columns[x] = column end
-    local c = column[z]
+local function put(s,id,mass,p)
+    local x,z=floor(p[1]/size),floor(p[3]/size)
+    local column=s.columns[x]
+    if not column then column={}; s.columns[x]=column end
+    local c=column[z]
     if not c then
-        c = {x=x, z=z, heap={}, mass=0, slot=len(s.cells)+1}
-        column[z], s.cells[c.slot] = c, c
+        c={x=x,z=z,heap={},mass=0,n=0,slot=len(s.cells)+1}
+        column[z],s.cells[c.slot]=c,c
     end
-    local e = { id=id, mass=mass, position={p[1], p[2], p[3]}, cell=c }
-    up(c.heap, len(c.heap)+1, e, true)
-    c.mass, s.byId[id] = c.mass + mass, e
+    local e={id=id,mass=mass,position={p[1],p[2],p[3]}}
+    s.byId[id]=e
+    if c.children then
+        addTotals(c,e)
+        insertLeaf(childOf(c,e),e)
+    else
+        insertLeaf(c,e)
+        if c.n==129 then
+            local old=c.heap
+            c.heap,c.children=nil,{}
+            for i=1,len(old) do insertLeaf(childOf(c,old[i]),old[i]) end
+        end
+    end
 end
 
 local HISTORY = 16
@@ -170,8 +215,7 @@ end
 
 -- -1 outside, 0 boundary, 1 wholly inside. The playable rect is strictly open.
 local function classify(q,area,c)
-    local x,z = c.x*size,c.z*size
-    local X,Z = x+size,z+size
+    local x,z,X,Z = c.x0,c.z0,c.x1,c.z1
     local full = true
     if area then
         if X <= area[1] or x >= area[3] or Z <= area[2] or z >= area[4] then return -1 end
@@ -179,7 +223,7 @@ local function classify(q,area,c)
     end
     for i=1,4 do
         local a = q.edges[i]
-        local dx,dz = a[1]*size,a[2]*size
+        local dx,dz = a[1]*(X-x),a[2]*(Z-z)
         local lo = a[1]*x+a[2]*z+a[3] + min(0,dx) + min(0,dz)
         if lo + math.abs(dx) + math.abs(dz) < 0 then return -1 end
         if lo < 0 then full = false end
@@ -219,24 +263,30 @@ function Query(s, q, minimum, limit, metrics)
             boundary[i]=e
         end
     end
+    local function seed(c)
+        if limit>0 and c.heap[1].mass>=minimum then up(frontier,len(frontier)+1,c.heap[1]) end
+    end
     local function consider(c)
-        cells = cells+1
-        local kind = classify(q,s.area,c)
-        if kind == -1 then return end
-        if kind == 1 then
-            result.count,result.mass = result.count+len(c.heap),result.mass+c.mass
+        cells=cells+1
+        local kind=classify(q,s.area,c)
+        if kind==-1 then return end
+        if kind==1 then
+            result.count,result.mass=result.count+c.n,result.mass+c.mass
+            if c.children then
+                for _,child in pairs(c.children) do seed(child) end
+            else seed(c) end
+        elseif c.children then
+            for _,child in pairs(c.children) do consider(child) end
         else
-            for i=1,len(c.heap) do
-                local e = c.heap[i]
-                tested = tested+1
+            for i=1,c.n do
+                local e=c.heap[i]
+                tested=tested+1
                 if inside(q,s.area,e) then
-                    result.count,result.mass = result.count+1,result.mass+e.mass
+                    result.count,result.mass=result.count+1,result.mass+e.mass
                     retain(e)
                 end
             end
-            return
         end
-        if limit > 0 and c.heap[1].mass >= minimum then up(frontier,len(frontier)+1,c.heap[1]) end
     end
     local x0,x1,z0,z1=floor(q.left/size),floor(q.right/size),floor(q.top/size),floor(q.bottom/size)
     if (x1-x0+1)*(z1-z0+1) <= len(s.cells)*2 then
