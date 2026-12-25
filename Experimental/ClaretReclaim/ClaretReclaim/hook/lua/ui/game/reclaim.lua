@@ -1,18 +1,36 @@
--- When another reclaim presentation is active, do not install ANY hooks.
-if import('/mods/ClaretReclaim/modules/Settings.lua').OwnsDisplay() then
+-- Install early: UserSync caches UpdateReclaim/SetPlayableArea at import.
+-- Do not install even a forwarding wrapper alongside ReUI.Reclaim.
+if import('/mods/ClaretReclaim/modules/Settings.lua').Eligible() then
     local state=import('/mods/ClaretReclaim/modules/State.lua')
-    local previousUpdate,previousArea=UpdateReclaim,SetPlayableArea
+    local update,area=UpdateReclaim,SetPlayableArea
+    local toggle,show,graph=ToggleReclaim,ShowReclaim,OnCommandGraphShow
+    local function observe(reader,packet)
+        if not state.CanReceive() then return end
+        local ok,err=pcall(reader,packet)
+        if not ok then
+            pcall(state.FailFeed,err)
+            pcall(function() WARN('[Claret Reclaim] Extra feed retired: '..tostring(err)) end)
+        end
+    end
     function UpdateReclaim(points)
-        previousUpdate(points)
-        state.Receive(points)
+        update(points)
+        observe(state.Receive,points)
     end
     function SetPlayableArea(rect)
-        previousArea(rect)
-        state.Area(rect)
+        area(rect)
+        observe(state.Area,rect)
     end
-    -- Only take ownership of presentation. Stock receives its unaltered packet
-    -- exactly once, including additions before gamemain.CreateUI.
-    function ToggleReclaim() state.Toggle() end
-    function ShowReclaim(show) state.Show(show) end
-    function OnCommandGraphShow(show) state.Graph(show) end
+    function ToggleReclaim()
+        if not state.Active() then return toggle() end
+        state.Toggle()
+    end
+    function ShowReclaim(on)
+        if not state.Active() then return show(on) end
+        state.Show(on)
+    end
+    function OnCommandGraphShow(on)
+        if not state.Active() then return graph(on) end
+        state.Graph(on)
+    end
+    state.BindFeed()
 end

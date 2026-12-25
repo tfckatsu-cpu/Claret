@@ -1,8 +1,13 @@
-name = "Claret Exact Reclaim (experimental)"
-uid = "90ab7e28-0295-46e7-9fec-79582b6c1acc"
-version = 1
-description = "Per-object reclaim markers, full footprint totals and a cursor inspector. UI only."
-author = "Claret contributors"
+name = 'Claret Reclaim (experimental)'
+uid = '90ab7e28-0295-46e7-9fec-79582b6c1acc'
+version = 2
+ReUI = 'ClaretReclaim=0.1.1'
+requires = {'claret-core-067'}
+description = [[
+[EN] Requires Claret Core and its ReUI framework, not ReUI.Reclaim. Exact reclaim dots, footprint totals and a pointer inspector. Settings: F10 / Claret / Reclaim.
+[RU] Требуются Claret Core и библиотека ReUI, но не ReUI.Reclaim. Точки показывают отдельные обломки, сводка — массу в области, инспектор — объекты под курсором. Настройки: F10 / Claret / Реклейм.
+]]
+author = 'Claret contributors'
 selectable = true
 enabled = true
 exclusive = false
