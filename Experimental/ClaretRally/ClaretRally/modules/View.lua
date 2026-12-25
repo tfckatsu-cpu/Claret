@@ -9,6 +9,7 @@ local Geometry=import('/mods/ClaretRally/modules/Geometry.lua')
 local ScreenLines=import('/mods/ClaretRally/modules/ScreenLines.lua')
 local RoleTexture=import('/mods/ClaretRally/modules/RoleTexture.lua')
 local Palette=import('/mods/ClaretRally/modules/Palette.lua')
+local Death=import('/mods/ClaretRally/modules/DeathReceipts.lua')
 local floor,min,max=math.floor,math.min,math.max
 local len=table.getn
 local ID='ClaretRally.RouteShapes'
@@ -37,6 +38,7 @@ end
 
 local function render(slot)
     slot.drawCount=0
+    slot.nativeDrawn={}
     local owner=slot.owner
     if not Owns(slot) or not owner.canDraw(slot.view) then return end
     slot.hasRendered=true
@@ -55,7 +57,7 @@ local function render(slot)
         local ok,now=pcall(GetSystemTimeSeconds)
         if ok and finite(now) then time=now end
     end
-    local visible={}
+    local visible,drawn={},{}
     for _,record in ipairs(owner.plan) do
         if visibleRecord(owner,record) then table.insert(visible,record) end
     end
@@ -66,7 +68,8 @@ local function render(slot)
         local under=pass==1
         for _,record in ipairs(visible) do
             if owner.ledger.records[record.id]==record and record.geometry then
-                for _,l in ipairs(record.geometry.links) do
+                local geometry=record.geometry
+                for _,l in ipairs(geometry.links) do
                     local line=shadow
                     if not under then
                         local role,color=Palette.Style(colors,record.domain,l.kind)
@@ -76,6 +79,7 @@ local function render(slot)
                     local rails,extra=Palette.Rails(record.tier)
                     local body=weight+extra*.06*min(2,scale)
                     UI_DrawLine(l.a,l.b,line,under and body+weight*.9 or body)
+                    if not under and record.geometry==geometry and owner.ledger.records[record.id]==record then drawn[record]=geometry end
                     slot.drawCount=slot.drawCount+1
                     if not under and rails>1 then
                         -- Same actual endpoints: a dark inner strip leaves
@@ -90,7 +94,7 @@ local function render(slot)
                         end
                     end
                 end
-
+                if record.geometry~=geometry or owner.ledger.records[record.id]~=record then drawn[record]=nil end
             end
         end
     end
@@ -109,6 +113,7 @@ local function render(slot)
             end
         end
     end
+    if Owns(slot) and owner.canDraw(slot.view) then slot.nativeDrawn=drawn end
 end
 
 local function show(c)
@@ -196,6 +201,10 @@ end
 function Destroy(slot)
     if not slot or slot.cleaned then return end
     slot.dead,slot.cleaned=true,true
+    Death.Retire(slot.death)
+    slot.frameStage='death-retire'
+    local deathOK,deathError=pcall(ScreenLines.RetireDeath,slot)
+    if not deathOK then ReportFailure(slot,deathError,false) end
     -- Screen glint quads may have deferred native render receipts; neutralize
     -- and destroy them explicitly before the ordinary owning layer teardown.
     if slot.backend=='screen' then
@@ -214,7 +223,8 @@ function Attach(owner,view)
     if not view or IsDestroyed(view) then return nil,'destroyed-view' end
     local native=type(UI_DrawLine)=='function' and type(view.Shapes)=='table' and type(view.AddShape)=='function' and type(view.RemoveShape)=='function'
     if type(view.Shapes)=='table' and view.Shapes[ID] then return nil,'foreign-shape' end
-    local slot={owner=owner,view=view,icons={},backend=native and 'native' or 'screen'}
+    local slot={owner=owner,view=view,icons={},deathPool={},backend=native and 'native' or 'screen'}
+    slot.death=Death.New(slot)
     if not native then slot.strokePools={{},{}};slot.glintRecords={} end
     local ok,err=pcall(function()
         slot.frameStage='attach-layer'
@@ -232,6 +242,8 @@ function Attach(owner,view)
                 -- Trash owns retired registrations too. Never remove by ID
                 -- here or let an old view's destructor affect a new owner.
                 slot.dead=true
+                Death.Retire(slot.death)
+                pcall(ScreenLines.RetireDeath,slot)
                 if slot.layer and not IsDestroyed(slot.layer) then slot.layer:Destroy() end
             end
             view:AddShape(shape,ID)
@@ -258,7 +270,16 @@ local function projection(view,p)
     if ok and finite(x) and finite(y) then return x,y end
 end
 
-function Frame(slot)
+local function deathSafe(slot)
+    return Owns(slot) and slot.owner.canDeathDraw and slot.owner.canDeathDraw(slot.view)
+end
+function HasDeath(slot)
+    return slot and not slot.dead and slot.death and slot.death.effects[1]~=nil
+end
+function CaptureDeath(slot,record)
+    return Death.Capture(slot.death,slot.owner.ledger,slot,function() return deathSafe(slot) end,record)
+end
+function Frame(slot,delta,remaining)
     slot.frameStage='view-ownership'
     if not Owns(slot) then return false end
     local owner,view=slot.owner,slot.view
@@ -273,15 +294,16 @@ function Frame(slot)
     local fade=owner.alpha or 1
     local opacity=owner.config.opacity*fade
     local count=0
-    local screenRoutes={}
+    local screenRoutes,visibleMarkers={},{}
     for _,record in ipairs(owner.plan) do
         if visibleRecord(owner,record) then
+            local geometry=record.geometry
             local points
             if slot.backend=='screen' then
                 points={}
-                table.insert(screenRoutes,{record=record,geometry=record.geometry,points=points})
+                table.insert(screenRoutes,{record=record,geometry=geometry,points=points})
             end
-            for index,mark in ipairs(record.geometry.markers) do
+            for index,mark in ipairs(geometry.markers) do
                 slot.frameStage='marker-project'
                 local x,y=projection(view,mark.point)
                 if not Owns(slot) or owner.paused then return false end
@@ -319,20 +341,31 @@ function Frame(slot)
                         end
                         slot.frameStage='marker-alpha-show'
                         alpha(icon,opacity);show(icon)
-
+                        if opacity>0 and record.geometry==geometry and owner.ledger.records[record.id]==record then visibleMarkers[record]=geometry end
                     end
                 end
             end
+        elseif owner.captureDeath and slot.death.receipts[record] then
+            owner.captureDeath(record,true)
+            if not Owns(slot) or owner.paused then return false end
         end
     end
+    local visible={}
     if slot.backend=='screen' then
         slot.frameStage='screen-strokes'
         if not Owns(slot) or not owner.canDraw(view) then return false end
-        local ok=ScreenLines.Frame(slot,screenRoutes,l,t,r,b,scale,function(p)
+        local ok,drawn=ScreenLines.Frame(slot,screenRoutes,l,t,r,b,scale,function(p)
             local x,y=projection(view,p)
             if x then return {x=l+x,y=t+y} end
         end)
         if not ok then return false end
+        visible=drawn
+    else
+        -- Native line visibility itself is not exposed. Require an actual
+        -- completed native centerline receipt plus a visible marker in this view.
+        for record,geometry in pairs(visibleMarkers) do
+            if slot.nativeDrawn and slot.nativeDrawn[record]==geometry then visible[record]=geometry end
+        end
     end
     slot.visibleCount=count
     slot.frameStage='marker-pool-retire'
@@ -387,5 +420,26 @@ function Frame(slot)
     if not Owns(slot) or not owner.canDraw(view) then return false end
     slot.frameStage='layer-show'
     show(slot.layer)
-    return true
+    if deathSafe(slot) then
+        if slot.death.closed then slot.death=Death.New(slot) end
+        local safe=function() return deathSafe(slot) end
+        if Death.Commit(slot.death,owner.ledger,slot,safe,visible) then
+            local effects=Death.Advance(slot.death,owner.ledger,slot,safe,delta,remaining)
+            slot.frameStage='death-effect'
+            local ok,result=pcall(ScreenLines.DeathFrame,slot,effects,l,t,r,b,scale,function(p)
+                local x,y=projection(view,p)
+                if x then return {x=l+x,y=t+y} end
+            end)
+            if not ok then
+                if not Owns(slot) or not owner.canDraw(view) then return false end
+                ReportFailure(slot,result,true)
+                Death.Retire(slot.death)
+                ScreenLines.RetireDeath(slot)
+            elseif not result then return false end
+        end
+    else
+        Death.Retire(slot.death)
+        ScreenLines.RetireDeath(slot)
+    end
+    return Owns(slot) and owner.canDraw(view)
 end

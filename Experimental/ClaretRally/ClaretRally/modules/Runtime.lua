@@ -143,6 +143,22 @@ function Start(scope,opts,theme,language,finishRetirement)
             and not IsDestroyed(view) and not view:IsHidden()
             and (World.viewLeft==view or World.viewRight==view)
     end
+    o.canDeathDraw=function(view)
+        return o.wanted and o.ready and not Game.gameUIHidden and o.alpha>0 and o.canDraw(view)
+    end
+    o.captureDeath=function(record,release)
+        local epoch=o.ledger.epoch
+        if o.ledger.records[record.id]~=record or not Own() or not o.wanted or not o.ready or Game.gameUIHidden or NativeBusy() then return false end
+        local captured=false
+        for i=1,2 do
+            local slot=o.slots[i]
+            if slot and o.canDeathDraw(slot.view) and View.CaptureDeath(slot,record) then captured=true end
+        end
+        if captured and release and epoch==o.ledger.epoch and o.ledger.records[record.id]==record and Own() then
+            Ledger.Release(o.ledger,record.id)
+        end
+        return captured
+    end
     Detach=function(preserveFailures)
         for i=1,2 do
             local slot=o.slots[i]
@@ -230,7 +246,15 @@ function Start(scope,opts,theme,language,finishRetirement)
         end
         if not Own() then return end
         if data.UnitData then Seed(data.UnitData) end
-        if type(data.ReleaseIds)=='table' then for id in pairs(data.ReleaseIds) do Ledger.Release(o.ledger,id) end end
+        if type(data.ReleaseIds)=='table' then
+            local epoch=o.ledger.epoch
+            for id in pairs(data.ReleaseIds) do
+                local record=o.ledger.records[id]
+                if record then o.captureDeath(record,false) end
+                if epoch~=o.ledger.epoch or not Own() then return end
+                if o.ledger.records[id]==record then Ledger.Release(o.ledger,id) end
+            end
+        end
         if data.ArmyTransfer then o.needSeed=true end
     end
 
@@ -277,7 +301,7 @@ function Start(scope,opts,theme,language,finishRetirement)
         if epoch~=o.ledger.epoch or not Own() then return end
         Ledger.Discover(o.ledger,128)
         if epoch~=o.ledger.epoch or not Own() then return end
-        Ledger.Sample(o.ledger)
+        Ledger.Sample(o.ledger,function(record) o.captureDeath(record,false) end)
         if epoch~=o.ledger.epoch or not Own() then return end
         local plan,remaining,omitted={},MAX_MARKERS,0
         -- Admit whole observed routes, never present a truncated chain as a
@@ -357,7 +381,14 @@ function Start(scope,opts,theme,language,finishRetirement)
             return
         end
         o.config=Settings.Read(opts)
-        local any=o.plan[1] or o.ledger.unknown>0 or o.omitted>0 or o.ledger.limited>0 or o.ledger.discoveryLimited
+        local any=o.ledger.unknown>0 or o.omitted>0 or o.ledger.limited>0 or o.ledger.discoveryLimited
+        local remaining=MAX_MARKERS
+        for _,record in ipairs(o.plan) do
+            if o.ledger.records[record.id]==record and record.geometry then
+                any=true
+                remaining=remaining-len(record.geometry.markers)
+            end
+        end
         for i=1,2 do
             local view=i==1 and World.viewLeft or World.viewRight
             -- Lua and/or fallback when viewLeft is nil must not duplicate
@@ -365,7 +396,8 @@ function Start(scope,opts,theme,language,finishRetirement)
             if i==1 then view=World.viewLeft end
             if i==2 and view==World.viewLeft then view=nil end
             local slot=o.slots[i]
-            if slot and (slot.view~=view or not any or not o.canDraw(view)) then
+            local effect=shown and View.HasDeath(slot)
+            if slot and (slot.view~=view or (not any and not effect) or not o.canDraw(view)) then
                 View.Destroy(slot);o.slots[i]=nil;slot=nil
             end
             if slot and not View.Owns(slot) then
@@ -373,7 +405,7 @@ function Start(scope,opts,theme,language,finishRetirement)
                 View.Destroy(slot);o.slots[i]=nil;slot=nil
             end
             if o.failed[i]~=view then o.failed[i]=nil end
-            if any and view and o.canDraw(view) and not o.failed[i] then
+            if (any or (slot and effect)) and view and o.canDraw(view) and not o.failed[i] then
                 if not slot and shown then
                     local attachReason
                     slot,attachReason=View.Attach(o,view);o.slots[i]=slot
@@ -381,7 +413,7 @@ function Start(scope,opts,theme,language,finishRetirement)
                     if not slot then o.failed[i]=view end
                 end
                 if slot then
-                    local ok,shown=pcall(View.Frame,slot)
+                    local ok,shown=pcall(View.Frame,slot,delta,math.max(0,remaining))
                     if not ok or not shown then
                         o.lastFrame=ok and 'view-failed' or 'view-error'
                         local fault=not ok and not slot.dead and o.slots[i]==slot
@@ -403,7 +435,9 @@ function Start(scope,opts,theme,language,finishRetirement)
             end
         end
         if frameSample or firstVisual then Report(frameSample and 'frame-sampled' or 'frame-outcome',true) end
-        if not any or (not o.wanted and not o.slots[1] and not o.slots[2]) then
+        local effect=shown and (View.HasDeath(o.slots[1]) or View.HasDeath(o.slots[2]))
+        if (not any and not effect) or (not o.wanted and not o.slots[1] and not o.slots[2]) then
+            if not any and not effect then Detach() end
             o.alpha=0
             driver:SetNeedsFrameUpdate(false)
             FinishOff()

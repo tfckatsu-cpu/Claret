@@ -177,21 +177,27 @@ local function read(record)
     local queue,reason,detail,terminal=CopyQueue(record.unit:GetCommandQueue())
     return origin,queue,reason,detail,terminal
 end
-function Sample(o)
+function Sample(o,beforeInvalid)
     local routes,unknown,limited,empty,faults={},0,0,0,{}
     local epoch=o.epoch
     for id,record in pairs(o.records) do
         local isValid=Valid(record.unit,id,o.army)
         if epoch~=o.epoch then return end
         if o.records[id]~=record then return end
-        if not isValid then Release(o,id)
+        if not isValid then
+            if beforeInvalid then beforeInvalid(record) end
+            if epoch~=o.epoch or o.records[id]~=record then return end
+            Release(o,id)
         else
             local ok,origin,queue,reason,detail,terminal=pcall(read,record)
             -- Reentrant owner changes and raw ID reuse must not retain stale
             -- geometry even when the previous query returned good data.
             local remainsValid=Valid(record.unit,id,o.army)
             if epoch~=o.epoch or o.records[id]~=record then return end
-            if not remainsValid then Release(o,id)
+            if not remainsValid then
+                if beforeInvalid then beforeInvalid(record) end
+                if epoch~=o.epoch or o.records[id]~=record then return end
+                Release(o,id)
             elseif not ok or not origin or not queue then
                 record.origin,record.queue,record.geometry=nil,nil,nil
                 if reason=='limit' then limited=limited+1 else

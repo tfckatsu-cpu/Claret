@@ -188,6 +188,7 @@ function Frame(slot,routes,l,t,r,bottom,scale,project)
         if ok and finite(now) then time=now end
     end
     local counts={0,0,0}
+    local visible={}
     -- Stable per-record ownership avoids a disappearing pulse shifting all
     -- later dense pool indices and recreating unrelated glints.
     slot.glintRecords=slot.glintRecords or {}
@@ -222,6 +223,7 @@ function Frame(slot,routes,l,t,r,bottom,scale,project)
                     pieces[piece]._rallyGlintStamp=stamp
                 else
                     draw(slot,pool,count,pass,q,strokeColor,role,alpha,item,geometry,l,t,r,bottom,scale)
+                    if pass==2 then visible[item.record]=item.geometry end
                 end
             end
         end
@@ -282,5 +284,84 @@ function Frame(slot,routes,l,t,r,bottom,scale,project)
         counts[pass]=count
     end
     slot.screenCount=counts[1]+counts[2]+counts[3]
-    return live() and owner.canDraw(slot.view)
+    return live() and owner.canDraw(slot.view),visible
+end
+
+-- One short red retracting segment per old actual leg, no synthetic queue,
+-- marker, tier rail or flow. Same screen-clip and pooled line ownership works
+-- on either native or MAUI backend, avoiding new native render callbacks.
+local function retireDeathControl(c)
+    if c and not IsDestroyed(c) then
+        pcall(function() c:SetAlpha(0,false) end)
+        c:Destroy()
+    end
+end
+function RetireDeath(slot)
+    local pool=slot.deathPool
+    local failure
+    for index,c in pairs(pool) do
+        local ok,err=pcall(retireDeathControl,c)
+        pool[index]=nil
+        if not ok and not failure then failure=err end
+    end
+    slot.deathProjection={}
+    if failure then error(failure,0) end
+end
+function DeathFrame(slot,effects,l,t,r,bottom,scale,project)
+    local owner=slot.owner
+    local pool=slot.deathPool
+    local count=0
+    local width=(owner.config.width==1 and 2 or owner.config.width==3 and 4.5 or 3)*min(2,scale)
+    local color='ffff676d' -- Existing Claret hudDamage/attack role.
+    -- Optional transient effects must never reuse a deferred screen receipt
+    -- on a moved camera. Drop them on any projected-anchor/viewport change,
+    -- rather than preserving old pixels or attaching to a different view.
+    local previous=slot.deathProjection or {}
+    local nextProjection={}
+    local function cancel()
+        slot.death.effects={}
+        RetireDeath(slot)
+        return true
+    end
+    for _,effect in ipairs(effects) do
+        if slot.dead or not owner.canDeathDraw(slot.view) or owner.ledger.records[effect.id] then return false end
+        local old=previous[effect]
+        if old and (old.l~=l or old.t~=t or old.r~=r or old.b~=bottom or old.scale~=scale) then return cancel() end
+        local points={}
+        for i,p in ipairs(effect.points) do
+            local q=project(Vector(p[1],p[2],p[3]))
+            if not q or (old and (not old.points[i] or old.points[i].x~=q.x or old.points[i].y~=q.y)) then return cancel() end
+            points[i]=q
+        end
+        nextProjection[effect]={l=l,t=t,r=r,b=bottom,scale=scale,points=points}
+    end
+    for _,effect in ipairs(effects) do
+        local fade=1-effect.age/effect.duration
+        local fraction=.82*fade
+        local opacity=owner.config.opacity*fade
+        for i=1,len(effect.points)-1 do
+            if slot.dead or not owner.canDeathDraw(slot.view) or owner.ledger.records[effect.id] then return false end
+            local a,b=effect.points[i],effect.points[i+1]
+            local first=nextProjection[effect].points[i]
+            local last=project(Vector(a[1]+(b[1]-a[1])*fraction,a[2]+(b[2]-a[2])*fraction,a[3]+(b[3]-a[3])*fraction))
+            if slot.dead or not owner.canDeathDraw(slot.view) or owner.ledger.records[effect.id] then return false end
+            local q=first and last and Quad(first.x,first.y,last.x,last.y,width,l,t,r,bottom)
+            if q and opacity>0 then
+                count=count+1
+                local old=pool[count]
+                if old and (old._rallyDeathEffect~=effect or old._rallyDeathLeg~=i) then
+                    retireDeathControl(old)
+                    pool[count]=nil
+                end
+                draw(slot,pool,count,5,q,color,'attack',opacity)
+                pool[count]._rallyDeathEffect,pool[count]._rallyDeathLeg=effect,i
+            end
+        end
+    end
+    while len(pool)>count do
+        retireDeathControl(pool[len(pool)])
+        table.remove(pool)
+    end
+    slot.deathProjection=nextProjection
+    return not slot.dead
 end
