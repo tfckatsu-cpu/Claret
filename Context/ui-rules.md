@@ -69,6 +69,7 @@ Checklist distilled from real Claret bugs. Read together with `ui-style.md` (vis
 
 ## Errors and performance
 
+- Preserve visible update and input-response cadence by default: camera-relative markers, pointer feedback and active animation must follow each relevant UI frame; apply delivered state changes at the next visible update. Optimize expensive discovery and selection separately with indexes, dirty/version invalidation, cached unchanged geometry and bounded admission. Stop work for genuinely hidden/unchanged states, but do not add a timer cap or silently reuse stale projections to reduce cost. A slower visible cadence is an explicit user-enabled, documented last resort only after measuring the same scenario at unchanged cadence; keep normal mode unchanged. Operation counts and host timings do not establish native FPS: use [the matched FAF measurement method](performance-hotspots.md#reproducible-user-check).
 - No `error()` inside UI callbacks: a thrown handler leaves half-applied state. Return `false, message` and show it.
 - `pcall` only at boundaries (engine calls, profile access). Do not wrap per-frame or per-item work.
 - No background polling: react to events; refresh on open, selection change or key press.
