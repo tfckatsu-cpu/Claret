@@ -1,4 +1,4 @@
--- One fitted F10 -> Claret page. All five settings save to the owning ReUI
+-- One fitted F10 -> Claret page. Settings save to the owning ReUI
 -- option on a deliberate click/release, never while mounting or translating.
 local Settings = import('/mods/ClaretReclaim/modules/Settings.lua')
 local Theme = import('/mods/ClaretCore/modules/Theme.lua')
@@ -68,6 +68,56 @@ function Create(parent, layout, session)
         warning=not ok
         status:SetText(statusText())
     end
+    -- Toggles and mode choices share the same leased physical-button receipt.
+    -- Keep input local to the live control; direct unrelated releases cannot
+    -- commit a saved setting.
+    local function action(control, draw, commit)
+        local hover,cancelPress=false,nil
+        local function paint()
+            if not closed and not IsDestroyed(control) then draw(hover,cancelPress~=nil) end
+        end
+        control:EnableHitTest(false)
+        table.insert(enableInput,control)
+        control.HandleEvent=function(_,event)
+            if closed or not visible then return false end
+            local kind=event.Type
+            if kind=='MouseEnter' then hover=true; paint()
+            elseif kind=='MouseExit' then
+                hover=false
+                if cancelPress then cancelPress() end
+                paint()
+            elseif kind=='ButtonPress' then
+                if cancelPress then cancelPress(); return true end
+                if cancelDrag or not primary(event) or not inside(control,event) then return true end
+                local drag=import('/lua/maui/dragger.lua').Dragger()
+                local alive=true
+                local function finish()
+                    if not alive then return end
+                    alive=false; hover=false; cancelPress,cancelDrag=nil,nil
+                    drag.OnMove=function() end; drag.OnRelease=drag.OnMove; drag.OnCancel=drag.OnMove
+                    drag:Destroy()
+                    paint()
+                end
+                cancelPress,cancelDrag=finish,finish
+                drag.OnCancel=finish
+                drag.OnMove=function(_,x,y)
+                    if alive and not closed and not inside(control,{MouseX=x,MouseY=y}) then finish() end
+                end
+                drag.OnRelease=function(_,x,y)
+                    if not alive or closed or not visible then return end
+                    local apply=inside(control,{MouseX=x,MouseY=y})
+                    finish()
+                    if apply then hover=true; commit(); paint() end
+                end
+                paint()
+                if not pcall(PostDragger,control:GetRootFrame(),'LBUTTON',drag) then finish() end
+            elseif kind=='ButtonRelease' or kind=='ButtonDClick' then
+                if cancelPress then cancelPress() end
+            else return false end
+            return true
+        end
+        return paint
+    end
     local function add(spec,y)
         local option=session.options[spec.key]
         local h=spec.toggle and M.coreRowHeight or M.coreRowHeight+16
@@ -79,55 +129,42 @@ function Create(parent, layout, session)
         Theme.Outline(row,L,width,h,C.border)
         local label=text(row,16,spec.toggle and 10 or 3,C.text)
         local paint
-        if spec.toggle then
-            local draw=Theme.SettingsSwitch(row,L,width,h,ratio,true)
-            paint=function() draw(Settings.Value(spec,option:Get())) end
-            -- Like the stock thumb, own a release callback for the physical
-            -- left button. A release event's KeyCode/Modifiers can be absent;
-            -- the native dragger supplies the matched button release instead.
-            local cancelPress
-            row.HandleEvent=function(_,event)
-                if closed or not visible then return false end
-                local kind=event.Type
-                if kind=='MouseEnter' then
-                    if not cancelPress then row:SetSolidColor(C.hover) end
-                elseif kind=='MouseExit' then
-                    if cancelPress then cancelPress() end
-                    row:SetSolidColor(C.surface)
-                elseif kind=='ButtonPress' then
-                    if cancelPress then cancelPress(); return true end
-                    if cancelDrag or not primary(event) or not inside(row,event) then return true end
-                    local drag=import('/lua/maui/dragger.lua').Dragger()
-                    local alive=true
-                    local function finish()
-                        if not alive then return end
-                        alive=false; cancelPress,cancelDrag=nil,nil
-                        drag.OnMove=function() end; drag.OnRelease=drag.OnMove; drag.OnCancel=drag.OnMove
-                        drag:Destroy()
-                        if not closed and not IsDestroyed(row) then row:SetSolidColor(C.surface) end
-                    end
-                    cancelPress,cancelDrag=finish,finish
-                    drag.OnCancel=finish
-                    drag.OnMove=function(_,x,y)
-                        if alive and not closed and not inside(row,{MouseX=x,MouseY=y}) then finish() end
-                    end
-                    drag.OnRelease=function(_,x,y)
-                        if not alive or closed or not visible then return end
-                        local commit=inside(row,{MouseX=x,MouseY=y})
-                        finish()
-                        if commit then row:SetSolidColor(C.hover); save(option,not Settings.Value(spec,option:Get())) end
-                    end
-                    row:SetSolidColor(C.pressed)
-                    if not pcall(PostDragger,row:GetRootFrame(),'LBUTTON',drag) then finish() end
-                elseif kind=='ButtonRelease' then
-                    -- An unrelated direct release cannot commit the leased drag.
-                    if cancelPress then cancelPress() end
-                elseif kind=='ButtonDClick' then
-                    if cancelPress then cancelPress() end
-                else return false end
-                return true
+        if spec.choices then
+            -- Explicit modes, not a cycling label. The underline makes the
+            -- selected value readable without relying on colour alone.
+            row:DisableHitTest(false)
+            local choices={}
+            local gap=8
+            local buttonWidth=math.floor((width-32-gap*(table.getn(spec.choices)-1))/table.getn(spec.choices))
+            for i,choice in ipairs(spec.choices) do
+                local item=choice
+                local button=Bitmap(row)
+                button.Depth:Set(function() return row.Depth()+1 end)
+                local buttonHeight=28
+                L(button):AtLeftTopIn(row,16+(i-1)*(buttonWidth+gap),24):Width(buttonWidth):Height(buttonHeight)
+                local outline=Theme.Outline(button,L,buttonWidth,buttonHeight,C.border)
+                local title=text(button,0,0,C.text)
+                L(title):AtCenterIn(button)
+                local mark=Bitmap(button)
+                mark:DisableHitTest(); mark.Depth:Set(function() return button.Depth()+2 end)
+                L(mark):AtLeftTopIn(button,math.floor((buttonWidth-16)/2),buttonHeight-4):Width(16):Height(2)
+                local function draw(hover,pressed)
+                    local selected=Settings.Value(spec,option:Get())==item.id
+                    title:SetText(session.text(item.text))
+                    button:SetSolidColor(pressed and C.pressed or hover and C.hover or selected and C.selected or C.surface)
+                    outline(selected and C.selectedBorder or C.border)
+                    mark:SetSolidColor(selected and C.accentText or C.transparent)
+                end
+                table.insert(choices,action(button,draw,function() save(option,item.id) end))
             end
-            table.insert(enableInput,row)
+            paint=function() for _,draw in ipairs(choices) do draw() end end
+        elseif spec.toggle then
+            local draw=Theme.SettingsSwitch(row,L,width,h,ratio,true)
+            local update=action(row,function(hover,pressed)
+                row:SetSolidColor(pressed and C.pressed or hover and C.hover or C.surface)
+                draw(Settings.Value(spec,option:Get()))
+            end,function() save(option,not Settings.Value(spec,option:Get())) end)
+            paint=update
         else
             local value=text(row,0,3,C.accentText)
             local slider=Slider(row,false,spec.min,spec.max,1,thumb..'.png',thumb..'-over.png',thumb..'-down.png')

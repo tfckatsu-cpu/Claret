@@ -1,10 +1,13 @@
 -- Stable experiment keys. ReUI stores this mod's values separately from Core.
 Schema = {
-    {key='claret_exact_markers', text='markers', default=256, min=32, max=1024, step=32},
-    {key='claret_exact_min', text='minimum', default=0, min=0, max=500, step=10},
-    {key='claret_exact_font', text='font', default=11, min=8, max=20, step=1},
-    {key='claret_exact_probe', text='probe', default=true, toggle=true},
-    {key='claret_exact_command', text='command', default=true, toggle=true},
+    {key='claret_exact_auto', text='auto', default='off', choices={
+        {id='off', text='auto_off'}, {id='icons', text='auto_icons'}, {id='full', text='auto_full'},
+    }},
+    {key='claret_exact_markers', text='markers', default=256, min=32, max=1024, step=32, legacy=true},
+    {key='claret_exact_min', text='minimum', default=0, min=0, max=500, step=10, legacy=true},
+    {key='claret_exact_font', text='font', default=11, min=8, max=20, step=1, legacy=true},
+    {key='claret_exact_probe', text='probe', default=true, toggle=true, legacy=true},
+    {key='claret_exact_command', text='command', default=true, toggle=true, legacy=true},
 }
 
 -- Native FAF hooks may load well before ReUI.Main. Do not import a provider
@@ -28,6 +31,10 @@ function Eligible()
 end
 
 function Value(spec, value)
+    if spec.choices then
+        for _,choice in ipairs(spec.choices) do if value==choice.id then return value end end
+        return spec.default
+    end
     if spec.toggle then
         if value == true or value == 1 then return true end
         if value == false or value == 0 then return false end
@@ -38,13 +45,13 @@ function Value(spec, value)
 end
 
 Strings = {
-    en={title='Reclaim', markers='Maximum dots per view', minimum='Minimum mass for dots',
+    en={title='Reclaim', auto='Auto display', auto_off='Off', auto_icons='Icons', auto_full='Full', markers='Maximum dots per view', minimum='Minimum mass for dots',
         font='Mass label size', probe='Inspect wrecks under the pointer', command='Show for reclaim orders',
         failed='Could not save this setting.', inactive='The stock reclaim display is in use.', moving='Reclaim: moving view…',
         area='Area: %s M  |  dots %d/%d', partial='  |  partial since replay reset',
         unavailable='Reclaim: view unavailable', ground='Ground box: %d / %s M',
         noGround='Ground box: unavailable', painted='Pointer: %d dots', largest='Pointer: ground, largest'},
-    ru={title='Реклейм', markers='Максимум точек на вид', minimum='Минимум массы для точек',
+    ru={title='Реклейм', auto='Автопоказ', auto_off='Выкл.', auto_icons='Иконки', auto_full='Полный', markers='Максимум точек на вид', minimum='Минимум массы для точек',
         font='Размер цифр массы', probe='Обломки под курсором', command='Показ при команде реклейма',
         failed='Не удалось сохранить настройку.', inactive='Используется штатный показ реклейма.', moving='Реклейм: движение камеры…',
         area='В области: %s M  |  точек %d/%d', partial='  |  только данные после сброса повтора',
@@ -56,7 +63,7 @@ function Session(api, options)
     local theme=api.GetTheme()
     if type(theme)~='table' or type(theme.Colors)~='table' or type(theme.Fonts)~='table'
         or type(theme.Metrics)~='table' or type(theme.Fonts.body)~='string' then error('Incomplete Core theme') end
-    for _,k in ipairs({'text','hudValue','success','warning','danger','surface','border','hover','pressed','transparent','selectedBorder','accentText'}) do
+    for _,k in ipairs({'text','hudValue','success','warning','danger','surface','border','hover','pressed','transparent','selected','selectedBorder','accentText'}) do
         if type(theme.Colors[k])~='string' then error('Missing Core color: '..k) end
     end
     for _,k in ipairs({'caption','secondaryText','coreCardWidth','coreRowHeight','rowHeight'}) do

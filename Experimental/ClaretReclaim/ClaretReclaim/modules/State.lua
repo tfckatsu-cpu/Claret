@@ -92,7 +92,13 @@ end
 local function frame(o,dt)
     local mode=o.command.GetCommandMode()
     local reclaim=o.opts.claret_exact_command==1 and mode[1]=='order' and mode[2] and mode[2].name=='RULEUCC_Reclaim'
-    local active=pinned or (graph and IsKeyDown('Control')) or reclaim
+    local manual=pinned or (graph and IsKeyDown('Control')) or reclaim
+    local auto=o.opts.claret_exact_auto
+    local automatic=auto=='icons' or auto=='full'
+    local active=manual or automatic
+    -- Keep manual pin/graph/order independent from the persistent auto mode.
+    -- An automatic icon-only display temporarily upgrades on manual input.
+    local details=manual or auto=='full'
     epoch()
     for i=1,2 do
         local view
@@ -116,12 +122,12 @@ local function frame(o,dt)
             if o.published[i]~=(active==true) then view.ShowingReclaim=active==true; o.published[i]=view.ShowingReclaim end
             if active and not o.game.gameUIHidden and not view:IsHidden() then
                 if not slot then slot=o.paint.Create(view,o.opts);o.views[i]=slot end
-                o.paint.Frame(slot,index,o.opts,dt)
+                o.paint.Frame(slot,index,o.opts,dt,details)
             elseif slot then o.paint.Hide(slot) end
         end
     end
     -- While Shift is down, Ctrl can change even in a paused replay.
-    if not pinned and not graph and not reclaim then o.driver:SetNeedsFrameUpdate(false) end
+    if not pinned and not graph and not reclaim and not automatic then o.driver:SetNeedsFrameUpdate(false) end
 end
 
 function Start(scope,config)

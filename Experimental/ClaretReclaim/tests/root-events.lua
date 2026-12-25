@@ -8,8 +8,8 @@ local function read(p)local f=assert(io.open(p,'rb'));local s=f:read('*a');f:clo
 local fixture=dofile('Experimental/ClaretReclaim/tests/fixture.lua')
 local function rect(c,x,y)return x>=c.Left() and x<c.Right() and y>=c.Top() and y<c.Bottom()end
 local function mid(c)return c.Left()+c.Width()*.5,c.Top()+c.Height()*.5 end
-local function boot()
- local f=fixture({coreRoot=arg[4]});local g=f.globals
+local function boot(store)
+ local f=fixture({coreRoot=arg[4]},store);local g=f.globals
  if arg[5] then dofile('Experimental/ClaretReclaim/tests/reui-options-stock.lua')(f,g,arg[5]) end
  local function layouter(scale)
   local L={ScaleNumber=function(_,n)return math.floor(n*scale)end}
@@ -232,4 +232,77 @@ for _,kind in ipairs({'toggle','thumb'}) do
 end
 if arg[3]=='--require-fixed' then
     for name,value in pairs(observed)do assert(value==5,name..' expected 5/5, got '..value..'/5')end
+end
+-- The automatic mode is intentionally orthogonal to the old five options.
+-- opt-in flag allows the same root model to diagnose pre-mode builds too.
+if arg[6]=='--auto-menu' then
+    local function expectSelected(f,name)
+        local button=assert(f.find(name),'missing mode label '..name).parent
+        local theme=f.core.APIv1.GetTheme().Colors
+        local x,y=mid(button);f.dispatch({Type='MouseExit',MouseX=x,MouseY=y})
+        assert(button.color==theme.selected,'missing selected surface for '..name)
+        local mark=false
+        for _,child in ipairs(button.children) do
+            if child.color==theme.accentText and child.passthrough then mark=true end
+        end
+        assert(mark,'missing non-colour selected indicator for '..name)
+        return button
+    end
+    local function clickMode(f,name,events)
+        local button=assert(f.find(name),'mode button not visible: '..name).parent
+        local x,y=mid(button);f.click(x,y,events or shape.rawzero)
+        return button
+    end
+    local function hasMode(f,value)
+        assert(f.options.claret_exact_auto:Get()==value,'unexpected auto mode: '..tostring(f.options.claret_exact_auto:Get()))
+    end
+    for _,mode in ipairs({'symbol','rawzero','modifier','unidentifiedRelease'}) do
+        local store={old={claret_exact_auto='full',claret_exact_font=16},own={future='kept'},foreign={sentinel=77}}
+        local f=boot(store)
+        hasMode(f,'off');expectSelected(f,'Off')
+        assert(#f.reads==5 and #f.saves==0 and f.flushes==0,'auto default read/written incorrectly on mount')
+        for _,key in ipairs(f.reads) do assert(key~='claret_exact_auto','new key read from stock profile') end
+        clickMode(f,'Icons',shape[mode]);hasMode(f,'icons');expectSelected(f,'Icons')
+        assert(#f.saves==1 and f.store.own.claret_exact_auto=='icons')
+        clickMode(f,'Icons',shape[mode]);assert(#f.saves==1,'repeated selected mode click saved again')
+        clickMode(f,'Full',shape[mode]);hasMode(f,'full');expectSelected(f,'Full')
+        assert(#f.saves==2 and f.store.own.claret_exact_auto=='full')
+        clickMode(f,'Off',shape[mode]);hasMode(f,'off');expectSelected(f,'Off')
+        assert(#f.saves==3 and f.store.own.claret_exact_auto=='off')
+        for _,key in ipairs(f.saves) do assert(key=='claret_exact_auto','unrelated profile write') end
+        assert(store.old.claret_exact_auto=='full' and store.own.future=='kept' and store.foreign.sentinel==77)
+        clickMode(f,'Icons',shape[mode]);f.root:Destroy()
+        local again=boot(store);hasMode(again,'icons');expectSelected(again,'Icons')
+        assert(#again.saves==0,'restart rewrote an already saved mode');again.root:Destroy()
+        print('PASS auto menu '..mode..': all three modes/select indicator, single saves, durable restart')
+    end
+    local invalid=boot({old={},own={claret_exact_auto='invalid'},foreign={sentinel=77}})
+    expectSelected(invalid,'Off')
+    assert(invalid.store.own.claret_exact_auto=='invalid' and #invalid.saves==0,'mount rewrote malformed own value')
+    clickMode(invalid,'Full');hasMode(invalid,'full');expectSelected(invalid,'Full');invalid.root:Destroy()
+    local f=boot();local button=assert(f.find('Icons')).parent;local x,y=mid(button)
+    for _,code in ipairs({'RBUTTON','MBUTTON'}) do
+        f.dispatch({Type='ButtonPress',KeyCode=code,MouseX=x,MouseY=y,Modifiers={Left=true}})
+        assert(not f.drag or f.drag.dead,'contradictory mouse receipt acquired mode gesture')
+    end
+    f.dispatch(shape.rawzero('ButtonPress',x,y))
+    local d=assert(f.drag);local stale=d.OnRelease;assert(d.OnCancel,'missing cancellation')
+    d:OnCancel();stale(d,x,y);hasMode(f,'off');assert(#f.saves==0,'cancel committed mode')
+    f.dispatch(shape.rawzero('ButtonPress',x,y));d=f.drag
+    local other=assert(f.find('Full')).parent;local xx,yy=mid(other)
+    d:OnMove(xx,yy);d:OnRelease(xx,yy);hasMode(f,'off');assert(#f.saves==0,'release over another segment committed')
+    f.dispatch(shape.rawzero('ButtonPress',x,y));d=f.drag;stale=d.OnRelease
+    f.toggleF10()
+    for i=1,8 do for _,c in ipairs(f.controls) do if c.frames and c.OnFrame and not c.dead then c:OnFrame(.20) end end end
+    assert(not f.core.APIv1.IsMenuOpen(),'menu did not close')
+    stale(d,x,y);hasMode(f,'off');assert(#f.saves==0,'closed mode page committed stale receipt')
+    f.toggleF10()
+    for i=1,8 do for _,c in ipairs(f.controls) do if c.frames and c.OnFrame and not c.dead then c:OnFrame(.20) end end end
+    expectSelected(f,'Off')
+    clickMode(f,'Icons');hasMode(f,'icons');expectSelected(f,'Icons')
+    f.failSave=true;clickMode(f,'Full');hasMode(f,'icons');expectSelected(f,'Icons')
+    assert(f.store.own.claret_exact_auto=='icons','failed save not rolled back')
+    f.core.Localization.SetLanguage('ru');expectSelected(f,'Иконки');clickMode(f,'Полный');hasMode(f,'full');expectSelected(f,'Полный')
+    f.root:Destroy()
+    print('PASS auto menu: malformed fallback, no old-profile migration, wrong button, cancel/late/outside release, close/reopen, rollback, live RU')
 end

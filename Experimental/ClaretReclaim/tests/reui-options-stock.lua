@@ -52,6 +52,7 @@ return function(f,g,source)
         else
             assert(string.match(key,'^claret_exact_'),'foreign setting changed')
             table.insert(f.saves,key);f.store.own[key]=value
+            if f.failSave then f.failSave=false;error('mock failed save') end
         end
     end
     local reui=g.ReUI

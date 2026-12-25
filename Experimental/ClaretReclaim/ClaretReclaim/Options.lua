@@ -1,11 +1,12 @@
--- Only read the five settings owned by the earlier experimental build. They
--- supply defaults for missing ReUI options; existing ReUI values take priority.
+-- Only legacy fields are read from the earlier standalone experiment.
+-- New fields use their own defaults. ReUI's stored values take priority.
 local settings = import('/mods/ClaretReclaim/modules/Settings.lua')
 local options = {}
 if settings.Eligible() then
     local prefs = import('/lua/user/prefs.lua')
     for _, spec in ipairs(settings.Schema) do
-        local old = prefs.GetFromCurrentProfile('options.' .. spec.key)
+        local old
+        if spec.legacy then old = prefs.GetFromCurrentProfile('options.' .. spec.key) end
         options[spec.key] = ReUI.Options.OptionValue(settings.Value(spec, old))
     end
 end

@@ -47,7 +47,8 @@ function Create(view,config)
     clipLine(header,layer); clipLine(detail,layer); clipLine(groundDetail,layer)
     header:SetColor(C.hudValue); detail:SetColor(C.text); groundDetail:SetColor(C.text)
     Layout.AtLeftTopIn(measure,layer)
-    measure:Hide(); detail:Hide(); groundDetail:Hide()
+    measure:Hide(); header:Hide(); detail:Hide(); groundDetail:Hide()
+    header._crShow=false; detail._crShow=false; groundDetail._crShow=false
     local v={view=view,layer=layer,header=header,detail=detail,groundDetail=groundDetail,measure=measure,dots={},labels={},
         version=-1,config=-1,shown=false,font=F.body,captionSize=M.caption,
         texture=UI.UIFile('/game/build-ui/icon-mass_bmp.dds'),
@@ -137,9 +138,9 @@ end
 -- Reserve every actual icon rectangle before laying out captions. Icons
 -- may coincide when true anchors do; no shift, fake representative or sum.
 -- UV cropping preserves the icon's original scale/center at view edges.
-local function paint(v,opts)
+local function paint(v,opts,details)
     local q,points=v.result,v.projected
-    local used={}
+    local used=details and {} or nil
     local nd,nt=0,0
     local scale,font=v.scale,opts.claret_exact_font
     local width,height=v.right-v.left,v.bottom-v.top
@@ -176,41 +177,43 @@ local function paint(v,opts)
             dot._crX,dot._crY,dot._crEntry,dot._crRadius=px,py,e,diameter/2
             assign(dot,'_crColor',v.palette[colorTier],tint)
             assign(dot,'_crShow',true,visible)
-            occupy(used,cl-v.left,ct-v.top,dw,dh,step,true)
+            if details then occupy(used,cl-v.left,ct-v.top,dw,dh,step,true) end
         end
     end
-    local h=v.measureHeight
-    local gap=step+1
-    for i=1,nd do
-        if nt>=96 then break end
-        local dot=v.dots[i]
-        local e=dot._crEntry
-        local m=v.measures[e.mass]
-        if not m then
-            local text=number(e.mass)
-            m={text=text,width=max(1,v.measure:GetStringAdvance(text))}
-            v.measures[e.mass]=m
-        end
-        local w=m.width
-        local x0,y0=dot._crX-v.left,dot._crY-v.top
-        local x,y=floor(x0+dot._crRadius+gap+.5),floor(y0-h/2+.5)
-        local function fits(at)
-            return at>=0 and y>=0 and at+w<=width and y+h<=height
-                and occupy(used,at,y,w+scale,h+scale,step)
-        end
-        local fit=fits(x)
-        if not fit then x=floor(x0-dot._crRadius-w-gap); fit=fits(x) end
-        if fit then
-            local c=labels[nt+1]
-            if not c then c=newText(v.layer,font,v.font); labels[nt+1]=c end
-            nt=nt+1
-            if c._crFont~=font or c._crScale~=scale then
-                c:SetFont(v.font,font); c._crFont,c._crScale=font,scale
+    if details then
+        local h=v.measureHeight
+        local gap=step+1
+        for i=1,nd do
+            if nt>=96 then break end
+            local dot=v.dots[i]
+            local e=dot._crEntry
+            local m=v.measures[e.mass]
+            if not m then
+                local text=number(e.mass)
+                m={text=text,width=max(1,v.measure:GetStringAdvance(text))}
+                v.measures[e.mass]=m
             end
-            assign(c,'_crText',m.text,label)
-            assign(c,'_crColor',v.palette[tier(e.mass)],ink)
-            assign(c,'_crLeft',v.left+x,left); assign(c,'_crTop',v.top+y,top)
-            assign(c,'_crShow',true,visible)
+            local w=m.width
+            local x0,y0=dot._crX-v.left,dot._crY-v.top
+            local x,y=floor(x0+dot._crRadius+gap+.5),floor(y0-h/2+.5)
+            local function fits(at)
+                return at>=0 and y>=0 and at+w<=width and y+h<=height
+                    and occupy(used,at,y,w+scale,h+scale,step)
+            end
+            local fit=fits(x)
+            if not fit then x=floor(x0-dot._crRadius-w-gap); fit=fits(x) end
+            if fit then
+                local c=labels[nt+1]
+                if not c then c=newText(v.layer,font,v.font); labels[nt+1]=c end
+                nt=nt+1
+                if c._crFont~=font or c._crScale~=scale then
+                    c:SetFont(v.font,font); c._crFont,c._crScale=font,scale
+                end
+                assign(c,'_crText',m.text,label)
+                assign(c,'_crColor',v.palette[tier(e.mass)],ink)
+                assign(c,'_crLeft',v.left+x,left); assign(c,'_crTop',v.top+y,top)
+                assign(c,'_crShow',true,visible)
+            end
         end
     end
     for i=nd+1,v.nd or 0 do
@@ -368,7 +371,9 @@ end
 -- Every native render callback can change the camera and data while paused.
 -- No elapsed-time gates or movement-only stale selection. Independent dirty
 -- flags reuse safe spatial queries and identical *observed* screen values.
-function Frame(v,index,opts,dt)
+function Frame(v,index,opts,dt,details)
+    -- nil is the historical full presentation for existing callers/tests.
+    details=details~=false
     local view=v.view
     if view:IsHidden() then Hide(v); return end
     local l,t,r,b=view.Left(),view.Top(),view.Right(),view.Bottom()
@@ -377,12 +382,15 @@ function Frame(v,index,opts,dt)
     if opened then v.layer:Show(); v.shown=true end
     local scale=Layout.GetPixelScaleFactor()
     local resized=v.left~=l or v.right~=r or v.top~=t or v.bottom~=b
-    local fontChanged=v.scale~=scale or v.labelFont~=opts.claret_exact_font
+    local scaleChanged=v.scale~=scale
+    local fontChanged=details and (v.detailScale~=scale or v.labelFont~=opts.claret_exact_font)
+    local modeChanged=v.details~=details
+    v.details=details
     local configChanged=v.config~=opts.version
     local filterChanged=v.minimum~=opts.claret_exact_min or v.limit~=opts.claret_exact_markers
     local a,h,c,d=ground(view,l,t,r,b)
     local shapeChanged,cornerChanged=groundChanges(v.sample,a,h,c,d)
-    local layoutDirty=opened or resized or fontChanged
+    local layoutDirty=opened or resized or scaleChanged or fontChanged or modeChanged
     local indexChanged=v.index~=index
     local dataDirty=indexChanged or Index.Affects(index,v.version,v.foot)
     v.left,v.top,v.right,v.bottom,v.scale=l,t,r,b,scale
@@ -396,7 +404,7 @@ function Frame(v,index,opts,dt)
         entryDirty=adopt(v,Index.Query(index,v.foot,v.minimum,v.limit))
     end
     if fontChanged then
-        v.labelFont=opts.claret_exact_font
+        v.labelFont,v.detailScale=opts.claret_exact_font,scale
         v.measure:SetFont(v.font,v.labelFont)
         v.measureHeight=max(1,v.measure.Height())
         v.header:SetFont(v.font,v.captionSize); v.detail:SetFont(v.font,v.captionSize); v.groundDetail:SetFont(v.font,v.captionSize)
@@ -404,7 +412,17 @@ function Frame(v,index,opts,dt)
     if entryDirty or fontChanged or not v.measures then v.measures={} end
     local pixelsChanged=project(v)
     local oldDrawn=v.nd
-    if pixelsChanged or entryDirty or layoutDirty or not v.nd then paint(v,opts) end
-    if oldDrawn~=v.nd or opened or shapeChanged or dataDirty or filterChanged or configChanged or fontChanged or entryDirty then header(v,opts) end
-    probe(v,index,opts,layoutDirty,configChanged)
+    if pixelsChanged or entryDirty or layoutDirty or not v.nd then paint(v,opts,details) end
+    if details then
+        if modeChanged or oldDrawn~=v.nd or opened or shapeChanged or dataDirty or filterChanged or configChanged or fontChanged or entryDirty then header(v,opts) end
+        assign(v.header,'_crShow',true,visible)
+        probe(v,index,opts,layoutDirty,configChanged)
+    elseif modeChanged then
+        -- Icons-only has no numeric surfaces, including the total and lens.
+        -- Forget the lens cache so a later manual activation reads current data.
+        assign(v.header,'_crShow',false,visible)
+        badge(v,'')
+        v.mx,v.my,v.probeFoot,v.probeResult,v.probeSample=nil,nil,nil,nil,nil
+        v.probePaint=nil
+    end
 end
