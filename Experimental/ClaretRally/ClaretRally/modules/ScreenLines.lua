@@ -88,17 +88,68 @@ local function shown(c)
         c:Show()
     end
 end
-local function draw(slot,pool,index,depth,q,color,alpha)
+-- Only the fast-moving highlight uses projected route receipts. A changed
+-- camera/route admission retires the prior native quad before publishing the
+-- new one. On an unchanged projected route, normal pulse bounds/UV/alpha
+-- continue updating the same control: no per-animation-frame allocation.
+local function retireGlint(c)
+    if c and not IsDestroyed(c) then
+        -- Destroy remains authoritative even if the optional neutralization
+        -- fails. Never leave the previous bright receipt active deliberately.
+        pcall(function() c:SetAlpha(0,false) end)
+        c:Destroy()
+    end
+end
+local function sameGlint(c,item,geometry,l,t,r,bottom,scale)
+    local old=c and c._rallyGlintItem
+    if not old or old.record~=item.record or c._rallyGlintGeometry~=geometry
+        or c._rallyGlintLeft~=l or c._rallyGlintTop~=t or c._rallyGlintRight~=r
+        or c._rallyGlintBottom~=bottom or c._rallyGlintScale~=scale then return false end
+    -- Full marker count comes from the admitted immutable geometry, not
+    -- LuaPlus length of a possibly sparse projection result.
+    for i=1,len(geometry.markers) do
+        local a,b=old.points[i],item.points[i]
+        if a~=b and (not a or not b or a.x~=b.x or a.y~=b.y) then return false end
+    end
+    return true
+end
+function RetireGlints(slot)
+    local records=slot.glintRecords
+    if not records then return end
+    local failed
+    for record,pieces in pairs(records) do
+        for i=1,2 do
+            local ok,err=pcall(retireGlint,pieces[i])
+            if not ok and not failed then failed=err end
+        end
+        records[record]=nil
+    end
+    if failed then error(failed,0) end
+end
+local function draw(slot,pool,index,depth,q,color,alpha,item,geometry,l,t,r,bottom,scale)
     local c=pool[index]
+    if depth==3 and c and not sameGlint(c,item,geometry,l,t,r,bottom,scale) then
+        slot.frameStage='glint-retire'
+        retireGlint(c)
+        c=nil
+    end
     if not c then
         slot.frameStage='stroke-create'
         c=Bitmap(slot.layer);c:DisableHitTest();pool[index]=c
         slot.frameStage='stroke-depth'
         c.Depth:Set(function() return slot.layer.Depth()+depth end)
     end
+    -- New moving glint controls get their exact dimensions before texture,
+    -- as required for newly created marker controls in existing UI rules.
+    if depth==3 then
+        slot.frameStage='glint-layout'
+        setPosition(c,q)
+    end
     RoleTexture.Apply(slot,c,'line-'..q.kind,depth==1 and 'shadow' or depth==2 and 'accent' or 'white',color,0,'stroke')
-    slot.frameStage='stroke-layout'
-    setPosition(c,q)
+    if depth~=3 then
+        slot.frameStage='stroke-layout'
+        setPosition(c,q)
+    end
     slot.frameStage='stroke-uv'
     if c._rallyU0~=q.u0 or c._rallyV0~=q.v0 or c._rallyU1~=q.u1 or c._rallyV1~=q.v1 then
         c._rallyU0,c._rallyV0,c._rallyU1,c._rallyV1=q.u0,q.v0,q.u1,q.v1
@@ -106,6 +157,10 @@ local function draw(slot,pool,index,depth,q,color,alpha)
     end
     slot.frameStage='stroke-alpha-show'
     if c._rallyAlpha~=alpha then c._rallyAlpha=alpha;c:SetAlpha(alpha) end
+    if depth==3 then
+        c._rallyGlintItem,c._rallyGlintGeometry=item,geometry
+        c._rallyGlintLeft,c._rallyGlintTop,c._rallyGlintRight,c._rallyGlintBottom,c._rallyGlintScale=l,t,r,bottom,scale
+    end
     shown(c)
 end
 
@@ -123,6 +178,10 @@ function Frame(slot,routes,l,t,r,bottom,scale,project)
         if ok and finite(now) then time=now end
     end
     local counts={0,0,0}
+    -- Stable per-record ownership avoids a disappearing pulse shifting all
+    -- later dense pool indices and recreating unrelated glints.
+    slot.glintRecords=slot.glintRecords or {}
+    local stamp={}
     local function live()
         return not slot.dead and not owner.paused and not IsDestroyed(slot.layer)
     end
@@ -133,13 +192,33 @@ function Frame(slot,routes,l,t,r,bottom,scale,project)
         local color=pass==1 and C.canvas or pass==3 and C.hudValue or C.accentText
         local opacity=(pass==1 and min(1,cfg.opacity+.13) or cfg.opacity)*fade
         local count=0
-        local function stroke(a,b,alpha)
+        local function stroke(a,b,alpha,item,geometry,piece)
             if not a or not b or alpha<=0 or not live() then return end
             slot.frameStage='stroke-quad'
             local q=Quad(a.x,a.y,b.x,b.y,size,l,t,r,bottom)
             if q then
                 count=count+1
-                draw(slot,pool,count,pass,q,color,alpha)
+                if pass==3 then
+                    local record=item.record
+                    local pieces=slot.glintRecords[record]
+                    if not pieces then pieces={};slot.glintRecords[record]=pieces end
+                    draw(slot,pieces,piece,pass,q,color,alpha,item,geometry,l,t,r,bottom,scale)
+                    pieces[piece]._rallyGlintStamp=stamp
+                else
+                    draw(slot,pool,count,pass,q,color,alpha,item,geometry,l,t,r,bottom,scale)
+                end
+            end
+        end
+        local function glint(item,geometry,first,last,shine,piece,legIndex)
+            -- No white-only mark if a required projected endpoint of its
+            -- actual base leg is unavailable.
+            if not first or not legIndex or not item.points[legIndex] or not item.points[legIndex+1] then return end
+            local projectedFirst,projectedLast=project(first),project(last)
+            local record=item.record
+            -- Projection may re-enter native focus/queue/drag callbacks.
+            -- Never submit an obsolete geometry receipt.
+            if live() and owner.ledger.records[record.id]==record and record.geometry==geometry then
+                stroke(projectedFirst,projectedLast,shine,item,geometry,piece)
             end
         end
         for _,item in ipairs(routes) do
@@ -150,13 +229,14 @@ function Frame(slot,routes,l,t,r,bottom,scale,project)
                     for _,link in ipairs(record.geometry.links) do
                         stroke(item.points[link.index],item.points[link.index+1],opacity)
                     end
-                elseif time then
+                elseif time and item.geometry==record.geometry then
                     slot.frameStage='stroke-flow-project'
-                    local a,b,c,d,coverage=Geometry.Pulse(record.geometry,time,record.serial)
+                    local geometry=item.geometry
+                    local a,b,c,d,coverage,previousIndex,currentIndex=Geometry.Pulse(geometry,time,record.serial)
                     if coverage then
                         local shine=min(1,cfg.opacity*1.14)*min(1,coverage*2)*fade
-                        if a then stroke(project(a),project(b),shine) end
-                        if c then stroke(project(c),project(d),shine) end
+                        glint(item,geometry,a,b,shine,1,previousIndex)
+                        glint(item,geometry,c,d,shine,2,currentIndex)
                     end
                 end
             end
@@ -165,10 +245,23 @@ function Frame(slot,routes,l,t,r,bottom,scale,project)
         -- Remove obsolete strokes from both the render tree and the dense
         -- LuaPlus array; continue reusing only current visible strokes.
         slot.frameStage='stroke-retire'
-        while len(pool)>count do
-            local c=pool[len(pool)]
-            if c and not IsDestroyed(c) then c:Destroy() end
-            table.remove(pool)
+        if pass==3 then
+            for record,pieces in pairs(slot.glintRecords) do
+                for i=1,2 do
+                    local c=pieces[i]
+                    if c and c._rallyGlintStamp~=stamp then
+                        retireGlint(c)
+                        pieces[i]=nil
+                    end
+                end
+                if not pieces[1] and not pieces[2] then slot.glintRecords[record]=nil end
+            end
+        else
+            while len(pool)>count do
+                local c=pool[len(pool)]
+                if c and not IsDestroyed(c) then c:Destroy() end
+                table.remove(pool)
+            end
         end
         counts[pass]=count
     end

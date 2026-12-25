@@ -53,5 +53,7 @@ function Pulse(geometry,time,serial)
     end
     local a,b=on(links[l-1])
     local c,d=on(links[l])
-    return a,b,c,d,min(1,(head-tail)/span)
+    -- Optional exact leg indices let the screen glow respect the same
+    -- projected endpoint validity as the underlying line.
+    return a,b,c,d,min(1,(head-tail)/span),links[l-1] and links[l-1].index,links[l].index
 end

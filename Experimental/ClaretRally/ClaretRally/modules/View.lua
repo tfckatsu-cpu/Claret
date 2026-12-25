@@ -181,6 +181,13 @@ end
 function Destroy(slot)
     if not slot or slot.cleaned then return end
     slot.dead,slot.cleaned=true,true
+    -- Screen glint quads may have deferred native render receipts; neutralize
+    -- and destroy them explicitly before the ordinary owning layer teardown.
+    if slot.backend=='screen' then
+        slot.frameStage='glint-retire'
+        local ok,err=pcall(ScreenLines.RetireGlints,slot)
+        if not ok then ReportFailure(slot,err,false) end
+    end
     if slot.backend=='native' and owns(slot) then
         local ok,err=pcall(slot.view.RemoveShape,slot.view,ID)
         if not ok then WARN('[Claret Rally] Shape detach: '..tostring(err)) end
@@ -193,7 +200,7 @@ function Attach(owner,view)
     local native=type(UI_DrawLine)=='function' and type(view.Shapes)=='table' and type(view.AddShape)=='function' and type(view.RemoveShape)=='function'
     if type(view.Shapes)=='table' and view.Shapes[ID] then return nil,'foreign-shape' end
     local slot={owner=owner,view=view,icons={},labels={},labelBacks={},backend=native and 'native' or 'screen'}
-    if not native then slot.strokePools={{},{},{}} end
+    if not native then slot.strokePools={{},{}};slot.glintRecords={} end
     local ok,err=pcall(function()
         slot.frameStage='attach-layer'
         local layer=Group(view)
@@ -285,7 +292,7 @@ function Frame(slot)
             local points
             if slot.backend=='screen' then
                 points={}
-                table.insert(screenRoutes,{record=record,points=points})
+                table.insert(screenRoutes,{record=record,geometry=record.geometry,points=points})
             end
             for index,mark in ipairs(record.geometry.markers) do
                 slot.frameStage='marker-project'

@@ -38,6 +38,14 @@ The 0.1.3 native test rendered routes, but the user reported obsolete lines/poin
 
 0.1.4 destroys unused line, point, label and warning controls and removes their entries from dense LuaPlus pools; only controls for currently visible data remain, and steady unchanged/moving geometry reuses them. Number collision/invalid measurement does not retain an invisible child; warning text exists only while needed. Native graph/drag priority destroys the entire owned visual layer/shape registration immediately while maintaining the live ledger. A fresh valid read recreates display on release; ordinary fade transitions still retire at zero. Same-view mandatory frame errors remain quarantined across graph cycles, and stale old shape callbacks cannot draw. Tests use both a leaky-Hide visual registry and recursive Show/Hide, route shrink/zoom with exact current positions, flow/number off, invalid projection, warning clear, dead unit, cleanup and stable-frame pool reuse. Native retest of this build is still required; no new animation or performance claim.
 
+## 0.1.5 moving-camera glow retirement
+
+The 0.1.4 native test confirmed obsolete ordinary lines and points were fixed, but reported a residual white animated highlight after moving the camera. This change is restricted to that MAUI glow. The exact public [CMauiBitmap::DoRender](https://github.com/Draiget/scfa-re/blob/51b37d27707a1cfed4723ea1c7c8283d9a823769/src/moho/ui/CMauiBitmap.cpp#L1449-L1495) reads live bounds/UVs, so the precise dirty-client renderer failure is not established; source-shaped tests model the old-camera footprint remaining registered on a reused control, not a proven engine cache. Native [CMauiControl::Destroy](https://github.com/Draiget/scfa-re/blob/51b37d27707a1cfed4723ea1c7c8283d9a823769/src/moho/ui/CMauiControl.cpp#L2267-L2305) invalidates parent rendering and retires the control.
+
+Each visible glow now has stable per-native-record and pulse-piece ownership. It retains the full exact projected path (including unavailable anchors), geometry identity, view bounds and UI scale. A changed receipt first neutralizes the old glow's alpha where possible and destroys its control before publishing the replacement. Destroy is not conditional on successful alpha neutralization. Stationary-camera pulse movement changes current bounds/UV/alpha on the same live control; no unrelated route reallocates when another pulse enters/leaves a corner. An unprojectable true leg never supplies a disconnected white pulse, and reentrant geometry changes cannot publish an obsolete glow. Ordinary lines and point markers remain pooled and unchanged, and no render/sample cadence is lowered.
+
+A deterministic 192 admitted one-leg routes (384 markers) stress model over 120 animation frames measured **0 new/0 retired** glow controls at a stationary camera, **23,040 new/23,040 retired** during moving camera (max 192/frame, peak 192 live); a repeated identical frame allocated zero and all ordinary base/point visuals stayed stable. The camera-moving allocation cost is an explicit defensive tradeoff at the maximum synthetic load, not a measured native FPS result. The public renderer does not expose a proven lower-cost invalidation for this symptom. Native retest of 0.1.5 remains required.
+
 ## Verification
 
 Run the following from `Experimental/ClaretRally/`. `texlua` is a portable Lua host, not the FAF binary:
@@ -47,6 +55,7 @@ texlua tests/ledger.lua
 texlua tests/runtime.lua
 texlua tests/visual.lua
 texlua tests/runtime-screen.lua
+texlua tests/runtime-glint.lua
 texlua tests/screen-quad.lua
 texlua tests/core-screen.lua <path-to-Core-mod-folder-with-trailing-slash>
 texlua tests/core-menu.lua <path-to-Core-mod-folder-with-trailing-slash>
