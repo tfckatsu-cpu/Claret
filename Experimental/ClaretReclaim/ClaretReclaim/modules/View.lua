@@ -109,7 +109,7 @@ local function paint(v,opts)
     -- Cap first-frame allocations, not data. More slots appear next frame.
     for i=1,len(q.items) do
         local p=points[i]
-        if p and p.x>=0 and p.x<width and p.y>=0 and p.y<height then
+        if p and p[1]>=0 and p[1]<width and p[2]>=0 and p[2]<height then
             local e=q.items[i]
             local colorTier=tier(e.mass)
             local dot=v.dots[nd+1]
@@ -123,7 +123,7 @@ local function paint(v,opts)
             if dot._crSize ~= diameter then
                 dot.Width:SetValue(diameter); dot.Height:SetValue(diameter); dot._crSize=diameter
             end
-            local px,py=v.left+p.x,v.top+p.y
+            local px,py=v.left+p[1],v.top+p[2]
             assign(dot,'_crLeft',floor(px-diameter/2+.5),left)
             assign(dot,'_crTop',floor(py-diameter/2+.5),top)
             assign(dot,'_crColor',palette[colorTier],tint)
@@ -132,8 +132,8 @@ local function paint(v,opts)
                 local text=number(e.mass)
                 local w,h=max(1,v.measure:GetStringAdvance(text)),max(1,v.measure.Height())
                 -- Try the other side at the right edge, never shift the dot.
-                local x,y=floor(p.x+diameter/2+scale+.5),floor(p.y-h/2+.5)
-                if x+w>width then x=floor(p.x-diameter/2-w-scale) end
+                local x,y=floor(p[1]+diameter/2+scale+.5),floor(p[2]-h/2+.5)
+                if x+w>width then x=floor(p[1]-diameter/2-w-scale) end
                 if x>=0 and y>=0 and x+w<=width and y+h<=height
                     and occupy(used,x,y,w+2*scale,h+scale,max(4,floor(8*scale))) then
                     local c=v.labels[nt+1]
@@ -159,7 +159,7 @@ local function paint(v,opts)
     local caption
     if v.foot then
         caption=string.format(T('Area: %s M  |  dots %d/%d','В области: %s M  |  точек %d/%d'),number(q.mass),nd,q.count)
-        if v.rewound then caption=caption..T('  |  since rewind','  |  после перемотки') end
+        if v.rewound then caption=caption..T('  |  only resynced since rewind','  |  только данные после перемотки') end
         if opts.claret_exact_min>0 then caption=caption..string.format('  |  ≥%d M',opts.claret_exact_min) end
     else caption=T('Reclaim: view unavailable','Реклейм: область не определена') end
     assign(v.header,'_crText',caption,label)
