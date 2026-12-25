@@ -1,0 +1,9 @@
+name = "Claret Exact Reclaim (experimental)"
+uid = "90ab7e28-0295-46e7-9fec-79582b6c1acc"
+version = 1
+description = "Per-object reclaim markers, full footprint totals and a cursor inspector. UI only."
+author = "Claret contributors"
+selectable = true
+enabled = true
+exclusive = false
+ui_only = true
