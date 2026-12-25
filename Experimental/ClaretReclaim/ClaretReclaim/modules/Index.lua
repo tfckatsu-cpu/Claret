@@ -9,7 +9,7 @@ local function finite(n)
 end
 
 function New()
-    return { byId = {}, columns = {}, cells = {}, version = 0 }
+    return { byId = {}, columns = {}, cells = {}, history = {}, version = 0 }
 end
 
 local function first(a, b)
@@ -82,31 +82,54 @@ local function put(s, id, mass, p)
     c.mass, s.byId[id] = c.mass + mass, e
 end
 
+local HISTORY = 16
+local function record(s, bounds)
+    s.version=s.version+1
+    s.history[math.mod(s.version,HISTORY)+1]=bounds
+end
+
+-- Bounds can over-report a change, never under-report one. If a reader
+-- slept past the short history or the playable area changed, refresh it.
+function Affects(s, version, q)
+    if version == s.version then return false end
+    if not q or version<0 or version>s.version or s.version-version>HISTORY then return true end
+    for v=version+1,s.version do
+        local r=s.history[math.mod(v,HISTORY)+1]
+        if not r or (r[1]<=q.right and r[3]>=q.left and r[2]<=q.bottom and r[4]>=q.top) then return true end
+    end
+    return false
+end
+
 function Apply(s, points)
-    local changed = false
+    local bounds
+    local function touch(v)
+        local x,z=v[1],v[3]
+        if not bounds then bounds={x,z,x,z}
+        else bounds[1],bounds[2],bounds[3],bounds[4]=min(bounds[1],x),min(bounds[2],z),max(bounds[3],x),max(bounds[4],z) end
+    end
     for id, p in pairs(points) do
         local old = s.byId[id]
         if p == false then
-            if old then erase(s, old); changed = true end
+            if old then touch(old.position); erase(s, old) end
         elseif finite(id) and type(p) == 'table' and finite(p.mass) and p.mass >= 0 then
             local v = p.position
             if v and finite(v[1]) and finite(v[2]) and finite(v[3]) then
                 if not old or old.mass ~= p.mass or old.position[1] ~= v[1]
                     or old.position[2] ~= v[2] or old.position[3] ~= v[3] then
-                    if old then erase(s, old) end
+                    if old then touch(old.position); erase(s, old) end
+                    touch(v)
                     put(s, id, p.mass, v)
-                    changed = true
                 end
             end
         end
     end
-    if changed then s.version = s.version + 1 end
+    if bounds then record(s,bounds) end
 end
 
 function SetArea(s, rect)
     if not rect then s.area = nil
     else s.area = {rect[1],rect[2],rect[3],rect[4]} end
-    s.version = s.version + 1
+    record(s,false)
 end
 
 -- Query the convex four-corner ground footprint (clockwise or counter-clockwise).

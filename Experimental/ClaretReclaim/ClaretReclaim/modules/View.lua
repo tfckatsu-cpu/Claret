@@ -39,6 +39,7 @@ function Create(view)
     Layout.AtLeftTopIn(header,layer,8,7)
     Layout.Below(detail,header,1)
     detail:SetColor('ffe8e8e8')
+    Layout.AtLeftTopIn(measure,layer)
     measure:Hide(); detail:Hide()
     local v={view=view,layer=layer,header=header,detail=detail,measure=measure,dots={},labels={},
         version=-1,config=-1,elapsed=1,sample=nil,shown=false}
@@ -46,7 +47,7 @@ function Create(view)
 end
 
 function Hide(v)
-    if v and v.shown then v.layer:Hide(); v.shown=false; v.sample=nil; v.elapsed=1 end
+    if v and v.shown then v.layer:Hide(); v.shown=false; v.sample=nil; v.tracked=nil; v.follow=false; v.elapsed=1 end
 end
 function Destroy(v)
     if v and not IsDestroyed(v.layer) then v.layer:Destroy() end
@@ -58,18 +59,17 @@ local function ground(view,l,t,r,b)
     return UnProject(view,Vector2(l,t)),UnProject(view,Vector2(r,t)),
         UnProject(view,Vector2(r,b)),UnProject(view,Vector2(l,b))
 end
-local function changed(v,a,b,c,d)
-    local old=v.sample
+local function changed(old,a,b,c,d)
     if not old then return true end
     -- Include height: hilltop/camera changes can move anchors without a change
     -- in the XZ footprint. Store numbers, not borrowed engine vectors.
     local function same(i,p) return p and old[i]==p[1] and old[i+1]==p[2] and old[i+2]==p[3] end
     return not (same(1,a) and same(4,b) and same(7,c) and same(10,d))
 end
-local function remember(v,a,b,c,d)
+local function remember(a,b,c,d)
     if a and b and c and d then
-        v.sample={a[1],a[2],a[3],b[1],b[2],b[3],c[1],c[2],c[3],d[1],d[2],d[3]}
-    else v.sample=nil end
+        return {a[1],a[2],a[3],b[1],b[2],b[3],c[1],c[2],c[3],d[1],d[2],d[3]}
+    end
 end
 
 local function badge(v,text)
@@ -96,7 +96,7 @@ local function occupy(used,x,y,w,h,step)
     return true
 end
 
-local function paint(v,opts)
+local function paint(v,opts,moving)
     local q=v.result
     local points=v.positions[1] and v.view:ProjectMultiple(v.positions) or {}
     local used={}
@@ -157,7 +157,9 @@ local function paint(v,opts)
     for i=nt+1,v.nt or 0 do assign(v.labels[i],'_crShow',false,visible) end
     v.nd,v.nt,v.filling=nd,nt,wantMore
     local caption
-    if v.foot then
+    if moving then
+        caption=T('Reclaim: moving view…','Реклейм: движение камеры…')
+    elseif v.foot then
         caption=string.format(T('Area: %s M  |  dots %d/%d','В области: %s M  |  точек %d/%d'),number(q.mass),nd,q.count)
         if v.rewound then caption=caption..T('  |  only resynced since rewind','  |  только данные после перемотки') end
         if opts.claret_exact_min>0 then caption=caption..string.format('  |  ≥%d M',opts.claret_exact_min) end
@@ -189,21 +191,35 @@ function Frame(v,index,opts,dt)
     if view:IsHidden() then Hide(v); return end
     if not v.shown then v.layer:Show(); v.shown=true; v.elapsed=1 end
     v.elapsed=v.elapsed+dt
+    v.followTime=(v.followTime or 0)+dt
     local sample=v.elapsed>=0.1
-    if not sample and not v.filling then return end
-    if sample then
+    local follow=v.follow and v.followTime>=1/30
+    if not sample and not follow then
+        if v.filling then paint(v,opts,v.follow) end
+        return
+    end
+
+    local l,t,r,b=view.Left(),view.Top(),view.Right(),view.Bottom()
+    if r<=l or b<=t then Hide(v); return end
+    local a,h,c,d=ground(view,l,t,r,b)
+    v.followTime=0
+    local moved=changed(v.tracked,a,h,c,d)
+    local resized=v.left~=l or v.right~=r or v.top~=t or v.bottom~=b
+    if not sample and not resized and not moved then
+        -- Publish the final viewport even when the camera stopped before the
+        -- next normal look-up. This also stops all between-sample projections.
+        sample=true
+    end
+    if sample or resized then
         v.elapsed=0
-        local l,t,r,b=view.Left(),view.Top(),view.Right(),view.Bottom()
-        if r<=l or b<=t then Hide(v); return end
-        local a,h,c,d=ground(view,l,t,r,b)
         local scale=Layout.GetPixelScaleFactor()
         local conf=v.config~=opts.version or v.scale~=scale
-        local dirty=conf or v.left~=l or v.right~=r or v.top~=t or v.bottom~=b
-            or v.version~=index.version or changed(v,a,h,c,d)
+        local dirty=conf or resized or Index.Affects(index,v.version,v.foot) or changed(v.sample,a,h,c,d)
         v.left,v.top,v.right,v.bottom,v.scale=l,t,r,b,scale
+        v.version,v.config=index.version,opts.version
+        v.follow=v.tracked~=nil and moved and a and h and c and d and true or false
         if dirty then
-            v.version,v.config=index.version,opts.version
-            remember(v,a,h,c,d)
+            v.sample=remember(a,h,c,d)
             v.foot=Index.Footprint(a,h,c,d)
             v.rewound=index.rewound
             v.result=Index.Query(index,v.foot,opts.claret_exact_min,opts.claret_exact_markers)
@@ -212,6 +228,13 @@ function Frame(v,index,opts,dt)
             if conf then v.measure:SetFont(UI.bodyFont,opts.claret_exact_font) end
             paint(v,opts)
         elseif v.filling then paint(v,opts) end
+        v.tracked=v.sample
         probe(v,index,opts,dirty)
-    elseif v.filling then paint(v,opts) end
+    elseif moved then
+        -- Reproject the bounded current selection, not the entire data set.
+        -- Do not present the previous footprint's total during this interval.
+        v.tracked=remember(a,h,c,d)
+        if v.tracked then paint(v,opts,true); badge(v,''); v.mx,v.my=nil,nil
+        else v.elapsed=1 end
+    end
 end
