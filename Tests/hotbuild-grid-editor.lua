@@ -72,7 +72,7 @@ themeModule.import=function(path) return assert(modules[path],path) end
 assert(loadfile('../mods/ClaretCore/modules/Theme.lua','t',themeModule))()
 modules['/mods/ClaretCore/modules/Theme.lua']=themeModule
 dofile('Tests/hotbuild-editor-controls-helper.lua').Load(modules,control)
-local env=setmetatable({ReUI={ClaretCore={Localization=testLocalization},UI={FloorLayouter=function() return layout end}},import=function(path) return assert(modules[path],path) end},{__index=_G})
+local env=setmetatable({IsDestroyed=function(c) return not c or c.destroyed end, ReUI={ClaretCore={Localization=testLocalization},UI={FloorLayouter=function() return layout end}},import=function(path) return assert(modules[path],path) end},{__index=_G})
 local diagnostics={}
 local probeEnabled=false
 env._G=env
@@ -110,7 +110,17 @@ local service={model=model, keyboardBindings={KeysFor=function(self,ref) assert(
     contextModel={List=function() return contextRecords end,Get=function(self,id)
         for _,item in ipairs(contextRecords) do if item.id==id then return item end end
     end}}
-function service:Commit(binding,removeId)
+function service:NextBindingId(kind)
+    assert(kind=='preset', 'preset editor requests preset IDs')
+    return self.model:NextId({})
+end
+function service:PrepareDelete(kind,id)
+    assert(kind=='preset')
+    self.deleteReceipt={record=self.model:Get(id),assignments={keys=self.keyboardBindings:KeysFor({kind=kind,id=id})}}
+    return self.deleteReceipt
+end
+function service:Commit(binding,removeId,receipt)
+    if removeId then assert(receipt==self.deleteReceipt,'second click carries the exact preview receipt') end
     if compatibilityMessage then return false,compatibilityMessage end
     if self.fail then return false,'Disk error' end
     if removeId then return model:Delete(removeId) end
@@ -320,10 +330,17 @@ assert(overlay, 'missing outside-click overlay')
 overlay:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})
 assert(overlay.destroyed, 'outside click did not close list')
 click('Second draft')
-local remove
+local remove,staleRemove
 for _,c in ipairs(objects) do
- if c.text=='×' and c.parent and c.parent.x==314 and c.parent.y==6 then remove=c.parent; break end
+ if c.text=='×' and c.parent and c.parent.x==314 and c.parent.y==6 then
+    local owner=c.parent
+    while owner and not owner.destroyed do owner=owner.parent end
+    if owner then staleRemove=c.parent else remove=c.parent end
+ end
 end
+assert(staleRemove,'fixture retains the old destroyed list callback')
+staleRemove:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})
+assert(not service.deleteReceipt and model:Get('b1'),'a destroyed list cannot arm deletion')
 assert(remove, 'missing row delete button')
 remove:HandleEvent({Type='ButtonPress',Modifiers={Left=true}}); assert(model:Get('b1'))
 remove:HandleEvent({Type='ButtonPress',Modifiers={Left=true}}); assert(not model:Get('b1') and model:Get('b2'))

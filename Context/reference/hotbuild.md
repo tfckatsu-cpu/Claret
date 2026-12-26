@@ -34,13 +34,13 @@ local keyboard = {
 ### Diagnose a missing shortcut
 
 1. **Check the physical key.** Normalize the chord and compare [both raw layers](../tech-findings.md#profiles-and-key-maps) with the [FAF mapping details](../../KnowledgeBase/engine.md#key-mapper) before and after the edit. An unresolved action may be absent from the details. A saved pair alone is not permission to reclaim a reassigned chord.
-2. **Check the profile boundary.** `GetPairError()` reports a profile or migration failure. `GetPairWarnings()` identifies individual skipped records. Preserve the raw record, both map layers and any unrelated slots. `Model:CanWrite()` and `ContextModel:CanSave()` gate the two set types independently.
+2. **Check the profile boundary.** `GetPairError()` reports a profile or migration failure. `GetPairWarnings()` identifies individual skipped records. Preserve the raw record, both map layers and any unrelated slots. `Model:CanWrite()` and `ContextModel:CanSave()` gate each set type; new IDs and deletion also depend on readable, unambiguous keyboard references. See [capacity and identity rules](../hotbuild-rules.md#current-data-model).
 3. **Resolve IDs, not display names.** Look up the preset and composite in their own lists. A new preset starts with `key = ''`; the field must be a string but need not contain the active chord. Legacy `grid.context` can be used during migration. At dispatch, `Runtime:Execute` falls back to it only without a chord and with a pair error.
 4. **Check the dispatcher.** `ExecuteKeyboardPair` refuses inactive services, replays and key capture. A valid binding can still be inapplicable to the selection. Inspect [keyboard priority and timing](#keyboard) before changing any saved data.
 
 ### Quarantine and format changes
 
-An unsupported profile version blocks writes to that field. In a readable profile, a quarantined record is retained as raw data while valid neighbours remain usable. Check `BuildStamp` before relying on preservation of unknown fields in **accepted** v1 presets. Build `20261212-1` can lose them. Working build `20261212-2` keeps unknown profile, preset, grid and entry fields outside the editor and restores them on export. Reordering entries preserves their metadata; deleting an entry and later adding it again starts fresh. See [the round-trip case](pitfalls.md#preset-round-trip).
+An unsupported profile version blocks writes to that field. In a readable profile, a quarantined record is retained as raw data while valid neighbours remain usable. Deleting an earlier row or a visible same-ID binding could activate a preserved overflow or duplicate row on reload, so do not equate 63 visible rows with one free slot, or a successful lookup with unique identity. Follow the [write and deletion rules](../hotbuild-rules.md#current-data-model). Check `BuildStamp` before relying on preservation of unknown fields in **accepted** v1 presets. Build `20261212-1` can lose them. Working build `20261212-2` keeps unknown profile, preset, grid and entry fields outside the editor and restores them on export. Reordering entries preserves their metadata; deleting an entry and later adding it again starts fresh. See [the round-trip case](pitfalls.md#preset-round-trip).
 
 Do not deduplicate presets by their legacy `key`. New assignments do not synchronize their chords back into it, so a downgrade to a reader that relies on `key` can hide newer bindings.
 
@@ -61,7 +61,7 @@ Single choke point: `Adapter:CanBuild` in `ClaretHotbuild/modules/Adapter.lua`. 
 - **Attached factories** (`EXTERNALFACTORY`: carriers, air staging, Fatboy): order goes to `GetCreator()`; the attachment must be finished (`GetFractionComplete() == 1`), the creator alive and in category `FACTORY`.
 - **Mixed selections**: `Model:Execute` keeps only the factory subset (temporary `SelectUnits` transaction restored on both paths), so an engineer next to a factory never receives the queue order.
 - **Priority probe parity**: the priority probe copies `factorySelection` and `factoryTechTab` from the real context, so the tech-tab filter behaves identically before and during dispatch (otherwise the key is swallowed).
-- **Shift on a factory**: `ExecuteFactoryShift` falls back to the native action when the preset applies nothing; an inapplicable preset must not kill the Shift shortcut.
+- **Shift on a factory**: `ExecuteFactoryShift` falls back only to a real FAF-generated modifier when the preset applies nothing or the selection is not a factory. A free Shift chord must never synthesize execution of the unshifted Claret pair. Explicit Shift assignments retain precedence.
 - **Shift never multiplies unit orders** (decision 2026-11-19): a unit preset queues one unit, a queue template queues its saved counts.
 - After an order, refresh the construction panel (`construction.RefreshUI`), as native UI does.
 
@@ -72,7 +72,7 @@ Single choke point: `Adapter:CanBuild` in `ClaretHotbuild/modules/Adapter.lua`. 
 
 - A pair owns its slots. Update the affected action IDs only, preserving unrelated assignments in both FAF layers.
 - Assignment happens **only** on the Keyboard page: separate "Build" and "Actions" slots; content editors show usage read-only.
-- `ContextRepeat.lua` distinguishes built-in `double` continuations (**0.5 s**) from a keyboard pair's second action (**1.5 s**, same selection). Both are one-shot. An eligible builder takes priority over a standalone action paired with a building preset.
+- `ContextRepeat.lua` distinguishes built-in `double` continuations (**0.5 s**) from a keyboard pair's second action (**1.5 s**, same selection). Both are one-shot. An eligible builder takes priority over a standalone action paired with a building preset. When the preset is unavailable, the standalone action route applies the same timing. An ACU selector only arms a second order after selecting exactly one ACU. An applicable build or the implicit factory Shift chord clears a pending keyboard repeat. A selected transport and cargo can still trigger the configured loading action immediately.
 - Composite dispatch preserves the legacy `quickRepeat` field but ignores it. The repeat settings and gear were removed in 0.10.38. See `Runtime.lua`, `ContextModel.lua` and `Tests/hotbuild-context-runtime.lua`.
 - Right-clicking a key clears any visible Claret, FAF or other-mod assignment for the displayed combination; saved sets, action definitions and other combinations remain.
 - Set deletion requires confirmation and clears it from keys without deleting other slots.

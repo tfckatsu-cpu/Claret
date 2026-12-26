@@ -68,7 +68,7 @@ theme.import=function(path) return assert(modules[path],path) end
 assert(loadfile('../mods/ClaretCore/modules/Theme.lua','t',theme))()
 modules['/mods/ClaretCore/modules/Theme.lua']=theme
 dofile('Tests/hotbuild-editor-controls-helper.lua').Load(modules,control)
-local env=setmetatable({LOG=function() end,SavePreferences=function() if failSave then error('save failed') end end,IsKeyDown=function(key) return heldKeys[key] or false end, ReUI={ClaretCore={Localization=testLocalization},UI={FloorLayouter=function() return layout end}},
+local env=setmetatable({LOG=function() end,IsDestroyed=function(c) return not c or c.destroyed end,SavePreferences=function() if failSave then error('save failed') end end,IsKeyDown=function(key) return heldKeys[key] or false end, ReUI={ClaretCore={Localization=testLocalization},UI={FloorLayouter=function() return layout end}},
     import=function(path) return assert(modules[path],path) end},{__index=_G})
 local editorModule=setmetatable({},{__index=env})
 assert(loadfile('../mods/ClaretHotbuild/modules/KeyboardEditor.lua','t',editorModule))()
@@ -146,8 +146,15 @@ function service:GetChoiceAvailability(ref)
 end
 function service:GetDoubleChoices(id) return id=='action' and {{id='all_same',label='Все такие юниты'}} or {} end
 function service:GetDoubleForKey() return self.double end
-function service:SetDoubleForKey(key,mods,first,second) self.double={first=first,second=second,key=key}; return true end
-function service:ClearDoubleForKey() self.double=nil; return true end
+function service:DoubleReceipt(key,mods,first) self.doubleReceipt={key=key,first=first}; return self.doubleReceipt end
+function service:SetDoubleForKey(key,mods,first,second,receipt)
+    assert(receipt==self.doubleReceipt and receipt.key==key and receipt.first==first,'double save uses its current preview')
+    self.double={first=first,second=second,key=key}; return true
+end
+function service:ClearDoubleForKey(key,mods,receipt,first)
+    assert(receipt==self.doubleReceipt and receipt.key==key and receipt.first==first,'double clear uses its current preview')
+    self.double=nil; return true
+end
 function service:Validate(ref,key,mods)
     calls.validates[#calls.validates+1]={ref=ref,key=key,mods=mods}
     local available,reason=self:GetChoiceAvailability(ref)
@@ -162,6 +169,15 @@ end
 function service:Set(ref,key,mods,confirmed)
     calls.sets[#calls.sets+1]={ref=ref,key=key,mods=mods,confirmed=confirmed}
     table.insert(assignments,{key=key,modifiers=mods,ref=ref,label='Saved '..ref.id})
+    return true,'Назначение сохранено.'
+end
+function service:SetWithShift(ref,key,mods,baseReceipt,shiftReceipt)
+    calls.batches=calls.batches or {}
+    calls.batches[#calls.batches+1]={ref=ref,key=key,mods=mods,baseReceipt=baseReceipt,shiftReceipt=shiftReceipt}
+    assert(not mods.shift, 'the batch starts from the original modifiers')
+    local shifted={ctrl=mods.ctrl,alt=mods.alt,shift=true}
+    table.insert(assignments,{key=key,modifiers=mods,ref=ref,label='Saved '..ref.id})
+    table.insert(assignments,{key=key,modifiers=shifted,ref=ref,label='Saved '..ref.id})
     return true,'Назначение сохранено.'
 end
 function service:ClearChord(key,mods)
@@ -218,8 +234,11 @@ end
 local function clickText(value)
     local text=findText(value); assert(text,'missing visible text: '..value)
     assert(text.parent and text.parent.HandleEvent,'text has no clickable control: '..value)
-    text.parent:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})
-    return text.parent
+    local button=text.parent
+    local x,y=button.Left()+button.Width()/2,button.Top()+button.Height()/2
+    button:HandleEvent({Type='ButtonPress',KeyCode='LBUTTON',Modifiers={Left=true},MouseX=x,MouseY=y})
+    if not button.destroyed then button:HandleEvent({Type='ButtonRelease',KeyCode='LBUTTON',Modifiers={},MouseX=x,MouseY=y}) end
+    return button
 end
 local function slotValue(title)
     local label=assert(findText(title),title)
@@ -565,20 +584,22 @@ clickText('Ctrl'); clickText('Shift'); clickText('Alt')
 for _,baseConflict in ipairs({false,true}) do
     service.shiftConflict=true
     service.baseConflict=baseConflict
-    calls.sets={}
+    calls.sets={}; calls.batches={}
     pressKey('Q'); clickText('Действия'); clickText('▸ Приказы и прочее'); clickText('+ Shift')
-    assert(#calls.sets==0 and #escapeHandlers==2,'+ Shift checks conflicts before saving either chord')
+    assert(#calls.sets==0 and #calls.batches==0 and #escapeHandlers==2,'+ Shift checks conflicts before saving either chord')
     clickText('Переназначить')
     if baseConflict then
-        assert(#calls.sets==0 and #escapeHandlers==2,'each occupied chord requires its own confirmation')
+        assert(#calls.sets==0 and #calls.batches==0 and #escapeHandlers==2,'each occupied chord requires its own confirmation')
         clickText('Переназначить')
     end
-    assert(#calls.sets==2 and #escapeHandlers==0,'confirming + Shift saves both chords and closes the chooser')
-    local base,shifted=calls.sets[1],calls.sets[2]
-    assert(base.key=='Q' and not base.mods.shift and base.confirmed==(baseConflict and 'faf-q' or nil),
+    assert(#calls.sets==0 and #calls.batches==1 and #escapeHandlers==0,'confirming + Shift uses one atomic batch and closes the chooser')
+    local batch=calls.batches[1]
+    assert(batch.key=='Q' and not batch.mods.shift and batch.baseReceipt==(baseConflict and 'faf-q' or nil),
         'base shortcut receives only its own confirmation')
-    assert(shifted.key=='Q' and shifted.mods.shift and shifted.confirmed=='faf-shift-q',
-        'Shift+Q receives the confirmed FAF occupant')
+    assert(batch.shiftReceipt=='faf-shift-q','Shift+Q receives the confirmed FAF occupant')
+    local base,shifted=assignments[#assignments-1],assignments[#assignments]
+    assert(base.key=='Q' and not base.modifiers.shift and shifted.key=='Q' and shifted.modifiers.shift and base.ref==shifted.ref,
+        'the mock service records the two requested chords as one operation')
 end
 service.shiftConflict=nil
 service.baseConflict=nil

@@ -322,12 +322,13 @@ local function OpenFaf(env,Button,Tooltip)
     end
     Button(box,'hotbuild.common.cancel',684,652,136,36,env.CloseDialog)
     Button(box,'hotbuild.faf.apply',832,652,144,36,function()
+        if state.dialog~=box or IsDestroyed(box) then return end
         local saved,message=preview:Apply()
         env.CloseDialog()
         env.LoadAssignments()
         env.Refresh()
         env.Status(message,not saved)
-    end,true)
+    end,true,nil,nil,function() return state.dialog==box and not IsDestroyed(box) end)
     state.dialogEscape=function() env.CloseDialog(); return true end
     env.Escape.PushEscapeHandler(state.dialogEscape)
 end
@@ -402,7 +403,7 @@ function Create(parent, service, embedded, perf)
             end
             return t
         end
-        local function Button(owner,value,x,y,w,h,callback,primary,hoverColor,style)
+        local function Button(owner,value,x,y,w,h,callback,primary,hoverColor,style,releaseOwner)
             local normal=primary and C.accent or C.raised
             local b=Panel(owner,x,y,w,h,normal); local border=Theme.Outline(b,L,w,h,primary and C.selectedBorder or C.border)
             local title=Text(b,value,12,7,style=='tab' and Theme.Metrics.heading or Theme.Metrics.buttonText)
@@ -415,7 +416,36 @@ function Create(parent, service, embedded, perf)
                 else b:SetSolidColor(baseColor); border(baseBorder) end
             end
             local function Restore() Paint() end
+            local function IsLeft(e)
+                if e.Modifiers and (e.Modifiers.Right or e.Modifiers.Middle) then return false end
+                if e.KeyCode~=nil and e.KeyCode~='LBUTTON' and e.KeyCode~=1 then return false end
+                -- Native MAUI emits RawKeyCode=0 for mouse events. Zero is
+                -- absent evidence, not a competing button; explicit KeyCode
+                -- (or documented numeric mouse code) must still identify release.
+                if e.RawKeyCode~=nil and e.RawKeyCode~=0 and e.RawKeyCode~=1 then return false end
+                return e.KeyCode=='LBUTTON' or e.KeyCode==1 or e.RawKeyCode==1
+                    or (e.Type=='ButtonPress' and e.Modifiers and e.Modifiers.Left==true)
+            end
+            local function Inside(e)
+                if type(e.MouseX)~='number' or type(e.MouseY)~='number' then return false end
+                return e.MouseX>=b.Left() and e.MouseY>=b.Top()
+                    and e.MouseX<b.Left()+b.Width() and e.MouseY<b.Top()+b.Height()
+            end
             b.HandleEvent=function(self,e)
+                if releaseOwner then
+                    if not releaseOwner() or IsDestroyed(self) then self.pressed=false; return true end
+                    if e.Type=='MouseEnter' then hovered=true
+                    elseif e.Type=='MouseExit' then hovered=false; self.pressed=false
+                    elseif e.Type=='ButtonPress' then
+                        self.pressed=IsLeft(e) and Inside(e) and not self.pressed
+                    elseif e.Type=='ButtonRelease' then
+                        local apply=self.pressed and IsLeft(e) and Inside(e)
+                        self.pressed=false; Paint()
+                        if apply then callback() end
+                        return true
+                    elseif e.Type=='ButtonDClick' then self.pressed=false end
+                    Paint(); return true
+                end
                 if e.Type=='MouseEnter' then hovered=true; Paint()
                 elseif e.Type=='MouseExit' then hovered=false; self.pressed=false; Paint()
                 elseif e.Type=='ButtonRelease' then self.pressed=false; Paint()
@@ -709,6 +739,9 @@ function Create(parent, service, embedded, perf)
             local function OpenDouble(ref)
                 local options=service:GetDoubleChoices(ref.id) or {}
                 if table.getn(options)==0 then return false end
+                local targetModifier=CloneModifiers(chosenModifier)
+                local receipt,why=service:DoubleReceipt(key,targetModifier,ref.id)
+                if not receipt then DialogStatus(why,true); return false end
                 local shield=Panel(box,0,0,760,760,C.transparent); shield.Depth:Set(function() return box.Depth()+25 end)
                 shield.HandleEvent=function() return true end
                 local popup=Group(shield); env.uiState.confirmation=shield
@@ -721,22 +754,28 @@ function Create(parent, service, embedded, perf)
                 local hint=(ref.id=='stop' or ref.id=='soft_stop') and 'hotbuild.keyboard_editor.stop_pair_hint'
                     or 'hotbuild.keyboard_editor.s009'
                 Text(popup,ReUI.ClaretCore.Localization.Text(hint),24,54,14,C.muted)
-                local current=service:GetDoubleForKey(key,chosenModifier)
-                local function Cancel() Escape.PopEscapeHandler(); env.uiState.confirmation=nil; shield:Destroy() end
+                local current=service:GetDoubleForKey(key,targetModifier)
+                local function Owns() return env.uiState.confirmation==shield and not IsDestroyed(shield) end
+                local function Cancel()
+                    if not Owns() then return end
+                    Escape.PopEscapeHandler(); env.uiState.confirmation=nil; shield:Destroy()
+                end
                 for i,option in ipairs(options) do
                     local choice=option
                     local selected=current and current.first==ref.id and current.second==choice.id
                     Button(popup,(selected and '✓ ' or '')..choice.label,24,76+(i-1)*40,552,34,function()
-                        local saved,message=service:SetDoubleForKey(key,chosenModifier,ref.id,choice.id)
+                        if not Owns() then return end
+                        local saved,message=service:SetDoubleForKey(key,targetModifier,ref.id,choice.id,receipt)
                         if saved==false then DialogStatus(message or ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s010'),true); return end
                         Cancel(); LoadAssignments(); Refresh(); UpdateSlots(); DialogStatus(ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s011'))
-                    end,selected)
+                    end,selected,nil,nil,Owns)
                 end
                 Button(popup,ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s012'),24,height-48,160,32,function()
-                    local saved,message=service:ClearDoubleForKey(key,chosenModifier)
+                    if not Owns() then return end
+                    local saved,message=service:ClearDoubleForKey(key,targetModifier,receipt,ref.id)
                     if saved==false then DialogStatus(message or ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s013'),true); return end
                     Cancel(); LoadAssignments(); Refresh(); UpdateSlots(); DialogStatus(ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s014'))
-                end,false)
+                end,false,nil,nil,Owns)
                 Button(popup,ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s015'),464,height-48,112,32,Cancel,false)
                 Escape.PushEscapeHandler(Cancel)
                 return true
@@ -813,20 +852,33 @@ function Create(parent, service, embedded, perf)
                 return filtered
             end
             local SaveChoice
-            local function ConfirmChoiceConflict(message,onConfirm)
+            local function ConfirmChoiceConflict(message,onConfirm,details)
                 local shield=Panel(box,0,0,760,760,C.transparent); shield.Depth:Set(function() return box.Depth()+25 end)
                 shield.HandleEvent=function() return true end
-                local confirm=Group(shield); env.uiState.confirmation=shield; L(confirm):Width(600):Height(180):AtCenterIn(shield)
+                local layers=details and details.layers or {}
+                local height=180+table.getn(layers)*24
+                local confirm=Group(shield); env.uiState.confirmation=shield; L(confirm):Width(600):Height(height):AtCenterIn(shield)
                 confirm.Depth:Set(function() return shield.Depth()+1 end)
-                local back=Panel(confirm,0,0,600,180,C.surface); back:DisableHitTest()
-                Theme.Outline(confirm,L,600,180,C.border)
+                local back=Panel(confirm,0,0,600,height,C.surface); back:DisableHitTest()
+                Theme.Outline(confirm,L,600,height,C.border)
                 Text(confirm,ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s032'),24,20,20)
                 Text(confirm,Short(message or ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s033'),72),24,60,14,C.text)
-                local function Cancel() Escape.PopEscapeHandler(); env.uiState.confirmation=nil; shield:Destroy() end
-                Button(confirm,ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s037'),280,120,132,36,Cancel,false)
-                Button(confirm,ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s039'),424,120,152,36,function()
+                for i,layer in ipairs(layers) do
+                    local full=layer
+                    local row=Panel(confirm,24,84+i*24,552,22,C.surface)
+                    Text(row,Short(full,76),0,0,14,C.text)
+                    Tooltip.AddAutoUpdatedControlTooltip(row,function() return full end,function() return '' end)
+                end
+                local function Owns() return env.uiState.confirmation==shield and not IsDestroyed(shield) end
+                local function Cancel()
+                    if not Owns() then return end
+                    Escape.PopEscapeHandler(); env.uiState.confirmation=nil; shield:Destroy()
+                end
+                Button(confirm,ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s037'),280,height-60,132,36,Cancel,false)
+                Button(confirm,ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s039'),424,height-60,152,36,function()
+                    if not Owns() then return end
                     Cancel(); onConfirm()
-                end,true)
+                end,true,nil,nil,Owns)
                 Escape.PushEscapeHandler(Cancel)
             end
             SaveChoice=function(ref,confirmed,addShift,stage,shiftConfirmed)
@@ -837,7 +889,7 @@ function Create(parent, service, embedded, perf)
                     local valid,message,details=service:Validate(ref,key,targetModifier)
                     if not valid and not (details and details.kind=='conflict' and details.id==confirmed) then
                         if details and details.kind=='conflict' then
-                            ConfirmChoiceConflict(message,function() SaveChoice(ref,details.id,true,1,shiftConfirmed) end)
+                            ConfirmChoiceConflict(message,function() SaveChoice(ref,details.id,true,1,shiftConfirmed) end,details)
                         else DialogStatus(message or ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s026'),true) end
                         return
                     end
@@ -845,19 +897,21 @@ function Create(parent, service, embedded, perf)
                     valid,message,details=service:Validate(ref,key,shiftedModifier)
                     if not valid and not (details and details.kind=='conflict' and details.id==shiftConfirmed) then
                         if details and details.kind=='conflict' then
-                            ConfirmChoiceConflict(message,function() SaveChoice(ref,confirmed,true,1,details.id) end)
+                            ConfirmChoiceConflict(message,function() SaveChoice(ref,confirmed,true,1,details.id) end,details)
                         else DialogStatus(message or ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s026'),true) end
                         return
                     end
                 end
-                local confirmedForTarget=stage==2 and shiftConfirmed or confirmed
-                local saved,saveMessage=service:Set(ref,key,targetModifier,confirmedForTarget)
+                local saved,saveMessage
+                if addShift then
+                    saved,saveMessage=service:SetWithShift(ref,key,targetModifier,confirmed,shiftConfirmed)
+                else
+                    saved,saveMessage=service:Set(ref,key,targetModifier,confirmed)
+                end
                 if saved==false then DialogStatus(saveMessage or ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s026'),true); return end
                 LoadAssignments(); Refresh(); UpdateSlots(); Status(saveMessage or ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s027'))
                 DrawChoices()
-                if addShift and stage==1 then
-                    SaveChoice(ref,nil,true,2,shiftConfirmed)
-                elseif not addShift and ref.kind=='action' and OpenDouble(ref) then
+                if not addShift and ref.kind=='action' and OpenDouble(ref) then
                     return
                 else
                     CloseDialog()
@@ -936,6 +990,10 @@ function Create(parent, service, embedded, perf)
                             local valid,message,details=service:Validate(ref,key,CloneModifiers(chosenModifier))
                             if valid==false then
                                 if not details or (details.kind~='conflict' and details.kind~='link') then DialogStatus(message or ReUI.ClaretCore.Localization.Text('hotbuild.keyboard_editor.s030'),true); return end
+                                if details.kind=='conflict' then
+                                    ConfirmChoiceConflict(message,function() SaveChoice(ref,details.id,false,1) end,details)
+                                    return
+                                end
                                 local Group,L,Theme,Text=env.Group,env.L,env.Theme,env.Text
                                 local shield=Panel(box,0,0,760,760,C.transparent); shield.Depth:Set(function() return box.Depth()+25 end)
                                 shield.HandleEvent=function() return true end

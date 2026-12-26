@@ -21,6 +21,31 @@ function Same(a, b)
     return true
 end
 
+-- Immutable copy of serialized preference data. An invalid or cyclic value
+-- is not evidence that the mutable source is still owned by this editor.
+function PlainCopy(value)
+    local seen,count={},0
+    local function Copy(t,depth)
+        local kind=type(t)
+        if kind=='nil' or kind=='boolean' or kind=='string' or kind=='number' then return t,true end
+        if kind~='table' or seen[t] or depth>64 then return nil,false end
+        local result={}
+        seen[t]=true
+        for key,v in pairs(t) do
+            local kt=type(key)
+            if kt~='string' and kt~='number' and kt~='boolean' then return nil,false end
+            count=count+1
+            if count>100000 then return nil,false end
+            local item,ok=Copy(v,depth+1)
+            if not ok then return nil,false end
+            result[key]=item
+        end
+        seen[t]=nil
+        return result,true
+    end
+    return Copy(value,0)
+end
+
 local function BuildGrid(source, group, catalog, missing)
     local grid = { buildings = {}, units = { LAND = {}, AIR = {}, NAVAL = {}, GATE = {} } }
     local entries, seen, action = {}, {}
@@ -116,6 +141,12 @@ function Build(runtime, normalize, assignments)
     -- Include it in the same conflict preview and transaction as the layout.
     targets[normalize('Ctrl-Alt-C')] = {id='ClaretCore_OpenMenu'}
     local reserved = {}
+    if runtime.keyboardBindings then
+        local existing = runtime.keyboardBindings:ReservedSetIds('preset')
+        if not existing then return nil, 'hotbuild.identity.unreadable' end
+        reserved = existing
+    end
+    for _, item in ipairs(model:GetQuarantine()) do if item.id then reserved[item.id]=true end end
     for _, pair in pairs(assignments) do
         if pair.preset then reserved[pair.preset] = true end
     end

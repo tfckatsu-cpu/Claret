@@ -90,7 +90,7 @@ dofile('Tests/hotbuild-editor-controls-helper.lua').Load(imports,function(target
     scrollbarWidgets[#scrollbarWidgets+1]=scroll
     return scroll
 end)
-local env=setmetatable({ReUI={ClaretCore={Localization=testLocalization},UI={FloorLayouter=function() return layout end}},
+local env=setmetatable({IsDestroyed=function(c) return not c or c.destroyed end, ReUI={ClaretCore={Localization=testLocalization},UI={FloorLayouter=function() return layout end}},
     LOG=function(message) logs[#logs+1]=message end,
     import=function(path) return assert(imports[path],path) end,
     math=math,string=string,table=table,ipairs=ipairs,pairs=pairs,tostring=tostring,type=type,
@@ -100,6 +100,15 @@ local actionEnv=setmetatable({}, {__index=_G})
 assert(loadfile('../mods/ClaretHotbuild/modules/ContextActions.lua','t',actionEnv))()
 local modelEnv=setmetatable({}, {__index=_G})
 assert(loadfile('../mods/ClaretHotbuild/modules/ContextModel.lua','t',modelEnv))()
+-- The mocked Runtime delegates ID allocation to the actual ContextModel.
+-- The separate P1 runtime fixture tests dangling keyboard reservations.
+function env.CreateTestEditor(parent,service,layout,memory)
+    function service:NextBindingId(kind)
+        assert(kind=='composite', 'context editor requests composite IDs')
+        return self.contextModel:NextId({})
+    end
+    return env.Create(parent,service,layout,memory)
+end
 local actions=actionEnv
 imports['/mods/ClaretHotbuild/modules/ContextActions.lua']=actions
 local compatibilityEnv=setmetatable({import=function(path) return assert(imports[path],path) end},{__index=_G})
@@ -118,7 +127,7 @@ function service:CommitContext(binding,removeId)
     return true,'Сохранено'
 end
 local host=control()
-local frame=env.Create(host,service,nil)
+local frame=env.CreateTestEditor(host,service,nil)
 assert(frame.Width()>0 and frame.Height()>0)
 -- Maui controls with a size but no position have a circular Left/Top chain; the
 -- game reports it as a lazyvar failure and the tree breaks when a group expands.
@@ -310,8 +319,13 @@ local savedDeleteModel=modelEnv.Create({version=3,bindings={{id='delete_me',name
 local deleteCalled=false
 local savedDeleteService={contextActions=actions,contextModel=savedDeleteModel,
     keyboardBindings={KeysFor=function() return {'F3','Alt-K'} end}}
+function savedDeleteService:PrepareDelete(kind,id)
+    assert(kind=='composite' and id=='delete_me')
+    self.receipt={record=self.contextModel:Get(id),assignments={keys={'F3','Alt-K'}}}
+    return self.receipt
+end
 function savedDeleteService:CommitContext(binding,removeId,confirmed)
-    assert(removeId=='delete_me' and confirmed==true,'deletion service receives explicit confirmation')
+    assert(removeId=='delete_me' and confirmed==self.receipt,'deletion service receives the exact preview receipt')
     deleteCalled=true
     local candidate=modelEnv.Create(self.contextModel:Export(),actions)
     local ok,message=candidate:Delete(removeId)
@@ -319,7 +333,7 @@ function savedDeleteService:CommitContext(binding,removeId,confirmed)
     self.contextModel=candidate
     return true,'Удалено'
 end
-local savedDeleteFrame=env.Create(host,savedDeleteService,nil)
+local savedDeleteFrame=env.CreateTestEditor(host,savedDeleteService,nil)
 openSaved(savedDeleteFrame)
 local deletePickerList=false
 for _,c in ipairs(controls) do if not c.destroyed and inside(c,savedDeleteFrame) and c.GetScrollValues and c.Width()==372 then deletePickerList=true end end
@@ -334,7 +348,12 @@ clickIn(savedDeleteFrame,'Отмена')
 assert(not deleteCalled and savedDeleteService.contextModel:Get('delete_me'),
     'cancel leaves the set untouched and returns to the list')
 clickDeleteSaved(savedDeleteFrame)
-clickIn(savedDeleteFrame,'Удалить')
+local confirmDelete
+for _,c in controls:Live() do if inside(c,savedDeleteFrame) and c.text=='Удалить' and c.parent.HandleEvent then confirmDelete=c.parent;break end end
+assert(confirmDelete,'confirmation button')
+confirmDelete:HandleEvent({Type='ButtonPress',Modifiers={Middle=true}})
+assert(not deleteCalled,'middle press does not confirm deletion')
+confirmDelete:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})
 assert(deleteCalled and not savedDeleteService.contextModel:Get('delete_me'),
     'the confirmation button deletes the set with explicit authorization')
 local stillOpen=false
@@ -461,7 +480,7 @@ assert(activeAction:HandleEvent({Type='UnrelatedEvent'})==false,
 local embedded=control(host)
 embedded.scale=1
 local beforeEmbedded=#controls
-local embeddedFrame=env.Create(host,service,embedded)
+local embeddedFrame=env.CreateTestEditor(host,service,embedded)
 openSaved(embeddedFrame)
 assert(#configuredEditSizes>=2,'embedded context editor also configures its field after layout')
 local closeVisible=false
@@ -482,7 +501,7 @@ function emptyService:CommitContext(binding,removeId)
     self.contextModel=candidate
     return true,'Сохранено'
 end
-local emptyFrame=env.Create(host,emptyService,nil)
+local emptyFrame=env.CreateTestEditor(host,emptyService,nil)
 openSaved(emptyFrame)
 assert(#configuredEditSizes>=3,'empty context editor configures its field after layout')
 local emptySaved,emptyCatalog
@@ -506,7 +525,7 @@ emptyCatalog:Hide(); emptyCatalog:Show()
 
 -- Use the real context catalog while checking selection and action refresh.
 local stableService={contextActions=actions,contextModel=emptyModel}
-local stableFrame=env.Create(host,stableService,nil)
+local stableFrame=env.CreateTestEditor(host,stableService,nil)
 clickAcu(stableFrame)
 local stableSearch
 for _,c in ipairs(controls) do if not c.destroyed and c.parent==stableFrame and c.OnTextChanged and c.Width()>400 then stableSearch=c end end
@@ -532,7 +551,7 @@ stableFrame:Destroy()
 
 local inheritedOnly=modelEnv.Create(nil,actions)
 assert(inheritedOnly:Put({id='parent_only',name='Parent only',rows={{context='builder',action='move'}}}))
-local inheritedFrame=env.Create(host,{contextActions=actions,contextModel=inheritedOnly},nil)
+local inheritedFrame=env.CreateTestEditor(host,{contextActions=actions,contextModel=inheritedOnly},nil)
 clickAcu(inheritedFrame)
 local inheritedMode=findIn(inheritedFrame,'● Наследовать')
 assert(inheritedMode and inheritedMode.parent and inheritedMode.parent.color=='selected',
@@ -678,7 +697,7 @@ function manyService:CommitContext(binding,removeId)
     self.contextModel=candidate
     return true,'Сохранено'
 end
-local manyFrame=env.Create(host,manyService,nil,{bindingId='saved_scroll_1'})
+local manyFrame=env.CreateTestEditor(host,manyService,nil,{bindingId='saved_scroll_1'})
 openSaved(manyFrame)
 assert(treeButton(manyFrame,'Строители'),'builder group remains available for child overrides')
 -- The catalog lists actions for the selected draft context, so pick one before scanning headings.
@@ -766,7 +785,7 @@ local conflictModel=modelEnv.Create(nil,actions)
 local conflictService={contextActions=actions,contextModel=conflictModel}
 local conflictMessage='В хотбилде «Тяжёлые постройки» есть постройки, а в наборе задано действие для плиток «Строители» и ACU. Очистите плитку «Строители» и плитки ACU или выберите другой набор.'
 function conflictService:CommitContext() return false,conflictMessage,{kind='build_context'} end
-local conflictFrame=env.Create(host,conflictService,nil)
+local conflictFrame=env.CreateTestEditor(host,conflictService,nil)
 clickIn(conflictFrame,'Новый')
 for _,c in ipairs(controls) do
     if c.parent==conflictFrame and c.OnTextChanged and c.Width()==330 then c.text='Conflict draft'; c:OnTextChanged('Conflict draft') end
@@ -796,7 +815,7 @@ conflictFrame:Destroy()
 local failedModel=modelEnv.Create(nil,actions)
 local failedService={contextActions=actions,contextModel=failedModel}
 function failedService:CommitContext() return false,'Не удалось сохранить профиль.' end
-local failedFrame=env.Create(host,failedService,nil)
+local failedFrame=env.CreateTestEditor(host,failedService,nil)
 clickIn(failedFrame,'Новый')
 for _,c in ipairs(controls) do
     if c.parent==failedFrame and c.OnTextChanged and c.Width()==330 then c.text='Ordinary save failure'; c:OnTextChanged('Ordinary save failure') end
@@ -808,7 +827,7 @@ failedFrame:Destroy()
 -- Selection actions must leave other contexts available for natural chains.
 local policyAction=actions.Get('select_acu_double')
 local policyModel=modelEnv.Create({version=2,bindings={{id='policy',name='Policy',rows={{context='empty',action='select_acu_double'}}}}},actions)
-local policyFrame=env.Create(host,{contextActions=actions,contextModel=policyModel},nil)
+local policyFrame=env.CreateTestEditor(host,{contextActions=actions,contextModel=policyModel},nil)
 local factoryTile=tileIn(policyFrame,'Завод')
 assert(factoryTile and factoryTile.color~='disabled','selection action does not lock factory')
 factoryTile:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})
@@ -816,7 +835,7 @@ assert(factoryTile.color=='selected','factory remains selectable')
 policyFrame:Destroy()
 do
 local pickerLockModel=modelEnv.Create({version=3,bindings={{id='picker_lock',name='Picker lock',rows={{context='engineer',action='reclaim'}}}}},actions)
-local pickerLockFrame=env.Create(host,{contextActions=actions,contextModel=pickerLockModel},nil,{bindingId='picker_lock'})
+local pickerLockFrame=env.CreateTestEditor(host,{contextActions=actions,contextModel=pickerLockModel},nil,{bindingId='picker_lock'})
 clickIn(pickerLockFrame,'Ничего не выделено')
 local pickerSearch
 for _,c in ipairs(controls) do if not c.destroyed and c.parent==pickerLockFrame and c.OnTextChanged and c.Width()>400 then pickerSearch=c end end
@@ -850,7 +869,7 @@ function retainedService:CommitContext(binding,removeId)
     self.contextModel=candidate
     return true,'Сохранено'
 end
-local retainedFrame=env.Create(host,retainedService,nil,{bindingId='absolute_ui'})
+local retainedFrame=env.CreateTestEditor(host,retainedService,nil,{bindingId='absolute_ui'})
 for _,c in ipairs(controls) do
     assert(c.destroyed or not inside(c,retainedFrame) or c.text~='Абсолютный режим: выкл.', 'absolute switch is absent')
 end
@@ -874,7 +893,7 @@ function groupService:CommitContext(binding)
     self.contextModel=candidate
     return true
 end
-local groupFrame=env.Create(host,groupService,{scale=0.75},{bindingId='groups'})
+local groupFrame=env.CreateTestEditor(host,groupService,{scale=0.75},{bindingId='groups'})
 local function groupTile(label)
     return assert(treeButton(groupFrame,label),'missing context tree entry '..label)
 end
@@ -1023,7 +1042,7 @@ local lockModel=modelEnv.Create({version=3,bindings={{id='lockctx',name='Locked'
 local lockPreset={id='lockpreset',name='Building preset',key='K',grid={context='lockctx'},entries={{kind='blueprint',id='structure'}}}
 local lockService={contextActions=actions,contextModel=lockModel,model={List=function() return {lockPreset} end}}
 function lockService:Catalog() return {Get=function(_,id) return {kind='STRUCTURE',blueprint={CategoriesHash={STRUCTURE=true}}} end} end
-local lockFrame=env.Create(host,lockService,nil)
+local lockFrame=env.CreateTestEditor(host,lockService,nil)
 clickIn(lockFrame,'Строители')
 local lockedLabel=false
 for _,c in ipairs(controls) do
@@ -1051,7 +1070,7 @@ end
 assert(not lockedAcu and lockOvercharge and not lockOvercharge.hidden,
     'ACU actions remain available in the context editor')
 lockFrame:Destroy()
-local suicidePicker=env.Create(host,{contextActions=actions,contextModel=modelEnv.Create(nil,actions)},nil)
+local suicidePicker=env.CreateTestEditor(host,{contextActions=actions,contextModel=modelEnv.Create(nil,actions)},nil)
 clickIn(suicidePicker,'Войска'); clickIn(suicidePicker,'Наземные')
 local suicideSearch
 for _,c in ipairs(controls) do if not c.destroyed and c.parent==suicidePicker and c.OnTextChanged and c.Width()>400 then suicideSearch=c end end
@@ -1067,7 +1086,7 @@ suicideSearch:OnTextChanged('мгновенно')
 assert(findIn(suicidePicker,'Самоуничтожение мгновенно'),
     'composite picker exposes the immediate composite-only action')
 suicidePicker:Destroy()
-local transportPicker=env.Create(host,{contextActions=actions,contextModel=modelEnv.Create(nil,actions)},nil)
+local transportPicker=env.CreateTestEditor(host,{contextActions=actions,contextModel=modelEnv.Create(nil,actions)},nil)
 clickIn(transportPicker,'Транспорт')
 local transportSearch
 for _,c in ipairs(controls) do
@@ -1095,7 +1114,7 @@ for index,case in ipairs(continuationCases) do
     assert(fixture and fixture.rows[1].context=='empty' and fixture.rows[1].action==actionId,
         'continuation lock fixture is preserved: '..actionId)
     local svc={contextActions=actions,contextModel=m}
-    local f=env.Create(host,svc,nil,{bindingId='continuation_'..index})
+    local f=env.CreateTestEditor(host,svc,nil,{bindingId='continuation_'..index})
     local target=assert(treeButton(f,targetId),'continuation target exists: '..targetId)
     local lockHint=findIn(target,'занято цепочкой')
     local treeText={}
@@ -1121,7 +1140,7 @@ function savedConflictService:CommitContext(binding)
     self.contextModel=candidate
     return true,'Сохранено'
 end
-local savedConflictFrame=env.Create(host,savedConflictService,nil,{bindingId='saved_conflict'})
+local savedConflictFrame=env.CreateTestEditor(host,savedConflictService,nil,{bindingId='saved_conflict'})
 assert(savedConflictService.contextModel:ResolveAction('saved_conflict','acu')=='move',
     'loading a saved continuation conflict preserves the assigned child row')
 local conflictingAcu=assert(treeButton(savedConflictFrame,'acu'))
@@ -1139,7 +1158,7 @@ assert(savedConflictService.contextModel:ResolveAction('saved_conflict','acu')==
 savedConflictFrame:Destroy()
 -- A locked inherited child also blocks assigning an action to its group.
 local inheritedConflict=modelEnv.Create({version=3,bindings={{id='inherited_conflict',name='Inherited conflict',rows={{context='empty',action='select_acu_double'}}}}},actions)
-local inheritedConflictFrame=env.Create(host,{contextActions=actions,contextModel=inheritedConflict},nil,{bindingId='inherited_conflict'})
+local inheritedConflictFrame=env.CreateTestEditor(host,{contextActions=actions,contextModel=inheritedConflict},nil,{bindingId='inherited_conflict'})
 clickIn(inheritedConflictFrame,'Строители')
 clickIn(inheritedConflictFrame,'Движение')
 assert(not findIn(inheritedConflictFrame,'сначала измените цепочку'),
@@ -1149,7 +1168,7 @@ do
     local engineerChain=modelEnv.Create({version=3,bindings={{id='engineer_parent',name='Engineer parent',
         rows={{context='empty',action='select_engineers_t3'}}}}},actions)
     local svc={contextActions=actions,contextModel=engineerChain,CommitContext=savedConflictService.CommitContext}
-    local frame=env.Create(host,svc,nil,{bindingId='engineer_parent'})
+    local frame=env.CreateTestEditor(host,svc,nil,{bindingId='engineer_parent'})
     clickIn(frame,'Строители')
     clickIn(frame,'Движение')
     clickIn(frame,'Сохранить')
@@ -1168,7 +1187,7 @@ local legacyService={contextActions=actions,contextModel=legacyModel}
 function legacyService:CommitContext(binding)
     local ok,err=self.contextModel:Put(binding); return ok,err or 'Сохранено'
 end
-local legacyFrame=env.Create(host,legacyService,nil,{bindingId='legacy'})
+local legacyFrame=env.CreateTestEditor(host,legacyService,nil,{bindingId='legacy'})
 assert(findIn(legacyFrame,'устарело: Самоунич'),
     'saved delayed-suicide assignment is shown as obsolete')
 clickIn(legacyFrame,'Сохранить')
@@ -1191,7 +1210,7 @@ local extraLegacyService={contextActions=actions,contextModel=extraLegacyModel}
 function extraLegacyService:CommitContext(binding)
     local ok,err=self.contextModel:Put(binding); return ok,err or 'Сохранено'
 end
-local extraLegacyFrame=env.Create(host,extraLegacyService,nil,{bindingId='old_extra_fields'})
+local extraLegacyFrame=env.CreateTestEditor(host,extraLegacyService,nil,{bindingId='old_extra_fields'})
 clickIn(extraLegacyFrame,'Сохранить')
 local retainedExtra=extraLegacyService.contextModel:Get('old_extra_fields')
 assert(retainedExtra.rows[1].quickRepeat=='attack' and retainedExtra.rows[1].fallback=='attack_move', 'saving retains legacy repeat and fallback')
@@ -1199,7 +1218,7 @@ extraLegacyFrame:Destroy()
 
 local commandGroupModel=modelEnv.Create({version=3,bindings={{id='command_group',name='Command group',rows={{context='land',action='move'}}}}},actions)
 local commandGroupService={contextActions=actions,contextModel=commandGroupModel}
-local commandGroupFrame=env.Create(host,commandGroupService,nil)
+local commandGroupFrame=env.CreateTestEditor(host,commandGroupService,nil)
 clickIn(commandGroupFrame,'Войска')
 clickIn(commandGroupFrame,'Наземные')
 local modeSearch
@@ -1217,7 +1236,7 @@ local function offerScenario(rows,answer)
     local m=modelEnv.Create({version=3,bindings={{id='offer',name='Offer',rows=rows}}},actions)
     local svc={contextActions=actions,contextModel=m}
     function svc:CommitContext(binding) local ok,err=self.contextModel:Put(binding); return ok,err end
-    local f=env.Create(host,svc,nil,{bindingId='offer'})
+    local f=env.CreateTestEditor(host,svc,nil,{bindingId='offer'})
     clickAcu(f); clickIn(f,'Overcharge')
     if answer then
         assert(findIn(f,'Поставить то же для SACU?'), 'offer appears when no SACU override exists')
@@ -1244,7 +1263,7 @@ local function missileOffer(existingRows,choose)
         if not ok then return false,err end
         self.contextModel=candidate; return true,'Сохранено'
     end
-    local f=env.Create(host,svc,nil,{bindingId='missile_offer'})
+    local f=env.CreateTestEditor(host,svc,nil,{bindingId='missile_offer'})
     clickIn(f,'Ракеты')
     clickIn(f,'Запуск ракеты')
     assert(findIn(f,'Предложить запуск ракеты для ACU/SACU?'),'smart missile assignment offers ACU/SACU separately')

@@ -102,7 +102,10 @@ local env={
     EntityCategoryGetUnitList=function(category) return category end,
     IsKeyDown=function() return false end,
     SelectUnits=function(list) table.insert(transaction,'select'); selected=list end,
-    IssueBlueprintCommand=function(kind,unitId,count) table.insert(transaction,'issue'); table.insert(commands,{kind,unitId,count}) end,
+    IssueBlueprintCommand=function(kind,unitId,count,...)
+        table.insert(transaction,'issue')
+        table.insert(commands,{kind,unitId,count,...,extra=select('#',...)})
+    end,
     ClearBuildTemplates=function() end,
     import=function(path)
         if path=='/lua/ui/game/construction.lua' then return {RefreshUI=function() refreshes=refreshes+1 end, GetCurrentTechTab=function() return 1 end} end
@@ -217,7 +220,10 @@ chainedId=catalog:List({})[1].id
 commands={}
 assert(adapter:CanBuild(chainedId,adapter:Context(false)),'a leading upgrade makes later tiers queueable')
 assert(adapter:Build(chainedId,adapter:Context(false)))
-assert(#commands==2 and commands[2][2]=='uel0202')
+assert(#commands==2 and commands[1][1]=='UNITCOMMAND_Upgrade' and commands[1][2]=='ueb0201'
+    and commands[1][3]==1 and commands[1][4]==false and commands[1].extra==1
+    and commands[2][1]=='UNITCOMMAND_BuildFactory' and commands[2][2]=='uel0202'
+    and commands[2][3]==1 and commands[2].extra==0,'same upgrade and ordinary call shapes as native factory template')
 
 -- Replays and incapable factories never receive queue orders.
 commands={}
@@ -232,5 +238,31 @@ assert(#catalog:List({faction='AEON'})==0 and #catalog:List({faction='CYBRAN'})=
     'a queue template must not fill other factions')
 assert(#catalog:List({faction='UEF'})==1 and catalog:Get(boundId).faction=='UEF')
 assert(#catalog:List({})==1,'one saved queue is one record')
+
+-- Stock construction.lua:1367–1393 (FAF 3841) issues an Upgrade exactly
+-- once per upgrade entry, not once per stored count. Ordinary counts and
+-- position remain untouched; this is a caller comparison, not a sim queue.
+for _,p in ipairs({{'UEF','ueb','uel'},{'AEON','uab','ual'},{'CYBRAN','urb','url'},{'SERAPHIM','xsb','xsl'}}) do
+    local fac,builder,mobile=p[1],p[2],p[3]
+    local first,up,later=mobile..'0101',builder..'0201',mobile..'0202'
+    units[first]=unit(first,'First',fac,'T1','LAND','none')
+    units[up]=unit(up,'Factory upgrade',fac,'T2','STRUCTURE',builder..'0101')
+    units[later]=unit(later,'Later',fac,'T2','LAND','none')
+    local entries={{id=first,count=2},{id=up,count=9},{id=later,count=7}}
+    source={{name='Ordered '..fac,templateData=entries}};catalog:RefreshTemplates()
+    local key=catalog:List({})[1].id
+    selected={domainFactory('LAND',fac,{first,up})}
+    for _,shift in ipairs({false,true}) do
+        commands={};local ctx=adapter:Context(false);ctx.shiftHeld=shift
+        assert(adapter:Build(key,ctx) and #commands==3)
+        assert(commands[1][1]=='UNITCOMMAND_BuildFactory' and commands[1][2]==first and commands[1][3]==2 and commands[1].extra==0)
+        assert(commands[2][1]=='UNITCOMMAND_Upgrade' and commands[2][2]==up and commands[2][3]==1
+            and commands[2][4]==false and commands[2].extra==1,'upgrade uses stock one/false independently of Shift')
+        assert(commands[3][1]=='UNITCOMMAND_BuildFactory' and commands[3][2]==later and commands[3][3]==7 and commands[3].extra==0)
+    end
+    selected={domainFactory('LAND',fac,{up})};commands={}
+    assert(not adapter:Build(key,adapter:Context(false)) and not next(commands),'cannot issue any part with an unavailable first entry')
+    assert(entries[2].count==9 and entries[3].count==7,'no saved template normalization or migration')
+end
 
 print('PASS: queue template identity, validation, upgrade chains, dispatch counts, saved counts under shift, mixed-selection transaction and faction-bound listings')
