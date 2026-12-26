@@ -34,7 +34,7 @@ end
 -- descending segments mirror V (native SetUV preserves signed endpoints).
 -- Long/extreme spans clamp the common UV scale, never independently stretch
 -- the endpoints. This can slightly increase the narrowest raster width.
-function Quad(x,y,xx,yy,width,l,t,r,b,rails)
+function Quad(x,y,xx,yy,width,l,t,r,b,rails,ribbon)
     if not (finite(x) and finite(y) and finite(xx) and finite(yy) and finite(width)) or width<=0 then return end
     local dx0,dy0=xx-x,yy-y
     if not finite(dx0) or not finite(dy0) then return end
@@ -69,7 +69,7 @@ function Quad(x,y,xx,yy,width,l,t,r,b,rails)
         left,top,right,bottom=max(l,floor(x-margin)),max(t,floor(min(y,yy)-margin)),min(r,ceil(xx+margin)),min(b,ceil(max(y,yy)+margin))
         if right<=left or bottom<=top then return end
         local length=sqrt(dx*dx+dy*dy)
-        local band=rails and 4*BAND or BAND
+        local band=ribbon and 6*BAND or rails and 4*BAND or BAND
         local du,dv=band*abs(dy)/(h*length),band*dx/(h*length)
         local sx=max(abs(left-cx),abs(right-cx))*du
         local sy=max(abs(top-cy),abs(bottom-cy))*dv
@@ -81,6 +81,7 @@ function Quad(x,y,xx,yy,width,l,t,r,b,rails)
         kind=rails and 'tier'..rails..'-diagonal' or 'diagonal'
     end
     if right<=left or bottom<=top then return end
+    if ribbon then kind='ribbon-'..kind end
     return {l=left,t=top,r=right,b=bottom,u0=u0,v0=v0,u1=u1,v1=v1,kind=kind}
 end
 
@@ -199,7 +200,8 @@ function Frame(slot,routes,l,t,r,bottom,scale,project,glintOnly)
     local owner=slot.owner
     local C,cfg=owner.theme.Colors,owner.config
     local fade=owner.alpha or 1
-    local width=Palette.ScreenWidth(cfg.width,scale)
+    local ribbon=cfg.style==2
+    local width=Palette.ScreenWidth(cfg.width,scale,cfg.style)
     local time
     if cfg.flow then
         local ok,now=pcall(GetSystemTimeSeconds)
@@ -218,17 +220,17 @@ function Frame(slot,routes,l,t,r,bottom,scale,project,glintOnly)
         if not live() or not owner.canDraw(slot.view) then return false end
         local pool=slot.strokePools[pass]
         local color=pass==1 and C.canvas or pass==3 and C.hudValue or C.accentText
-        local opacity=(pass==1 and cfg.opacity*.45 or cfg.opacity)*fade
+        local opacity=(pass==1 and cfg.opacity*(ribbon and .14 or .45) or cfg.opacity)*fade
         local count=0
         local function stroke(a,b,alpha,item,geometry,piece,legKind)
             if not a or not b or alpha<=0 or not live() then return end
             local rails,extra=Palette.Rails(item.record.tier)
             local body=width+extra*min(2,scale)
-            local size=pass==1 and body+width*.32 or pass==3 and body*.85 or body
+            local size=pass==1 and body+width*(ribbon and .14 or .32) or pass==3 and body*.85 or body
             slot.frameStage='stroke-quad'
             local q
             if pass==3 then q=GlowQuad(a.x,a.y,b.x,b.y,size,l,t,r,bottom)
-            else q=Quad(a.x,a.y,b.x,b.y,size,l,t,r,bottom,pass==2 and rails or 1) end
+            else q=Quad(a.x,a.y,b.x,b.y,size,l,t,r,bottom,pass==2 and rails or 1,ribbon) end
             if q then
                 count=count+1
                 local strokeColor,role=color,pass==1 and 'shadow' or 'white'
@@ -335,7 +337,7 @@ function DeathFrame(slot,effects,l,t,r,bottom,scale,project)
     local owner=slot.owner
     local pool=slot.deathPool
     local count=0
-    local width=Palette.ScreenWidth(owner.config.width,scale)
+    local width=Palette.ScreenWidth(owner.config.width,scale,owner.config.style)
     local _,color=Palette.Style(owner.theme.Colors,nil,'Attack')
     -- Optional transient effects must never reuse a deferred screen receipt
     -- on a moved camera. Drop them on any projected-anchor/viewport change,
@@ -369,7 +371,7 @@ function DeathFrame(slot,effects,l,t,r,bottom,scale,project)
             local first=nextProjection[effect].points[edge.fromIndex]
             local last=project(Vector(a[1]+(b[1]-a[1])*fraction,a[2]+(b[2]-a[2])*fraction,a[3]+(b[3]-a[3])*fraction))
             if slot.dead or not owner.canDeathDraw(slot.view) or owner.ledger.records[effect.id] then return false end
-            local q=first and last and Quad(first.x,first.y,last.x,last.y,width,l,t,r,bottom,1)
+            local q=first and last and Quad(first.x,first.y,last.x,last.y,width,l,t,r,bottom,1,owner.config.style==2)
             if q and opacity>0 then
                 count=count+1
                 local old=pool[count]

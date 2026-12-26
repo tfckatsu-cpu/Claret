@@ -31,3 +31,18 @@ for role,rgb in colors.items():
             assert a.convert('RGB').tobytes()==expected.tobytes()
         n+=1
 print(f'PASS 68 feathered atlas cells, three tier envelopes, {n} exact baked RGB/alpha masks')
+
+for tier in (1,2,3):
+    with Image.open(root/f'line-ribbon-tier{tier}-horizontal.png') as im:
+        alpha=[im.getpixel((8,y))[3] for y in range(96)]
+        inner=alpha[18:78]
+        assert min(inner)>=105 and max(inner)<200, (tier,min(inner),max(inner))
+        assert alpha[0]<5 and alpha[-1]<5
+        if tier==1:
+            assert max(inner)-min(inner)<60
+            assert 135<=alpha[48]<=170
+        else:
+            assert max(inner)-min(inner)>25,'tier has no distinct ridge'
+            # Center of filled ribbon retains color rather than empty gap.
+            assert alpha[48]>=105
+print('PASS 3 distinct filled native-inspired ribbon profiles (no empty interior, soft edge)')

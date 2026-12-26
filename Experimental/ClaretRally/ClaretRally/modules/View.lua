@@ -26,7 +26,9 @@ local function owns(slot)
     end
     return slot.shape~=nil and view and not IsDestroyed(view) and type(view.Shapes)=='table' and view.Shapes[ID]==slot.shape
 end
-function Owns(slot) return slot and not slot.dead and owns(slot) end
+function Owns(slot)
+    return slot and not slot.dead and slot.style==(slot.owner.config.style==2 and 2 or 1) and owns(slot)
+end
 
 local function visibleRecord(owner,record)
     return owner.ledger.records[record.id]==record and record.geometry
@@ -190,9 +192,10 @@ end
 
 function Attach(owner,view)
     if not view or IsDestroyed(view) then return nil,'destroyed-view' end
-    local native=type(UI_DrawLine)=='function' and type(view.Shapes)=='table' and type(view.AddShape)=='function' and type(view.RemoveShape)=='function'
+    local style=owner.config.style==2 and 2 or 1
+    local native=style==1 and type(UI_DrawLine)=='function' and type(view.Shapes)=='table' and type(view.AddShape)=='function' and type(view.RemoveShape)=='function'
     if type(view.Shapes)=='table' and view.Shapes[ID] then return nil,'foreign-shape' end
-    local slot={owner=owner,view=view,icons={},deathPool={},backend=native and 'native' or 'screen'}
+    local slot={owner=owner,view=view,icons={},deathPool={},style=style,backend=native and 'native' or 'screen'}
     slot.death=Death.New(slot)
     slot.strokePools={{},{}};slot.glintRecords={}
     local ok,err=pcall(function()

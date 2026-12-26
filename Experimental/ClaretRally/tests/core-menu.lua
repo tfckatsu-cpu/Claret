@@ -118,4 +118,37 @@ assert(driver and n(f.beats)==1,'visual retirement driver still alive')
 driver:Destroy();assert(n(f.beats)==0 and n(f.sync)==0 and not f.world.viewLeft.Shapes['ClaretRally.RouteShapes'],'direct loss ends lease')
 change(f,'Always show rally routes','enabled',true);assert(lineStyle(render(f),.27*1.25,'ff'),'fresh enable after direct retire')
 f.root:Destroy();assert(n(f.beats)==0 and n(f.sync)==0 and n(f.options.enabled.OnChanged.callbacks)==0)
+-- Actual generic Core selector with persistence, Russian long labels,
+-- successful switches, rollback and a clean start in the saved style.
+local function hasRibbon(f)
+ local found
+ for _,c in ipairs(f.controls) do if visible(c) and c.texture and c.texture:find('line-ribbon-tier',1,true) then found=c end end
+ return found
+end
+local v=run();click(v,'Rally routes')
+assert(v.options.style:Get()==1 and labels(v)['Route style'] and labels(v)['Minimalism'])
+change(v,'Always show rally routes','enabled',true);render(v)
+local nativeShape=v.world.viewLeft.Shapes['ClaretRally.RouteShapes'];assert(nativeShape)
+change(v,'Route style','style',2);assert(not v.world.viewLeft.Shapes['ClaretRally.RouteShapes'],'live native shape survived style switch')
+v.frame(3);assert(hasRibbon(v) and labels(v)['Ribbon'])
+v.core.Localization.SetLanguage('ru')
+assert(labels(v)['Стиль маршрута'] and labels(v)['Лента'],'full labels localized')
+change(v,'Стиль маршрута','style',1)
+assert(not hasRibbon(v),'old ribbon not physically retired')
+render(v);assert(labels(v)['Минимализм'])
+v.failSave=true;local before=v.flushes
+click(v,'Стиль маршрута')
+assert(v.options.style:Get()==1 and v.store.own.style==1 and v.flushes==before+1)
+render(v);assert(not hasRibbon(v),'failed preference save left new style')
+change(v,'Стиль маршрута','style',2);v.frame(3);assert(hasRibbon(v))
+local savedStyle=v.store
+v.root:Destroy();assert(n(v.options.style.OnChanged.callbacks)==0)
+v=run(savedStyle);click(v,'Rally routes')
+assert(v.options.style:Get()==2 and v.flushes==0 and labels(v)['Ribbon'])
+-- The feature's enable option is deliberately saved on the ordinary
+-- user toggle, so explicitly start it regardless of Core boot behavior.
+if not v.options.enabled:Get() then change(v,'Always show rally routes','enabled',true) end
+v.frame(5);assert(hasRibbon(v) and not v.world.viewLeft.Shapes['ClaretRally.RouteShapes'])
+change(v,'Route style','style',1);render(v);assert(not hasRibbon(v))
+v.root:Destroy();assert(n(v.options.style.OnChanged.callbacks)==0)
 print('PASS all actual Core menu controls, 3 widths, opacity, moving flow, removed numeric badges, EN/RU live labels, failed saves, restart and teardown: '..root)

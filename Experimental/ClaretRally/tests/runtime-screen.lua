@@ -135,6 +135,16 @@ local function World()
  end
  local function opt(v)return {Get=function() return v end}end
  local opts={opacity=opt(70),width=opt(2),numbers={Get=function()error('legacy numbers must not be read')end},flow={Get=function()return w.flow==true end}}
+ w.style=1;local styleCallbacks={}
+ opts.style={Get=function()return w.style end,OnChanged={
+  Add=function(_,fn)styleCallbacks[fn]=true end,Remove=function(_,fn)styleCallbacks[fn]=nil end}}
+ function w:SetStyle(value)
+  self.style=value
+  for fn in pairs(styleCallbacks) do fn(opts.style,value) end
+ end
+ function w:StyleSubscriberCount()
+  local n=0;for _ in pairs(styleCallbacks) do n=n+1 end;return n
+ end
  local theme={Colors={accentText='ffe5a1b0',canvas='ff080c0a',text='ffe8e8e6',hudValue='ffffffff',muted='ff929394',warning='fff0b64d'},
  Metrics={caption=12},Fonts={body='Arial'}}
  local language={Text=function() return '%d' end}
@@ -565,4 +575,65 @@ for _,native in ipairs({false,true}) do
   w.scope:Dispose()
  end)
 end
+for _,native in ipairs({false,true}) do for _,fallback in ipairs({false,true}) do
+ test('live style cycles, both views, old receipts retired, native='..tostring(native)..' fallback='..tostring(fallback),function()
+  local w=World();local a=w:Factory('p',1,{FACTORY=true,STRUCTURE=true,LAND=true,TECH2=true})
+  a.pos={40,0,100};a.queue={r(1,40,0,160),{type='Patrol',ID=2,position={100,0,160}},
+   {type='Patrol',ID=3,position={100,0,220}},{type='Patrol',ID=4,position={180,0,160}}}
+  if not native then w.env.UI_DrawLine=nil end;if fallback then w.maskFault='missing' end
+  w.idle={a};w.flow=true;w.world.viewRight=w:NewView(520);w:Start();w:Frame(.016);w:Render();w:Frame(.016)
+  local function alive()
+   local controls={}
+   for _,c in ipairs(w.controls) do if c.texture and visible(c) then controls[#controls+1]=c end end
+   assert(#controls>0);return controls
+  end
+  local function styleState(ribbon)
+   local controls=alive();local bodyCount,markers,glows=0,0,0
+   for _,c in ipairs(controls) do
+    assert(c.renderPass==8)
+    if c.texture:find('line-glow.png',1,true) then glows=glows+1
+    elseif c.texture:find('/line-',1,true) then
+     assert((c.texture:find('line-ribbon-',1,true)~=nil)==ribbon,'mixed old and new texture families')
+     if c.Depth()-c.parent.Depth()==2 then
+      bodyCount=bodyCount+1
+      -- A distinct, unchanged true patrol return along a horizontal axis.
+      if c.Left()==c.parent.parent.Left()+100 and c.Right()==c.parent.parent.Left()+180 then
+       assert(c.Height()==(ribbon and 16 or 11),'ribbon wider than minimal; same T2 envelope')
+       assert(fallback and c.texture:find('/fallback/patrol/',1,true) or c.mask=='ffc792ea','same patrol hue')
+       assert(math.abs((c.Top()+c.Bottom())*.5-160)<=.5)
+      end
+     end
+    else markers=markers+1 end
+   end
+   assert(markers==10 and glows>0)
+   if ribbon or not native then assert(bodyCount==10) else assert(bodyCount==0 and #w:Render()>0) end
+   if ribbon then assert(not w.world.viewLeft.Shapes[SHAPE] and not w.world.viewRight.Shapes[SHAPE],'ribbon texture never falls back to native drawline') end
+   return controls
+  end
+  local old=styleState(false)
+  assert(w:StyleSubscriberCount()==1)
+  w:SetStyle(2)
+  for _,c in ipairs(old) do assert(c.dead,'style event did not retire previous raster immediately') end
+  for _,v in ipairs({w.world.viewLeft,w.world.viewRight}) do assert(not v.Shapes[SHAPE]) end
+  w:Frame(.016);local ribbon=styleState(true)
+  w:SetStyle(1)
+  for _,c in ipairs(ribbon) do assert(c.dead,'old ribbon raster remained after restore') end
+  w:Frame(.016);w:Render();w:Frame(.016);styleState(false)
+  -- Invalid stored values read as Minimalism and cannot bind a new
+  -- material. Reentrant style change during an old projection must
+  -- reject that old frame without poisoning the new style's view.
+  local unchanged=alive();w:SetStyle(999);w:Frame(.016)
+  assert(not unchanged[1].dead,'invalid style must be safe default, no needless rebuild')
+  local fired=false
+  w.world.viewLeft.Project=function(_,p)
+    if not fired then fired=true;w:SetStyle(2) end
+    return {x=p[1],y=p[3]}
+  end
+  w:Frame(.016);assert(fired);for _,c in ipairs(unchanged) do assert(c.dead) end
+  w:Frame(.016);styleState(true)
+  w.graph.OnCommandGraphShow(true);w:SetStyle(1);w:Frame(.016);assert(gpuCount(w,'marker')==0 and gpuCount(w,'stroke')==0)
+  w.graph.OnCommandGraphShow(false);w:Frame(.016);w:Render();w:Frame(.016);styleState(false)
+  w.scope:Dispose();assert(w:StyleSubscriberCount()==0 and gpuCount(w,'marker')==0 and gpuCount(w,'stroke')==0)
+ end)
+end end
 print('Independent fallback holdout',passed,failed);assert(failed==0)

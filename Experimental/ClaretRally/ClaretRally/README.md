@@ -1,4 +1,4 @@
-# Claret Rally 0.1.10 (experimental)
+# Claret Rally 0.1.11 (experimental)
 
 A temporary, opt-in Core add-on for visible **known own-factory rally queues**.
 
@@ -46,3 +46,8 @@ Patrol check: give a factory an initial Move waypoint and at least three Patrol 
 ### 0.1.10 visual check
 
 Waypoints use original beveled neutral masks (tinted by the existing palette), and the wider ribbons have soft boundaries and luminous center rails. The feathered flow uses a single generated texture atlas with transparent gradients along and across the route. It returns around a confirmed patrol independently of its approach instead of cycling through the factory. The width and opacity controls retain their existing settings; no change to camera refresh frequency. The exact native visual appearance remains for in-game testing.
+
+
+### 0.1.11 style
+
+The **Route style** selector cycles between **Minimalism** (the exact previous 0.1.10 art) and **Ribbon** (native-inspired, broad translucent filled strips with soft seams and subtle tier ridges). The same points, palette, patrol loop, flow, opacity and width settings apply. Ribbon uses the textured projected renderer even when native world lines exist, because world-line calls do not expose material textures. Style is saved; changing it immediately retires the previous owned display and redraws only the current route.

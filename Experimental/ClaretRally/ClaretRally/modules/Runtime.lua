@@ -170,6 +170,15 @@ function Start(scope,opts,theme,language,finishRetirement)
         end
         if not preserveFailures then o.failed={} end
     end
+    local function RefreshConfig()
+        local config=Settings.Read(opts)
+        local changed=o.config.style~=config.style
+        o.config=config
+        -- A material/backend switch owns a fresh layer. Retire the entire
+        -- previous display once, including glints and any death receipts.
+        -- Never toggle Hide or reuse old native shapes across style changes.
+        if changed then Detach() end
+    end
     local function Clear()
         Ledger.Reset(o.ledger)
         o.plan,o.omitted={},0
@@ -321,7 +330,7 @@ function Start(scope,opts,theme,language,finishRetirement)
             lastBusy=false
             if not Game.gameUIHidden and o.wanted then o.ready=true end
         end
-        o.config=Settings.Read(opts)
+        RefreshConfig()
         if not IsDestroyed(driver) then driver:SetNeedsFrameUpdate(true) end
         Report(o.paused and 'native-priority' or 'sampled')
     end
@@ -380,7 +389,7 @@ function Start(scope,opts,theme,language,finishRetirement)
             FinishOff()
             return
         end
-        o.config=Settings.Read(opts)
+        RefreshConfig()
         local any=o.ledger.unknown>0 or o.omitted>0 or o.ledger.limited>0 or o.ledger.discoveryLimited
         local remaining=MAX_MARKERS
         for _,record in ipairs(o.plan) do
@@ -444,6 +453,18 @@ function Start(scope,opts,theme,language,finishRetirement)
         end
     end
     driver.OnFrame=scope:Guard(Frame)
+    -- Retire on the setting's change event, even before the next game
+    -- beat/frame and while paused. Core owns persistence/rollback.
+    if opts.style and opts.style.OnChanged then
+        local changedStyle=scope:Guard(function()
+            if not o.active then return end
+            RefreshConfig()
+            if o.wanted and not IsDestroyed(driver) then driver:SetNeedsFrameUpdate(true) end
+        end)
+        table.insert(cleanups,function() opts.style.OnChanged:Remove(changedStyle) end)
+        opts.style.OnChanged:Add(changedStyle)
+    end
+
 
     -- Register cleanups before native registration. The stock UI beat (not a
     -- throttled or user-lowered cadence) samples the authoritative queues.

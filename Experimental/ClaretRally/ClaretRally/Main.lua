@@ -1,5 +1,5 @@
-Version = '0.1.10'
-local BuildStamp = '20261226-11'
+Version = '0.1.11'
+local BuildStamp = '20261226-12'
 LOG('[Claret][build] rally='..Version..' stamp='..BuildStamp)
 ReUI.Require {
     'ClaretCore >= 0.10.46', 'ReUI.Core >= 1.7.0', 'ReUI.UI >= 1.0.0', 'ReUI.Options >= 1.2.0',
@@ -15,7 +15,7 @@ local function RegisterMenuStrings(core,strings)
     local legacy=rawget(core,'Localization')
     if type(legacy)~='table' or type(legacy.Register)~='function' or type(legacy.Text)~='function'
         or type(legacy.SearchText)~='function' or type(legacy.GetLanguage)~='function' then return false end
-    local keys={'enabled','explanation','flow','opacity','width'}
+    local keys={'enabled','explanation','flow','opacity','width','style','minimal','ribbon'}
     if legacyOwner==legacy then
         local lang=legacy.GetLanguage()
         if not strings[lang] then return false end
@@ -99,7 +99,14 @@ function Main(isReplay)
         selectors={{labelKey=MENU..'opacity',option=opts.opacity,values={
             {id=45,label='45%'},{id=70,label='70%'},{id=100,label='100%'}},segmented=true},
             {labelKey=MENU..'width',option=opts.width,values={
-            {id=1,label='1×'},{id=2,label='1.5×'},{id=3,label='2.25×'}},segmented=true}},
+            {id=1,label='1×'},{id=2,label='1.5×'},{id=3,label='2.25×'}},segmented=true},
+            -- The generic segmented buttons are only 48–56 pixels wide
+            -- and resolve literal text. A two-choice cycling row retains
+            -- the full localized labels, including long Russian words.
+            {labelKey=MENU..'style',option=opts.style,values={
+            {id=1,labelKey=MENU..'minimal',label='Minimalism'},
+            {id=2,labelKey=MENU..'ribbon',label='Ribbon'}}}},
+
     }
     if not ok then WARN('[Claret Rally] '..tostring(err));return end
     active=true

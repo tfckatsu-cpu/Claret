@@ -61,3 +61,17 @@ for i=0,32 do
  end
 end
 print('PASS soft lobe: 165 geometries, clipped and signed UVs, actual tile centers')
+
+for _,rails in ipairs({1,2,3}) do
+ for _,pair in ipairs({{40,60,460,440},{40,440,460,60},{-100,250,600,250},{250,-100,250,600}}) do
+  local x,y,xx,yy=table.unpack(pair)
+  local a=valid(q(x,y,xx,yy,13.5+2*(rails-1),0,0,500,500,rails,true))
+  assert(a.kind:find('ribbon-tier'..rails..'-',1,true)==1)
+  if a.kind:find('diagonal',1,true) then
+   local cx,cy=(x+xx)/2,(y+yy)/2
+   local u,v=uv(a,cx,cy)
+   assert(math.abs(u-v)<1e-10,'ribbon centerline shifted off native anchors')
+  end
+ end
+end
+print('PASS 12 distinct ribbon-tier/viewport geometry cases')
