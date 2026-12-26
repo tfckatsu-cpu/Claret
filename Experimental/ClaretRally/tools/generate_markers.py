@@ -68,7 +68,7 @@ for tier in (2,3):
 # are never selected on clients whose native tint binder works.
 from PIL import ImageChops
 role_colors = {'muted': (146,147,148), 'accent': (229,161,176), 'shadow': (8,12,10), 'air': (100,181,246), 'naval': (77,182,172),
-               'attack': (255,103,109), 'aggressive': (255,155,99), 'patrol': (199,146,234)}
+               'attack': (255,16,16), 'aggressive': (223,24,24), 'patrol': (199,146,234)}
 role_masks = {'muted': ['origin','step','terminal','line-diagonal','line-solid'],
               'accent': ['origin','step','terminal','line-diagonal','line-solid'],
               'shadow': ['line-diagonal','line-solid'],

@@ -18,6 +18,8 @@ local function World()
   local c={parent=parent,Left=metric(0),Top=metric(0),Width=metric(400),Height=metric(300),Depth=metric(0),visible=true,children={}}
   c.Right=metric(function() return c.Left()+c.Width() end);c.Bottom=metric(function() return c.Top()+c.Height() end)
   function c:IsHidden() return not self.visible end
+  c.renderPass=parent and parent.renderPass or 8
+  function c:SetRenderPass(mask) self.renderPass=mask end
   function c:DisableHitTest() self.passive=true end
   function c:SetNeedsFrameUpdate(on) self.frame=on end
   function c:Destroy() if self.dead then return end;if self.texture and self.texture:find('line-',1,true) and self.parent and self.Depth()-self.parent.Depth()==3 then w.retiredGlints[#w.retiredGlints+1]=self.alpha or -1 end;self.dead=true;w.visuals[self]=nil;w.whiteFootprints[self]=nil;for _,p in ipairs(self.children) do p:Destroy() end;if self.OnDestroy then self:OnDestroy() end end
@@ -40,7 +42,7 @@ local function World()
  end
  local parent=control(nil)
  local function view(left)
-  local c=control(parent)
+  local c=control(parent);c:SetRenderPass(9)
   c.Left:Set(left);c.Shapes={};c.trash={};c.Width:Set(500);c.Height:Set(500)
   function c:AddShape(shape,id) self.Shapes[id]=shape;self.trash[#self.trash+1]=shape end
   function c:RemoveShape(id) self.Shapes[id]=nil end
@@ -105,7 +107,7 @@ local function World()
  assert(loadfile(target..'/hook/lua/ui/game/commandgraph.lua','t',graph))()
  local modules={['/lua/ui/game/commandgraph.lua']=graph,['/lua/ui/game/gamemain.lua']=w.game,['/lua/ui/game/worldview.lua']=w.world,
  ['/lua/maui/group.lua']={Group=function(p) local c=control(p);if p==parent then w.driver=c end;return c end},['/lua/maui/bitmap.lua']={Bitmap=function(p) local c=control(p);c.kind='bitmap';return c end},['/lua/maui/layouthelpers.lua']=layout,
- ['/lua/ui/uiutil.lua']={CreateText=function(p,s,size,font)local c=control(p);c.Height:Set(10);c.Width:Set(10);c.text=s;return c end}}
+ ['/lua/ui/uiutil.lua']={UIRP_PostGlow=8,CreateText=function(p,s,size,font)local c=control(p);c.Height:Set(10);c.Width:Set(10);c.text=s;return c end}}
  env.import=function(path)
   if modules[path] then return modules[path] end
   local rel=assert(path:match('^/mods/ClaretRally/(.*)$'),path)

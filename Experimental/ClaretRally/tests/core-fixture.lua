@@ -54,6 +54,8 @@ local function fixture(conflict,store)
         function c:SetUV(a,b,d,e) self.uv={a,b,d,e}; f.writes=f.writes+1 end
         function c:GetTopmostDepth()return 400 end
         function c:GetRootFrame()return f.root end
+        c.renderPass=parent and parent.renderPass or 8
+        function c:SetRenderPass(mask) self.renderPass=mask end
         function c:DisableHitTest() self.passthrough=true end
         function c:SetNeedsFrameUpdate(on)self.frames=on end
         function c:Hide() self.hidden=true; f.writes=f.writes+1 end
@@ -74,7 +76,7 @@ local function fixture(conflict,store)
         return c
     end
     function f.view(l,t,w,h,pan)
-        local v=control('world',nil); v.Left:Set(l);v.Top:Set(t);v.Width:Set(w);v.Height:Set(h)
+        local v=control('world',nil);v:SetRenderPass(9); v.Left:Set(l);v.Top:Set(t);v.Width:Set(w);v.Height:Set(h)
         v.Shapes={}
         function v:AddShape(shape,id) self.Shapes[id]=shape end
         function v:RemoveShape(id) self.Shapes[id]=nil end
@@ -117,7 +119,7 @@ local function fixture(conflict,store)
     for k,v in pairs(f.native) do f.original[k]=v end
     local supplied={['/lua/maui/bitmap.lua']={Bitmap=function(p)return control('dot',p)end},
         ['/lua/maui/group.lua']={Group=function(p)return control('group',p)end},
-        ['/lua/ui/uiutil.lua']={bodyFont='body',UIFile=function(file)return file end,CreateText=function(p,s,n,font)local c=control('text',p);c.text=s;c:SetFont(font or 'body',n);return c end},
+        ['/lua/ui/uiutil.lua']={UIRP_PostGlow=8,bodyFont='body',UIFile=function(file)return file end,CreateText=function(p,s,n,font)local c=control('text',p);c.text=s;c:SetFont(font or 'body',n);return c end},
         ['/lua/maui/layouthelpers.lua']=layout,['/lua/ui/game/gamemain.lua']=game,['/lua/ui/game/worldview.lua']=world,
         ['/lua/ui/game/reclaim.lua']=f.native,['/lua/ui/game/commandmode.lua']=mode,
         ['/lua/user/prefs.lua']={GetFromCurrentProfile=function(path) local _,_,k=string.find(path,'^options%.(claret_exact_[a-z]+)$'); assert(k,path);table.insert(f.reads,k); return store.old[k] end}}

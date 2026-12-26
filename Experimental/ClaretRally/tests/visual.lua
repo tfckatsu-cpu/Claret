@@ -16,6 +16,8 @@ local function control(parent,kind)
     local c={parent=parent,kind=kind,Left=property(0),Top=property(0),Width=property(0),Height=property(12*scale),Depth=property(0)}
     controls[#controls+1]=c
     c.Right=property(function() return c.Left()+c.Width() end); function c:SetClipToWidth(v) self.clip=v end
+    c.renderPass=parent and parent.renderPass or 8
+    function c:SetRenderPass(mask) self.renderPass=mask end
     function c:DisableHitTest() self.noHit=true end
     function c:SetDropShadow() end
     function c:SetColor(v) self.color=v end
@@ -38,7 +40,7 @@ local function control(parent,kind)
     return c
 end
 local function view(l,t,w,h,mult)
-    local v={Shapes={},Left=property(l),Top=property(t),Width=property(w),Height=property(h),
+    local v={renderPass=9,Shapes={},Left=property(l),Top=property(t),Width=property(w),Height=property(h),
        Right=property(l+w),Bottom=property(t+h),Depth=property(0)}
     function v:Project(p)
         if self.projectFail then return nil end
@@ -63,7 +65,7 @@ local mocks={
     ['/lua/maui/group.lua']={Group=function(p) if groupFail then error('before acquisition') end;return control(p,'group') end},
     ['/lua/maui/bitmap.lua']={Bitmap=function(p) return control(p,'bitmap') end},
     ['/lua/maui/layouthelpers.lua']={FillParent=function()end,AtLeftTopIn=function()end,GetPixelScaleFactor=function() return scale end},
-    ['/lua/ui/uiutil.lua']={CreateText=function(p,v) local c=control(p,'text');c.value=v;return c end},
+    ['/lua/ui/uiutil.lua']={UIRP_PostGlow=8,CreateText=function(p,v) local c=control(p,'text');c.value=v;return c end},
 }
 local function load(name)
     if module[name] then return module[name] end

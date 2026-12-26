@@ -1,7 +1,6 @@
 -- Screen-space MAUI fallback for clients without the native UI_DrawLine
 -- binding. No rotation API: a single original diagonal alpha mask mapped
 -- by signed UVs gives a continuous line with screen-space thickness.
-local Bitmap=import('/lua/maui/bitmap.lua').Bitmap
 local Geometry=import('/mods/ClaretRally/modules/Geometry.lua')
 local RoleTexture=import('/mods/ClaretRally/modules/RoleTexture.lua')
 local Palette=import('/mods/ClaretRally/modules/Palette.lua')
@@ -85,13 +84,6 @@ function Quad(x,y,xx,yy,width,l,t,r,b,rails)
     return {l=left,t=top,r=right,b=bottom,u0=u0,v0=v0,u1=u1,v1=v1,kind=kind}
 end
 
-local function setPosition(c,q)
-    if c._rallyXL~=q.l then c._rallyXL=q.l;c.Left:SetValue(q.l) end
-    if c._rallyYT~=q.t then c._rallyYT=q.t;c.Top:SetValue(q.t) end
-    local w,h=q.r-q.l,q.b-q.t
-    if c._rallyW~=w then c._rallyW=w;c.Width:SetValue(w) end
-    if c._rallyH~=h then c._rallyH=h;c.Height:SetValue(h) end
-end
 local function shown(c)
     if not c._rallyShown then
         c._rallyShown=true
@@ -145,21 +137,11 @@ local function draw(slot,pool,index,depth,q,color,role,alpha,item,geometry,l,t,r
     end
     if not c then
         slot.frameStage='stroke-create'
-        c=Bitmap(slot.layer);c:DisableHitTest();pool[index]=c
+        c=RoleTexture.New(slot);pool[index]=c
         slot.frameStage='stroke-depth'
         c.Depth:Set(function() return slot.layer.Depth()+depth end)
     end
-    -- New moving glint controls get their exact dimensions before texture,
-    -- as required for newly created marker controls in existing UI rules.
-    if depth==3 then
-        slot.frameStage='glint-layout'
-        setPosition(c,q)
-    end
-    RoleTexture.Apply(slot,c,'line-'..q.kind,role,color,0,'stroke')
-    if depth~=3 then
-        slot.frameStage='stroke-layout'
-        setPosition(c,q)
-    end
+    RoleTexture.Apply(slot,c,'line-'..q.kind,role,color,0,'stroke',q.l,q.t,q.r-q.l,q.b-q.t)
     slot.frameStage='stroke-uv'
     if c._rallyU0~=q.u0 or c._rallyV0~=q.v0 or c._rallyU1~=q.u1 or c._rallyV1~=q.v1 then
         c._rallyU0,c._rallyV0,c._rallyU1,c._rallyV1=q.u0,q.v0,q.u1,q.v1
@@ -242,12 +224,12 @@ function Frame(slot,routes,l,t,r,bottom,scale,project)
         for _,item in ipairs(routes) do
             if not live() then return false end
             local record=item.record
-            if owner.ledger.records[record.id]==record and record.geometry then
+            if owner.ledger.records[record.id]==record and item.geometry and record.geometry==item.geometry then
                 if pass<3 then
-                    for _,link in ipairs(record.geometry.links) do
+                    for _,link in ipairs(item.geometry.links) do
                         stroke(item.points[link.index],item.points[link.index+1],opacity,item,nil,nil,link.kind)
                     end
-                elseif time and item.geometry==record.geometry then
+                elseif time then
                     slot.frameStage='stroke-flow-project'
                     local geometry=item.geometry
                     local a,b,c,d,coverage,previousIndex,currentIndex=Geometry.Pulse(geometry,time,record.serial)
@@ -312,7 +294,7 @@ function DeathFrame(slot,effects,l,t,r,bottom,scale,project)
     local pool=slot.deathPool
     local count=0
     local width=(owner.config.width==1 and 2 or owner.config.width==3 and 4.5 or 3)*min(2,scale)
-    local color='ffff676d' -- Existing Claret hudDamage/attack role.
+    local _,color=Palette.Style(owner.theme.Colors,nil,'Attack')
     -- Optional transient effects must never reuse a deferred screen receipt
     -- on a moved camera. Drop them on any projected-anchor/viewport change,
     -- rather than preserving old pixels or attaching to a different view.

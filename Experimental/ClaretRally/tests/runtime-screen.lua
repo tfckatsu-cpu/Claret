@@ -22,12 +22,14 @@ local function World()
  w.env=env
  local function metric(v)
   return setmetatable({v=v},{__call=function(self) if type(self.v)=='function' then return self.v() else return self.v end end,
-   __index={Set=function(self,x) self.v=x end,SetValue=function(self,x) self.v=x end}})
+   __index={Set=function(self,x) self.v=x end,SetValue=function(self,x) self.v=x;self.explicit=true end}})
  end
  local function control(parent)
   local c={parent=parent,Left=metric(0),Top=metric(0),Width=metric(400),Height=metric(300),Depth=metric(0),visible=true,children={}}
   c.Right=metric(function() return c.Left()+c.Width() end);c.Bottom=metric(function() return c.Top()+c.Height() end)
   function c:IsHidden() return not self.visible end
+  c.renderPass=parent and parent.renderPass or 8
+  function c:SetRenderPass(mask) self.renderPass=mask end
   function c:DisableHitTest() self.passive=true end
   function c:SetNeedsFrameUpdate(on) self.frame=on end
   function c:Destroy() if self.dead then return end;self.dead=true;for _,p in ipairs(self.children) do p:Destroy() end;if self.OnDestroy then self:OnDestroy() end end
@@ -39,7 +41,12 @@ local function World()
   if w.maskFault~='missing' then
    function c:SetColorMask(v) if w.maskFault=='throw' then error('optional mask unavailable') end;self.mask=v end
   end
-  function c:SetTexture(v) if w.failTexture and v:find('line-diagonal',1,true) then error('injected MAUI line texture fault C:/private/user.txt entity 123456') end;self.texture=v;self.uv=nil end
+  function c:SetTexture(v)
+   if w.noImplicitRect then
+    assert(self.Left.explicit and self.Top.explicit and self.Width.explicit and self.Height.explicit,'texture bound to an unpositioned raster')
+    if not self.texture then assert(not self.visible,'new bitmap became visible before its first texture') end
+   end
+   if w.failTexture and v:find('line-diagonal',1,true) then error('injected MAUI line texture fault C:/private/user.txt entity 123456') end;self.texture=v;self.uv=nil end
   function c:SetUV(...) self.uv={...} end
   function c:SetAlpha(v) self.alpha=v end
   function c:SetSolidColor(v) self.solid=v end
@@ -53,7 +60,7 @@ local function World()
  end
  local parent=control(nil)
  local function view(left)
-  local c=control(parent)
+  local c=control(parent);c:SetRenderPass(9)
   c.Left:Set(left);c.Shapes={};c.trash={};c.Width:Set(500);c.Height:Set(500)
   function c:AddShape(shape,id) self.Shapes[id]=shape;self.trash[#self.trash+1]=shape end
   function c:RemoveShape(id) self.Shapes[id]=nil end
@@ -118,7 +125,7 @@ local function World()
  assert(loadfile(target..'/hook/lua/ui/game/commandgraph.lua','t',graph))()
  local modules={['/lua/ui/game/commandgraph.lua']=graph,['/lua/ui/game/gamemain.lua']=w.game,['/lua/ui/game/worldview.lua']=w.world,
  ['/lua/maui/group.lua']={Group=function(p) local c=control(p);if p==parent then w.driver=c end;return c end},['/lua/maui/bitmap.lua']={Bitmap=function(p) local c=control(p);c.kind='bitmap';return c end},['/lua/maui/layouthelpers.lua']=layout,
- ['/lua/ui/uiutil.lua']={CreateText=function(p,s,size,font)local c=control(p);c.Height:Set(10);c.Width:Set(10);c.text=s;return c end}}
+ ['/lua/ui/uiutil.lua']={UIRP_PostGlow=8,CreateText=function(p,s,size,font)local c=control(p);c.Height:Set(10);c.Width:Set(10);c.text=s;return c end}}
  env.import=function(path)
   if modules[path] then return modules[path] end
   local rel=assert(path:match('^/mods/ClaretRally/(.*)$'),path)
@@ -374,7 +381,7 @@ test('obsolete status warning and dead unit leave no stale renderer control',fun
  w.scope:Dispose()
 end)
 local domains={LAND='ffe5a1b0',AIR='ff64b5f6',NAVAL='ff4db6ac',UNKNOWN='ff929394'}
-local orders={Move=false,Attack='ffff676d',AggressiveMove='ffff9b63',Patrol='ffc792ea'}
+local orders={Move=false,Attack='ffff1010',AggressiveMove='ffdf1818',Patrol='ffc792ea'}
 local domainList={'LAND','AIR','NAVAL','UNKNOWN'}
 local tierList={'TECH1','TECH2','TECH3','UNKNOWN'}
 local orderList={'Move','Attack','AggressiveMove','Patrol'}
@@ -442,4 +449,83 @@ test('actual native 64 combinations preserve endpoints, body palette and tier ra
  assert(nextIndex==#lines+1,'no invented return or extra route geometry')
  w.scope:Dispose()
 end)
+-- CMauiControl copies (not dynamically inherits) the parent's mask; the
+-- renderer tests each control separately. A mask of 9 submits in two
+-- stages; this host only counts submissions, it does not simulate a GPU.
+local function rasterWorld(native)
+ local w=World();local a=w:Factory('route',1,{FACTORY=true,STRUCTURE=true,LAND=true,TECH3=true})
+ if not native then w.env.UI_DrawLine=nil end
+ a.pos={60,0,50}
+ a.queue={{type='Patrol',ID=1,position={140,0,140}},{type='Attack',ID=2,position={210,0,165}}}
+ w.idle={a};w.flow=true;w.world.viewRight=w:NewView(520)
+ w:Start()
+ return w,a
+end
+for _,native in ipairs({false,true}) do
+ test('one final pass in both stock views, entire raster is placed before texture, native='..tostring(native),function()
+  local w=rasterWorld(native)
+  w.noImplicitRect=true
+  local left,right=w.world.viewLeft,w.world.viewRight
+  assert(left.renderPass==9 and right.renderPass==9)
+  for frame=1,8 do
+   local gain=1+(frame%3)*.07;local pan=3*frame
+   local function project(_,p)return {x=p[1]*gain+pan,y=p[3]*gain-pan} end
+   left.Project,right.Project=project,project
+   w:Frame(.016);if native then assert(#w:Render()>0,'native route still renders') end
+   local markers,body,shadow,white=0,0,0,0
+   for _,c in ipairs(w.controls) do
+    if c.texture and visible(c) then
+     assert(c.renderPass==8,'raster submitted outside final pass')
+     local v=c.parent.parent
+     assert(v==left or v==right,'external view')
+     -- Actual final rectangle and clipped UV range, not a Lua position cache.
+     assert(c.Left()>=v.Left() and c.Right()<=v.Right() and c.Top()>=v.Top() and c.Bottom()<=v.Bottom() and c.Width()>0 and c.Height()>0)
+     assert(c.uv and c.uv[1]>=0 and c.uv[2]>=0 and c.uv[3]<=1 and c.uv[4]<=1)
+     if c.texture:find('terminal.png',1,true) then
+      local x=(c.Left()+c.Right())*.5;local y=(c.Top()+c.Bottom())*.5
+      assert(math.abs(x-(v.Left()+210*gain+pan))<=1 and math.abs(y-(v.Top()+165*gain-pan))<=1,'terminal left at a prior camera position')
+      assert(c.mask=='ffff1010','Attack terminal must stay red')
+     end
+     if c.texture:find('line-',1,true) then
+      local d=c.Depth()-c.parent.Depth()
+      if d==2 then body=body+1 elseif d==1 then shadow=shadow+1 elseif d==3 then white=white+1 end
+     else markers=markers+1 end
+    end
+   end
+   assert(markers==6 and (native or (body==4 and shadow==4 and white>=2)),'incomplete frame or missing pulse')
+   assert(left.renderPass==9 and right.renderPass==9,'must not modify stock world passes')
+  end
+  w.scope:Dispose()
+ end)
+end
+for _,op in ipairs({'release','replace','other-peer'}) do
+ test('no partial frame on '..op..' inside projection; next frame recovers',function()
+  local w=World();w.env.UI_DrawLine=nil;local a=w:Factory('a',1)
+  a.pos={45,0,60};a.queue={{type='Patrol',ID=1,position={140,0,150}}};w.idle={a}
+  if op=='other-peer' then
+   local b=w:Factory('b',1);b.pos={50,0,80};b.queue={r(3,180,0,190)};w.idle[2]=b
+  end
+  w:Start();w:Frame(.016);assert(marker(w,'terminal'),'need a visible starting receipt')
+  local fired=false
+  w.world.viewLeft.Project=function(_,p)
+   if not fired and ((op=='other-peer' and p[1]==180) or (op~='other-peer' and p[1]==140)) then
+    fired=true
+    if op=='replace' then a.queue={r(4,300,0,320)};w:Beat()
+    else w:Sync({ReleaseIds={a=true}}) end
+   end
+   return {x=p[1],y=p[3]}
+  end
+  w:Frame(.016);assert(fired,'interleave not exercised')
+  assert(gpuCount(w,'marker')==0 and gpuCount(w,'stroke')==0,'obsolete drawable survived invalidated frame')
+  w:Frame(.016)
+  local m=marker(w,'terminal')
+  if op=='release' then assert(not m)
+  else
+   local x=op=='replace' and 300 or 180
+   assert(m and math.abs((m.Left()+m.Right())*.5-x)<=1,'fresh frame failed to recover')
+   assert(gpuCount(w,'marker')==2 and #strokes(w)==2,'fresh frame has extra geometry')
+  end
+  w.scope:Dispose()
+ end)
+end
 print('Independent fallback holdout',passed,failed);assert(failed==0)

@@ -1,7 +1,7 @@
 -- Domain colours use existing Claret tones; explicit delivered command
 -- kinds override the colour of the leg leading to that waypoint. No target
 -- lookup, inferred path or extra geometry is needed for these distinctions.
-local fixed={air='ff64b5f6',naval='ff4db6ac',attack='ffff676d',aggressive='ffff9b63',patrol='ffc792ea'}
+local fixed={air='ff64b5f6',naval='ff4db6ac',attack='ffff1010',aggressive='ffdf1818',patrol='ffc792ea'}
 local commands={Attack='attack',AggressiveMove='aggressive',Patrol='patrol'}
 function Style(colors,domain,command)
     local role=commands[command]

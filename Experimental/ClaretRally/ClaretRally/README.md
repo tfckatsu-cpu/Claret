@@ -1,4 +1,4 @@
-# Claret Rally 0.1.7 (experimental)
+# Claret Rally 0.1.8 (experimental)
 
 A temporary, opt-in Core add-on for visible **known own-factory rally queues**.
 
@@ -14,7 +14,7 @@ Caps protect dense screens: 256 observed factory records, at most 64 queue entri
 ## Route legend
 
 - Land = rose, air = blue, naval = teal, unknown domain = gray.
-- Move follows the domain color; Attack = red, AggressiveMove = coral, Patrol = lavender. The origin stays domain-colored. Only actual delivered positions are drawn; no automatic patrol closure or inferred attack target.
+- Move follows the domain color; Attack = bright red, AggressiveMove = deeper red, Patrol = lavender. The origin stays domain-colored. Only actual delivered positions are drawn; no automatic patrol closure or inferred attack target.
 - Tech 1 = single rail, tech 2 = double rail, tech 3 = triple rail; unknown tech uses a plain line. Your width setting still applies. The screen renderer uses one body bitmap per leg; very long diagonals may make the width choices converge due to native UV clamping. The older native world-line backend approximates the rail effect.
 - 0.1.6 removes the number toggle and all waypoint numbering; your old stored preference is left alone. Coverage warnings remain.
 - 0.1.7 adds a short red retracting trace only for a previously displayed route when the UI can still prove its exact own factory handle is dead. No markers or flow remain on that trace. A removed handle, missing lookup, transfer, empty route or other uncertainty removes the normal route without a death effect. The trace lasts at most 320 ms and disappears immediately if the camera changes after it starts, or if the view, HUD, focus or graph ownership is lost.
@@ -29,3 +29,12 @@ Caps protect dense screens: 256 observed factory records, at most 64 queue entri
 6. Destroy a visible own factory → its ordinary route disappears; a short red trace appears only when the UI positively confirms the same factory is dead, then vanishes. Transfer a factory, hide the HUD or disable the feature → no death trace.
 
 This is a test build, not a Vault release. The 0.1.1 native log identified the visibility failure: the route was found but this client had no `UI_DrawLine` binding. 0.1.2 uses a click-through MAUI screen-space line renderer whenever native drawing/shape support is missing. Both paths use the same actual route, points, fade and settings. In 0.1.3, the first visible marker no longer uses numeric `table.concat` (the native LuaPlus library rejects numbers there); exact numeric UV fields are compared instead. 0.1.4 destroys obsolete line, point, number and status controls instead of hiding them for indefinite reuse; graph/drag transitions detach the display and recreate it from a fresh queue after release. This prevents a native recursive ancestor Show from resurrecting an old screen snapshot. The optional native color-mask binder retains the normal theme tint path when available; missing/failed tint uses baked current Core role colors. A partial failure inside a foreign/native tint setter may affect the exact color, not the route or opacity. An actual incomplete-route warning is required. Native operation errors now log bounded stage/class and recognized safe standard details, never arbitrary raw exception content. The fallback projects the endpoints each visible UI frame, clips to the view, and uses pooled transparent diagonal or solid bitmaps with logical widths 2/3/4.5 pixels before UI scale (not native world-line thickness); extreme spans may make the thinnest diagonal slightly wider. No inferred line when a native endpoint projection is unavailable. The game log retains bounded `[Claret Rally]` stage/count diagnostics, including the selected backend and actual screen strokes, with no unit IDs, positions or player data. Native engine input, drawing, settings persistence and performance still need real FAF confirmation.
+
+
+### Camera movement check (0.1.8)
+
+1. Give a factory a two-point patrol, release Shift, and deselect it.
+2. Pan across the map and zoom in and out by a few notches. Watch the final ring, the white pulse, and the connecting lines: they should move with the ground, with no copy left at the old screen position.
+3. Move or cancel a point with Shift, then release it. Only the current route should reappear. A delivered Attack should be bright red; attack-move is a darker red, while Patrol stays purple.
+
+The renderer change was checked on host fixtures; the player's next in-game retest is the visual acceptance check.

@@ -1,7 +1,6 @@
 -- Original click-through tactical overlay. World links are rendered by the
 -- native WorldView shape component; screen badges project exact queue XYZ.
 local Group=import('/lua/maui/group.lua').Group
-local Bitmap=import('/lua/maui/bitmap.lua').Bitmap
 local Layout=import('/lua/maui/layouthelpers.lua')
 local UI=import('/lua/ui/uiutil.lua')
 local Ledger=import('/mods/ClaretRally/modules/Ledger.lua')
@@ -126,15 +125,6 @@ local function text(parent,size,font)
     local c=UI.CreateText(parent,' ',size,font,true)
     c:DisableHitTest();c:SetDropShadow(true);return c
 end
-local function texture(slot,c,kind,role,color)
-    RoleTexture.Apply(slot,c,kind,role,color,1,'marker')
-end
-local function position(c,x,y,w,h)
-    if c._rallyX~=x then c._rallyX=x;c.Left:SetValue(x) end
-    if c._rallyY~=y then c._rallyY=y;c.Top:SetValue(y) end
-    if c._rallyW~=w then c._rallyW=w;c.Width:SetValue(w) end
-    if c._rallyH~=h then c._rallyH=h;c.Height:SetValue(h) end
-end
 local function alpha(c,v)
     if c._rallyAlpha~=v then c._rallyAlpha=v;c:SetAlpha(v) end
 end
@@ -170,7 +160,7 @@ function ReportFailure(slot,err,optional)
     end
     for _,method in ipairs({'Bitmap','SetTexture','SetColorMask','SetUV','SetAlpha','SetValue',
         'SetFont','GetStringAdvance','SetText','SetSolidColor','SetClipToWidth','DisableHitTest',
-        'SetDropShadow','Project','CreateText','Show','Hide'}) do
+        'SetDropShadow','SetRenderPass','Project','CreateText','Show','Hide'}) do
         if string.find(problem,string.lower(method),1,true) then
             detail=detail..' ['..method..']';break
         end
@@ -230,6 +220,12 @@ function Attach(owner,view)
         slot.frameStage='attach-layer'
         local layer=Group(view)
         slot.layer=layer
+        -- Stock views draw under the world AND after glow. MAUI children
+        -- copy their parent's pass mask at construction. Our projected
+        -- controls belong only in the final UI pass, including the first
+        -- frame and both split views. Never change the native view's mask.
+        slot.frameStage='attach-overlay-pass'
+        layer:SetRenderPass(UI.UIRP_PostGlow)
         layer:DisableHitTest()
         Layout.FillParent(layer,view)
         layer.Depth:Set(function() return view.Depth()+2 end)
@@ -294,10 +290,12 @@ function Frame(slot,delta,remaining)
     local fade=owner.alpha or 1
     local opacity=owner.config.opacity*fade
     local count=0
-    local screenRoutes,visibleMarkers={},{}
-    for _,record in ipairs(owner.plan) do
+    local plan=owner.plan
+    local screenRoutes,visibleMarkers,leases={},{},{}
+    for _,record in ipairs(plan) do
         if visibleRecord(owner,record) then
             local geometry=record.geometry
+            leases[record]=geometry
             local points
             if slot.backend=='screen' then
                 points={}
@@ -306,7 +304,8 @@ function Frame(slot,delta,remaining)
             for index,mark in ipairs(geometry.markers) do
                 slot.frameStage='marker-project'
                 local x,y=projection(view,mark.point)
-                if not Owns(slot) or owner.paused then return false end
+                if not Owns(slot) or owner.paused or owner.plan~=plan
+                    or owner.ledger.records[record.id]~=record or record.geometry~=geometry then return false end
                 if x then
                     if points then points[index]={x=l+x,y=t+y} end
                     x,y=floor(l+x+.5),floor(t+y+.5)
@@ -323,14 +322,12 @@ function Frame(slot,delta,remaining)
                         local icon=slot.icons[count]
                         if not icon then
                             slot.frameStage='marker-create'
-                            icon=Bitmap(slot.layer);icon:DisableHitTest();slot.icons[count]=icon
+                            icon=RoleTexture.New(slot);slot.icons[count]=icon
                             slot.frameStage='marker-depth'
                             if points then icon.Depth:Set(function() return slot.layer.Depth()+4 end) end
                         end
                         local role,color=Palette.Style(C,record.domain,mark.command)
-                        texture(slot,icon,mark.kind,role,color)
-                        slot.frameStage='marker-layout'
-                        position(icon,cl,ct,cr-cl,cb-ct)
+                        RoleTexture.Apply(slot,icon,mark.kind,role,color,1,'marker',cl,ct,cr-cl,cb-ct)
                         -- LuaPlus table.concat accepts strings only. Keep the
                         -- exact numeric UV tuple, matching the screen strokes.
                         local u0,v0,u1,v1=(cl-rx)/size,(ct-ry)/size,(cr-rx)/size,(cb-ry)/size
@@ -441,5 +438,12 @@ function Frame(slot,delta,remaining)
         Death.Retire(slot.death)
         ScreenLines.RetireDeath(slot)
     end
-    return Owns(slot) and owner.canDraw(view)
+    if not Owns(slot) or not owner.canDraw(view) or owner.plan~=plan then return false end
+    -- A later Project/stock callback can invalidate a previously painted
+    -- peer. Reject the entire mixed frame before MAUI renders it. Runtime
+    -- retires this owned layer (no quarantine); next frame projects anew.
+    for record,geometry in pairs(leases) do
+        if owner.ledger.records[record.id]~=record or record.geometry~=geometry then return false end
+    end
+    return true
 end

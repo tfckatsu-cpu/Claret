@@ -1,5 +1,5 @@
-Version = '0.1.7'
-local BuildStamp = '20261226-8'
+Version = '0.1.8'
+local BuildStamp = '20261226-9'
 LOG('[Claret][build] rally='..Version..' stamp='..BuildStamp)
 ReUI.Require {
     'ClaretCore >= 0.10.46', 'ReUI.Core >= 1.7.0', 'ReUI.UI >= 1.0.0', 'ReUI.Options >= 1.2.0',
