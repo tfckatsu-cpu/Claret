@@ -42,7 +42,7 @@ local env = setmetatable({
     end,
     SelectUnits=function(units)
         if not ignoreSelection then mode, activeTemplate = {false, false}, nil end
-        selection=partial and not units[3] and {} or units
+        selection=partial and not units[3] and {units[1]} or units
     end,
     ForkThread=function(callback)
         local thread=coroutine.create(callback)
@@ -81,7 +81,7 @@ selection={t1}; issue(command); selection=units
 t3.builds=false; issue(command); t3.builds=true
 assert(calls==2, 'disabled, mobile, selection mismatch and no capable builder skip')
 partial=true; issue(command); partial=false
-assert(calls==2 and selection==units, 'partial hidden selection restores and skips')
+assert(calls==2 and selection==units, 'a nonempty native subset of only the requested helpers restores and skips')
 failCallback=true; issue(command); failCallback=false
 assert(calls==3 and selection==units, 'dispatch failure restores selection')
 duringOriginal=function() command.Units={t1,t3}; selection=command.Units end
