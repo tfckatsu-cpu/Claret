@@ -283,6 +283,7 @@ function Create(overlay, ui, chord, caption, close)
         end
         local prior = runtime.GetChord(choice.id)
         local reason = choice.reason or reserved or choice.id == 'mode' and active and 'cinema.turn_off_to_edit'
+            or choice.id == 'mode' and runtime.Reservation(chord, true)
             or choice.id == 'mode' and busy and 'cinema.toggle_busy'
         local selected = assigned == choice.id
         local detail = reason and T(reason) or prior and not selected and T('cinema.pick_rebind', prior) or ''
@@ -306,10 +307,10 @@ function Create(overlay, ui, chord, caption, close)
         active = runtime.GetState()
         assigned = runtime.GetAssignment(chord)
         reserved = runtime.Reservation(chord)
-        local name
-        name, busy = runtime.GetNormalAction(chord)
+        local name, normalLabel
+        name, busy, normalLabel = runtime.GetNormalAction(chord)
         current(T('cinema.assigned', assigned and ui.Label(byId[assigned]) or T('cinema.unassigned')))
-        normal(T('cinema.normal', busy and (name or T('cinema.normal_runtime')) or T('cinema.unassigned')))
+        normal(T('cinema.normal', busy and (normalLabel and T(normalLabel) or name or T('cinema.normal_runtime')) or T('cinema.unassigned')))
         clear.control:SetHidden(not assigned or assigned == 'mode' and active)
         clear.Set(T(assigned == 'mode' and 'cinema.auto' or 'cinema.clear'))
         Status(reserved or assigned == 'mode' and active and 'cinema.turn_off_to_edit' or nil)

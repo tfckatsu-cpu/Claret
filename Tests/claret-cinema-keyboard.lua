@@ -132,7 +132,8 @@ local runtime = {
     GetState = function() return active, toggle end,
     GetChoices = function() return choices end,
     CanCast = function() return false end,
-    Reservation = function(key)
+    Reservation = function(key, forSwitch)
+        if key == 'Enter' and forSwitch then return 'cinema.enter_switch_reserved' end
         if key == 'Ctrl-M' then return 'cinema.menu_reserved' end
     end,
     GetAssignment = function(key)
@@ -140,7 +141,10 @@ local runtime = {
         if key == hud then return 'hud' end
         if key == debugChord then return 'faf:debug_bones' end
     end,
-    GetNormalAction = function(chord) if chord == 'Ctrl-G' then return 'stock order', true end end,
+    GetNormalAction = function(chord)
+        if chord == 'Ctrl-G' then return 'stock order', true end
+        if chord == 'Enter' then return nil, true, 'cinema.native_chat' end
+    end,
     GetChord = function(id)
         if id == 'mode' then return toggle end
         if id == 'hud' and hud ~= '' then return hud end
@@ -449,6 +453,13 @@ Click('Shortcuts')
 local function Mode() return T(active and 'mode_on' or 'mode_off') .. ' · ' .. toggle end
 assert(width == 1014 and height <= 984 and Find(Mode()), 'fit the inline keyboard')
 escape[1] = function() assert(not page.CanLeave(), 'the shell consumes Escape while the picker is open') end
+Click('Enter')
+assert(Find(T('normal',T('native_chat'))), 'show implicit stock chat even without an explicit key-map action')
+local blockedSwitch = T('toggle') .. '   ·   ' .. T('enter_switch_reserved')
+Click(blockedSwitch)
+assert(toggle=='Ctrl-Alt-F9' and Find(blockedSwitch), 'disable only the global switch row for main Enter')
+assert(Find(Row('hud','H')), 'offer isolated Cinema-only actions on main Enter')
+Click('Close')
 Click('Ctrl')
 assert(page.CanLeave() and hud == 'H' and toggle == 'Ctrl-Alt-F9', 'a bare modifier never saves a chord')
 Click('M')

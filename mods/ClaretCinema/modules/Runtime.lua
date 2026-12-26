@@ -11,11 +11,7 @@ end
 
 function RememberStarts(positions)
     if not CanCast() or type(positions) ~= 'table' then return end
-    local snapshot = {}
-    for name, pos in pairs(positions) do
-        if type(name) == 'string' and pos then snapshot[name] = {pos[1], pos[2], pos[3]} end
-    end
-    starts = snapshot
+    starts = import('/mods/ClaretCinema/modules/Caster.lua').MergeRevealedStarts(starts, positions)
 end
 local pendingOwner, pendingRecover
 local path = '/mods/ClaretCinema/modules/Runtime.lua'
@@ -170,6 +166,10 @@ local function SetDefaults(profile, mapper, legacy, complete)
 end
 
 local function Changed(kind, ok, message)
+    if kind == 'bindings' and current and director then
+        local key, blocked = GetChord('move_next')
+        if not key or blocked then director.ReleaseStepHud() end
+    end
     for _, callback in pairs(listeners) do
         local success, failure = pcall(callback, kind, ok, message)
         if not success then WARN('[ClaretCinema] Keyboard refresh failed: ' .. tostring(failure)) end
@@ -180,6 +180,11 @@ function Subscribe(owner, callback) listeners[owner] = callback end
 function Unsubscribe(owner) listeners[owner] = nil end
 function GetChoices() return choices end
 function GetDirector() return director end
+function PrimaryViewChanged()
+    if director then return director.RetireCamera() end
+    return true
+end
+
 function GetAutoHideHud() return autoHideHud end
 function IsCasterPresenting() return caster ~= nil or commanderSurvey ~= nil end
 function SubscribeDock(owner, callback) dockListeners[owner] = callback end
@@ -451,6 +456,9 @@ function IsMenuChord(chord)
 end
 
 function Reservation(chord, forSwitch)
+    -- FAF dispatches an unmodified Enter to chat outside its ordinary map.
+    -- Do not silently commandeer it for a newly chosen global switch.
+    if forSwitch and current and current.SameKey(chord, 'Enter') then return 'cinema.enter_switch_reserved' end
     if IsMenuChord(chord) then return 'cinema.menu_reserved' end
     if current and current.SameKey(chord, reservedReplayChord) then return 'cinema.caster_replay_reserved' end
     if not forSwitch and current and current.SameKey(chord, settings.toggle) and not current.SameKey(chord, current.Key()) then
@@ -467,7 +475,11 @@ function GetAssignment(chord)
 end
 
 function GetNormalAction(chord)
-    if not current or not current.NormalHasKey(chord) then return nil, false end
+    if not current then return nil, false end
+    if not current.NormalHasKey(chord) then
+        if current.SameKey(chord, 'Enter') then return nil, true, 'cinema.native_chat' end
+        return nil, false
+    end
     local mapper = import('/lua/keymap/keymapper.lua')
     local normalized = mapper.NormalizeKeyBinding(chord)
     for key, action in pairs(mapper.GetCurrentKeyMap()) do
@@ -543,7 +555,7 @@ local function Commit(candidate, persisted, prefs, saved)
     end
     settings = candidate
     ReserveReplayShortcut(persisted.actions)
-    Changed()
+    Changed('bindings')
     return true
 end
 
@@ -723,6 +735,13 @@ local function PlayCaster(presentation, positions)
     return true
 end
 
+local function CancelCommanderSurvey()
+    local survey = commanderSurvey
+    if not survey then return end
+    commanderSurvey = nil
+    survey.Cancel()
+end
+
 local function StartCaster()
     local unavailable = CasterUnavailable()
     if unavailable then return false, unavailable end
@@ -733,7 +752,16 @@ local function StartCaster()
         return false, 'cinema.caster_starts'
     end
     if not missing[1] then return PlayCaster(presentation, positions) end
-    local survey = {}
+    local survey, observed = {}, starts
+    local function Refresh(pending)
+        if observed == starts or not CanCast() then return end
+        observed = starts
+        local known = presentation.ResolveStarts(starts, openingStarts, true)
+        for name, pos in pairs(known) do positions[name] = pos end
+        for id, name in pairs(pending) do
+            if known[name] then pending[id] = nil end
+        end
+    end
     survey.Cancel = presentation.SearchCommanders(positions, missing, function(complete)
         if commanderSurvey ~= survey then return end
         commanderSurvey = nil
@@ -743,7 +771,7 @@ local function StartCaster()
         else
             Changed('bindings')
         end
-    end)
+    end, false, Refresh)
     commanderSurvey = survey
     Changed('bindings')
     return true
@@ -752,11 +780,14 @@ end
 function RunDrawer(id)
     if not current then return false, 'cinema.camera_unavailable' end
     if commanderSurvey then
-        if id == 'caster' or id == 'motion_stop' or id == 'force_reset' then
-            commanderSurvey.Cancel()
-            return true
+        if id ~= 'caster' and id ~= 'motion_stop' and id ~= 'force_reset' then
+            return false, 'cinema.caster_searching'
         end
-        return false, 'cinema.caster_searching'
+        CancelCommanderSurvey()
+        Changed('bindings')
+        if id == 'caster' then return true end
+        -- Stop and Reset still perform their own actions after cancelling the
+        -- survey. A retired worker cannot complete a later presentation.
     end
     if id == 'caster' then
         if caster then return RunDrawer('motion_stop') end
@@ -834,7 +865,7 @@ end
 
 function Toggle()
     if not current or not current.Key() then return false, 'cinema.map_wait' end
-    if commanderSurvey then commanderSurvey.Cancel() end
+    CancelCommanderSurvey()
     local ok, message
     if current.IsActive() then
         local temporary = caster and caster.enabled
@@ -985,8 +1016,14 @@ function Start(isReplay, observer)
     end
     director = import('/mods/ClaretCinema/modules/Director.lua').Create(
         function() return GetCamera('WorldCamera') end,
-        function(seconds, callback)
-            ForkThread(function() WaitSeconds(seconds); callback() end)
+        function(seconds, callback, owns)
+            local deadline = GetSystemTimeSeconds() + seconds
+            ForkThread(function()
+                repeat
+                    WaitFrames(1)
+                until not owns() or GetSystemTimeSeconds() >= deadline
+                if owns() then callback() end
+            end)
         end,
         function(command) return ConExecute(command) end,
         function(step)
@@ -1015,7 +1052,16 @@ function Start(isReplay, observer)
             FinishCaster(completed)
             if presentation and completed then Changed('caster_complete', true) end
             return restored
-        end
+        end,
+        function()
+            -- Remove only the stock primary-world Tracking indicator.
+            import('/lua/ui/game/tracking.lua').OnTrackUnit('WorldCamera', false)
+        end,
+        function()
+            local key, blocked = GetChord('move_next')
+            return key and not blocked
+        end,
+        prefs.GetOption
     )
     local original = {Clear = IN_ClearKeyMap, Add = IN_AddKeyMapTable, Remove = IN_RemoveKeyMapTable}
     local mode = import('/mods/ClaretCinema/modules/InputMode.lua').Create(
@@ -1065,7 +1111,7 @@ function Start(isReplay, observer)
 
     return function()
         if closed then return end
-        if commanderSurvey then commanderSurvey.Cancel(); commanderSurvey = nil end
+        CancelCommanderSurvey()
         if cancelOpeningSurvey then cancelOpeningSurvey() end
         openingStarts, cancelOpeningSurvey = nil, nil
         controls.SetZoomMode('vanilla')

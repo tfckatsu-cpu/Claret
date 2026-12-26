@@ -11,6 +11,10 @@ local function IsPosition(pos)
     return type(pos) == 'table' and Number(pos[1]) and Number(pos[2]) and Number(pos[3])
 end
 
+local function LocatedAt(pos, source)
+    return {pos[1], pos[2], pos[3], source = source}
+end
+
 local function Text(value)
     if type(value) == 'string' then
         local clean = string.gsub(value, '%c', ' ')
@@ -35,7 +39,7 @@ local function ReadCommanders(positions, data)
                 local name = missing[army]
                 local pos = name and unit:GetPosition()
                 if IsPosition(pos) then
-                    positions[name] = {pos[1], pos[2], pos[3]}
+                    positions[name] = LocatedAt(pos, 'current-acu')
                     missing[army] = nil
                     if not next(missing) then return true end
                 end
@@ -70,6 +74,33 @@ local function InMap(pos, width, height)
     return IsPosition(pos) and pos[1] >= 0 and pos[1] <= width and pos[3] >= 0 and pos[3] <= height
 end
 
+-- The reveal notification may be partial, late or repeated. Keep known
+-- assignments on a defensive snapshot, but never accept a hidden mode's
+-- marker table as an authoritative player assignment.
+function MergeRevealedStarts(previous, update)
+    local scenario = SessionGetScenarioInfo() or {}
+    local options, size = scenario.Options or {}, scenario.size or {}
+    if not revealed[options.TeamSpawn] then return previous end
+    local current = previous
+    local bounded = Number(size[1]) and Number(size[2]) and size[1] > 0 and size[2] > 0
+    for name, pos in pairs(update) do
+        if type(name) == 'string' and (type(pos) == 'table' or type(pos) == 'userdata') then
+            local ok, copy = pcall(function() return {pos[1], pos[2], pos[3]} end)
+            if ok and IsPosition(copy) and (not bounded or InMap(copy, size[1], size[2])) then
+                local old = current and current[name]
+                if not old or old[1] ~= copy[1] or old[2] ~= copy[2] or old[3] ~= copy[3] then
+                    if not current or current == previous then
+                        current = {}
+                        for k, v in pairs(previous or {}) do current[k] = v end
+                    end
+                    current[name] = copy
+                end
+            end
+        end
+    end
+    return current
+end
+
 function ResolveStarts(starts, opening, sourcesOnly)
     local scenario = SessionGetScenarioInfo()
     local options, size = scenario.Options or {}, scenario.size or {}
@@ -80,14 +111,18 @@ function ResolveStarts(starts, opening, sourcesOnly)
         local ok, named = pcall(Positions, scenario, options.TeamSpawn, starts)
         if ok and named then
             for name, pos in pairs(named) do
-                if InMap(pos, width, height) then positions[name] = pos end
+                if InMap(pos, width, height) then
+                    positions[name] = LocatedAt(pos, revealed[options.TeamSpawn] and 'revealed' or 'named-marker')
+                end
             end
         elseif not ok then
             WARN('[ClaretCinema] Start markers: ' .. tostring(named))
         end
     end
     for name, pos in pairs(opening or {}) do
-        if not positions[name] and InMap(pos, width, height) then positions[name] = pos end
+        if not positions[name] and InMap(pos, width, height) then
+            positions[name] = LocatedAt(pos, pos.source or 'opening-observation')
+        end
     end
     if not sourcesOnly then
         local ok, message = pcall(ReadCommanders, positions, UnitData)
@@ -106,7 +141,7 @@ end
 -- FAF 3841 unit IDs use an eight-bit source above the 20-bit serial. Each
 -- source starts issuing serials at zero. Try the early serials across sources;
 -- the source is not an army ID, so always read the owner from the unit.
-function SearchCommanders(positions, missing, done, opening)
+function SearchCommanders(positions, missing, done, opening, refresh)
     local size = SessionGetScenarioInfo().size
     local width, height = size[1], size[2]
     local pending = {}
@@ -114,6 +149,10 @@ function SearchCommanders(positions, missing, done, opening)
     local found, wanted, probes = 0, table.getn(missing), 0
     local cancelled = false
     local function ProbeSerial(serial)
+        if refresh then
+            refresh(pending)
+            if not next(pending) then return end
+        end
         for source = 0, 255 do
             probes = probes + 1
             local unit = GetUnitById(source * 1048576 + serial)
@@ -123,10 +162,10 @@ function SearchCommanders(positions, missing, done, opening)
                 if name and not unit:IsDead() and unit:IsInCategory('COMMAND') then
                     local pos = unit:GetPosition()
                     if InMap(pos, width, height) then
-                        positions[name] = {pos[1], pos[2], pos[3]}
+                        positions[name] = LocatedAt(pos, opening and 'opening-observation' or 'current-acu')
                         pending[army] = nil
                         found = found + 1
-                        if found == wanted then return end
+                        if not next(pending) then return end
                     end
                 end
             end
@@ -146,10 +185,10 @@ function SearchCommanders(positions, missing, done, opening)
                 WARN('[ClaretCinema] Commander search: ' .. tostring(message))
                 break
             end
-            if found == wanted then break end
+            if not next(pending) then break end
         end
         if not cancelled then
-            LOG(string.format('[ClaretCinema] %s: %d/%d found in %d lookups',
+            LOG(string.format('[ClaretCinema] %s: %d/%d via commander lookup (%d probes)',
                 opening and 'Opening starts' or 'Commander search', found, wanted, probes))
         end
         done(not cancelled)
@@ -178,7 +217,7 @@ function CaptureOpeningStarts(starts)
                         end
                     end
                 end
-                if nearby then positions[player.name] = nearby end
+                if nearby then positions[player.name] = LocatedAt(nearby, 'opening-marker') end
             end
         end
     end
@@ -210,6 +249,8 @@ local function Teams(positions, options, width, height)
             id = id, nick = nick, clan = clan or nil, color = army.color, faction = army.faction,
             rating = Number(rating) and math.floor(rating + 0.5) or nil,
             x = pos and pos[1], y = pos and pos[2], z = pos and pos[3],
+            positionSource = pos and (pos.source or 'current-acu'),
+            knownStart = pos and (pos.source == 'revealed' or pos.source == 'named-marker') or false,
         })
     end
     return teams
@@ -272,7 +313,7 @@ local function OrderMatchup(rosters)
     local dx, dz, sumX, sumZ = 0, 0, 0, 0
     for row = 1, count do
         local left, right = rosters[1][row], rosters[2][row]
-        if not left.x or not right.x then return end
+        if not left.knownStart or not right.knownStart then return end
         dx = dx + (right.x - left.x)
         dz = dz + (right.z - left.z)
         sumX, sumZ = sumX + left.x + right.x, sumZ + left.z + right.z
@@ -475,8 +516,18 @@ function Build(positions, camera, getCardScale, classicVS, layout, showSpawnCard
     if not route[1] then return nil, 'cinema.caster_no_commanders' end
     local matchupOrder
     if table.getn(rosters) == 2 then
-        matchupOrder = OrderMatchup(rosters)
-        if not matchupOrder then
+        local allKnown = true
+        for _, team in ipairs(rosters) do
+            for _, player in ipairs(team) do
+                if not player.knownStart then allKnown = false end
+            end
+        end
+        if allKnown then matchupOrder = OrderMatchup(rosters) end
+        if not allKnown then
+            -- Every participant stays in the roster. A moved ACU or an early
+            -- observation is a camera target, not evidence of lane pairing.
+            matchupOrder = 'unpaired'
+        elseif not matchupOrder then
             matchupOrder = 'fallback'
             if mirrorSecondTeam ~= false then
                 matchupOrder = 'mirrored fallback'
@@ -492,7 +543,7 @@ function Build(positions, camera, getCardScale, classicVS, layout, showSpawnCard
     -- Leave the terrain in perspective when the caster dismisses the VS panel.
     table.insert(route, overview)
     local show = {points = route, maximum = maximum, transferZoom = minimum + (maximum - minimum) * 0.5,
-        matchupOrder = matchupOrder}
+        matchupOrder = matchupOrder, finalOverview = true}
     function show.IsTeamTransfer(nextIndex)
         local previous, upcoming = players[nextIndex - 1], players[nextIndex]
         return previous and upcoming and previous.team ~= upcoming.team
