@@ -91,17 +91,25 @@ end
 -- 17 rotations and four aspect ratios; signed V mirrors descending legs.
 -- Perceptual angular error is bounded on purpose by capping the luminous
 -- lobe's major length, not by moving or limiting any route anchor.
-function GlowQuad(x,y,xx,yy,width,l,t,r,b)
+function GlowQuad(x,y,xx,yy,width,l,t,r,b,ribbon)
     if not (finite(x) and finite(y) and finite(xx) and finite(yy) and finite(width)) or width<=0 then return end
-    if xx<x then x,y,xx,yy=xx,yy,x,y end
+    local reverse=xx<x
+    if reverse then x,y,xx,yy=xx,yy,x,y end
     local dx,dy=xx-x,yy-y
     local length=sqrt(dx*dx+dy*dy)
     if not finite(length) or length<.001 then return end
-    local h=min(length*.5,width*2.7)
+    local h=min(length*.5,width*(ribbon and 1.3 or 2.7))
     local halfW=width*.5
     local ca,sa=dx/length,dy/length
-    local ex=sqrt((h*ca)^2+(halfW*sa)^2)
-    local ey=sqrt((h*sa)^2+(halfW*ca)^2)
+    local ex,ey
+    if ribbon then
+        -- The directional veil uses a rounded rectangular footprint with
+        -- independently feathered axes. Fit the full oriented extent.
+        ex=h*ca+halfW*abs(sa);ey=h*abs(sa)+halfW*ca
+    else
+        ex=sqrt((h*ca)^2+(halfW*sa)^2)
+        ey=sqrt((h*sa)^2+(halfW*ca)^2)
+    end
     if not finite(ex) or not finite(ey) or ex<=0 or ey<=0 then return end
     local cx,cy=x+dx*.5,y+dy*.5
     local il,it,ir,ib=floor(cx-ex-1),floor(cy-ey-1),ceil(cx+ex+1),ceil(cy+ey+1)
@@ -118,7 +126,13 @@ function GlowQuad(x,y,xx,yy,width,l,t,r,b)
     local v0=(row*64+32+(ct-cy)/sy*30)/256
     local v1=(row*64+32+(cb-cy)/sy*30)/256
     if dy<0 then local mirror=(2*row+1)*64/256;v0,v1=mirror-v0,mirror-v1 end
-    return {l=cl,t=ct,r=cr,b=cb,u0=u0,v0=v0,u1=u1,v1=v1,kind='glow'}
+    if ribbon and reverse then
+        local mirrorU=(2*col+1)*64/2048
+        local mirrorV=(2*row+1)*64/256
+        u0,u1=mirrorU-u0,mirrorU-u1
+        v0,v1=mirrorV-v0,mirrorV-v1
+    end
+    return {l=cl,t=ct,r=cr,b=cb,u0=u0,v0=v0,u1=u1,v1=v1,kind=ribbon and 'ribbon-sheen' or 'glow'}
 end
 
 local function shown(c)
@@ -220,21 +234,24 @@ function Frame(slot,routes,l,t,r,bottom,scale,project,glintOnly)
         if not live() or not owner.canDraw(slot.view) then return false end
         local pool=slot.strokePools[pass]
         local color=pass==1 and C.canvas or pass==3 and C.hudValue or C.accentText
-        local opacity=(pass==1 and cfg.opacity*(ribbon and .14 or .45) or cfg.opacity)*fade
+        local opacity=(pass==1 and cfg.opacity*(ribbon and .055 or .45) or cfg.opacity)*fade
         local count=0
         local function stroke(a,b,alpha,item,geometry,piece,legKind)
             if not a or not b or alpha<=0 or not live() then return end
             local rails,extra=Palette.Rails(item.record.tier)
             local body=width+extra*min(2,scale)
-            local size=pass==1 and body+width*(ribbon and .14 or .32) or pass==3 and body*.85 or body
+            local size=pass==1 and body+width*(ribbon and .09 or .32) or pass==3 and body*.85 or body
             slot.frameStage='stroke-quad'
             local q
-            if pass==3 then q=GlowQuad(a.x,a.y,b.x,b.y,size,l,t,r,bottom)
+            if pass==3 then q=GlowQuad(a.x,a.y,b.x,b.y,size,l,t,r,bottom,ribbon)
             else q=Quad(a.x,a.y,b.x,b.y,size,l,t,r,bottom,pass==2 and rails or 1,ribbon) end
+            if q and ribbon and pass==2 and (legKind=='Patrol' or legKind=='AggressiveMove') then
+                q.kind=string.gsub(q.kind,'^ribbon%-tier','ribbon-scroll-tier')
+            end
             if q then
                 count=count+1
                 local strokeColor,role=color,pass==1 and 'shadow' or 'white'
-                if pass==2 then
+                if pass==2 or (pass==3 and ribbon) then
                     role,strokeColor=Palette.Style(C,item.record.domain,legKind)
                 end
                 if pass==3 then
@@ -258,7 +275,7 @@ function Frame(slot,routes,l,t,r,bottom,scale,project,glintOnly)
             -- Projection may re-enter native focus/queue/drag callbacks.
             -- Never submit an obsolete geometry receipt.
             if live() and owner.ledger.records[record.id]==record and record.geometry==geometry then
-                stroke(projectedFirst,projectedLast,shine,item,geometry,piece)
+                stroke(projectedFirst,projectedLast,shine,item,geometry,piece,leg.kind)
             end
         end
         for _,item in ipairs(routes) do
@@ -277,7 +294,9 @@ function Frame(slot,routes,l,t,r,bottom,scale,project,glintOnly)
                         for i=1,4 do
                             local pulse=flow[i]
                             if pulse then
-                                local shine=min(1,cfg.opacity*1.32)*pulse.strength*fade
+                                local strength=1.32
+                                if ribbon then strength=(pulse.leg.kind=='Patrol' or pulse.leg.kind=='AggressiveMove') and .86 or .56 end
+                                local shine=min(1,cfg.opacity*strength)*pulse.strength*fade
                                 glint(item,geometry,pulse.a,pulse.b,shine,i,pulse.leg)
                             end
                         end

@@ -75,3 +75,23 @@ for _,rails in ipairs({1,2,3}) do
  end
 end
 print('PASS 12 distinct ribbon-tier/viewport geometry cases')
+
+-- The Ribbon sheen reverses its directed ramp without changing placement
+-- (Minimalism still has an even radial lobe).
+for _,pair in ipairs({{100,100,130,130},{100,130,130,100},{100,100,130,100}}) do
+ local x,y,xx,yy=table.unpack(pair)
+ local a=valid(glow(x,y,xx,yy,12,0,0,500,500,true))
+ local b=valid(glow(xx,yy,x,y,12,0,0,500,500,true))
+ assert(a.kind=='ribbon-sheen' and b.kind=='ribbon-sheen')
+ assert(a.l==b.l and a.r==b.r and a.t==b.t and a.b==b.b)
+ assert(math.abs(a.u0-b.u1)<1e-10 and math.abs(a.v0-b.v1)<1e-10,'ribbon veil must reverse in both UV axes')
+end
+print('PASS directional Ribbon sheen: signed reverse samples, exact same bounds')
+
+local vertical=valid(glow(100,80,100,130,12,0,0,500,500,true))
+local reversed=valid(glow(100,130,100,80,12,0,0,500,500,true))
+assert(vertical.l==reversed.l and vertical.r==reversed.r and vertical.t==reversed.t and vertical.b==reversed.b)
+assert(math.abs(vertical.v0-reversed.v1)<1e-10 and math.abs(vertical.v1-reversed.v0)<1e-10,'pure vertical ramp must reverse with the command')
+local cap=valid(glow(100,220,400,220,13.6,0,0,500,500,true))
+assert(cap.r-cap.l<=38,'stock-style sheen remains bounded under projected zoom')
+print('PASS pure vertical direction and bounded zoomed ribbon veil')

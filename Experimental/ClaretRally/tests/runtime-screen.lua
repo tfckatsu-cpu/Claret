@@ -591,14 +591,19 @@ for _,native in ipairs({false,true}) do for _,fallback in ipairs({false,true}) d
    local controls=alive();local bodyCount,markers,glows=0,0,0
    for _,c in ipairs(controls) do
     assert(c.renderPass==8)
-    if c.texture:find('line-glow.png',1,true) then glows=glows+1
+    if c.texture:find('line-glow.png',1,true) or c.texture:find('line-ribbon-sheen.png',1,true) then
+     assert((c.texture:find('line-ribbon-sheen.png',1,true)~=nil)==ribbon,'old flow texture survived style switch')
+     if ribbon and c.texture:find('line-ribbon-sheen.png',1,true) then
+      assert(fallback and c.texture:find('/fallback/',1,true) or c.mask=='ffc792ea' or c.mask=='ffe5a1b0','sheen tint follows actual leg')
+     end
+     glows=glows+1
     elseif c.texture:find('/line-',1,true) then
      assert((c.texture:find('line-ribbon-',1,true)~=nil)==ribbon,'mixed old and new texture families')
      if c.Depth()-c.parent.Depth()==2 then
       bodyCount=bodyCount+1
       -- A distinct, unchanged true patrol return along a horizontal axis.
       if c.Left()==c.parent.parent.Left()+100 and c.Right()==c.parent.parent.Left()+180 then
-       assert(c.Height()==(ribbon and 16 or 11),'ribbon wider than minimal; same T2 envelope')
+       assert(c.Height()==(ribbon and 18 or 11),'ribbon wider than minimal; same T2 envelope')
        assert(fallback and c.texture:find('/fallback/patrol/',1,true) or c.mask=='ffc792ea','same patrol hue')
        assert(math.abs((c.Top()+c.Bottom())*.5-160)<=.5)
       end

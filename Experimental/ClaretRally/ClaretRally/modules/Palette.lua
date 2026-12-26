@@ -33,6 +33,6 @@ function MarkerSize(kind,scale)
 end
 function ScreenWidth(setting,scale,style)
     local base=(setting==1 and 6 or setting==3 and 13.5 or 9)
-    if style==2 then base=base*1.5 end
+    if style==2 then base=base*16/9 end
     return base*math.min(2,scale)
 end
