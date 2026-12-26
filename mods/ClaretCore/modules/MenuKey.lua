@@ -50,17 +50,93 @@ end
     local descriptionToken = {}
     current = open
 
-    local function Maps() return {Mapper.GetCurrentKeyMap(), Mapper.GetUserDebugKeyMap()} end
-    local function OwnKeys()
-        local keys, seen = {}, {}
-        for _,map in ipairs(Maps()) do
-            for key,id in pairs(map) do
-                if id==actionId and not seen[key] then table.insert(keys,key); seen[key]=true end
+    -- FAF's effective map overlays debug entries on normal entries. It is not
+    -- a writable ownership map: clearing a chord there can erase its other layer.
+    local function LayerMaps()
+        local user = Prefs.GetFromCurrentProfile('UserKeyMap')
+        local debug = Prefs.GetFromCurrentProfile('UserDebugKeyMap')
+        if (user ~= nil and type(user) ~= 'table') or (debug ~= nil and type(debug) ~= 'table') then return nil end
+        if user == nil or debug == nil then
+            local ok, defaults = pcall(function() return import(Mapper.GetDefaultKeyMapName()) end)
+            if not ok or type(defaults) ~= 'table' then return nil end
+            user = user or defaults.defaultKeyMap
+            debug = debug or defaults.debugKeyMap
+        end
+        if type(user) ~= 'table' or type(debug) ~= 'table' then return nil end
+        return {user, debug}
+    end
+
+    local function Maps()
+        local maps = LayerMaps()
+        if not maps then return nil end
+        local ok, effective, debug, modifiers = pcall(function()
+            return Mapper.GetCurrentKeyMap(), Mapper.GetUserDebugKeyMap(), Mapper.GenerateHotbuildModifiers()
+        end)
+        if not ok or type(effective) ~= 'table' or type(debug) ~= 'table' or type(modifiers) ~= 'table' then return nil end
+        maps[3], maps[4] = effective, debug
+        return maps, modifiers
+    end
+
+    local function ForeignOwner(key, maps)
+        local normal = Mapper.NormalizeKeyBinding(key)
+        for _,map in ipairs(maps) do
+            for other,id in pairs(map) do
+                if type(other) == 'string' and Mapper.NormalizeKeyBinding(other)==normal and id~=actionId then return true,id end
             end
         end
+    end
+
+    local function Generated(key, modifiers)
+        local normal = Mapper.NormalizeKeyBinding(key)
+        for other in pairs(modifiers) do
+            if type(other) == 'string' and Mapper.NormalizeKeyBinding(other)==normal then return true end
+        end
+        return false
+    end
+
+    local function OwnKeys(maps, modifiers)
+        if not maps then maps, modifiers = Maps() end
+        local keys, seen = {}, {}
+        if not maps then return keys end
+        for _,map in ipairs(maps) do
+            for key,id in pairs(map) do
+                if type(key)=='string' and id==actionId then
+                    local normal = Mapper.NormalizeKeyBinding(key)
+                    if normal and not seen[normal] and not ForeignOwner(normal,maps) and not Generated(normal,modifiers) then
+                        table.insert(keys,normal); seen[normal]=true
+                    end
+                end
+            end
+        end
+        if Prefs.GetCurrentProfile() then sessionKey=nil end
+        if not Prefs.GetCurrentProfile() and sessionKey and not next(keys)
+            and not ForeignOwner(sessionKey,maps) and not Generated(sessionKey,modifiers) then keys[1]=sessionKey end
         table.sort(keys)
-        if sessionKey and not next(keys) then keys[1] = sessionKey end
         return keys
+    end
+
+    -- Remove exactly this action's entries from each separate layer. Preserve
+    -- nil (default) layers unless an actual assignment in that layer changes.
+    local function WriteAssignment(key, layers, journal)
+        local present = false
+        local changed = {}
+        local fields = {'UserKeyMap','UserDebugKeyMap'}
+        for index,map in ipairs(layers) do
+            local nextMap = Copy(map)
+            for old,id in pairs(map) do
+                if id==actionId then
+                    if old==key then present=true else nextMap[old]=nil; changed[index]=true end
+                end
+            end
+            layers[index]=nextMap
+        end
+        if key~='' and not present then layers[1][key]=actionId; changed[1]=true end
+        for index,field in ipairs(fields) do
+            if changed[index] then
+                if journal then journal[field]=true end
+                Prefs.SetToCurrentProfile(field,layers[index])
+            end
+        end
     end
 
     function service:Get() return table.concat(OwnKeys(), ', ') end
@@ -82,6 +158,8 @@ end
     end
 
     function service:Validate(key)
+        local maps,modifiers = Maps()
+        if not maps then return false,T('core.menu_key.s007') end
         if key=='' then return true end
         local parsed = Mapper.NormalizeKey(key)
         if not parsed.key or string.lower(parsed.key)=='escape' or string.lower(parsed.key)=='esc' then
@@ -90,35 +168,59 @@ end
         local known = false
         for _,name in pairs(lookup) do if name==parsed.key then known=true end end
         if not known then return false, T('core.menu_key.s002') end
-        local normal = Mapper.NormalizeKeyBinding(key)
-        for _,map in ipairs(Maps()) do
-            for other,id in pairs(map) do
-                if Mapper.NormalizeKeyBinding(other)==normal and id~=actionId then
-                    return false, T('core.menu_key.s003')..Mapper.GetActionName(id)..T('core.menu_key.s004')
-                end
-            end
+        local occupied,foreign = ForeignOwner(key,maps)
+        if occupied then
+            if type(foreign)~='string' then return false,T('core.menu_key.s007') end
+            return false,T('core.menu_key.s003')..Mapper.GetActionName(foreign)..T('core.menu_key.s004')
         end
-        for other in pairs(Mapper.GenerateHotbuildModifiers()) do
-            if Mapper.NormalizeKeyBinding(other)==normal then
-                return false, T('core.menu_key.s005')
-            end
-        end
+        if Generated(key,modifiers) then return false,T('core.menu_key.s005') end
         return true
     end
 
-    function service:Refresh()
-        if disposed or not ready then return end
+    function service:Refresh(journal)
+        if disposed then return false end
+        if not ready then return true end
         local removal, wanted = {}, {}
-        local maps = Maps()
+        local maps,modifiers = Maps()
+        if not maps then return false end
         for key in pairs(installed) do
-            local foreign = false
-            for _,map in ipairs(maps) do if map[key] and map[key]~=actionId then foreign=true end end
-            if not foreign then removal[key]=true end
+            if not ForeignOwner(key,maps) and not Generated(key,modifiers) then removal[key]=true end
         end
-        for _,key in ipairs(OwnKeys()) do wanted[key]=definition end
-        if next(removal) then TraceMap('remove','Refresh'); IN_RemoveKeyMapTable(removal) end
-        if next(wanted) then TraceMap('add','Refresh'); IN_AddKeyMapTable(wanted) end
+        for _,key in ipairs(OwnKeys(maps,modifiers)) do wanted[key]=definition end
+        if next(removal) then
+            TraceMap('remove','Refresh')
+            if journal then journal.engineRemoved=removal end
+            IN_RemoveKeyMapTable(removal)
+        end
+        if next(wanted) then
+            TraceMap('add','Refresh')
+            if journal then journal.engineAdded=wanted end
+            IN_AddKeyMapTable(wanted)
+        end
         installed = wanted
+        return true
+    end
+
+    local function RestoreEngine(journal, previous)
+        if not ready or (not journal.engineRemoved and not journal.engineAdded) then return end
+        local maps, modifiers = Maps()
+        if not maps then WARN('[Claret] Key rollback skipped: unreadable key profile'); return end
+        local removal, restored, tracked = {}, {}, {}
+        local attemptedAdd = journal.engineAdded or {}
+        local attemptedRemove = journal.engineRemoved or {}
+        for key in pairs(attemptedAdd) do
+            if not ForeignOwner(key,maps) and not Generated(key,modifiers) then removal[key]=true end
+        end
+        for _,old in ipairs(OwnKeys(maps,modifiers)) do
+            if attemptedRemove[old] or attemptedAdd[old] then restored[old]=definition end
+            if previous[old] or restored[old] then tracked[old]=definition end
+        end
+        local recovered,recoveryError = pcall(function()
+            if next(removal) then TraceMap('remove','SetRollback'); IN_RemoveKeyMapTable(removal) end
+            if next(restored) then TraceMap('restore','SetRollback'); IN_AddKeyMapTable(restored) end
+        end)
+        if not recovered then WARN('[Claret] Key rollback failed: '..tostring(recoveryError)) end
+        installed=tracked
     end
 
     function service:Set(key)
@@ -129,41 +231,49 @@ end
         if not Prefs.GetCurrentProfile() then
             local previous = sessionKey
             sessionKey = key ~= '' and key or nil
-            local changed = pcall(self.Refresh, self)
-            if not changed then
+            local journal,previousInstalled = {},installed
+            local changed, refreshed = pcall(self.Refresh, self,journal)
+            if not changed or not refreshed then
                 sessionKey = previous
-                if key ~= '' then pcall(IN_RemoveKeyMapTable, {[key]=true}) end
-                pcall(self.Refresh, self)
+                RestoreEngine(journal,previousInstalled)
                 return false, T('core.menu_key.s007')
             end
             return true
         end
+        local layers = LayerMaps()
+        if not layers then return false,T('core.menu_key.s007') end
         local before = {
             user=Copy(Prefs.GetFromCurrentProfile('UserKeyMap')),
             debug=Copy(Prefs.GetFromCurrentProfile('UserDebugKeyMap')),
+            actions=Copy(Prefs.GetFromCurrentProfile('UserKeyActions')),
         }
-        local oldKeys = OwnKeys()
+        if before.actions ~= nil and type(before.actions) ~= 'table' then return false,T('core.menu_key.s007') end
+        local journal,previousInstalled = {},installed
         local success,err = pcall(function()
-            for _,old in ipairs(oldKeys) do Mapper.ClearUserKeyMapping(old) end
-            if key~='' then Mapper.SetUserKeyMapping(key,nil,actionId) end
-            self:Refresh()
+            if not Prefs.GetCurrentProfile() then error('No active FAF profile') end
+            if key ~= '' and (not before.actions or before.actions[actionId] == nil) then
+                journal.UserKeyActions=true; Mapper.SetUserKeyAction(actionId,definition)
+            end
+            WriteAssignment(key,layers,journal)
+            if not Prefs.GetCurrentProfile() or not self:Refresh(journal) then error('Unreadable FAF key profile') end
+            journal.saveAttempted=true
             SavePreferences()
         end)
         if not success then
-            Prefs.SetToCurrentProfile('UserKeyMap',before.user)
-            Prefs.SetToCurrentProfile('UserDebugKeyMap',before.debug)
-            -- An engine call can fail after partially installing the requested key.
-            local removal = {}; if key~='' then removal[key]=true end
-            for _,old in ipairs(oldKeys) do removal[old]=true end
-            local restored = {}; for _,old in ipairs(oldKeys) do restored[old]=definition end
-            if ready then
-                local recovered,recoveryError = pcall(function()
-                    if next(removal) then TraceMap('remove','SetRollback'); IN_RemoveKeyMapTable(removal) end
-                    if next(restored) then TraceMap('restore','SetRollback'); IN_AddKeyMapTable(restored) end
-                end)
-                if not recovered then WARN('[Claret] Key rollback failed: '..tostring(recoveryError)) end
+            local function Restore(field,value)
+                if journal[field] then
+                    local recovered,recoveryError = pcall(Prefs.SetToCurrentProfile,field,value)
+                    if not recovered then WARN('[Claret] Profile rollback failed: '..tostring(recoveryError)) end
+                end
             end
-            installed=restored
+            Restore('UserKeyMap',before.user)
+            Restore('UserDebugKeyMap',before.debug)
+            Restore('UserKeyActions',before.actions)
+            if journal.saveAttempted then
+                local recovered,recoveryError = pcall(SavePreferences)
+                if not recovered then WARN('[Claret] Profile rollback save failed: '..tostring(recoveryError)) end
+            end
+            RestoreEngine(journal,previousInstalled)
             WARN('[Claret] Menu key save failed: '..tostring(err))
             return false, T('core.menu_key.s007')
         end
@@ -181,13 +291,23 @@ end
             WARN('[ClaretCore] No active FAF profile; menu shortcut is session-only')
             return
         end
+        local layers = LayerMaps()
+        local actions = Prefs.GetFromCurrentProfile('UserKeyActions')
+        if not layers or not Maps() or (actions ~= nil and type(actions) ~= 'table') then
+            WARN('[ClaretCore] Unreadable FAF key profile; menu shortcut not changed')
+            return
+        end
         Mapper.SetUserKeyAction(actionId,definition)
         if not Prefs.GetFromCurrentProfile(initializedKey) then
-            if self:Get()=='' and self:Validate('Ctrl-Alt-C') then
-                Mapper.SetUserKeyMapping('Ctrl-Alt-C',nil,actionId)
+            local hasAssignment = false
+            for _,map in ipairs(layers) do
+                for _,id in pairs(map) do if id==actionId then hasAssignment=true end end
+            end
+            if not hasAssignment and self:Get()=='' and self:Validate('Ctrl-Alt-C') then
+                WriteAssignment('Ctrl-Alt-C',layers)
                 if self:Get()=='' then
                     WARN('[ClaretCore] FAF did not retain the default menu shortcut')
-                    sessionKey='Ctrl-Alt-C'
+                    if not Prefs.GetCurrentProfile() then sessionKey='Ctrl-Alt-C' end
                     return
                 end
             end

@@ -99,7 +99,12 @@ class ScenarioTest(unittest.TestCase):
     def test_capture_links_only_declared_checks_and_never_reviews_itself(self):
         scene = qa.Scenario(SOURCE + b"-- evidence: open opened\n", True)
         data = (self.start + self.frame + self.finish).replace(self.scene.run, scene.run)
-        self.log.write_bytes(data.replace("pass opened", "fail opened").encode())
+        # A failed check that actually preceded the requested frame stays failed.
+        data = data.replace(self.frame.replace(self.scene.run, scene.run),
+                            self.smoke.replace(self.scene.run, scene.run) + "fail opened\n"
+                            + self.frame.replace(self.scene.run, scene.run))
+        data = data.replace(self.smoke.replace(self.scene.run, scene.run) + "pass opened\n", "")
+        self.log.write_bytes(data.encode())
         with patch.object(qa, "bounded_capture", return_value="saved"):
             scene.poll(self.job, 42, 100)
         result = dict(mod_sha256={"test": "a" * 64})

@@ -1,6 +1,8 @@
 local controls, beat, driver = {}, nil, nil
 local now, gameTime, army, pixel = 0, 0, 1, 1
 local ignored, capture, mode, discoveries = false, false, nil, 0
+local modeData,cachedMode,cachedData=false,false,false
+local cacheCalls,restoreCalls=0,0
 local customX, customY, observations = nil, nil, 0
 local selected, candidates, selection = nil, {}, nil
 local sampleWarnings = {}
@@ -88,9 +90,16 @@ local modules = {
     ['/lua/ui/game/gamemain.lua']=game,
     ['/lua/ui/game/worldview.lua']=world,
     ['/lua/ui/game/commandmode.lua']={
-        GetCommandMode=function() return {mode} end,
-        CacheAndClearCommandMode=function() assert(not mode, 'do not scan during a command') end,
-        RestoreCommandMode=function(restored) assert(restored and not ignored, 'restore mode after selection') end,
+        GetCommandMode=function() return {mode,modeData} end,
+        CacheAndClearCommandMode=function()
+            cacheCalls=cacheCalls+1
+            cachedMode,cachedData,mode,modeData=mode,modeData,false,false
+        end,
+        RestoreCommandMode=function()
+            restoreCalls=restoreCalls+1
+            assert(not ignored, 'restore mode after selection')
+            if cachedMode and cachedData then mode,modeData=cachedMode,cachedData end
+        end,
     },
 }
 local env = setmetatable({
@@ -331,6 +340,25 @@ broken.GetFocus = getFocus
 checked = observations
 options.upgradeShields:Set(true)
 assert(observations > checked, 'changing settings can restart the failed sampler')
+-- Factories-only arrow discovery has the same cache contract, independently
+-- from Mex and without the other indicator groups enabled.
+for _,key in ipairs({'mexNumbers','upgradeShields','upgradeRadar','upgradeSonar'}) do options[key]:Set(false) end
+assert(options.upgradeFactories:Get())
+local commands=modules['/lua/ui/game/commandmode.lua']
+for _,state in ipairs({{'build',{name='ueb0101'}},{'order',{name='RULEUCC_Repair'}}}) do
+    local previous=selection
+    mode,modeData=state[1],state[2]
+    commands.CacheAndClearCommandMode() -- stock Alt entered
+    local before,cb,rb=discoveries,cacheCalls,restoreCalls
+    Advance(2.25)
+    assert(discoveries==before+1 and selection==previous and not ignored and not mode,
+        'factory-only marker scan runs during the empty native mode')
+    assert(cacheCalls==cb and restoreCalls==rb and cachedMode==state[1] and cachedData==state[2],
+        'factory-only UpgradeIndicators must leave the native Alt cache untouched')
+    commands.RestoreCommandMode()
+    assert(mode==state[1] and modeData==state[2], 'restore the exact native build/repair mode')
+    mode,modeData,cachedMode,cachedData=false,false,false,false
+end
 depthScope.cleanup()
 assert(not beat and not driver.frames and not next(selectionObservers), 'teardown unregisters beat and selection and stops frame updates')
 print('PASS: independent upgrades, native discovery guards, category and upgrade matching, marker fade and cleanup')

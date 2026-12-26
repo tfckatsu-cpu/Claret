@@ -150,6 +150,33 @@ local function CheckCards()
     settingsGroup.children[2]:HandleEvent({ Type = 'ButtonPress' })
     settingsGroup.children[3]:HandleEvent({ Type = 'ButtonPress' })
     assert(table.concat(toggled, ',') == 'anonymous,construction,screamer')
+    -- Use the real public namespace/fallback in two newly mounted panels. A
+    -- Russian key silently falling back to English is not a translated card.
+    local public = setmetatable({}, { __index = _G })
+    assert(loadfile('../mods/ClaretCore/modules/PublicLocalization.lua', 't', public))()
+    local language = 'en'
+    local strings = public.Create({ GetLanguage = function() return language end })
+    assert(strings.Register('clarethardcore', settings.Strings))
+    local labels = {}
+    modules['/lua/ui/uiutil.lua'].CreateText = function(parent, value)
+        table.insert(labels, value)
+        return Control(parent)
+    end
+    for _, pair in ipairs({ { 'en', 'Hide player names and colors' }, { 'ru', 'Скрыть имена и цвета игроков' } }) do
+        language = pair[1]
+        labels = {}
+        settings.Create(Control(), { scale = 1 }, { Localization = {
+            Text = strings.Text, Subscribe = function() end,
+        } }, session)
+        assert(labels[1] == pair[2], 'wrong visible anonymous label in ' .. language)
+    end
+    for _, languages in ipairs({ { 'en', 'ru' }, { 'ru', 'en' } }) do
+        for key in pairs(settings.Strings[languages[1]]) do
+            local translated = settings.Strings[languages[2]][key]
+            assert(type(translated) == 'string' and translated ~= '', 'missing Hardcore translation: ' .. key)
+        end
+    end
+    strings.Destroy()
 end
 CheckCards()
 print('Hardcore: active switch cards and live save feedback passed')
@@ -612,7 +639,7 @@ local function CheckMain(isReplay)
         option.Save = function() error('dormant preference must not be saved') end
         return option
     end
-    local prefs = {anonymous = Option(false), construction = Option(true),
+    local prefs = {anonymous = Option(isReplay), construction = Option(true),
         defense = DormantOption(), defenseQuota = DormantOption(), screamer = Option(false)}
     local before = saves
     local preCreate, section, feature, lifetime, session, enabled, removed
@@ -667,6 +694,7 @@ local function CheckMain(isReplay)
     if isReplay then
         assert(not preCreate and not enabled and not session.active.construction,
             'replay registers no active construction hook')
+        assert(not session.active.anonymous, 'a saved identity challenge stays inactive in replay')
     else
         assert(preCreate)
         preCreate()

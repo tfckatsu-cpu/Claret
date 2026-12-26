@@ -3,6 +3,12 @@ local function ReportFailure(message, err)
     pcall(function() WARN('[Claret] '..message..': '..tostring(err)) end)
 end
 
+-- 125% is the original fitted size; 100% still reduces it on a small screen.
+local function WindowScale(width, height, pixel, percent, groupWidth, groupHeight)
+    local fit=math.min(math.max(1,width-24)/groupWidth,math.max(1,height-24)/groupHeight)
+    return math.min(fit,math.min(pixel,fit)*(percent/125))
+end
+
 local function SafeTitle(registry, section)
     local title
     local ok, err=pcall(function() title=registry:Title(section.id) end)
@@ -221,11 +227,9 @@ function Create(keyBinding, scaleOption, publicLocalization)
         local launcherHeight=math.min(metrics.launcherHeight,112+visibleSections*48)
         local groupWidth=launcherWidth+gap+width
         local pixel=Helpers.GetPixelScaleFactor()
-        local fit=math.min((parent.Width()-24)/groupWidth,(parent.Height()-24)/height)
         local percent=scaleOption and scaleOption:Get()
         if percent~=100 and percent~=150 then percent=125 end
-        -- 125% is the original fitted size, so 100% reduces it even on a smaller screen.
-        local scale=math.min(fit,math.min(pixel,fit)*(percent/125))
+        local scale=WindowScale(parent.Width(),parent.Height(),pixel,percent,groupWidth,height)
         local L=ReUI.UI.FloorLayouter(scale)
         local ratio=scale/pixel
         local root=Group(parent); window=root
@@ -288,6 +292,8 @@ function Create(keyBinding, scaleOption, publicLocalization)
         local oldDestroy=root.OnDestroy
         root.OnDestroy=function(self)
             state.tearingDown=true
+            self:SetNeedsFrameUpdate(false)
+            if state.StopHeaderDrag then state.StopHeaderDrag() end
             refreshNavigation=nil
             Unbind()
             Localization.Unsubscribe(root)
@@ -312,7 +318,7 @@ function Create(keyBinding, scaleOption, publicLocalization)
             Helpers=Helpers,Escape=Escape,Tooltip=Tooltip,parent=parent,metrics=metrics,
             height=height,width=width,launcherWidth=launcherWidth,gap=gap,
             visibleSections=visibleSections,launcherHeight=launcherHeight,groupWidth=groupWidth,
-            pixel=pixel,scale=scale,L=L,ratio=ratio,root=root,initialSection=initialSection,
+            pixel=pixel,scale=scale,L=L,ratio=ratio,percent=percent,root=root,initialSection=initialSection,
             state=state,Focus=Focus,CancelCapture=CancelCapture,Unbind=Unbind,ReportFailure=ReportFailure,
             SafeTitle=SafeTitle,TruncateTitle=TruncateTitle,
             sections=sections,sectionCount=sectionCount,memory=memory,oldDestroy=oldDestroy,
@@ -338,9 +344,24 @@ function Create(keyBinding, scaleOption, publicLocalization)
                 b.Depth:Set(function() return owner.Depth()+1 end)
                 L(b):AtLeftTopIn(owner,x,y):Width(w):Height(h); return b
             end
+            -- Only our own text and pixel-snapped outlines need explicit refresh.
+            -- Other layout coordinates already depend on this layouter's scale.
+            local managed=setmetatable({},{__mode='k'})
+            function state.Outline(item,w,h,color,radius)
+                local paint,resize=Theme.Outline(item,L,w,h,color,radius)
+                item._claretMenuOutline=function() resize(w,h) end
+                managed[item]=true
+                return paint
+            end
+            local function Font(item,font,size)
+                managed[item]=true
+                item._claretMenuFont={font,size}
+                item:SetFont(font,size*ratio)
+            end
             local function Text(owner,value,x,y,color)
                 local t=UI.CreateText(owner,value,metrics.text*ratio,Theme.Fonts.body)
                 t.Depth:Set(function() return owner.Depth()+2 end)
+                managed[t]=true; t._claretMenuFont={Theme.Fonts.body,metrics.text}
                 t:SetColor(color or C.text); t:DisableHitTest()
                 L(t):AtLeftTopIn(owner,x,y); return t
             end
@@ -348,7 +369,7 @@ function Create(keyBinding, scaleOption, publicLocalization)
                 local b=Group(owner); L(b):AtLeftTopIn(owner,x,y):Width(w):Height(h)
                 b.Depth:Set(function() return owner.Depth()+1 end)
                 local fills={Surface(b,2,0,w-4,h,normal or C.raised),Surface(b,0,2,w,h-4,normal or C.raised)}
-                local paintOutline=Theme.Outline(b,L,w,h,C.border,2)
+                local paintOutline=state.Outline(b,w,h,C.border,2)
                 for _,part in ipairs(fills) do part:DisableHitTest() end
                 local item={control=b,enabled=true,normal=normal or C.raised,action=action}
                 function item.paint()
@@ -429,30 +450,40 @@ function Create(keyBinding, scaleOption, publicLocalization)
             local function PlacePanel(owner,position,openingOffset)
                 L(owner):AtLeftTopIn(group,position.baseX+position.x/scale,position.y/scale+(openingOffset or 0))
             end
-            local function ClampPosition(position)
+            local function ClampPosition(position,fitHeight)
                 local originX=(parent.Width()-groupWidth*scale)/2+position.baseX*scale
                 position.x=math.max(-originX,math.min(parent.Width()-position.width*scale-originX,position.x))
-                position.y=math.max(-(parent.Height()-height*scale)/2,math.min((parent.Height()+height*scale)/2-72*scale,position.y))
-                position.saved.x,position.saved.y=position.x,position.y
+                position.y=math.max(-(parent.Height()-height*scale)/2,
+                    math.min((parent.Height()+height*scale)/2-(fitHeight or 72)*scale,position.y))
+                if not fitHeight then position.saved.x,position.saved.y=position.x,position.y end
+            end
+            function state.StopHeaderDrag(expected)
+                local drag=state.headerDrag
+                if drag and (not expected or drag==expected) then
+                    state.headerDrag=nil
+                    drag:Destroy()
+                end
             end
             local function DragHeader(owner,headerWidth,position,headerHeight)
                 local header=Group(owner); L(header):AtLeftTopIn(owner,0,0):Width(headerWidth):Height(headerHeight or 72)
                 header.Depth:Set(function() return owner.Depth()+3 end)
                 header.HandleEvent=function(self,event)
                     if state.closing or event.Type~='ButtonPress' or (event.Modifiers and event.Modifiers.Right) then return true end
+                    if ctx.getWindow()~=root or (state.CheckGeometry and state.CheckGeometry()) then return true end
+                    state.StopHeaderDrag()
                     if state.RaiseWindow then state.RaiseWindow(owner) end
                     local Dragger=import('/lua/maui/dragger.lua').Dragger
-                    local drag=Dragger()
+                    local drag=Dragger(); state.headerDrag=drag
                     local startX,startY=event.MouseX,event.MouseY
                     local initialX,initialY=position.x,position.y
                     drag.OnMove=function(_,x,y)
-                        if ctx.getWindow()~=root or state.closing then return end
+                        if state.headerDrag~=drag or ctx.getWindow()~=root or state.closing or state.CheckGeometry() then return end
                         position.x,position.y=initialX+x-startX,initialY+y-startY
                         ClampPosition(position)
                         PlacePanel(owner,position)
                     end
-                    drag.OnRelease=function(self) self:Destroy() end
-                    drag.OnCancel=function(self) self:Destroy() end
+                    drag.OnRelease=state.StopHeaderDrag
+                    drag.OnCancel=state.StopHeaderDrag
                     PostDragger(self:GetRootFrame(),event.KeyCode,drag)
                     return true
                 end
@@ -500,14 +531,14 @@ function Create(keyBinding, scaleOption, publicLocalization)
                 local note=Surface(state.launcher,0,noteY,launcherWidth,noteHeight,C.surface)
                 state.dependencyNote=note
                 note.Depth:Set(function() return state.launcher.Depth()+1 end)
-                Theme.Outline(note,L,launcherWidth,noteHeight,C.warningBorder)
+                state.Outline(note,launcherWidth,noteHeight,C.warningBorder)
                 local accent=Surface(note,0,0,3,noteHeight,C.warning)
                 accent:DisableHitTest()
                 local heading=Text(note,T('core.menu.recommended_mods'),16,12,C.warning)
-                heading:SetFont(Theme.Fonts.heading,metrics.buttonText*ratio)
+                Font(heading,Theme.Fonts.heading,metrics.buttonText)
                 for index,modName in ipairs(missingMods) do
                     local dependency=Text(note,modName,16,38+(index-1)*24,C.text)
-                    dependency:SetFont(Theme.Fonts.body,metrics.secondaryText*ratio)
+                    Font(dependency,Theme.Fonts.body,metrics.secondaryText)
                 end
             end
             local closePanel
@@ -526,6 +557,7 @@ function Create(keyBinding, scaleOption, publicLocalization)
             panelBackdrop:DisableHitTest()
             local resizePanelOutline=Theme.RoundedPanel(panelBackdrop,L,width,height,C.canvas,C.border,true)
             local function SetPanelBackdrop(columns)
+                state.columns=columns
                 if not columns then
                     if state.panelParts then
                         for _,part in ipairs(state.panelParts) do part:Hide() end
@@ -621,7 +653,7 @@ function Create(keyBinding, scaleOption, publicLocalization)
                 SetPanelSize(value or width,state.panelHeight)
             end
             state.title=Text(state.panel,'',24,20)
-            state.title:SetFont(Theme.Fonts.heading,metrics.title*ratio)
+            Font(state.title,Theme.Fonts.heading,metrics.title)
             state.panelClose=Button(state.panel,'×',width-64,16,40,function() closePanel() end,{})
             state.headerDivider=Surface(state.panel,24,72,width-48,1,C.border); state.headerDivider:DisableHitTest()
             state.headerDivider.Height:Set(hairline)
@@ -988,7 +1020,7 @@ function Create(keyBinding, scaleOption, publicLocalization)
                 if section.id=='core' and keyBinding then
                     if Visible(y,controlHeight) then
                      local row=Surface(state.content,0,y-offset,cardWidth,controlHeight,C.surface)
-                     local outline=Theme.Outline(row,L,cardWidth,controlHeight)
+                     local outline=state.Outline(row,cardWidth,controlHeight)
                      Text(row,T('core.menu.open_menu'),12,(controlHeight-metrics.text)/2)
                     local caps
                     local clear
@@ -1012,7 +1044,7 @@ function Create(keyBinding, scaleOption, publicLocalization)
                             if x+width>capsWidth then Text(caps,'…',x,capTextY,C.muted); break end
                             if x>0 then Text(caps,'+',x-capSpacing,capTextY,C.muted) end
                              local cap=Surface(caps,x,0,width,capsHeight,C.raised); cap:DisableHitTest()
-                             Theme.Outline(cap,L,width,capsHeight,C.muted)
+                             state.Outline(cap,width,capsHeight,C.muted)
                             local label=Text(cap,part,0,0); L(label):AtCenterIn(cap)
                             x=x+width+capSpacing; start=b+1
                         end
@@ -1190,7 +1222,7 @@ function Create(keyBinding, scaleOption, publicLocalization)
                         ctx.ReportFailure('Launcher title lookup failed for '..tostring(section.id),titleError)
                     end
                     item.label=Text(item.control,fullTitle,0,0)
-                    item.label:SetFont(Theme.Fonts.body,metrics.launcherText*ratio)
+                    Font(item.label,Theme.Fonts.body,metrics.launcherText)
                     local logicalWidth=launcherWidth-40-(hasAccessory and 40 or 0)
                     local capacity=math.max(0,math.floor(logicalWidth/metrics.launcherText))
                     local shown,measureError=ctx.TruncateTitle(item.label,fullTitle,logicalWidth*ratio,capacity)
@@ -1213,7 +1245,7 @@ function Create(keyBinding, scaleOption, publicLocalization)
                         end,state.navItems,C.transparent,true)
                         iconButton.label=Text(iconButton.control,'⚙',0,0,C.muted)
                         L(iconButton.label):AtCenterIn(iconButton.control)
-                        iconButton.label:SetFont(Theme.Fonts.body,metrics.glyph*ratio)
+                        Font(iconButton.label,Theme.Fonts.body,metrics.glyph)
                         local paint=iconButton.paint
                         iconButton.paint=function()
                             paint()
@@ -1260,6 +1292,45 @@ function Create(keyBinding, scaleOption, publicLocalization)
                 end
                 state.RenderNavigation()
             end
+            local frameW,frameH,unusable=parent.Width(),parent.Height(),false
+            function state.CheckGeometry()
+                if state.tearingDown or state.closing or ctx.getWindow()~=root then return true end
+                local w,h,p=parent.Width(),parent.Height(),Helpers.GetPixelScaleFactor()
+                if w<=0 or h<=0 or p<=0 then unusable=true; state.StopHeaderDrag(); return true end
+                if not unusable and w==frameW and h==frameH and p==pixel then return false end
+                frameW,frameH,pixel,unusable=w,h,p,false
+                state.StopHeaderDrag()
+                scale=WindowScale(w,h,p,ctx.percent,groupWidth,height); ratio=scale/pixel
+                L.Scale=scale
+                hairline=math.max(1,L:ScaleNumber(1))
+                -- Clamp this display only. Do not write a preference, dismiss a
+                -- confirmation, rerender its page or replace the mounted editor.
+                launcherPosition.x,launcherPosition.y=launcherPosition.saved.x,launcherPosition.saved.y
+                panelPosition.x,panelPosition.y=panelPosition.saved.x,panelPosition.saved.y
+                ClampPosition(launcherPosition,launcherHeight); PlacePanel(state.launcher,launcherPosition)
+                ClampPosition(panelPosition,state.panelHeight); PlacePanel(state.panel,panelPosition)
+                resizeLauncher(launcherWidth,launcherHeight)
+                resizePanelOutline(state.panelWidth,state.panelHeight)
+                if state.columns then SetPanelBackdrop(state.columns) end
+                state.headerDivider.Height:Set(hairline)
+                for item in pairs(managed) do
+                    if IsDestroyed(item) then managed[item]=nil
+                    else
+                        local font=item._claretMenuFont
+                        if font then item:SetFont(font[1],font[2]*ratio) end
+                        if item._claretMenuOutline then item._claretMenuOutline() end
+                    end
+                end
+                return true
+            end
+            -- Only the mounted menu observes geometry; a static paused match
+            -- has no guaranteed game beat or preference event for a resize.
+            local since=0
+            root.OnFrame=function(_,delta)
+                since=since+delta
+                if since>=0.15 then since=0; state.CheckGeometry() end
+            end
+            root:SetNeedsFrameUpdate(true)
             local currentSections,currentCount=ctx.getSections()
             refreshNavigation(currentSections,currentCount)
             state.launcher:SetAlpha(0,true)

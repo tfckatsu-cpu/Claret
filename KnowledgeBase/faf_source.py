@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Inspect named FAF Lua sources without extracting archives or running the game."""
 import argparse
+from bisect import insort
 import hashlib
 import os
 import re
@@ -45,7 +46,19 @@ def lua_path(s):
 
 def visible(s, width=220):
     # Source text is data, not terminal escape/control instructions.
-    return "".join(c if c.isprintable() else " " for c in s)[:width]
+    return "".join(c if c.isprintable() else " " for c in s[:width])
+
+
+def excerpt(line, hit, size, width=220):
+    """Show the matching literal, not an unrelated prefix of a long line."""
+    first = len(line) - len(line.lstrip())
+    end = len(line.rstrip())
+    if end - first <= width:
+        return visible(line[first:end], width)
+    room = width - 6  # Allow a three-dot marker at either clipped end.
+    start = max(first, min(hit - (room - size) // 2, end - room))
+    stop = start + room
+    return ("..." if start > first else "") + visible(line[start:stop], room) + ("..." if stop < end else "")
 
 
 def sources(root, only, budget):
@@ -187,11 +200,12 @@ def main(argv=None):
             p.error("expected one literal Lua identifier, not a pattern")
         name = r"[A-Za-z0-9_]*" + a.symbol + r"[A-Za-z0-9_]*" if a.contains else a.symbol
         flags = re.ASCII | (re.IGNORECASE if a.contains else 0)
-        call = re.compile(r"\b" + name + r"\s*\(", flags)
+        literal = re.compile(a.symbol, flags)
+        call = re.compile(r"\b(" + name + r")\s*\(", flags)
         match = re.compile(r"\b" + name + r"\b", flags)
         # A navigation aid, not a parser: verify a hit in its surrounding source.
-        decl = re.compile(r"(?:\bfunction\s+(?:[\w.:]+[.:])?" + name +
-                          r"\s*\(|^\s*(?:local\s+|_G\.)?" + name + r"\s*=\s*function\b)", flags)
+        decl = re.compile(r"(?:\bfunction\s+(?:[\w.:]+[.:])?(" + name +
+                          r")\s*\(|^\s*(?:local\s+|_G\.)?(" + name + r")\s*=\s*function\b)", flags)
     elif a.command == "read" and a.line < 1:
         p.error("--line must be positive")
 
@@ -199,11 +213,9 @@ def main(argv=None):
     total = 0
     for i, root in enumerate(a.source, 1):
         label = "S%d" % i
-        if a.command in {"find", "read"}:
-            print("%s %s" % (label, visible(str(root), 320)))
         found = [[], [], []]
         hits = 0
-        printed = 0
+        window = []  # At most --count rows from the one requested path.
         copies = {}
         # Independent budgets per layer; do not let an earlier root silently shadow later ones.
         budget = {"left": MAX_SCAN, "entries": 0}
@@ -219,30 +231,47 @@ def main(argv=None):
                 lines = data.decode("utf-8-sig", errors="replace").splitlines()
                 if q:
                     for n, line in enumerate(lines, 1):
-                        if match.search(line):
-                            hits += 1
-                            code = NON_CODE.sub(" ", line)
-                            group = 0 if decl.search(code) else 1 if call.search(code) else 2
-                            if len(found[group]) < a.limit:
-                                found[group].append("%s %s:%d %s %s" % (
-                                    label, path, n, ("def?", "call?", "ref?")[group], visible(line.strip())))
+                        hit = match.search(line)
+                        if not hit:
+                            continue
+                        hits += 1
+                        # Preserve character offsets so the excerpt shows the ranked code occurrence.
+                        code = NON_CODE.sub(lambda m: " " * len(m[0]), line)
+                        ranked = decl.search(code)
+                        group = 0
+                        if not ranked:
+                            ranked = call.search(code)
+                            group = 1 if ranked else 2
+                        rows = found[group]
+                        if len(rows) == a.limit and (key, n) >= rows[-1][:2]:
+                            continue
+                        ranked = ranked or hit
+                        start, end = ranked.span(ranked.lastindex or 0)
+                        focus = literal.search(line, start, end).start()
+                        row = "%s %s:%d %s %s" % (label, path, n, ("def?", "call?", "ref?")[group],
+                                                   excerpt(line, focus, len(a.symbol)))
+                        insort(rows, (key, n, row))
+                        del rows[a.limit:]  # Bounded by rank, regardless of archive traversal order.
                 else:
                     for n, line in enumerate(lines[a.line-1:a.line-1+a.count], a.line):
-                        print("%s %s:%d %s" % (label, path, n, visible(line)))
-                        printed += 1
+                        window.append("%s %s:%d %s" % (label, path, n, visible(line)))
         except (OSError, ValueError, RuntimeError, EOFError, zipfile.BadZipFile, zlib.error) as err:
             print("%s incomplete: %s" % (label, visible(str(err))), file=sys.stderr)
             failed = True
+            continue  # Discard this layer. Other complete layers can still report evidence.
+        print("%s %s" % (label, visible(str(root), 320)))
         if q:
             defs, calls, refs = found
             # Keep one caller visible even when more definitions fill the display.
             slots = a.limit - int(a.limit > 1 and bool(calls))
-            for row in (defs[:slots] + calls + defs[slots:] + refs)[:a.limit]:
+            for _, _, row in (defs[:slots] + calls + defs[slots:] + refs)[:a.limit]:
                 print(row)
             print("%s %d matching line(s); showing %d" % (label, hits, min(hits, a.limit)))
             total += hits
         else:
-            total += printed
+            for row in window:
+                print(row)
+            total += len(window)
     if failed:
         return 2
     if not total:

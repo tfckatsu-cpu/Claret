@@ -4,12 +4,19 @@ local function IsBuilding(id)
 end
 
 local function IsUpgrade(id)
-    local upgradesFrom = __blueprints[id].General.UpgradesFrom
-    local upgradesFromBase = __blueprints[id].General.UpgradesFromBase
+    local general = __blueprints[id].General or {}
+    local upgradesFrom = general.UpgradesFrom
+    local upgradesFromBase = general.UpgradesFromBase
+    if upgradesFrom == 'none' then return false end
     for _, unit in ipairs(GetSelectedUnits() or {}) do
         local bp = unit:GetBlueprint()
-        if upgradesFrom == bp.BlueprintId or (upgradesFromBase and upgradesFromBase ~= 'none'
-            and (upgradesFromBase == bp.BlueprintId or upgradesFromBase == bp.General.UpgradesFromBase)) then
+        local current = bp.General or {}
+        -- Stock also presents the next tier of a two-stage upgrade chain.
+        -- Require a real predecessor; absent metadata must never match.
+        if (type(upgradesFrom) == 'string' and upgradesFrom ~= ''
+            and (upgradesFrom == bp.BlueprintId or upgradesFrom == current.UpgradesTo))
+            or (type(upgradesFromBase) == 'string' and upgradesFromBase ~= '' and upgradesFromBase ~= 'none'
+            and (upgradesFromBase == bp.BlueprintId or upgradesFromBase == current.UpgradesFromBase)) then
             return true
         end
     end
@@ -20,13 +27,15 @@ local function InstallStock(enabled)
     local panel = import('/lua/ui/game/construction.lua')
     local originalClick = panel.OnClickHandler
     local originalKey = panel.BuildTemplate
-    local usingKey = false
+    local usingKey, retired = false, false
 
     local function onClick(button, modifiers)
+        if retired then return originalClick(button, modifiers) end
         local item = button.Data
         if enabled() and not usingKey and item then
             if item.type == 'item' and IsBuilding(item.id) and not IsUpgrade(item.id) then return true end
-            if item.type == 'templates' and modifiers.Left and type(item.template.templateData[1]) == 'number' then
+            if item.type == 'templates' and not modifiers.Right and type(item.template.templateData[1]) == 'number' then
+                -- Stock uses Right for the editor; every other click enters placement.
                 -- Building templates start with dimensions; factory templates contain queue entries.
                 return true
             end
@@ -35,7 +44,7 @@ local function InstallStock(enabled)
     end
 
     local function onKey(key, modifiers)
-        if not enabled() then return originalKey(key, modifiers) end
+        if retired or not enabled() then return originalKey(key, modifiers) end
         local previous = usingKey
         usingKey = true
         local ok, result = pcall(originalKey, key, modifiers)
@@ -47,6 +56,7 @@ local function InstallStock(enabled)
     panel.OnClickHandler = onClick
     panel.BuildTemplate = onKey
     return function()
+        retired = true -- retained button/foreign callbacks now only forward
         if panel.OnClickHandler == onClick then panel.OnClickHandler = originalClick end
         if panel.BuildTemplate == onKey then panel.BuildTemplate = originalKey end
     end
@@ -54,6 +64,7 @@ end
 
 local function InstallReUI(panel, enabled)
     local replacements = {}
+    local retired = false
     local function GuardHandler(definition)
         local name = definition.name
         if name ~= 'BuildOptions' and name ~= 'BuildTemplates' then return end
@@ -61,7 +72,7 @@ local function InstallReUI(panel, enabled)
         if replacements[component] then return end
         local previous = component.HandleEvent
         local function handle(self, item, event)
-            if (event.Type == 'ButtonPress' or event.Type == 'ButtonDClick') and enabled() then
+            if not retired and (event.Type == 'ButtonPress' or event.Type == 'ButtonDClick') and enabled() then
                 if name == 'BuildOptions' and IsBuilding(self.data.id) then return true end
                 if name == 'BuildTemplates' and event.Modifiers.Left then return true end
             end
@@ -73,6 +84,7 @@ local function InstallReUI(panel, enabled)
     for _, definition in ipairs(panel.PrimaryHandlers) do GuardHandler(definition) end
     for _, definition in ipairs(panel.SecondaryHandlers) do GuardHandler(definition) end
     return function()
+        retired = true
         for component, saved in pairs(replacements) do
             if component.HandleEvent == saved.current then component.HandleEvent = saved.previous end
         end

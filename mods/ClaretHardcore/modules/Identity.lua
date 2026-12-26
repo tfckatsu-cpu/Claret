@@ -13,6 +13,18 @@ local allyColors = {
 }
 local allyColorCount = table.getn(allyColors)
 
+-- During an explicit handoff, follow the current stock name option rather
+-- than the option that was present when Hardcore installed its own mask.
+-- If a restrictive policy cannot be evaluated, do not restore an owned name.
+local function HideName(mode, index, focus)
+    if mode == 'on' then return false end
+    if mode ~= 'allies-only' then return true end
+    if type(focus) ~= 'number' or focus ~= focus then return true end
+    if focus <= 0 then return false end
+    local ok, enemy = pcall(IsEnemy, index, focus)
+    return not ok or enemy ~= false
+end
+
 function Install(loc)
     local armies = import('/lua/ui/override/armiestable.lua')
     local clients = import('/lua/ui/override/sessionclients.lua')
@@ -26,12 +38,17 @@ function Install(loc)
     local previousArmyNames, previousClientNames = armies.OptionShowPlayerNames, clients.OptionShowPlayerNames
     local armyRecords, clientRecords
     local updatePalette
+    local active = true
 
-    local function refreshRosters()
-        local ok, failure = pcall(previousArmiesSet, armies.Observable, GetArmiesTable())
-        if not ok then WARN('[ClaretHardcore] Army roster refresh failed: ' .. tostring(failure)) end
-        ok, failure = pcall(previousClientsSet, clients.Observable, GetSessionClients())
-        if not ok then WARN('[ClaretHardcore] Client roster refresh failed: ' .. tostring(failure)) end
+    local function refreshRosters(armyOwned, clientOwned)
+        if armyOwned ~= false then
+            local ok, failure = pcall(previousArmiesSet, armies.Observable, GetArmiesTable())
+            if not ok then WARN('[ClaretHardcore] Army roster refresh failed: ' .. tostring(failure)) end
+        end
+        if clientOwned ~= false then
+            local ok, failure = pcall(previousClientsSet, clients.Observable, GetSessionClients())
+            if not ok then WARN('[ClaretHardcore] Client roster refresh failed: ' .. tostring(failure)) end
+        end
     end
 
     local function maskArmies(roster)
@@ -53,8 +70,9 @@ function Install(loc)
                     end
                 end
                 local alias = string.format(playerPattern, index)
-                if army.nickname then armyAliases[army.nickname] = alias end
-                armyRecords[index] = { army = army, nickname = army.nickname, color = army.color }
+                armyRecords[index] = { army = army, armyIndex = index, nickname = army.nickname, color = army.color,
+                    maskedName = alias, maskedColor = color }
+                if army.nickname then armyAliases[army.nickname] = armyRecords[index] end
                 army.nickname = alias
                 army.color = color
             end
@@ -65,30 +83,33 @@ function Install(loc)
         clientAliases, clientRecords = {}, {}
         local armyTable = GetArmiesTable().armiesTable
         for index, client in ipairs(roster) do
-            local alias = armyAliases[client.name]
-            if not alias then
-                for _, armyIndex in pairs(client.authorizedCommandSources or {}) do
-                    local army = armyTable[armyIndex]
+            local armyRecord = armyAliases[client.name]
+            local armyIndex = armyRecord and armyRecord.armyIndex
+            if not armyIndex then
+                for _, source in pairs(client.authorizedCommandSources or {}) do
+                    local army = armyTable[source]
                     if army and not army.civilian then
-                        alias = army.nickname
+                        armyIndex = source
                         break
                     end
                 end
             end
-            alias = alias or string.format(observerPattern, index)
-            if client.name then clientAliases[client.name] = alias end
-            clientRecords[index] = { client = client, name = client.name }
+            local alias = string.format(armyIndex and playerPattern or observerPattern, armyIndex or index)
+            clientRecords[index] = { client = client, name = client.name, armyIndex = armyIndex, maskedName = alias }
+            if client.name then clientAliases[client.name] = clientRecords[index] end
             client.name = alias
         end
     end
 
     local function onArmies(self, roster)
-        maskArmies(roster)
-        if updatePalette then updatePalette(roster) end
+        if active then
+            maskArmies(roster)
+            if updatePalette then updatePalette(roster) end
+        end
         return previousArmiesSet(self, roster)
     end
     local function onClients(self, roster)
-        maskClients(roster)
+        if active then maskClients(roster) end
         return previousClientsSet(self, roster)
     end
     armies.OptionShowPlayerNames = 'on'
@@ -99,7 +120,9 @@ function Install(loc)
 
     local receive = chat.OnReceive
     local function onReceive(sender, payload)
-        return receive(armyAliases[sender] or clientAliases[sender] or sender, payload)
+        if not active then return receive(sender, payload) end
+        local record = armyAliases[sender] or clientAliases[sender]
+        return receive(record and record.maskedName or sender, payload)
     end
     chat.OnReceive = onReceive
 
@@ -107,6 +130,7 @@ function Install(loc)
     -- color in the existing outgoing callback.
     local displayPing = ping.DisplayPing
     local function onDisplayPing(data)
+        if not active then return displayPing(data) end
         local display = {}
         for index, marker in pairs(data) do
             local record = type(marker.Owner) == 'number' and armyRecords[marker.Owner + 1]
@@ -123,7 +147,7 @@ function Install(loc)
     end
     local sendPing = ping.SimCallback or SimCallback
     local function onSendPing(request, add)
-        if request.Func == 'SpawnPing' and request.Args.Color then
+        if active and request.Func == 'SpawnPing' and request.Args.Color then
             local record = armyRecords[request.Args.Owner + 1]
             if record and record.color then request.Args.Color = record.color end
         end
@@ -153,36 +177,86 @@ function Install(loc)
         _G.TeamColorMode = keepPalette
     end
 
+    -- Stock updates its army and client caches separately. Translate in
+    -- place only where the current object, publisher and last alias are ours;
+    -- sending the rosters through Set again would treat aliases as raw names.
+    local languageOwner = {}
+    local function onLanguage()
+        if not active then return end
+        local player, observer = loc.Text('clarethardcore.player'), loc.Text('clarethardcore.observer')
+        if type(player) ~= 'string' or type(observer) ~= 'string' then return end
+        playerPattern, observerPattern = player, observer
+        if armies.Observable.Set == onArmies then
+            local ok, current = pcall(GetArmiesTable)
+            local rows = ok and current and current.armiesTable
+            for index, record in pairs(armyRecords) do
+                if rows and rows[index] == record.army and record.army.nickname == record.maskedName then
+                    record.maskedName = string.format(player, index)
+                    record.army.nickname = record.maskedName
+                end
+            end
+        end
+        if clients.Observable.Set == onClients then
+            local ok, current = pcall(GetSessionClients)
+            for index, record in pairs(clientRecords) do
+                if ok and current and current[index] == record.client and record.client.name == record.maskedName then
+                    record.maskedName = string.format(record.armyIndex and player or observer, record.armyIndex or index)
+                    record.client.name = record.maskedName
+                end
+            end
+        end
+    end
+    if loc.Subscribe and loc.Unsubscribe then
+        local ok, added = pcall(loc.Subscribe, languageOwner, onLanguage)
+        if not ok or not added then WARN('[ClaretHardcore] Language listener not confirmed') end
+    end
+
     local function cleanup(refresh)
+        if not active then return end
+        active = false
+        if loc.Subscribe and loc.Unsubscribe then
+            local ok = pcall(loc.Unsubscribe, languageOwner)
+            if not ok then WARN('[ClaretHardcore] Language listener cleanup not confirmed') end
+        end
         if chat.OnReceive == onReceive then chat.OnReceive = receive end
         if ping.DisplayPing == onDisplayPing then ping.DisplayPing = displayPing end
         if ping.SimCallback == onSendPing then ping.SimCallback = previousPingCallback end
         if mfd.TeamColorHandler == keepPalette then mfd.TeamColorHandler = previousHandler end
         if mfd.TeamColorSettingStartup == keepPalette then mfd.TeamColorSettingStartup = previousStartup end
-        if armies.Observable.Set == onArmies then armies.Observable.Set = previousArmiesSet end
-        if clients.Observable.Set == onClients then clients.Observable.Set = previousClientsSet end
+        local armyOwned = armies.Observable.Set == onArmies
+        local clientOwned = clients.Observable.Set == onClients
+        if armyOwned then armies.Observable.Set = previousArmiesSet end
+        if clientOwned then clients.Observable.Set = previousClientsSet end
         if armies.OptionShowPlayerNames == 'on' then armies.OptionShowPlayerNames = previousArmyNames end
         if clients.OptionShowPlayerNames == 'on' then clients.OptionShowPlayerNames = previousClientNames end
-        local focus = refresh and GetFocusArmy()
+        local focus
+        if refresh then
+            local ok, value = pcall(GetFocusArmy)
+            if ok then focus = value end
+        end
         for index, record in pairs(armyRecords) do
-            record.army.nickname, record.army.color = record.nickname, record.color
-            if refresh and (previousArmyNames == 'off'
-                or (previousArmyNames == 'allies-only' and focus > 0 and IsEnemy(index, focus))) then
-                record.army.nickname = string.format('Player %d', index)
+            if record.army.nickname == record.maskedName then
+                local hide = refresh and HideName(armies.OptionShowPlayerNames, index, focus)
+                if hide then record.army.nickname = string.format('Player %d', index)
+                else record.army.nickname = record.nickname end
             end
+            if record.army.color == record.maskedColor then record.army.color = record.color end
         end
         for index, record in pairs(clientRecords) do
-            record.client.name = record.name
-            if refresh and index ~= focus and (previousClientNames == 'off'
-                or (previousClientNames == 'allies-only' and focus > 0 and IsEnemy(index, focus))) then
-                record.client.name = string.format('Player %d', index)
+            if record.client.name == record.maskedName then
+                local hide = refresh and index ~= focus and HideName(clients.OptionShowPlayerNames, index, focus)
+                if hide then record.client.name = string.format('Player %d', index)
+                else record.client.name = record.name end
             end
         end
-        if _G.TeamColorMode == keepPalette then _G.TeamColorMode = nativeTeamColors end
-        if lastPalette then nativeTeamColors(false) end
-        if refresh then refreshRosters() end
+        if _G.TeamColorMode == keepPalette then
+            _G.TeamColorMode = nativeTeamColors
+            if lastPalette then nativeTeamColors(false) end
+        end
+        if refresh then refreshRosters(armyOwned, clientOwned) end
     end
     return cleanup, function()
+        if not active then return end
         updatePalette = applyWorldColors
         updatePalette(GetArmiesTable())
         refreshRosters()

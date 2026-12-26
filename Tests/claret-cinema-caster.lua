@@ -20,6 +20,15 @@ end
 local function Clock() return now end
 local function Tick(dt) now = now + dt; return frame() end
 local function Close(a, b) return math.abs(a - b) < 0.00001 end
+-- Build consumes sourced coordinates from ResolveStarts; direct geometry fixtures
+-- represent authoritative reveals, not inferred or current unit positions.
+local function Confirmed(positions)
+    local result = {}
+    for name, pos in pairs(positions) do
+        result[name] = {pos[1], pos[2], pos[3], source = 'revealed'}
+    end
+    return result
+end
 local positions = {ARMY_1 = {112, 0, 128}, ARMY_2 = {400, 0, 384}, ARMY_3 = {124, 0, 272}}
 local armies = {
     {name = 'ARMY_1', human = true, nickname = 'Alpha', faction = 0},
@@ -72,17 +81,17 @@ local director = Load('Director', {WARN = function(message) error(message) end})
     end)
 
 local layout = {player = {x = 0.6, y = 0.7}, team = {x = 0.75, y = 0.4}}
-local show = assert(caster.Build(positions, camera, nil, nil, layout))
+local show = assert(caster.Build(Confirmed(positions), camera, nil, nil, layout))
 assert(math.abs(show.points[1].Pitch - show.points[2].Pitch) > 0.01
     and math.min(show.points[1].Pitch, show.points[2].Pitch, show.points[3].Pitch) < math.rad(59),
     'missing height APIs must still allow distinct, oblique player shots')
 now = 1.8
-local another = caster.Build(positions, camera)
+local another = caster.Build(Confirmed(positions), camera)
 assert(show.points[1].Heading ~= another.points[1].Heading, 'choose new framing on each presentation')
 caster.GetTerrainHeight = function() return 90 end
-assert(caster.Build(positions, camera).points[1].Pitch < math.rad(80), 'a high but level plateau is not a cliff')
+assert(caster.Build(Confirmed(positions), camera).points[1].Pitch < math.rad(80), 'a high but level plateau is not a cliff')
 caster.GetTerrainHeight = function(x, z) return x == 112 and z == 128 and 0 or 90 end
-assert(caster.Build(positions, camera).points[1].Pitch >= math.rad(82), 'use a steeper shot behind a ridge')
+assert(caster.Build(Confirmed(positions), camera).points[1].Pitch >= math.rad(82), 'use a steeper shot behind a ridge')
 caster.GetTerrainHeight = nil
 assert(director.Play('move', false, show) and director.IsWaiting() and not frame, 'arming does not move the camera')
 assert(director.Next() and Tick(5) and director.IsWaiting() and visits[1] == 'Alpha')
@@ -158,7 +167,7 @@ do
     local starts = {ARMY_1 = {400, 0, 100}, ARMY_2 = {100, 0, 400},
         ARMY_3 = {100, 0, 100}, ARMY_4 = {400, 0, 400}}
     local function Matchup(mirrorSecondTeam)
-        local presentation = assert(caster.Build(starts, camera, nil, nil, nil, nil, mirrorSecondTeam))
+        local presentation = assert(caster.Build(Confirmed(starts), camera, nil, nil, nil, nil, mirrorSecondTeam))
         presentation.Matchup()
         presentation.Clear()
         return presentation.points
@@ -214,7 +223,7 @@ do
         armies[id] = {name = army, human = true, nickname = 'Player ' .. id}
         starts[army] = slot
     end
-    local presentation = assert(caster.Build(starts, camera, nil, false, nil, false))
+    local presentation = assert(caster.Build(Confirmed(starts), camera, nil, false, nil, false))
     assert(presentation.points[1].Focus.x == slots[1][1], 'rotational pairs do not change the first camera shot')
     presentation.Matchup()
     assert(#final[1] == 4 and #final[2] == 4 and finalSpawnCards == false)
@@ -257,20 +266,29 @@ do
     clock = 300
     assert(not caster.CaptureOpeningStarts(), 'a late commander survey cannot become the start snapshot')
     local recorded, missing = caster.ResolveStarts(nil, opening)
-    assert(#missing == 0 and recorded.ARMY_3 == slots[3], 'snap observed opening ACUs to their unique nearby markers')
+    assert(#missing == 0 and recorded.ARMY_3[1] == slots[3][1] and recorded.ARMY_3[3] == slots[3][3]
+        and recorded.ARMY_3.source == 'opening-marker', 'snap observed opening ACUs to their unique nearby markers')
     assert(caster.ResolveStarts().ARMY_3 == nil, 'the hidden lobby mode supplies no slot assignment by itself')
     presentation = assert(caster.Build(recorded, camera))
     presentation.Matchup()
-    for row, left in ipairs(final[1]) do
-        assert(final[2][row].id == left.id + 1, 'keep Seton roles aligned after commanders leave their starts')
+    assert(presentation.matchupOrder == 'unpaired' and #final[1] == 4 and #final[2] == 4)
+    local seen = {}
+    for _, team in ipairs(final) do
+        for _, player in ipairs(team) do
+            assert(not seen[player.id] and not player.knownStart and player.positionSource == 'opening-marker')
+            assert(player.x == slots[player.id][1] and player.z == slots[player.id][3],
+                'opening observations retain stable camera targets after commanders leave')
+            seen[player.id] = true
+        end
     end
+    for id = 1, 8 do assert(seen[id], 'unconfirmed pairing must keep everybody in the roster') end
     presentation.Clear()
 
     -- Original SCMP_009 used in replay 28301175. Its opposing starts are slightly offset.
     local originalSlots = {{672.5, 0, 346.5}, {357.5, 0, 673.5}, {856.5, 0, 433.5}, {172.5, 0, 600.5},
         {661.5, 0, 167.5}, {366.5, 0, 863.5}, {925.5, 0, 101.5}, {99.5, 0, 913.5}}
     for id, slot in ipairs(originalSlots) do starts['ARMY_' .. id] = slot end
-    presentation = assert(caster.Build(starts, camera))
+    presentation = assert(caster.Build(Confirmed(starts), camera))
     assert(presentation.matchupOrder == 'half-turn')
     presentation.Matchup()
     for row, left in ipairs(final[1]) do

@@ -3,7 +3,7 @@ Visual = {
     {id = 'farFov', label = 'cinema.far_fov', command = 'cam_FarFOV', min = 10, max = 180, step = 1, initial = 80},
     {id = 'nearPitch', label = 'cinema.near_pitch', command = 'cam_NearPitch', min = 10, max = 180, step = 1, initial = 45},
     {id = 'farPitch', label = 'cinema.far_pitch', command = 'cam_FarPitch', min = 10, max = 180, step = 1, initial = 90},
-    {id = 'shadowLod', label = 'cinema.shadow_lod', command = 'ren_ShadowLOD', min = 100, max = 1000, step = 10, initial = 500},
+    {id = 'shadowLod', label = 'cinema.shadow_lod', command = 'ren_ShadowLOD', min = 100, max = 1000, step = 10, initial = 260},
     {id = 'shadowSize', label = 'cinema.shadow_size', command = 'ren_ShadowSize', min = 100, max = 4096, step = 1, initial = 1024},
 }
 
@@ -225,7 +225,7 @@ local function ShowFlightPose(run, pose, time)
     end
 end
 
-function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
+function Create(cameraFor, schedule, execute, startFrames, clock, flightChange, spinStarted, nextAvailable, readOption)
     local service = {}
     local tabs = {move = {}, pan = {}, spin = {}}
     local waypoints = {}
@@ -279,8 +279,36 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
         camera:HoldRotation()
     end
 
+    -- The stock primary view has been replaced. It already chose the new
+    -- camera pose; retire only our old run and presentation/HUD ownership.
+    function service.RetireCamera()
+        local run = active
+        if not run then return true end
+        run.pointRotation = false -- the previous native camera may be destroyed
+        return StopMove(run)
+    end
+
+    -- A manual route with another wait must remain reachable through the
+    -- drawer when its Next chord disappears. Never release a Caster view
+    -- or an unrelated/manual hide; EndFlight restores only this run's lease.
+    function service.ReleaseStepHud()
+        local run = active
+        if run and run.hudOwned and run.waiting and not run.presentation then
+            return EndFlight(run)
+        end
+    end
+
     function service.Listen(callback) listener = callback end
-    function service.GetVisual(id) return visual[id] end
+    function service.GetVisual(id)
+        -- Before Cinema sets the distance, report the stock slider setting.
+        -- prefs.GetOption reads the profile/default, not arbitrary console writes.
+        if id == 'shadowLod' and readOption then
+            local ok, value = pcall(readOption, 'shadow_render_distance')
+            if ok and type(value) == 'number' and value >= 200 and value <= 440
+                and math.mod(value - 200, 20) == 0 then return value end
+        end
+        return visual[id]
+    end
     function service.Get(tab, id) return tabs[tab][id] end
     function service.IsActive() return active ~= nil end
     function service.IsFlying() return active and active.kind == 'move' or false end
@@ -313,11 +341,14 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
 
     function service.SetVisual(spec, value)
         if not Validate(spec, value) then return false end
-        if visual[spec.id] == value then return true end
+        if service.GetVisual(spec.id) == value then return true end
         local ok, message = Guard(function()
             execute(spec.command .. ' ' .. string.format('%.5g', value))
         end)
-        if ok then visual[spec.id] = value; touched[spec.id] = true end
+        if ok then
+            visual[spec.id], touched[spec.id] = value, true
+            if spec.id == 'shadowLod' then readOption = nil end
+        end
         return ok, message
     end
 
@@ -463,7 +494,7 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
     function service.ZoomFlight(steps, zoomMode)
         local run = active
         if not service.IsFlying() or run.waiting and not run.drift then return false end
-        if run.matchup or run.matchupPending or run.returnNext then return true end
+        if run.finalOverview or run.matchup or run.matchupPending or run.returnNext then return true end
         if type(steps) ~= 'number' or steps ~= steps or steps == 0 then return false end
         if run.pointArrived then
             -- A new wheel event after landing is ordinary camera input. Do
@@ -573,7 +604,10 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
                 return false
             end
             if run.waiting then
-                if not holding then Notify() end
+                if not holding then
+                    if not run.presentation and nextAvailable and not nextAvailable() then service.ReleaseStepHud() end
+                    Notify()
+                end
                 return run.drift ~= nil
             end
             -- The board animates its own entrance. Park the camera loop until Next.
@@ -640,6 +674,16 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
             run.step, run.waiting, run.started = run.step + 1, false, clock()
             if run.presentation then
                 local start = run.heldPose or CopyPose(run.camera:SaveSettings())
+                if run.presentation.finalOverview and run.step == table.getn(run.legs) then
+                    run.finalOverview = true
+                    if run.zoomTarget and run.heldPose then
+                        -- The previous player shot retains manual zoom. Start
+                        -- the overview from its last displayed correction.
+                        start = CopyPose(start)
+                        start.Zoom = ClampZoom(run, start.Zoom * run.zoomScale)
+                    end
+                    run.zoomTarget = nil
+                end
                 run.drift, run.heldPose = nil, nil
                 local transfer = run.presentation.IsTeamTransfer and run.presentation.IsTeamTransfer(run.step)
                 run.duration = PrepareShot(run.legs[run.step], start, run.presentation, transfer)
@@ -722,6 +766,12 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
         end)
         if not ok then return false, message end
         active = run
+        if tab == 'spin' and spinStarted then
+            -- Native Spin has released tracking but does not notify the HUD.
+            -- A display callback failure must not orphan the active motion.
+            local displayed, problem = pcall(spinStarted)
+            if not displayed then WARN('[ClaretCinema] Tracking display: ' .. tostring(problem)) end
+        end
         local duration = tab ~= 'spin' and entry.seconds or preview and 5 or nil
         if duration then
             schedule(duration, function()
@@ -734,7 +784,7 @@ function Create(cameraFor, schedule, execute, startFrames, clock, flightChange)
                 end
                 active = nil
                 Notify()
-            end)
+            end, function() return active == run end)
         end
         Notify()
         return true

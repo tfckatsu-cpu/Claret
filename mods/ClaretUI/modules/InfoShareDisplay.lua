@@ -51,7 +51,7 @@ local function MapCaption(row, compact)
     return caption
 end
 
-function Create(scope, options)
+function Create(scope, options, validate)
     local parent = Borders.GetMapGroup()
     local frame = GetFrame(0)
     local pixel = Helpers.GetPixelScaleFactor()
@@ -188,26 +188,55 @@ function Create(scope, options)
     Restore()
 
     local locked = options.infoShareLocked
-    local drag
+    local active, drag = true, nil
+    local function CanInteract(row)
+        if not active or IsDestroyed(panel) or locked:Get() or not root.rows or type(validate) ~= 'function' then return false end
+        if row then
+            local present = false
+            for _, current in ipairs(root.rows) do if current == row then present = true; break end end
+            if not present then return false end
+        end
+        local ok, allowed = pcall(validate, row, root.rows)
+        return ok and allowed == true
+    end
+    local function RestorePosition()
+        if active and not drag and not IsDestroyed(panel) then
+            local ok, err = pcall(Restore)
+            if not ok then WARN('[ClaretUI] InfoShare position restore: ' .. tostring(err)) end
+        end
+    end
+    local function StopDrag(current, restore)
+        if not current or drag ~= current then return false end
+        drag = nil -- retire before native cleanup or any late callbacks
+        local ok, err = pcall(current.Destroy, current)
+        if not ok then WARN('[ClaretUI] InfoShare drag cleanup: ' .. tostring(err)) end
+        if restore or not ok then RestorePosition() end
+        return ok
+    end
+    local function Coordinate(value)
+        return type(value) == 'number' and value - value == 0
+    end
     local prior = panel.HandleEvent
     panel.HandleEvent = function(control, event)
-        if locked:Get() then return false end
+        if not CanInteract() then return false end
         if event.Type == 'ButtonPress' and event.Modifiers and event.Modifiers.Left
-            and type(event.MouseY) == 'number' and not drag then
+            and Coordinate(event.MouseY) and not drag then
             local rowY = (event.MouseY - panel.Top()) / PanelScale() - HEADER
             if rowY >= 0 and event.MouseY < panel.Bottom() then
                 local index = (root.rowOffset or 0) + math.floor(rowY / ROW) + 1
                 local row = root.rows and root.rows[index]
                 local x, y, z = PositionValues(row and row.position)
-                if x then
+                if x and CanInteract(row) then
                     local camera = GetCamera('WorldCamera')
                     if camera then
                         local settings = camera:SaveSettings()
+                        if not CanInteract(row) then return false end
                         settings.Focus = Vector(x, y, z)
                         camera:RestoreSettings(settings)
                         return true
                     end
                 end
+                return false
             end
         end
         if event.Type == 'WheelRotation' and type(event.WheelRotation) == 'number' then
@@ -218,18 +247,24 @@ function Create(scope, options)
             return true
         end
         if event.Type == 'ButtonPress' and event.Modifiers and event.Modifiers.Left
-            and type(event.MouseY) == 'number' and event.MouseY <= panel.Top() + HEADER * scale and not drag then
+            and Coordinate(event.MouseY) and event.MouseY < panel.Top() + HEADER * scale and not drag then
             local startX, startY = event.MouseX, event.MouseY
             local left, top = panel.Left(), panel.Top()
-            if type(startX) ~= 'number' or type(startY) ~= 'number' then return false end
+            if not Coordinate(startX) or not Coordinate(startY) then return false end
             drag = Dragger()
-            drag.OnMove = function(_, x, y)
-                Place(left + x - startX, top + y - startY)
+            drag.OnMove = function(self, x, y)
+                if drag ~= self then return end
+                if not CanInteract() then StopDrag(self, true); return end
+                if Coordinate(x) and Coordinate(y) then Place(left + x - startX, top + y - startY) end
             end
             drag.OnRelease = function(self, x, y)
-                if type(x) == 'number' and type(y) == 'number' then self:OnMove(x, y) end
-                drag = nil
-                self:Destroy()
+                if drag ~= self then return end
+                if not CanInteract() then StopDrag(self, true); return end
+                if Coordinate(x) and Coordinate(y) then Place(left + x - startX, top + y - startY) end
+                if drag ~= self then return end
+                if not CanInteract() then StopDrag(self, true); return end
+                if not StopDrag(self, false) or drag then return end
+                if not CanInteract() then RestorePosition(); return end
                 if positionOption and (panel.Left() ~= left or panel.Top() ~= top) then
                     positionOption:Set({ x = (panel.Left() - frame.Left()) / pixel,
                         y = (panel.Top() - frame.Top()) / pixel })
@@ -237,8 +272,14 @@ function Create(scope, options)
                     SavePreferences()
                 end
             end
-            drag.OnCancel = function(self) drag = nil; self:Destroy(); Restore() end
-            PostDragger(frame, event.KeyCode, drag)
+            drag.OnCancel = function(self) StopDrag(self, true) end
+            local current = drag
+            local ok, err = pcall(PostDragger, frame, event.KeyCode, current)
+            if not ok then
+                StopDrag(current, true)
+                WARN('[ClaretUI] InfoShare drag capture: ' .. tostring(err))
+                return false
+            end
             return true
         end
         return prior and prior(control, event) or false
@@ -579,8 +620,8 @@ function Create(scope, options)
             if panel.Right() > frame.Right() or panel.Bottom() > frame.Bottom() then
                 Place(panel.Left(), panel.Top())
             end
-            if locked:Get() then
-                if drag then drag:OnCancel() end
+            if not CanInteract() then
+                if drag then StopDrag(drag, true) end
                 panel:DisableHitTest()
             else
                 panel:EnableHitTest()
@@ -590,6 +631,7 @@ function Create(scope, options)
             PaintPanel()
         else
             root.rows = nil
+            if drag then StopDrag(drag, true) end
             panel:DisableHitTest()
             if panelOpacity == 0 then panel:Hide() end
         end
@@ -606,7 +648,9 @@ function Create(scope, options)
     end
 
     scope:Defer(function()
-        if drag then drag:Destroy(); drag = nil end
+        active = false
+        root.rows = nil
+        if drag then StopDrag(drag, false) end
         ClearWorld()
     end)
     return display

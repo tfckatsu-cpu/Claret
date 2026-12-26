@@ -198,6 +198,50 @@ options.ringsActualBuild:Set(true)
 world:OnUpdateCursor()
 local queued = AtRadius(Render(world), 19)
 assert(#draws == 1 and queued[1] == 28.5 and queued[3] == 40.5, 'build preview uses target skirt and queued position')
+-- FAF 3841 f643861f, UEL0105/UEL0309 Economy.MaxBuildDistance
+-- are 5/7. This checks only the preview we draw, never game orders.
+do
+    local low={id=51,pos={10,0,20},radius=5,orders={},categories={[7]=true}}
+    local high={id=52,pos={70,0,80},radius=7,orders={},categories={[7]=true}}
+    local equal={id=53,pos={90,0,99},radius=7,orders={},categories={[7]=true}}
+    local function prepare(v)
+        function v:GetBlueprint() return {BlueprintId='fixture'..self.id,Economy={MaxBuildDistance=self.radius},Footprint={SizeX=1,SizeZ=1}} end
+        function v:GetEntityId() return self.id end
+        function v:GetInterpolatedPosition() return self.pos end
+        function v:GetCommandQueue() return self.orders end
+        return v
+    end
+    prepare(low);prepare(high);prepare(equal)
+    local function one(radius,x,z)
+        world:OnUpdateCursor();local out=Render(world)
+        if not radius then assert(#out==0,'no queued builder with a renderable center');return end
+        local pos=AtRadius(out,radius)
+        assert(#out==1 and pos and pos[1]==x and pos[3]==z,'radius '..radius..' must use its own builder center '..x..','..z)
+    end
+    options.ringsActualBuild:Set(false);options.ringSelectionKey:Set('CONTROL');rollover=nil
+    for _,order in ipairs({{low,high},{high,low}}) do
+        selection=order
+        for _,cmd in ipairs({'RULEUCC_Guard','RULEUCC_Repair','RULEUCC_Reclaim'}) do
+            command={'order',{name=cmd}};keys={};one(9,70,80)
+        end
+        command={};keys={SHIFT=true};one(9,100,200)
+    end
+    selection={equal,high};command={'order',{name='RULEUCC_Guard'}};keys={};one(9,90,99)
+    selection={low,high};command={'build',{name='target'}};keys={SHIFT=true}
+    one(nil)
+    low.orders={{type='Move',position={12.25,0,13.75}}};one(7,12.5,13.5)
+    high.orders={{type='Patrol',position={51.2,0,55.7}},{type='Build',position={80,0,90}}}
+    one(9,51.5,55.5)
+    options.ringsActualBuild:Set(true);one(14,51.5,55.5)
+    -- Derived footprint mode can reverse the winner even when the displayed
+    -- raw build-distance order is unchanged.
+    function low:GetBlueprint() return {Economy={MaxBuildDistance=5},Footprint={SizeX=6,SizeZ=4}} end
+    one(17,12.5,13.5)
+    low.orders={};high.orders={};one(nil)
+    command={'order',{name='RULEUCC_Guard'}};keys={};one(12,10,20)
+    options.ringSelectionKey:Set('SHIFT')
+end
+selection={builder,builder}
 command = {}
 keys = { [18] = true }
 world:OnUpdateCursor()

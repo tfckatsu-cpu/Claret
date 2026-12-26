@@ -83,8 +83,14 @@ end
 
 local previousCreate = CreateMainWorldView
 function CreateMainWorldView(parent, mapGroup, mapGroupRight)
+    local before = GetWorldViews().WorldCamera
     local result = previousCreate(parent, mapGroup, mapGroupRight)
-    HookCameraInput(GetWorldViews().WorldCamera, 'WorldCamera')
+    local after = GetWorldViews().WorldCamera
+    if before and before ~= after then
+        local ok, reason = pcall(function() import(runtimePath).PrimaryViewChanged() end)
+        if not ok then WARN('[ClaretCinema] Camera owner: ' .. tostring(reason)) end
+    end
+    HookCameraInput(after, 'WorldCamera')
     return result
 end
 

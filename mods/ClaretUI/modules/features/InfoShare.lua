@@ -203,6 +203,13 @@ local function SameRecipients(current, previous)
     return true
 end
 
+-- Rendered data belongs to the current active human participants. Keep the
+-- received cache until its ordinary expiry; visibility does not own it.
+local function Participant(armies, index)
+    local army = type(armies) == 'table' and armies[index]
+    return type(army) == 'table' and army.human and not army.civilian and not army.outOfGame
+end
+
 function Start(self, scope, isReplay, options)
     local own = Game.OriginalFocusArmy
     if isReplay or type(own) ~= 'number' or own < 1 then return end
@@ -211,7 +218,7 @@ function Start(self, scope, isReplay, options)
     local localWork, remote, stock, pending = {}, {}, {}, {}
     local seenNotify = {}
     local workIndex = 0
-    local running = false
+    local running, postMerge
     local sampleAt, sendAt = 0, 0
     local renderDirty = true
     local tis, advertised = {}, {}
@@ -250,6 +257,36 @@ function Start(self, scope, isReplay, options)
 
     local function ArmyInfo()
         return GetArmiesTable().armiesTable
+    end
+
+    local function PlayerView(armies)
+        return GetFocusArmy() == own and not IsObserver() and Participant(armies, own)
+    end
+
+    local function AlliedParticipant(armies, army)
+        return army ~= own and Participant(armies, army) and IsAlly(own, army)
+    end
+
+    -- A row may remain painted until the next sample. Check its current
+    -- participant at action time; for a header gesture require a usable list.
+    local function CanInteract(row, rows)
+        local armies
+        if not preview then
+            armies = ArmyInfo()
+            if not options.infoShareList:Get() or not PlayerView(armies) then return false end
+        end
+        local function Allowed(item)
+            if type(item) ~= 'table' then return false end
+            if preview then return item.preview ~= nil end
+            if item.preview or item.kind == 'silo' then return false end
+            if item.kind == 'hq' and not options.infoShareHq:Get() then return false end
+            if categories[item.kind] and not options['infoShare' .. categories[item.kind]]:Get() then return false end
+            if item.army == own then return options.infoShareOwn:Get() == true end
+            return options.infoShareAllies:Get() == true and AlliedParticipant(armies, item.army)
+        end
+        if row then return Allowed(row) end
+        for _, item in ipairs(rows or {}) do if Allowed(item) then return true end end
+        return false
     end
 
     local function Ally(sender, armies)
@@ -344,7 +381,7 @@ function Start(self, scope, isReplay, options)
     end
 
     local function OnUnitData(data)
-        if not OwnDataNeeded() or type(data) ~= 'table' then return end
+        if postMerge or not OwnDataNeeded() or type(data) ~= 'table' then return end
         for key, value in pairs(data) do
             local id = tonumber(key)
             if value and id and not construction[id] and not production[id] and not pending[id] then pending[id] = 6 end
@@ -853,7 +890,7 @@ function Start(self, scope, isReplay, options)
             if display then display:Render({}, false, false) end
             return
         end
-        if not display then display = import('/mods/ClaretUI/modules/InfoShareDisplay.lua').Create(scope, options) end
+        if not display then display = import('/mods/ClaretUI/modules/InfoShareDisplay.lua').Create(scope, options, CanInteract) end
         if preview then
             local sample = PreviewRows(Text)
             display:Render(sample, true, true, nil, sample)
@@ -947,13 +984,13 @@ function Start(self, scope, isReplay, options)
             end
             if match and math.abs(match.startedAt - experimental.startedAt) <= 5 then return match.blueprint end
         end
-        if GetFocusArmy() == own then
+        if PlayerView(armies) then
             if options.infoShareOwn:Get() then
                 for _, work in pairs(localWork) do Add(work) end
             end
             if options.infoShareAllies:Get() then
                 for army, snapshot in pairs(remote) do
-                    if armies[army] and IsAlly(own, army) then
+                    if AlliedParticipant(armies, army) then
                         for _, work in pairs(snapshot.rows) do
                             local legacy = BetterTis(work)
                             if legacy then
@@ -967,7 +1004,7 @@ function Start(self, scope, isReplay, options)
                 end
                 for army, works in pairs(tis) do
                     local snapshot = remote[army]
-                    if armies[army] and not armies[army].outOfGame and IsAlly(own, army) then
+                    if AlliedParticipant(armies, army) then
                         local experimentalFallback = NotifyBlueprint(army, works)
                         for _, work in pairs(works) do
                             if work.kind == 'silo' then
@@ -982,7 +1019,7 @@ function Start(self, scope, isReplay, options)
                 for _, work in pairs(stock) do
                     local snapshot = remote[work.army]
                     local duplicate = work.kind == 'experimental' and work.phase == 'active' and legacyExperimentals[work.army]
-                    if armies[work.army] and IsAlly(own, work.army)
+                    if AlliedParticipant(armies, work.army)
                         and not duplicate and not (snapshot and snapshot.enabled[work.kind]) then Add(work) end
                 end
             end
@@ -1034,11 +1071,15 @@ function Start(self, scope, isReplay, options)
         renderDirty = false
     end
 
-    local guardedBeat = scope:Guard(Beat)
+    local function Seed()
+        OnUnitData(UnitData)
+        OnSelection({ newSelection = GetSelectedUnits() }, false)
+    end
     local function StopTracking()
         if not running then return end
-        running = false
-        Game.RemoveBeatFunction(guardedBeat)
+        local old = running
+        running, postMerge = nil, false
+        Game.RemoveBeatFunction(old)
         Game.ObserveSelection:AddObserver(nil, protocol.channel)
         RemoveOnSyncHashedCallback('UnitData', protocol.channel)
         RemoveOnSyncHashedCallback('EnhanceMessage', protocol.channel)
@@ -1058,23 +1099,41 @@ function Start(self, scope, isReplay, options)
         remote, stock, seenNotify = {}, {}, {}
     end
 
-    local function Refresh()
+    local function Refresh(fromFocus)
         sampleAt, sendAt, renderDirty = 0, 0, true
-        if GetFocusArmy() ~= own then
+        if not OwnDataNeeded() or IsObserver() then
             StopTracking()
             Render(ArmyInfo())
             return
         end
+        -- Hashed sync categories can arrive in either order. The stock
+        -- cumulative table, including releases, is final only after OnSync.
+        if fromFocus == true then postMerge = true end
         if not running then
-            running = true
-            Game.AddBeatFunction(guardedBeat, true)
-            Game.ObserveSelection:AddObserver(scope:Guard(OnSelection), protocol.channel)
-            AddOnSyncHashedCallback(scope:Guard(OnUnitData), 'UnitData', protocol.channel)
-            AddOnSyncHashedCallback(scope:Guard(OnEnhancements), 'EnhanceMessage', protocol.channel)
+            local tick
+            tick = scope:Guard(function()
+                if running ~= tick or not OwnDataNeeded() or IsObserver() then return end
+                if postMerge then
+                    postMerge = false
+                    Seed()
+                end
+                Beat()
+            end)
+            local function Tracked(fn)
+                return scope:Guard(function(value, extra)
+                    if running == tick and OwnDataNeeded() and not IsObserver() then fn(value, extra) end
+                end)
+            end
+            running = tick
+            Game.AddBeatFunction(tick, true)
+            Game.ObserveSelection:AddObserver(Tracked(OnSelection), protocol.channel)
+            AddOnSyncHashedCallback(Tracked(OnUnitData), 'UnitData', protocol.channel)
+            AddOnSyncHashedCallback(Tracked(OnEnhancements), 'EnhanceMessage', protocol.channel)
         end
-        OnUnitData(UnitData)
-        OnSelection({ newSelection = GetSelectedUnits() }, false)
-        Beat()
+        if not postMerge then
+            Seed()
+            Beat()
+        end
     end
 
     local function OnStockMessages(messages)
@@ -1108,10 +1167,10 @@ function Start(self, scope, isReplay, options)
     scope:Defer(function() Game.RegisterChatFunc(nil, protocol.channel) end)
     Game.RegisterChatFunc(scope:Guard(OnShare), protocol.channel)
     scope:Defer(function() RemoveOnSyncHashedCallback('FocusArmyChanged', protocol.channel) end)
-    AddOnSyncHashedCallback(scope:Guard(Refresh), 'FocusArmyChanged', protocol.channel)
+    AddOnSyncHashedCallback(scope:Guard(function() Refresh(true) end), 'FocusArmyChanged', protocol.channel)
     scope:Defer(StopTracking)
     for _, key in ipairs({ 'List', 'World', 'Own', 'Allies', 'Smd', 'Experimental', 'Acu' }) do
-        scope:Bind(options['infoShare' .. key].OnChanged, Refresh)
+        scope:Bind(options['infoShare' .. key].OnChanged, function() Refresh() end)
     end
     scope:Bind(options.infoShareSilo.OnChanged, function() Render(ArmyInfo()) end)
     scope:Bind(options.infoShareHq.OnChanged, function()

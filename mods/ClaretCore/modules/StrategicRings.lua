@@ -165,6 +165,9 @@ end
 function Create()
     local rings = {}
     local renderer
+    local shapeId = 'ClaretStrategicRings'
+    local factoryHook, previousFactory
+    local factoryDepth, factoryIncomplete = 0, false
     local disposed = false
     local geometryDirty = true
     local service = {}
@@ -193,16 +196,26 @@ function Create()
         end
     end
 
+    local function OwnsShape(shape)
+        local view = shape and shape.worldview
+        return view and not IsDestroyed(view) and view.Shapes and view.Shapes[shapeId] == shape
+    end
+
+    local function DetachRenderer(shape)
+        if OwnsShape(shape) and type(shape.worldview.RemoveShape) == 'function' then
+            local ok, err = pcall(shape.worldview.RemoveShape, shape.worldview, shapeId)
+            if not ok then WARN('[ClaretCore] Strategic ring detach: ' .. tostring(err)) end
+        end
+    end
+
     local function AttachRenderer()
         local view = WorldView.viewLeft
-        if not view or not view.AddShape then return false end
-        if renderer and renderer.worldview == view and view.Shapes and view.Shapes.ClaretStrategicRings == renderer then
-            return true
-        end
-        if renderer and renderer.worldview and renderer.worldview.RemoveShape then
-            renderer.worldview:RemoveShape('ClaretStrategicRings')
-        end
-        renderer = {worldview = view, OnRender = true}
+        if disposed or factoryDepth > 0 or not view or IsDestroyed(view)
+            or type(view.AddShape) ~= 'function' or type(view.Shapes) ~= 'table' then return false end
+        if renderer and renderer.worldview == view and OwnsShape(renderer) then return true end
+        -- Do not overwrite another current owner or an incomplete native view.
+        if view.Shapes[shapeId] or factoryIncomplete then return false end
+        local candidate = {worldview = view, OnRender = true}
         local function point(ring, vertical, azimuth)
             local horizontal = ring.radius * math.cos(vertical)
             return Vector(Axis(ring.position, 1, 'x') + math.cos(azimuth) * horizontal,
@@ -255,7 +268,8 @@ function Create()
                 end
             end
         end
-        function renderer:Render()
+        function candidate:Render()
+            if disposed or renderer ~= self or WorldView.viewLeft ~= self.worldview or not OwnsShape(self) then return end
             EnsureGeometry()
             for _, ring in ipairs(rings) do
                 if not ring.destroyed then
@@ -270,11 +284,48 @@ function Create()
                 end
             end
         end
-        function renderer:Destroy()
-            renderer = nil
+        function candidate:Destroy()
+            self.retired = true
+            if renderer == self then renderer = nil end
         end
-        view:AddShape(renderer, 'ClaretStrategicRings')
-        return true
+        -- The stock shape registry and Trash are weak. Publish a strong current
+        -- reference only after registration succeeded; a failed add can have
+        -- already inserted its candidate, so detach only that exact object.
+        local ok, err = pcall(view.AddShape, view, candidate, shapeId)
+        if not ok or disposed or WorldView.viewLeft ~= view or candidate.retired or not OwnsShape(candidate) then
+            DetachRenderer(candidate)
+            if not ok then WARN('[ClaretCore] Strategic ring attach: ' .. tostring(err)) end
+            return false
+        end
+        local previous = renderer
+        renderer = candidate
+        DetachRenderer(previous)
+        return renderer == candidate
+    end
+
+    -- Keep existing rings across native Home/End view replacement. Install
+    -- only after the first actual ring, and rebind after the stock factory
+    -- publishes a complete primary view, never via a frame poll.
+    local function InstallFactory()
+        if factoryHook or type(WorldView.CreateMainWorldView) ~= 'function' then return end
+        local previous = WorldView.CreateMainWorldView
+        previousFactory = previous
+        factoryHook = function(parent, mapGroup, mapGroupRight)
+            if disposed then return previous(parent, mapGroup, mapGroupRight) end
+            factoryDepth = factoryDepth + 1
+            local ok, result = pcall(previous, parent, mapGroup, mapGroupRight)
+            factoryDepth = factoryDepth - 1
+            if factoryDepth == 0 then
+                factoryIncomplete = not ok
+                if ok and not disposed and next(rings) then
+                    local attached, err = pcall(AttachRenderer)
+                    if not attached then WARN('[ClaretCore] Strategic ring rebind: ' .. tostring(err)) end
+                end
+            end
+            if not ok then error(result, 0) end
+            return result
+        end
+        WorldView.CreateMainWorldView = factoryHook
     end
 
     local function Add(groupId, position, radius, rangeType, minimum, twoStage, colorOverride,
@@ -412,6 +463,7 @@ function Create()
             created = AddWeaponRanges(blueprint, groupId, position) or created
         end
         if not created then return false, 'Hovered unit has no matching ranges' end
+        InstallFactory()
         return true
     end
 
@@ -447,10 +499,12 @@ function Create()
         if disposed then return end
         disposed = true
         rings = {}
-        if renderer and renderer.worldview and renderer.worldview.RemoveShape then
-            renderer.worldview:RemoveShape('ClaretStrategicRings')
+        if factoryHook and WorldView.CreateMainWorldView == factoryHook then
+            WorldView.CreateMainWorldView = previousFactory
         end
+        local previous = renderer
         renderer = nil
+        DetachRenderer(previous)
     end
 
     return service

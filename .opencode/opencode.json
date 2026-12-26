@@ -1,7 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "instructions": ["Context/.local/maintainer.md"],
-  "skills": ["./Skills"],
   "agents": {
     "claret-orchestrator": {
       "description": "Coordinate independent Claret tasks or request a read-only review.",

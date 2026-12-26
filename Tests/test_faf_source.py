@@ -22,7 +22,7 @@ class Lookup(unittest.TestCase):
         self.tree = self.base / "source"
         self.tree.mkdir()
 
-    def run_cli(self, *args, roots=None, status=0, encoding=None):
+    def run_cli(self, *args, roots=None, status=0, encoding=None, separate=False):
         roots = [self.tree] if roots is None else roots
         sources = [word for root in roots for word in ("-s", str(root))]
         result = subprocess.run([sys.executable, "-B", str(CLI), *sources, *args],
@@ -30,7 +30,7 @@ class Lookup(unittest.TestCase):
                                 env=dict(os.environ, PYTHONIOENCODING=encoding) if encoding else None)
         self.assertEqual(result.returncode, status, result.stdout + result.stderr)
         self.assertNotIn("Traceback", result.stderr)
-        return result.stdout + result.stderr
+        return (result.stdout, result.stderr) if separate else result.stdout + result.stderr
 
     def write(self, name, data):
         file = self.tree / name
@@ -64,6 +64,61 @@ class Lookup(unittest.TestCase):
         both = self.run_cli("find", "ProbeQueues", "--limit", "2")
         self.assertIn("z.lua:1 def?", both)
         self.assertIn("z.lua:3 call?", both)
+
+    def test_rank_and_limit_do_not_depend_on_container_order(self):
+        files = [("lua/Z.lua", "function Probe() end\nProbe()\n-- Probe"),
+                 ("lua/aa/n.lua", "function Probe() end\nProbe()"),
+                 ("lua/aA.lua", "function Probe() end\n" + "\n" * 7 +
+                  "Probe()\n" + "\n" * 2 + "Probe()"),
+                 ("lua/M.lua", "-- Probe")]
+        for path, data in reversed(files):
+            self.write(path, data)
+        roots = [self.tree, self.archive(files, "forward.nx2"),
+                 self.archive(reversed(files), "reverse.nx2")]
+        order = ["lua/aA.lua:1 def?", "lua/aa/n.lua:1 def?", "lua/Z.lua:1 def?",
+                 "lua/aA.lua:9 call?", "lua/aA.lua:12 call?", "lua/aa/n.lua:2 call?",
+                 "lua/Z.lua:2 call?", "lua/M.lua:1 ref?", "lua/Z.lua:3 ref?"]
+        for limit, expected in [(1, order[:1]), (2, [order[0], order[3]]),
+                                (4, order[:4]), (12, order)]:
+            for root in roots:
+                with self.subTest(root=root.name, limit=limit):
+                    out = self.run_cli("find", "prob", "--contains", "--limit", str(limit), roots=[root])
+                    rows = [" ".join(s.split(" ")[1:3]) for s in out.splitlines()
+                            if any(tag in s for tag in (" def? ", " call? ", " ref? "))]
+                    self.assertEqual(rows, expected)
+                    self.assertIn("9 matching line(s); showing %d" % len(expected), out)
+
+    def test_clipped_find_excerpt_contains_the_ranked_hit(self):
+        # The quoted occurrence is not the reason for the call? rank.
+        self.write("calls.lua", 'local note = "Probe(old) ' + 'x' * 310 +
+                   '"; Probe(actual) -- ' + 'z' * 300)
+        self.write("decl.lua", '-- ' + 't' * 320 + ' MyProbeName\n' +
+                   'function ' + 'L' * 310 + 'prObE' + 'R' * 310 + '() end')
+        out = self.run_cli("find", "probe", "--contains", "--limit", "3")
+        rows = [s.split(" ", 3)[-1] for s in out.splitlines() if
+                any(tag in s for tag in (" def? ", " call? ", " ref? "))]
+        self.assertEqual(len(rows), 3)
+        for row, hit in zip(rows, ["prObE", "Probe(actual)", "MyProbeName"]):
+            self.assertIn(hit, row)
+            self.assertIn("...", row)
+            self.assertLessEqual(len(row), 220)
+        self.assertNotIn("Probe(old)", rows[1])
+
+    def test_incomplete_layer_has_no_partial_rows_or_count(self):
+        good = self.archive([("lua/a.lua", "Demo(healthy)")], "good.nx2")
+        bad = self.archive([("lua/A.lua", "Demo(first)"), ("lua/a.lua", "Demo(second)")], "bad.nx2")
+        for command in [("find", "Demo"), ("read", "lua/a.lua")]:
+            for roots in ([bad, good], [good, bad]):
+                bad_id = "S%d" % (roots.index(bad) + 1)
+                good_id = "S%d" % (roots.index(good) + 1)
+                with self.subTest(command=command, bad_id=bad_id):
+                    out, err = self.run_cli(*command, roots=roots, status=2, separate=True)
+                    self.assertIn(bad_id + " incomplete: ambiguous duplicate", err)
+                    self.assertNotIn(bad_id + " ", out)
+                    self.assertIn(good_id + " lua/a.lua:1", out)
+                    self.assertIn("Demo(healthy)", out)
+                    self.assertNotIn("Demo(first)", out)
+                    self.assertNotIn("Demo(second)", out)
 
     def test_fragment_and_exact_boundary(self):
         self.write("sample.lua", "function panel:GetSelectedUnitsNow() end")

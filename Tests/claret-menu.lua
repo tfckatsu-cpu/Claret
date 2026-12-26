@@ -5,6 +5,7 @@ local controls, escapes, saved = dofile('Tests/ui-controls-helper.lua'), {}, 0
 local scrollbarTarget,scrollbarWidget
 local focused
 local pixelScale,lastLayoutScale,simulateFloor=1,nil,false
+local responsiveLayout
 local postedDrag
 local measurementMode,measurementCalls=nil,0
 local function var(value)
@@ -71,17 +72,32 @@ local function scaleNumber(_,value)
 end
 local layout=setmetatable({ScaleNumber=scaleNumber}, {__call=function(_,c)
     local l={}
-    function l:Fill() return self end
-    function l:AtLeftTopIn(parent,x,y)
-        c.x,c.y=scaleNumber(nil,x or 0),scaleNumber(nil,y or 0)
-        c.Left:Set(function() return parent.Left()+c.x end)
-        c.Top:Set(function() return parent.Top()+c.y end)
+    function l:Fill(parent)
+        if responsiveLayout then
+            c.Width:Set(function() return parent.Width() end); c.Height:Set(function() return parent.Height() end)
+            c.Left:Set(function() return parent.Left() end); c.Top:Set(function() return parent.Top() end)
+        end
         return self
     end
-    function l:AtCenterIn(parent,top,left) c.centerX=left or 0; c.centerY=top or 0; return self end
-    function l:Width(v) c.Width:Set(scaleNumber(nil,v)); return self end
-    function l:Height(v) c.Height:Set(scaleNumber(nil,v)); return self end
+    function l:AtLeftTopIn(parent,x,y)
+        c.x,c.y=scaleNumber(nil,x or 0),scaleNumber(nil,y or 0)
+        c.Left:Set(function() return parent.Left()+(responsiveLayout and scaleNumber(nil,x or 0) or c.x) end)
+        c.Top:Set(function() return parent.Top()+(responsiveLayout and scaleNumber(nil,y or 0) or c.y) end)
+        return self
+    end
+    function l:AtCenterIn(parent,top,left)
+        c.centerX=left or 0; c.centerY=top or 0
+        if responsiveLayout then
+            c.Left:Set(function() return parent.Left()+math.floor((parent.Width()-c.Width())/2)+scaleNumber(nil,c.centerX) end)
+            c.Top:Set(function() return parent.Top()+math.floor((parent.Height()-c.Height())/2)+scaleNumber(nil,c.centerY) end)
+        end
+        return self
+    end
+    function l:Width(v) c.Width:Set(responsiveLayout and function() return scaleNumber(nil,v) end or scaleNumber(nil,v)); return self end
+    function l:Height(v) c.Height:Set(responsiveLayout and function() return scaleNumber(nil,v) end or scaleNumber(nil,v)); return self end
     return l
+end,__newindex=function(t,k,v)
+    if k=='Scale' then lastLayoutScale=v else rawset(t,k,v) end
 end})
 local callbacks={}
 local option={value=true,OnChanged={
@@ -115,7 +131,7 @@ local env=setmetatable({ReUI={UI={FloorLayouter=function(scale) lastLayoutScale=
         if not ok then return false,err end
         return true
     end,
-    GetFrame=function() return root end, SavePreferences=function() saved=saved+1 end,
+    IsDestroyed=function(c) return c.destroyed or false end, GetFrame=function() return root end, SavePreferences=function() saved=saved+1 end,
     PostDragger=function(frame,key,drag) postedDrag=drag end,
     WARN=function(err) error(err) end,
     import=function(path) return assert(imports[path],path) end},{__index=_G})
@@ -736,6 +752,7 @@ local function checkUpvalues(fn)
 end
 checkUpvalues(menuState.Render)
 checkUpvalues(menuState.RenderNavigation)
+checkUpvalues(menuState.CheckGeometry)
 lateContinuation(true)
 assert(previousEditor.destroyed and targetOpens==1 and targetText and not targetText.destroyed,
     'pending navigation resolves the target by ID after reordering')
@@ -1095,3 +1112,103 @@ addonEnv.Main(false)
 assert(feature and feature.id=='claret.hotbuild' and #definitions==1,
     'Hotbuild uses its official feature and module routes with modern Core')
 print('PASS: standalone Hotbuild registers one navigable settings section before UI creation')
+
+
+-- Do not infer native pixel rendering from the fit arithmetic above: mount
+-- an editor, resize the same native-style root and exercise its leave guard.
+;(function()
+    responsiveLayout,simulateFloor=true,true
+    pixelScale=1.25;root.Width:Set(1920);root.Height:Set(1080)
+    root.Left:Set(80);root.Top:Set(45)
+    local shell=env.Create()
+    local mounted,text,canLeave,leaveCallback,closed
+    local initialSaves=saved
+    shell:Register({id='core',title='CoreResize',inline=function(host)
+        assert(not mounted,'resize must not remount the active editor')
+        mounted=control(host);text=control(mounted,'unsaved draft')
+        mounted.CanLeave=function(intent,continuation)
+            canLeave=(canLeave or 0)+1;leaveCallback=continuation;return false
+        end
+        return mounted
+    end,onMenuClosed=function() closed=true end})
+    shell:Open('core')
+    local launcher=launcherControl();local group=launcher.parent;local owner=group.parent
+    local buttons={}
+    for _,c in controls:Live() do if c.text=='×' and not c.destroyed then table.insert(buttons,c.parent) end end
+    assert(#buttons==2 and text.text=='unsaved draft','both host close controls and draft are mounted')
+    local function frames(n)
+        for i=1,n do
+            if owner.needsFrameUpdate and owner.OnFrame then owner:OnFrame(.02) end
+            if group.needsFrameUpdate and group.OnFrame then group:OnFrame(.02) end
+        end
+    end
+    local function inside(c)
+        return c.Left()>=root.Left() and c.Top()>=root.Top() and c.Left()+c.Width()<=root.Left()+root.Width()
+            and c.Top()+c.Height()<=root.Top()+root.Height()
+    end
+    frames(12)
+    local beforeX,beforeY=buttons[1].Left(),buttons[1].Top()
+    assert(inside(buttons[1]) and inside(buttons[2]),'large screen healthy')
+    escapes[#escapes]();assert(canLeave==1 and leaveCallback and not closed,'dirty edit refuses closing')
+    root.Width:Set(1280);root.Height:Set(720);frames(120)
+    assert(inside(buttons[1]) and inside(buttons[2]),'same open menu must return both close controls to the new viewport')
+    assert(mounted and not mounted.destroyed and text.text=='unsaved draft' and saved==initialSaves and canLeave==1 and not closed,
+        'fitting must not save, discard, close or reopen the dirty editor')
+    -- Dismissing an already-open confirmation still revokes the original
+    -- navigation intent and keeps the same mounted object.
+    leaveCallback(false);assert(shell:IsOpen() and not closed and not mounted.destroyed)
+    local expected=math.min((1280-24)/1392,(720-24)/1110)
+    assert(math.abs(lastLayoutScale-expected)<.00001)
+    local label=buttons[1].children[#buttons[1].children]
+    local firstFont=label.fontSize
+    pixelScale=1;frames(30)
+    assert(label.fontSize>firstFont,'text ratio updates when fit cap is unchanged but pixel scale changes')
+    root.Width:Set(1920);root.Height:Set(1080);pixelScale=1.25;frames(30)
+    assert(buttons[1].Left()==beforeX and buttons[1].Top()==beforeY and not mounted.destroyed and saved==initialSaves)
+    escapes[#escapes]();assert(canLeave==2);leaveCallback(true);frames(16)
+    assert(mounted.destroyed and closed and not shell:IsOpen() and not owner.needsFrameUpdate,
+        'only explicit confirmation closes the window and retires its geometry observer')
+    shell:Destroy()
+
+    -- A six-module launcher has the same close/drag behavior. Physical
+    -- callbacks from a previous drag or previous root must not own this one.
+    local many=env.Create()
+    for i=1,6 do many:Register({id='module'..i,title='Module '..i}) end
+    many:Open();local bar=launcherControl();local g=bar.parent;local selfRoot=g.parent
+    if g.OnFrame then g:OnFrame(.3) end
+    local h
+    for _,c in controls:Live() do if c.parent==bar and c.HandleEvent and c.Height()==math.floor(96*lastLayoutScale) then h=c end end
+    assert(h,'launcher has real drag header')
+    local function press()
+        local x,y=h.Left()+1,h.Top()+1
+        h:HandleEvent({Type='ButtonPress',KeyCode='LBUTTON',Modifiers={Left=true},MouseX=x,MouseY=y})
+        assert(postedDrag and not postedDrag.destroyed)
+        return postedDrag,x,y
+    end
+    local old,x,y=press()
+    root.Width:Set(1280);root.Height:Set(720);old:OnMove(x+180,y+200)
+    assert(old.destroyed and inside(bar),
+        'native move immediately after viewport change retires capture instead of using old coordinates')
+    local current,x2,y2=press();local originX,originY=bar.Left(),bar.Top()
+    old:OnCancel();old:OnMove(x+300,y+300)
+    assert(not current.destroyed and bar.Left()==originX and bar.Top()==originY)
+    -- Native group layout and per-window memory are conservative around the
+    -- one-pixel Floor rounding of a logical offset.
+    current:OnMove(x2+10,y2+4)
+    assert(math.abs(bar.Left()-originX-10)<=1 and math.abs(bar.Top()-originY-4)<=1)
+    root.Width:Set(0);selfRoot:OnFrame(.2);assert(current.destroyed)
+    root.Width:Set(1280);selfRoot:OnFrame(.2);owner:OnFrame(.2)
+    assert(inside(bar) and many:IsOpen() and saved==initialSaves,
+        'minimize/restore and a retired root callback preserve the new menu')
+    root.Width:Set(1920);root.Height:Set(1080);selfRoot:OnFrame(.2)
+    local far,fx,fy=press();far:OnMove(fx+900,fy);far:OnRelease(fx+900,fy)
+    local farX,farY=bar.Left(),bar.Top()
+    root.Width:Set(720);root.Height:Set(480);selfRoot:OnFrame(.2)
+    assert(inside(bar) and bar.Left()<farX,'an off-center preferred offset fits the small frame')
+    root.Width:Set(1920);root.Height:Set(1080);selfRoot:OnFrame(.2)
+    assert(math.abs(bar.Left()-farX)<=1 and math.abs(bar.Top()-farY)<=1,
+        'fitting a small screen must not replace the previously dragged large-screen preference')
+    many:Destroy();assert(not selfRoot.needsFrameUpdate)
+    responsiveLayout,simulateFloor=false,false
+end)()
+print('PASS: open Core shell refits without replacing mounted dirty content')
