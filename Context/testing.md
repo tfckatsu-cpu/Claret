@@ -20,6 +20,8 @@ After the same dependency install, run `node Tests/check-core.cjs --target live 
 
 ## Documentation checks
 
+- For runner evidence and publication faults, use `python3 -B -m unittest discover -s Tests -p "test_faf_artifacts.py"` and the [scenario contract](../KnowledgeBase/replay-runner.md#scenario-contract). `faf-scenario-observations.lua` checks the actual driver against same-HP wrong units and wrong focus owners; it is not native input or visual review.
+
 After dependency setup, run `node Tests/check-docs.cjs` from the checkout root. The default `--target repo` checks only this checkout. `--target live` checks the working originals. Both modes work without private notes. Neither command starts FAF or writes files.
 
 - Checks linked routes in the guide, maintainer, [reference](reference/README.md), and [archive](archive/README.md) indexes, relative inline Markdown links and heading anchors, and project skill references. Public guide links must stay inside `KnowledgeBase/`, and project names and internal paths must stay out. The [action index](../KnowledgeBase/native-key-actions.md) is checked for scope leaks, duplicates and a matching `N unique IDs` count, not parsed as prose. When refreshing it, compare IDs and categories against the pinned source: the gate neither fetches URLs nor detects a one-for-one ID swap.
@@ -48,6 +50,8 @@ For the [offline skirmish and replay runner](../KnowledgeBase/replay-runner.md),
 Start with the smallest relevant test during iteration. Expand coverage for shared APIs, hooks, migrations and cross-mod behaviour. Reuse results only for an unchanged candidate in the same tree. Run the full suites for [shipped candidates](release-checklist.md#3-local-checks). Docs-only edits need the [documentation checks](#documentation-checks) alone.
 
 - Use `--only <substring>` for a focused run. Repeat it for related tests, for example `--only claret-module-registry.lua --only claret-menu.lua`. Each file runs once. An unmatched pattern or a selection containing only skipped files is an error. Static checks cover all mods in the target tree once per run.
+- Every selected-tree shipped manifest must declare `ui_only = true` once as an unconditional global assignment with a literal Boolean value. The syntax-tree check rejects missing, computed and ambiguous declarations, even during focused runs. It is not a guarantee about arbitrary Lua effects or simulation behaviour. For changes to this guard run `node --test Tests/manifest-ui-only.test.cjs`; the tests use synthetic manifests in temporary folders, not the live game.
+- Static LuaPlus operator checks also reject a binary `%` expression in mod code; use `math.mod`, not stock-Lua modulo syntax. Percent characters in strings, format patterns and comments are valid. For changes to that guard run `node --test Tests/lua-dialect-static.test.cjs`; it checks copied trees, not a native LuaPlus interpreter.
 - For runner diagnostics add `--timings`. It prints setup and static time, progress with elapsed milliseconds per file, and total time. With `--quiet --timings`, only failed files and files taking at least one second get individual timing lines. These numbers measure the local harness only.
 - Auto-discovery: regular `Tests/*.lua` files run except `*-helper.lua`. The summary separates passed, failed and skipped **files**, not scenarios or assertions. `--quiet` suppresses per-file success output, not skips, the target, build IDs, or totals.
 - The runner parses the selected tree with Lua 5.1 grammar and executes selected tests in Fengari (Lua 5.3 with `math.mod` shimmed). Test fixtures keep their legacy `../mods/` paths in `loadfile` and `dofile`; in repo mode the harness redirects that prefix to `mods/`. Test-helper paths are unchanged.
@@ -69,12 +73,13 @@ From a clone run `node Tests/check-core.cjs --target repo --only core-smoke.lua`
 | Missing FAF command, technical picker or native key assignment | Hotbuild `modules/FafActions.lua`, `KeyboardEditor.lua`, `KeyboardBindings.lua` | `hotbuild-keyboard-editor.lua`, `hotbuild-context-runtime.lua` |
 | Selection changes twice or old units disappear | Core `modules/SelectionHandoff.lua`; Hotbuild `modules/SelectionLock.lua`; QoL `modules/SmartSelectionEngine.lua` | `core-selection-handoff-lock.lua`, `claret-qol-smart-pipeline.lua` |
 | Unit missing before a selection filter | QoL `modules/SelectionTrace.lua` · [hotkey, box or builder?](hotbuild-rules.md#missing-sacu-in-a-mixed-selection) | `claret-qol-selection-trace.lua` for the probe, not the live gesture |
-| Ctrl-Move starts twice or in a replay | QoL `Main.lua`, `modules/CtrlInput.lua` | `claret-qol-ownership.lua` |
+| Ctrl-Move installs in a replay or chooses the wrong provider | QoL `Main.lua` | `claret-qol-ownership.lua` (installation and replay gate; `CtrlInput.Install` is stubbed) |
+| Ctrl-Move starts twice, or fails to rearm on a selection change | QoL `modules/CtrlInput.lua` | `hotbuild-ctrl-input.lua` (real Lua handler with recorded `StartCommandMode` calls) |
 | Assist stars disappear or a structure's upgrade marker sticks | QoL `modules/AssistStars.lua`; UI `modules/features/UpgradeIndicators.lua` | `claret-qol-assist-stars.lua`, `claret-ui-upgrade-indicators.lua` |
 | ACU panel moves after reload or reset | UI `modules/features/AcuHealth.lua` · [position vs scale](reference/architecture.md#data-ownership) | `claret-ui-acu-veterancy.lua` |
 | Camera path or controls fail after stopping | Cinema `modules/Director.lua` | `claret-cinema-director.lua` |
 | Wrong Cinema shortcut or dock settings after save | Cinema `modules/Runtime.lua`, `DockPreferences.lua` | `claret-cinema-input.lua`, `claret-cinema-dock-preferences.lua` |
-| Challenge unavailable or quota wrong after completion | Hardcore `modules/Session.lua`, `DefenseQuota.lua` | `claret-hardcore.lua` |
+| Challenge unavailable or a disabled defense option starts | Hardcore `modules/Session.lua`, `Main.lua` · [dormant helper history](../Experimental/Hardcore-defense.md) | `claret-hardcore.lua` (active lifecycle, dormant preferences; isolated defense helper tests are not activation) |
 | Stock upgrade or template mouse restriction fails, or a retired construction guard still blocks clicks | Hardcore `modules/Construction.lua` | `claret-hardcore-construction-input.lua` (stock/ReUI route adapters, not native mouse delivery) |
 | Stock name privacy on Hardcore handoff; numbered army/client aliases after a Claret language change | Hardcore `modules/Identity.lua` | `claret-hardcore-identity.lua`, `claret-hardcore.lua` |
 | A dependent mod stops loading after a Core UID change | Core, Cinema and Hardcore `mod_info.lua` | `claret-release-dependencies.lua` |

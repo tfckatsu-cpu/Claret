@@ -1,12 +1,14 @@
 """Client-only Windows frame capture and offline BGRA checks for faf_run."""
 from collections import Counter
 import ctypes
+import hashlib
 from ctypes import wintypes as W
 import os
 from pathlib import Path
 import struct
 import zlib
 
+from faf_artifact import write_chunks
 from faf_smoke import Invalid
 
 
@@ -75,11 +77,12 @@ def save_png(path: Path, pixels: bytes, width: int, height: int, rect=None):
             row[3::3] = pixels[start:end:4]
             data.extend(compressor.compress(row))
         data.extend(compressor.flush())
-        with path.open("xb") as out:
-            out.write(b"\x89PNG\r\n\x1a\n")
-            out.write(_chunk(b"IHDR", header))
-            out.write(_chunk(b"IDAT", data))
-            out.write(_chunk(b"IEND", b""))
+        chunks = (b"\x89PNG\r\n\x1a\n", _chunk(b"IHDR", header), _chunk(b"IDAT", data), _chunk(b"IEND", b""))
+        write_chunks(path, chunks)
+        checksum = hashlib.sha256()
+        for chunk in chunks:
+            checksum.update(chunk)
+        return checksum.hexdigest()
     except (OSError, ValueError, zlib.error, MemoryError, OverflowError):
         raise Invalid("frame_png_write_failed") from None
 

@@ -1,10 +1,12 @@
-# Claret Core 0.10.46
+# Claret Core 0.10.49
+
+The open settings shell refits its launcher, panel and close controls after a window or UI scale change without closing a mounted editor, saving its draft or applying a pending confirmation. An embedded module still owns its own internal layout.
 
 If FAF starts without an active profile, the menu shortcut works for the current session only. Core uses **Ctrl+Alt+C** if it is free. Once a profile is available, Core uses its saved bindings, including an explicitly cleared shortcut.
 
 **Settings size** offers 100%, 125%, and 150% in the Core section. The default 125% keeps the original size. The saved size applies when the settings menu next opens and is capped to fit the screen.
 
-Shared foundation for Claret, UID `claret-core-005`. Requires ReUI. Core works on its own and does not depend on Claret Hotbuild.
+Shared foundation for Claret, UID `claret-core-067`. Requires ReUI. Core works on its own and does not depend on Claret Hotbuild.
 
 Claret UI exposes the minimap options under F10 → Claret → UI → Minimap. Manual minimap visibility remains under FAF control; automatic hiding does not save over that preference. The user confirmed the features and manual closing in game on 2026-11-20; compatibility with other minimap mods was not specified.
 
@@ -210,5 +212,7 @@ The original TTF files and SIL OFL 1.1 notices remain in `fonts/Nunito`. To unin
 `ReUI.ClaretCore.IsKeyCaptureActive()` reports whether settings are temporarily capturing a key combination; it returns `false` after saving, cancelling, or destroying the menu.
 
 ## Strategic rings
+
+Existing rings stay associated with the match when FAF replaces the primary world view. Core reattaches to the completed new view without changing existing ring positions or replacing a foreign shape owner.
 
 Core draws rings for two Hotbuild keyboard actions. `CreateStrategicRing(false)` creates the available scouting, weapon, shield, stealth and blast radii for the object under the cursor; `CreateStrategicRing(true)` creates its vision radius. Overlapping flat radii of the same kind merge into one outline. FAF stock eraser (Alt+RMB) removes the ring group of an object. The implementation lives in Core and does not require Bi4UI.StrategicRings.
