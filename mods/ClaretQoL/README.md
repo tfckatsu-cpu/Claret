@@ -1,4 +1,4 @@
-# Claret QoL 0.1.28
+# Claret QoL 0.1.29
 
 Client-only Claret module requiring Claret Core 0.10.41 and ReUI. Its settings
 page is registered through the official Core QoL entry in the Claret menu.
@@ -26,7 +26,9 @@ rebinds the filter to the new left view and discards any unfinished gesture
 from the old view. The right view keeps its native input. Hover over any
 method for an animated example that reflects the current priority setting.
 
-With Hotbuild 0.10.104 and land priority enabled, a land box can include completed SACUs skipped by native selection. QoL leaves the click area around the press to the game. It tracks the opposite corner when the pointer moves 12 pixels along either axis, even if the drag started on a unit or building. QoL checks synced units and idle engineers and remembers previously found SACUs while they work. Recovery requires a nonempty selection and both screen corners. Selection locks still apply.
+With Hotbuild 0.10.115, QoL 0.1.29 and land priority enabled, a land box can include completed, owned SACUs skipped by native selection. A matching left release or a held-to-up sensor transition must pair with a nonempty native selection. QoL never uses the pointer in a later frame to extend the box. A native left mouse event may carry RawKeyCode=0; a contradictory explicit release or focus change cancels the optional gesture. With either older peer, the new peer permits only native-roster narrowing, not recovery.
+
+QoL checks synced units, idle engineers, and still-valid SACUs discovered earlier in the match. A previously unseen working SACU may be unavailable. Selection locks, skip-assisting options, and stock low-priority exclusions apply. Projection uses unit centers, not the native mesh outline. Synthetic tests cover the supported receipts, but the availability and ordering of those receipts during physical FAF drags still require in-game verification.
 
 **Prioritize land units** works with all three methods. Off keeps unit types
 together. On selects land units first, ships if there are no land units, or

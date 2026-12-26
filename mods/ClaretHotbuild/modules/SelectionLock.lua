@@ -33,10 +33,11 @@ end
 
 -- Replacement boxes may narrow the whole roster. Additive policies always
 -- supply both membership sets to protect previously selected units.
-local function OrderedSubset(source, result, old, added)
-    if source == result then return nil end
+local function OrderedSubset(source, result, old, added, allowSame)
+    if source == result then return allowSame and source or nil end
     local copy, _, count = CopyRoster(result)
-    if not count or count == 0 or count >= table.getn(source) then return nil end
+    local maximum = table.getn(source)
+    if not count or count == 0 or count > maximum or (count == maximum and not allowSame) then return nil end
     local i = 1
     for _, unit in ipairs(source) do
         if rawequal(unit, copy[i]) then i = i + 1
@@ -84,6 +85,13 @@ function Create(config)
         expectedFocus = army
         explicit = nil
         generation, builderEpoch = generation + 1, builderEpoch + 1
+        -- The getter may not settle until after this notification. Retire
+        -- any not-yet-consumed box receipt even if the army later returns.
+        local cancel = box and rawget(box, 'CancelGesture')
+        if type(cancel) == 'function' then
+            local ok, err = pcall(cancel)
+            if not ok then WARN('[ClaretHotbuild] Box focus cleanup: ' .. tostring(err)) end
+        end
     end
     local function ArmyLocks(army)
         return FocusReady(army) and locks[army] or empty
@@ -188,12 +196,34 @@ function Create(config)
             data.prior, data.additions)
     end
 
-    local function CaptureBox(frame)
+    local function CaptureBox(frame, old, added, removed)
         local gesture = box.Take()
         if gesture and frame and not frame.explicit and not frame.restoring and not correcting and not frame.bypassLock
             and config.CanBuildSelection() then
             frame.box = gesture
             frame.boxArmy = GetFocusArmy()
+            local capture = rawget(builder, 'CaptureBoxPolicy')
+            if gesture.releaseX and capture then
+                local before, prior = CopyRoster(old)
+                local delta, fresh = CopyRoster(added)
+                local _, omitted = CopyRoster(removed)
+                local native, live = CopyRoster(frame.candidate)
+                local valid = before and delta and omitted and live
+                if valid then
+                    for unit in pairs(live) do
+                        if (not prior[unit]) ~= (fresh[unit] == true) then valid = false end
+                    end
+                    for unit in pairs(prior) do
+                        if (not live[unit]) ~= (omitted[unit] == true) then valid = false end
+                    end
+                    for unit in pairs(fresh) do if not live[unit] then valid = false end end
+                    for unit in pairs(omitted) do if not prior[unit] then valid = false end end
+                end
+                if valid then
+                    frame.boxPolicy = {context = capture(), before = before, prior = prior, delta = delta,
+                        omitted = omitted, native = native, nativeMembers = live}
+                end
+            end
         end
     end
 
@@ -202,27 +232,62 @@ function Create(config)
             or not config.CanBuildSelection() then return end
         local input, members = CopyRoster(source)
         if not input then return end
-        local recover = rawget(box, 'MissingSACUs')
-        if recover and (frame.box.dy or frame.box.retryEnd) then
-            local ok, extra = pcall(recover, frame.box, frame.candidate)
+        local policy = frame.boxPolicy
+        local recover = rawget(box, 'MissingSACUsV2')
+        local delta, additions
+        if type(recover) == 'function' and type(rawget(box, 'IsCurrentGesture')) == 'function'
+            and type(rawget(box, 'CancelGesture')) == 'function'
+            and policy and policy.context and builder.IsCurrent(policy.context) then
+            delta, additions = CopyRoster(policy.delta)
+            local ok, extra = pcall(recover, frame.box, policy.native)
             if not ok then WARN('[ClaretHotbuild] SACU box recovery: ' .. tostring(extra)) end
             if ok and extra then
-                for _, unit in ipairs(frame.candidate) do members[unit] = true end
+                for _, unit in ipairs(policy.native) do members[unit] = true end
                 for _, unit in ipairs(extra) do
-                    if not members[unit] and Valid(unit, frame.boxArmy) and not Locked(unit, frame.boxArmy)
+                    if not members[unit] and not policy.omitted[unit] and Valid(unit, frame.boxArmy) and not Locked(unit, frame.boxArmy)
                         and (unit:IsInCategory('SUBCOMMANDER') or unit:IsInCategory('SACU_BEHAVIOR')) then
                         table.insert(input, unit)
+                        if not additions[unit] then table.insert(delta, unit); additions[unit] = true end
                         members[unit] = true
                     end
                 end
             end
         end
         local expanded = table.getn(input) > table.getn(source)
+        if expanded then
+            if policy.context.skipAssisting then
+                local result = builder.ApplyAssist(CopyRoster(input), policy.before, delta, policy.context)
+                input = OrderedSubset(input, result, policy.prior, additions, true)
+                if not input then return end
+            end
+            if service:HasLocks() then input = Mixed(input) or input end
+        end
         local baseline = expanded and CopyRoster(input) or source
-        local result = box.Apply(input, frame.box)
+        local result = box.Apply(input, frame.box, policy and policy.native or frame.candidate)
         local narrowed = OrderedSubset(baseline, result)
         if expanded and not narrowed and result and SameSelection(baseline, result) then narrowed = baseline end
-        if narrowed and not SameSelection(source, narrowed) then return narrowed end
+        if narrowed and not SameSelection(source, narrowed) then
+            frame.expanded = expanded
+            return narrowed
+        end
+    end
+
+    local function TrustedExpansion(frame, roster)
+        if not frame.expanded then return true end
+        local army = frame.boxArmy
+        local policy = frame.boxPolicy
+        local ok, current = pcall(builder.IsCurrent, policy.context)
+        if army ~= GetFocusArmy() or config.IsIgnored() or frame.builderEpoch ~= builderEpoch
+            or not ok or not current then return false end
+        -- Recheck the view lease, input epoch, options and projection after
+        -- the optional policy callbacks, without repeating the army scan.
+        local check = box and rawget(box, 'IsCurrentGesture')
+        local valid, owns = pcall(check, frame.box, roster, policy.nativeMembers)
+        if not valid or owns ~= true then return false end
+        for _, u in ipairs(roster) do
+            if not Valid(u, army) or not policy.nativeMembers[u] and Locked(u, army) then return false end
+        end
+        return true
     end
 
     local function Finish(frame)
@@ -239,14 +304,7 @@ function Create(config)
         local lockPending = hasLocks and not frame.restoring and count >= 2 and not not Mixed(candidate)
         local builderPending = frame.builder and frame.builderEpoch == builderEpoch and frame.stockChecked and count >= 2
         local boxPending = frame.box and frame.builderEpoch == builderEpoch and frame.stockChecked and count > 0
-        if boxPending then
-            local needsEnd = rawget(box, 'NeedsEnd')
-            if needsEnd then
-                local ok, retry = pcall(needsEnd, frame.box, candidate)
-                frame.box.retryEnd = ok and retry
-            end
-            boxPending = count >= 2 or frame.box.retryEnd or frame.box.dy and frame.box.landFirst
-        end
+        if boxPending then boxPending = count >= 2 or frame.box.releaseX and frame.box.landFirst end
         -- Builder-only work must not hide a selection change from quick repeat.
         if not lockPending then config.Notify(candidate) end
         if not lockPending and not builderPending and not boxPending then return end
@@ -285,6 +343,19 @@ function Create(config)
                     return
                 end
             end
+            -- Check again after optional Claret/foreign read callbacks.
+            if not TrustedExpansion(frame, filtered) then
+                -- Discard the optional expansion without losing an existing
+                -- independent lock correction when its own lease still holds.
+                filtered = lockPending and Mixed(live)
+                if not filtered then
+                    if lockPending and alive and frame.generation == generation and not config.IsIgnored()
+                        and army == GetFocusArmy() and SameSelection(snapshot, GetSelectedUnits()) then config.Notify(live) end
+                    return
+                end
+            end
+            if not alive or frame.generation ~= generation or restoring > 0 or config.IsIgnored()
+                or army ~= GetFocusArmy() or not SameSelection(snapshot, GetSelectedUnits()) then return end
             local previous = correcting
             correcting = frame
             local ok, err = pcall(SelectUnits, filtered)
@@ -299,7 +370,7 @@ function Create(config)
                 if settled and SameSelection(settled, filtered) then config.Notify(settled); return true end
             end
             if not NotifyIfSettled() then Schedule(NotifyIfSettled) end
-        end, boxPending and frame.box.retryEnd)
+        end)
     end
 
     function service:ObserveFilter(original, selection)
@@ -319,7 +390,8 @@ function Create(config)
                 -- FAF owns this write; a later callback cannot recover the drag.
                 if service:HasLocks() then filtered = Mixed(filtered) or filtered end
                 local ok, narrowed = pcall(ApplyBox, frame, filtered)
-                if ok and narrowed then filtered = narrowed end
+                if ok and narrowed and TrustedExpansion(frame, narrowed)
+                    and frame.generation == generation and frame.builderEpoch == builderEpoch then filtered = narrowed end
             end
         end
         return filtered, changed
@@ -395,7 +467,7 @@ function Create(config)
                 pcall(CaptureBuilder, frame, old, added)
             end
         end
-        if box then pcall(CaptureBox, frame) end
+        if box then pcall(CaptureBox, frame, old, added, removed) end
         current = frame
         local ok, result = pcall(original, old, candidate, added, removed)
         current = previous

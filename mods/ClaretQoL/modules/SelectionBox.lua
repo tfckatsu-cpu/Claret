@@ -49,6 +49,18 @@ local function PlainLeft(m)
     return m and m.Left and not (m.Shift or m.Ctrl or m.Alt or m.Right or m.Middle)
 end
 
+-- Generic MAUI events and the native dragger expose different forms of
+-- the mouse key. A contradictory explicit code cannot identify a left release.
+local function LeftEventCode(event)
+    local key, raw = event.KeyCode, event.RawKeyCode
+    if key ~= nil and key ~= 1 and key ~= 'LBUTTON' then return false end
+    -- Native mouse packets initialise RawKeyCode to zero; only keyboard
+    -- packets populate the raw key. Zero is absent evidence, not a conflict.
+    if raw == 0 then raw = nil end
+    if raw ~= nil and raw ~= 1 then return false end
+    if key ~= nil or raw ~= nil then return true end
+end
+
 local function Coordinate(value)
     return type(value) == 'number' and value - value == 0
 end
@@ -96,6 +108,7 @@ local function CreateForView(owner, options, blocked, view, onFailure)
     local Group = import('/lua/maui/group.lua').Group
     local driver = Group(owner)
     local alive, drag, icon, wrapper = true
+    local inputEpoch = 0
     local edges, top = {}
     local listeners, cleanupOk = {}, true
 
@@ -104,9 +117,56 @@ local function CreateForView(owner, options, blocked, view, onFailure)
     -- actual coordinates. Leave the press and click tolerance in WorldView:
     -- replacing the hovered control here can clear the native click target.
     -- Only alternate layers after the pointer crosses the drag threshold.
+    -- An unpaired hover or a later cursor sample is not a release.
+    -- Record a matching source-view release without consuming native input.
+    local function CaptureRelease(event, hover)
+        if not drag or drag.releaseInvalid or hover and not drag.landFirst then return end
+        local m = event.Modifiers
+        local good = Coordinate(event.MouseX) and Coordinate(event.MouseY)
+            and not (m and (m.Right or m.Middle or m.Shift or m.Ctrl or m.Alt))
+        if hover then
+            -- A matching native dragger owns ButtonRelease. MAUI hit-tests first,
+            -- so the same packet may instead publish an up-state hover immediately
+            -- before the synchronous selection event. Never use a later frame.
+            if drag.releaseX then return end
+            if not good or IsKeyDown(1) then
+                if drag.sensorEnd then drag.sensorEnd, drag.sensorInvalid = nil, true end
+                return
+            end
+            if not drag.heldHover or drag.released or drag.sensorInvalid or not m or m.Left then return end
+            if drag.sensorEnd and (drag.sensorEnd.x ~= event.MouseX or drag.sensorEnd.y ~= event.MouseY) then
+                drag.sensorEnd, drag.sensorInvalid = nil, true
+                return
+            end
+            drag.sensorEnd = {x=event.MouseX, y=event.MouseY, l=view.Left(), t=view.Top(),
+                r=view.Right(), b=view.Bottom()}
+            return
+        end
+        local button = LeftEventCode(event)
+        -- An explicit contradictory packet supersedes a tentative up-hover;
+        -- it must not allow the weaker evidence to recover a missing unit.
+        if not good or IsKeyDown(1) or button == false or button == nil and not (m and m.Left)
+            or drag.releaseX and (drag.releaseX ~= event.MouseX or drag.releaseY ~= event.MouseY) then
+            drag.releaseX, drag.releaseY, drag.sensorEnd = nil, nil, nil
+            drag.sensorInvalid, drag.releaseInvalid = true, true
+            return
+        end
+        if not drag.landFirst then return end
+        drag.releaseX, drag.releaseY = event.MouseX, event.MouseY
+        drag.l, drag.t, drag.r, drag.b = view.Left(), view.Top(), view.Right(), view.Bottom()
+    end
+
     local function Track(self, event)
         if not drag or not alive then return false end
+        if event.Type == 'ButtonRelease' then CaptureRelease(event); return false end
         if event.Type ~= 'MouseEnter' and event.Type ~= 'MouseExit' then return false end
+        local m = event.Modifiers
+        if m and m.Left and IsKeyDown(1) then
+            if drag.sensorEnd then drag.sensorEnd, drag.sensorInvalid = nil, true end
+            drag.heldHover = true
+        else
+            CaptureRelease(event, true)
+        end
         if Coordinate(event.MouseX) and Coordinate(event.MouseY) then
             drag.endX, drag.endY = event.MouseX, event.MouseY
         end
@@ -194,13 +254,14 @@ local function CreateForView(owner, options, blocked, view, onFailure)
 
     local function Start(event)
         if drag then Clear() end
-        if event.Type ~= 'ButtonPress' or not PlainLeft(event.Modifiers) then return end
+        if event.Type ~= 'ButtonPress' or not PlainLeft(event.Modifiers) or LeftEventCode(event) == false then return end
         local method, landFirst = Method(options), LandFirst(options)
         if method ~= 'wheel' and method ~= 'direction' and not (method == 'off' and landFirst) then return end
         if not Available() or view:IsInputLocked() or GetInputCapture()
             or not Coordinate(event.MouseX) or not Coordinate(event.MouseY) then return end
         local pos = GetMouseScreenPos()
         drag = {method=method, landFirst=landFirst, army=GetFocusArmy(), x=event.MouseX, y=event.MouseY,
+            epoch=inputEpoch,
             screenX=pos and Coordinate(pos[1]) and pos[1] or event.MouseX,
             screenY=pos and Coordinate(pos[2]) and pos[2] or event.MouseY, travel=0, step=0}
         if method == 'direction' then drag.left = left:Get() end
@@ -249,7 +310,9 @@ local function CreateForView(owner, options, blocked, view, onFailure)
             end
             return
         end
-        drag.released = nil
+        -- A second physical press before the pending release was consumed
+        -- cannot inherit the first drag, even if it went to another control.
+        if drag.released then Clear(); return end
         if drag.scrolled then
             local pos = GetMouseScreenPos()
             if pos and Coordinate(pos[1]) and Coordinate(pos[2])
@@ -260,8 +323,8 @@ local function CreateForView(owner, options, blocked, view, onFailure)
     end
 
     local function ReadEnd(current)
-        if current.endX then
-            local dx, dy = current.endX - current.x, current.endY - current.y
+        if current.releaseX or current.endX then
+            local dx, dy = (current.releaseX or current.endX) - current.x, (current.releaseY or current.endY) - current.y
             if Moved(dx, dy) then current.dx, current.dy = dx, dy end
             return
         end
@@ -278,6 +341,12 @@ local function CreateForView(owner, options, blocked, view, onFailure)
         -- Intermediate callbacks are optional and can belong to other UI.
         -- Only a plain press followed by a button-up selection may qualify.
         if IsKeyDown(1) then return end
+        if current.releaseInvalid then Clear(); return end
+        local endPoint = current.sensorEnd
+        if not current.releaseX and endPoint and not current.released and not current.sensorInvalid then
+            current.releaseX, current.releaseY = endPoint.x, endPoint.y
+            current.l, current.t, current.r, current.b = endPoint.l, endPoint.t, endPoint.r, endPoint.b
+        end
         Clear()
         if not Available() or current.army ~= GetFocusArmy()
             or IsKeyDown(16) or IsKeyDown(17) or IsKeyDown(18) then return end
@@ -287,44 +356,82 @@ local function CreateForView(owner, options, blocked, view, onFailure)
         return current
     end
 
-    -- Native box priority can drop engineers before the Lua selection event.
-    -- Only recover SACUs when both corners are known, never from ProjectBox's
-    -- direction estimate. Scan synced IDs once per eligible release.
-    local function NeedsEnd(gesture, candidate)
-        if gesture.landFirst and gesture.step == 0 and not gesture.endX and not gesture.dx and not gesture.scrolled then
-            -- A cursor movement after a click must not manufacture a box.
-            return ProjectBox(view, candidate, gesture) ~= nil
+    local function InsideRelease(gesture, u)
+        local position = u:GetInterpolatedPosition()
+        local p = position and view:Project(position)
+        if not p or not Coordinate(p.x) or not Coordinate(p.y) then return false end
+        local x, y = p.x + gesture.l, p.y + gesture.t
+        return x >= gesture.l and x < gesture.r and y >= gesture.t and y < gesture.b
+            and x >= math.min(gesture.x, gesture.releaseX) and x <= math.max(gesture.x, gesture.releaseX)
+            and y >= math.min(gesture.y, gesture.releaseY) and y <= math.max(gesture.y, gesture.releaseY)
+    end
+
+    local function SourceFits(gesture, candidate)
+        if gesture.epoch ~= inputEpoch then return false end
+        if not gesture.releaseX then return true end -- native-only narrowing, never recovery
+        if not gesture.dx or not gesture.dy or gesture.l ~= view.Left() or gesture.t ~= view.Top()
+            or gesture.r ~= view.Right() or gesture.b ~= view.Bottom() then return false end
+        if not candidate or not candidate[1] then return false end
+        for _, u in ipairs(candidate) do if not InsideRelease(gesture, u) then return false end end
+        return true
+    end
+
+    local function EligibleSACU(u, army)
+        return u and not IsDestroyed(u) and not u:IsDead() and u:GetArmy() == army
+            and (u:IsInCategory('SUBCOMMANDER') or u:IsInCategory('SACU_BEHAVIOR'))
+            and u:GetFractionComplete() >= 1
+    end
+
+    local function StockAllows(u)
+        if type(UnitData) ~= 'table' then return false end
+        local id = u:GetEntityId()
+        local a, b = UnitData[id], UnitData[tostring(id)]
+        return (a == nil or type(a) == 'table' and not a.LowPriority)
+            and (b == nil or type(b) == 'table' and not b.LowPriority)
+    end
+
+    local function IsCurrentGesture(gesture, candidate, nativeMembers)
+        local function Ready()
+            return Available() and not view:IsInputLocked() and not GetInputCapture() and not IsKeyDown(1)
+                and gesture.army == GetFocusArmy() and gesture.epoch == inputEpoch
+                and Method(options) == gesture.method and LandFirst(options) == gesture.landFirst
         end
-        return false
+        if not Ready() or not SourceFits(gesture, candidate) then return false end
+        -- Only recovered additions require the stricter live SACU admission
+        -- check. Native survivors retain their own selection policy.
+        if nativeMembers then
+            for _, u in ipairs(candidate) do
+                if not nativeMembers[u] and (not EligibleSACU(u, gesture.army) or not StockAllows(u)) then
+                    return false
+                end
+            end
+        end
+        -- Projection and metadata queries can enter foreign hooks.
+        return Ready()
     end
 
     local reports, known = 0, {}
     local function ReportBox(gesture, found, added, native, idle, synced)
         if reports >= 5 then return end
         reports = reports + 1
-        LOG('[ClaretQoL] SACU box hover=' .. tostring(gesture.endX ~= nil) .. ' retry=' .. tostring(gesture.retryEnd)
+        LOG('[ClaretQoL] SACU box release=' .. tostring(gesture.releaseX ~= nil)
             .. ' dx=' .. tostring(gesture.dx) .. ' dy=' .. tostring(gesture.dy)
             .. ' native=' .. tostring(native) .. ' idle=' .. tostring(idle) .. ' synced=' .. tostring(synced)
             .. ' available=' .. tostring(found) .. ' inside=' .. tostring(added))
     end
 
-    local function MissingSACUs(gesture, candidate)
-        if gesture.retryEnd and not drag and not IsKeyDown(1) then ReadEnd(gesture) end
-        if not gesture.landFirst or gesture.step ~= 0
-            or not Available() or Method(options) ~= gesture.method or not LandFirst(options) then return end
+    local function MissingSACUsV2(gesture, candidate)
+        if not gesture.releaseX or not gesture.landFirst or gesture.step ~= 0
+            or not IsCurrentGesture(gesture, candidate) then return end
         if not gesture.dy or gesture.dy == 0 or gesture.dx == 0 then
             ReportBox(gesture, 'unknown', 0)
             return
         end
         if gesture.method == 'direction' and gesture.dx < 0 then return end
-        local x, y = gesture.x - view.Left(), gesture.y - view.Top()
-        local x2, y2 = x + gesture.dx, y + gesture.dy
         local seen, extra, found, native = {}, {}, 0, 0
         local roster = {}
         local function Remember(u)
-            if u and not IsDestroyed(u) and not u:IsDead() and u:GetArmy() == gesture.army
-                and (u:IsInCategory('SUBCOMMANDER') or u:IsInCategory('SACU_BEHAVIOR'))
-                and u:GetFractionComplete() >= 1 then
+            if EligibleSACU(u, gesture.army) then
                 roster[u:GetEntityId()] = u
                 return true
             end
@@ -351,20 +458,18 @@ local function CreateForView(owner, options, blocked, view, onFailure)
         for _, u in pairs(roster) do
             if not seen[u] then
                 found = found + 1
-                local p = view:Project(u:GetInterpolatedPosition())
-                if p and Coordinate(p.x) and Coordinate(p.y)
-                    and p.x >= math.min(x, x2) and p.x <= math.max(x, x2)
-                    and p.y >= math.min(y, y2) and p.y <= math.max(y, y2) then
+                if StockAllows(u) and InsideRelease(gesture, u) then
                     table.insert(extra, u)
                 end
             end
         end
+        table.sort(extra, function(a, b) return a:GetEntityId() < b:GetEntityId() end)
         ReportBox(gesture, found, table.getn(extra), native, idle, synced)
         return extra
     end
 
-    local function Apply(units, gesture)
-        if not Available() or Method(options) ~= gesture.method or LandFirst(options) ~= gesture.landFirst then return end
+    local function Apply(units, gesture, native)
+        if not IsCurrentGesture(gesture, native or units) then return end
         local domain = domains[gesture.step]
         if not gesture.scrolled then
             local dx = gesture.dx or ProjectBox(view, units, gesture)
@@ -377,8 +482,16 @@ local function CreateForView(owner, options, blocked, view, onFailure)
         return Filter(units, domain, gesture.landFirst)
     end
 
+    local function Invalidate()
+        inputEpoch = inputEpoch + 1
+        Clear()
+    end
     local function ClearDirection()
-        if drag and drag.method == 'direction' then Clear() end
+        inputEpoch = inputEpoch + 1
+        if drag then
+            if drag.method == 'direction' then Clear()
+            else drag.epoch = inputEpoch end
+        end
     end
     local function Cleanup(ok, err)
         if not ok then
@@ -429,6 +542,8 @@ local function CreateForView(owner, options, blocked, view, onFailure)
     wrapper = function(self, event)
         if not alive then return previous(self, event) end
         local kind = event.Type
+        if kind == 'ButtonPress' or kind == 'ButtonDClick' then inputEpoch = inputEpoch + 1 end
+        if drag and kind == 'ButtonRelease' then CaptureRelease(event) end
         if drag and kind == 'WheelRotation' then
             local ok, used = pcall(Wheel, event)
             if not ok then Fail(used)
@@ -448,8 +563,8 @@ local function CreateForView(owner, options, blocked, view, onFailure)
     local installed, err = pcall(function()
         driver:DisableHitTest()
         driver:SetNeedsFrameUpdate(false)
-        Listen(option.OnChanged, Clear)
-        Listen(options.selectionBoxLandFirst.OnChanged, Clear)
+        Listen(option.OnChanged, Invalidate)
+        Listen(options.selectionBoxLandFirst.OnChanged, Invalidate)
         Listen(left.OnChanged, ClearDirection)
         view.HandleEvent = wrapper
     end)
@@ -457,7 +572,7 @@ local function CreateForView(owner, options, blocked, view, onFailure)
         Destroy()
         error(err, 0)
     end
-    return {Take=Take, Apply=Apply, NeedsEnd=NeedsEnd, MissingSACUs=MissingSACUs, Destroy=Destroy}
+    return {Take=Take, Apply=Apply, MissingSACUsV2=MissingSACUsV2, IsCurrentGesture=IsCurrentGesture, CancelGesture=Invalidate, Destroy=Destroy}
 end
 
 
@@ -559,14 +674,17 @@ function Create(owner, options, blocked)
 
     return {
         Take=Take,
-        NeedsEnd=function(gesture, candidate)
-            if Owns(gesture) then return controller.NeedsEnd(gesture, candidate) end
+        MissingSACUsV2=function(gesture, candidate)
+            if Owns(gesture) then return controller.MissingSACUsV2(gesture, candidate) end
         end,
-        MissingSACUs=function(gesture, candidate)
-            if Owns(gesture) then return controller.MissingSACUs(gesture, candidate) end
+        IsCurrentGesture=function(gesture, candidate, nativeMembers)
+            if Owns(gesture) then return controller.IsCurrentGesture(gesture, candidate, nativeMembers) end
         end,
-        Apply=function(units, gesture)
-            if Owns(gesture) then return controller.Apply(units, gesture) end
+        Apply=function(units, gesture, native)
+            if Owns(gesture) then return controller.Apply(units, gesture, native) end
+        end,
+        CancelGesture=function()
+            if controller then controller.CancelGesture() end
         end,
         Destroy=Destroy,
     }
