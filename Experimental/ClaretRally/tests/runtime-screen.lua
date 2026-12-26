@@ -1,3 +1,4 @@
+local mockBitmapReceipt=dofile('tests/mock-bitmap-receipt.lua')
 table.getn=table.getn or function(t) return #t end
 math.mod=math.mod or math.fmod
 local target=(arg and arg[1]) or 'ClaretRally'
@@ -41,14 +42,15 @@ local function World()
   if w.maskFault~='missing' then
    function c:SetColorMask(v) if w.maskFault=='throw' then error('optional mask unavailable') end;self.mask=v end
   end
-  function c:SetTexture(v)
+  mockBitmapReceipt(c)
+  function c:SetTexture(v,border) self.textureBorder=border;
    if w.noImplicitRect then
     assert(self.Left.explicit and self.Top.explicit and self.Width.explicit and self.Height.explicit,'texture bound to an unpositioned raster')
     if not self.texture then assert(not self.visible,'new bitmap became visible before its first texture') end
    end
    if w.failTexture and v:find('line-tier1-diagonal',1,true) then error('injected MAUI line texture fault C:/private/user.txt entity 123456') end;self.texture=v;self.uv=nil end
   function c:SetUV(...) self.uv={...} end
-  function c:SetAlpha(v) self.alpha=v end
+  function c:SetAlpha(v,children) self.alpha=v;if children then for _,child in ipairs(self.children) do child:SetAlpha(v,true) end end end
   function c:SetSolidColor(v) self.solid=v end
   function c:SetText(s) self.text=s end
   function c:SetClipToWidth(v) self.clip=v end
@@ -591,8 +593,8 @@ for _,native in ipairs({false,true}) do for _,fallback in ipairs({false,true}) d
    local controls=alive();local bodyCount,markers,glows=0,0,0
    for _,c in ipairs(controls) do
     assert(c.renderPass==8)
-    if c.texture:find('line-glow.png',1,true) or c.texture:find('line-ribbon-sheen.png',1,true) then
-     assert((c.texture:find('line-ribbon-sheen.png',1,true)~=nil)==ribbon,'old flow texture survived style switch')
+    if c.Depth()-c.parent.Depth()==3 then
+     assert((c.texture:find('line-ribbon-sheen.png',1,true)~=nil)==ribbon and not c.texture:find('line-glow.png',1,true),'old or unsafe flow texture survived style switch')
      if ribbon and c.texture:find('line-ribbon-sheen.png',1,true) then
       assert(fallback and c.texture:find('/fallback/',1,true) or c.mask=='ffc792ea' or c.mask=='ffe5a1b0','sheen tint follows actual leg')
      end
@@ -641,4 +643,125 @@ for _,native in ipairs({false,true}) do for _,fallback in ipairs({false,true}) d
   w.scope:Dispose();assert(w:StyleSubscriberCount()==0 and gpuCount(w,'marker')==0 and gpuCount(w,'stroke')==0)
  end)
 end end
+-- Stronger native-shaped oracle: CMauiControl::Destroy sets invalidated
+-- and mInvisible (not mIsHidden). CMauiFrame::RenderChildControls can
+-- still walk an already-built cached vector and tests IsHidden + pass.
+-- Therefore do NOT filter c.dead from this witness.
+local function cachedRaster(w)
+ local list={}
+ for _,c in ipairs(w.controls) do
+  if c.texture and visible(c) and c.renderPass==8 then list[#list+1]=c end
+ end
+ assert(#list>0,'nonvacuous cached renderer')
+ return list
+end
+local function emitted(list)
+ local n=0
+ for _,c in ipairs(list) do
+  if c.visible and c.renderPass==8 and (c.alpha or 1)>0 then n=n+1 end
+ end
+ return n
+end
+local function oneScreenFlow()
+ local w=World();local a=w:Factory('factory',1)
+ a.pos={50,0,50};a.queue={r(1,150,0,50),r(2,240,0,180)};w.idle={a};w.flow=true
+ w.env.UI_DrawLine=nil;w:Start();w:Frame(.016)
+ return w,a
+end
+local function flowControl(w)
+ for _,c in ipairs(strokes(w)) do
+  if c.Depth()-c.parent.Depth()==3 then return c end
+ end
+end
+test('native cached render list cannot submit any old ordinary marker/line or pulse after full style switch',function()
+ local w=oneScreenFlow()
+ local old=cachedRaster(w);assert(emitted(old)==#old)
+ w:SetStyle(2);assert(emitted(old)==0,'deferred-destroy render list still emits prior style')
+ for _,c in ipairs(old) do assert(c.dead and not c.visible and c.alpha==0,'old receipt not neutralized and hidden') end
+ w:Frame(.016);local ribbon=cachedRaster(w)
+ w:SetStyle(1);assert(emitted(ribbon)==0,'old Ribbon layer still appears behind Minimalism')
+ w:Frame(.016);assert(marker(w,'terminal'))
+ w.scope:Dispose()
+end)
+test('endpoint changed into intermediate retires old drawable, even when cached before new frame',function()
+ local w,a=oneScreenFlow()
+ local old=assert(marker(w,'terminal'));local snapshot={old}
+ assert(emitted(snapshot)==1)
+ a.queue[3]=r(3,350,0,290);w:Beat();w:Frame(.016)
+ assert(emitted(snapshot)==0 and old.dead,'old terminal retextured or retained as screen stamp')
+ local endpoint=assert(marker(w,'terminal'))
+ assert(endpoint~=old and math.abs((endpoint.Left()+endpoint.Right())*.5-350)<=.5)
+ -- Same terminal moves without changing command or texture identity.
+ a.queue[3].position={420,0,320};w:Beat();w:Frame(.016)
+ local moved=assert(marker(w,'terminal'))
+ assert(math.abs((moved.Left()+moved.Right())*.5-420)<=.5 and math.abs((moved.Top()+moved.Bottom())*.5-320)<=.5)
+ w.scope:Dispose()
+end)
+for _,what in ipairs({'pulse','terminal'}) do
+ test('native stale actual '..what..' bounds repaired even if Lua expected cache unchanged',function()
+  local w=oneScreenFlow()
+  local c=what=='pulse' and assert(flowControl(w)) or assert(marker(w,'terminal'))
+  local expectedRight,expectedBottom=c.Right(),c.Bottom()
+  local expectedLeft,expectedTop=c.Left(),c.Top()
+  -- Simulated silent native failure: actual draw edges now cover the
+  -- whole view, while production's desired geometry has not changed.
+  c.Left:SetValue(0);c.Top:SetValue(0);c.Right:SetValue(500);c.Bottom:SetValue(500)
+  w:Frame(.016)
+  assert(not c.dead,'recoverable layout should not destroy healthy current primitive')
+  assert(c.Left()==expectedLeft and c.Top()==expectedTop and c.Right()==expectedRight and c.Bottom()==expectedBottom,
+    'native readback must restore the exact four small current edges')
+  w.scope:Dispose()
+ end)
+ test('native swallowed '..what..' edge setter must fail closed instead of drawing oversized bitmap',function()
+  local w=oneScreenFlow()
+  local c=what=='pulse' and assert(flowControl(w)) or assert(marker(w,'terminal'))
+  local old=cachedRaster(w)
+  c.Right:SetValue(500);c.Bottom:SetValue(500)
+  c.Right.SetValue=function()end;c.Bottom.SetValue=function()end
+  w:Frame(.016)
+  assert(emitted(old)==0 and c.dead and c.alpha==0,'unsafe native receipt remained eligible for drawing')
+  assert(gpuCount(w,'marker')==0 and gpuCount(w,'stroke')==0,'bad receipt did not retire owned whole view')
+  local found=false
+  for _,m in ipairs(w.warn) do if m:find('unsafe-raster-receipt',1,true) and m:find('native-edges',1,true) then found=true end end
+  assert(found,'sanitized native mismatch was not logged')
+  -- Quarantine on hard native state failure; do not spin retry on same view.
+  w:Frame(.016);assert(gpuCount(w,'marker')==0)
+  w.scope:Dispose()
+ end)
+end
+test('unexpected native bitmap dimensions reject stale terminal/texture receipt',function()
+ local w=oneScreenFlow()
+ local c=assert(marker(w,'terminal'));local cached=cachedRaster(w)
+ c.BitmapWidth=function()return 1 end;c.BitmapHeight=function()return 1 end
+ w:Frame(.016);assert(emitted(cached)==0 and c.dead)
+ local log=false;for _,msg in ipairs(w.warn) do if msg:find('native-texture-size',1,true) then log=true end end
+ assert(log,'unexpected placeholder dimensions must be reported')
+ w.scope:Dispose()
+end)
+test('Minimalism never binds the unsafe new white atlas and uses small clipped pulse; Ribbon stays calibrated',function()
+ local w=oneScreenFlow()
+ local c=assert(flowControl(w))
+ assert(c.texture:find('line-',1,true) and not c.texture:find('line-glow.png',1,true))
+ assert(c.Width()<=64 and c.Height()<=64 and c.tiled==false and c.alpha<=.70*1.14+.00001)
+ w:SetStyle(2);w:Frame(.016)
+ c=assert(flowControl(w));assert(c.texture:find('line-ribbon-sheen.png',1,true) and c.tiled==false)
+ assert(c.Width()<=320 and c.Height()<=320)
+ w.scope:Dispose()
+end)
+test('cached render list mask also retires when native alpha and hide setters throw',function()
+ local w=oneScreenFlow()
+ local old=cachedRaster(w);local c=assert(marker(w,'terminal'))
+ c.SetAlpha=function()error('native alpha failure')end
+ c.Hide=function()error('native hide failure')end
+ w:SetStyle(2);assert(emitted(old)==0 and c.renderPass==0 and c.dead,'independent render pass mask did not defend deferred list')
+ w:Frame(.016);assert(marker(w,'terminal'));w.scope:Dispose()
+end)
+test('native alpha cannot be silently stuck bright on a moving primitive',function()
+ local w,a=oneScreenFlow()
+ local c=assert(marker(w,'terminal'));local old=cachedRaster(w)
+ c.SetAlpha=function()end
+ a.queue[2].position={290,0,180};w:Beat();w:Frame(.016)
+ assert(emitted(old)==0 and c.dead and c.renderPass==0,'native alpha-zero failed but control stayed published')
+ w.scope:Dispose()
+end)
 print('Independent fallback holdout',passed,failed);assert(failed==0)

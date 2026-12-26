@@ -1,4 +1,4 @@
-# Claret Rally 0.1.12 (experimental)
+# Claret Rally 0.1.13 (experimental)
 
 A temporary, opt-in Core add-on for visible **known own-factory rally queues**.
 
@@ -56,3 +56,8 @@ The **Route style** selector cycles between **Minimalism** (the exact previous 0
 ### 0.1.12: calibrated ribbon material
 
 Ribbon now has a flat center, softer side light and a broader feather calibrated from the native selected/highlighted orderline appearance. Width, transparency and the existing palette are still user-controlled. Patrol and AggressiveMove have a continuous colored field with a quieter interior; flow brightens the actual command/domain hue through a directional, feathered veil, not an isolated white spot. Move/approach and the patrol loop retain their independent timing. Minimalism, route geometry, points and saved settings are unchanged. The native game's underlying terrain, world-space spline and separate bloom pass cannot be reproduced by the projected UI bitmap alone.
+
+
+### 0.1.13: native raster safety follow-up
+
+Reports of an oversized white pulse and retained terminal glyph on the screen renderer led to a single guarded publication and retirement path for every projected bitmap. Minimalism temporarily uses the previously established short line-mask pulse instead of the large white ellipse atlas; the user's saved style, flow and other options, queue, waypoint artwork and patrol phases remain intact. Ribbon retains its calibrated material and tinted sheen under the same safety guard. Invalid actual native layout or texture state retires the owned view rather than showing an unsafe rectangle. The game itself has not yet been rerun with this build.

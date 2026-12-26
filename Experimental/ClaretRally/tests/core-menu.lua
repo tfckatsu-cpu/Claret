@@ -67,7 +67,7 @@ assert(lineStyle(lines,.27*1.25,'b3') or lineStyle(lines,.27*1.25,'b2'),'default
 local function flowPosition()
  local dot=f.read()
  for _,c in ipairs(dot) do
-  if c.texture and c.texture:find('line-glow.png',1,true) then return c.Left(),c.Top() end
+  if c.texture and c.texture:find('line-',1,true) and c.Depth()-c.parent.Depth()==3 then return c.Left(),c.Top() end
  end
 end
 assert(#lines==4,'native base route changed')

@@ -122,7 +122,8 @@ function ReportFailure(slot,err,optional)
     local stage=slot.frameStage or 'view'
     local problem=type(err)=='string' and string.lower(err) or ''
     local class='operation-error'
-    if string.find(problem,'table contains non-strings',1,true) then class='lua-concat-non-string'
+    if string.find(problem,'unsafe raster receipt',1,true) then class='unsafe-raster-receipt'
+    elseif string.find(problem,'table contains non-strings',1,true) then class='lua-concat-non-string'
     elseif string.find(problem,'nonexistent',1,true) or string.find(problem,'nil value',1,true) then class='missing-member'
     elseif string.find(problem,'argument',1,true) or string.find(problem,'expected',1,true) then class='invalid-argument'
     elseif string.find(problem,'texture',1,true) then class='texture-error'
@@ -136,7 +137,8 @@ function ReportFailure(slot,err,optional)
         'attempt to call method','attempt to index field','attempt to call field',
         'access to nonexistent global variable','bad argument','invalid argument',
         'number expected','string expected','boolean expected','table expected','no such method',
-        'texture not found','control has been destroyed'}) do
+        'texture not found','control has been destroyed','unsafe raster receipt: native-edges','unsafe raster receipt: geometry-or-uv',
+        'unsafe raster receipt: native-uv-edges','unsafe raster receipt: native-show-edges','unsafe raster receipt: glint-cap','unsafe raster receipt: native-texture-size','unsafe raster receipt: native-alpha','unsafe raster receipt: native-neutralization'}) do
         if string.find(problem,snippet,1,true) then detail=snippet;break end
     end
     for _,method in ipairs({'Bitmap','SetTexture','SetColorMask','SetUV','SetAlpha','SetValue',
@@ -158,20 +160,32 @@ end
 -- SetHidden recurses into all children, so cached logical Hide can be undone.
 local function retireAt(pool,index)
     local c=pool[index]
-    if c and not IsDestroyed(c) then c:Destroy() end
+    RoleTexture.Retire(c,false)
     table.remove(pool,index)
 end
 local function retireTail(pool,count)
     while len(pool)>count do retireAt(pool,len(pool)) end
 end
 local function retireStatus(slot)
-    if slot.status and not IsDestroyed(slot.status) then slot.status:Destroy() end
+    RoleTexture.Retire(slot.status,false)
     slot.status=nil
+end
+
+local function silenceOwned(slot)
+    -- SetRenderPass is not recursive. Explicitly silence every ordinary
+    -- drawable before the parent layer queues its own child deletion.
+    RoleTexture.Silence(slot.layer,true)
+    for _,c in pairs(slot.icons) do RoleTexture.Silence(c,false) end
+    for _,pool in pairs(slot.strokePools or {}) do
+        for _,c in pairs(pool) do RoleTexture.Silence(c,false) end
+    end
+    RoleTexture.Silence(slot.status,false)
 end
 
 function Destroy(slot)
     if not slot or slot.cleaned then return end
     slot.dead,slot.cleaned=true,true
+    silenceOwned(slot)
     Death.Retire(slot.death)
     slot.frameStage='death-retire'
     local deathOK,deathError=pcall(ScreenLines.RetireDeath,slot)
@@ -187,7 +201,7 @@ function Destroy(slot)
         local ok,err=pcall(slot.view.RemoveShape,slot.view,ID)
         if not ok then WARN('[Claret Rally] Shape detach: '..tostring(err)) end
     end
-    if slot.layer and not IsDestroyed(slot.layer) then slot.layer:Destroy() end
+    RoleTexture.Retire(slot.layer,true)
 end
 
 function Attach(owner,view)
@@ -202,6 +216,7 @@ function Attach(owner,view)
         slot.frameStage='attach-layer'
         local layer=Group(view)
         slot.layer=layer
+        layer:Hide()
         -- Stock views draw under the world AND after glow. MAUI children
         -- copy their parent's pass mask at construction. Our projected
         -- controls belong only in the final UI pass, including the first
@@ -220,10 +235,11 @@ function Attach(owner,view)
                 -- Trash owns retired registrations too. Never remove by ID
                 -- here or let an old view's destructor affect a new owner.
                 slot.dead=true
+                silenceOwned(slot)
                 Death.Retire(slot.death)
                 pcall(ScreenLines.RetireDeath,slot)
                 pcall(ScreenLines.RetireGlints,slot)
-                if slot.layer and not IsDestroyed(slot.layer) then slot.layer:Destroy() end
+                RoleTexture.Retire(slot.layer,true)
             end
             view:AddShape(shape,ID)
             if slot.dead or not owns(slot) then error('shape registration failed') end
@@ -269,6 +285,7 @@ function Frame(slot,delta,remaining)
     if not (finite(l) and finite(t) and finite(r) and finite(b) and finite(scale) and scale>0 and r>l and b>t) then
         return false
     end
+    slot.rasterBounds={l=l,t=t,r=r,b=b}
     local C,M,F=owner.theme.Colors,owner.theme.Metrics,owner.theme.Fonts
     local fade=owner.alpha or 1
     local opacity=owner.config.opacity*fade
@@ -300,24 +317,19 @@ function Frame(slot,delta,remaining)
                     if cr>cl and cb>ct then
                         count=count+1
                         local icon=slot.icons[count]
+                        local role,color=Palette.Style(C,record.domain,mark.command)
+                        if icon and not RoleTexture.Matches(slot,icon,mark.kind,role) then
+                            RoleTexture.Retire(icon,false);slot.icons[count]=nil;icon=nil
+                        end
                         if not icon then
                             slot.frameStage='marker-create'
                             icon=RoleTexture.New(slot);slot.icons[count]=icon
                             slot.frameStage='marker-depth'
                             if points then icon.Depth:Set(function() return slot.layer.Depth()+4 end) end
                         end
-                        local role,color=Palette.Style(C,record.domain,mark.command)
-                        RoleTexture.Apply(slot,icon,mark.kind,role,color,1,'marker',cl,ct,cr-cl,cb-ct)
-                        -- LuaPlus table.concat accepts strings only. Keep the
-                        -- exact numeric UV tuple, matching the screen strokes.
                         local u0,v0,u1,v1=(cl-rx)/size,(ct-ry)/size,(cr-rx)/size,(cb-ry)/size
-                        slot.frameStage='marker-uv'
-                        if icon._rallyU0~=u0 or icon._rallyV0~=v0 or icon._rallyU1~=u1 or icon._rallyV1~=v1 then
-                            icon:SetUV(u0,v0,u1,v1)
-                            icon._rallyU0,icon._rallyV0,icon._rallyU1,icon._rallyV1=u0,v0,u1,v1
-                        end
-                        slot.frameStage='marker-alpha-show'
-                        alpha(icon,opacity);show(icon)
+                        RoleTexture.Publish(slot,icon,mark.kind,role,color,1,'marker',
+                            {l=cl,t=ct,r=cr,b=cb,u0=u0,v0=v0,u1=u1,v1=v1},opacity)
                         if opacity>0 and record.geometry==geometry and owner.ledger.records[record.id]==record then visibleMarkers[record]=geometry end
                     end
                 end

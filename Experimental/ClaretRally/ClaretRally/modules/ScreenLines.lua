@@ -135,23 +135,12 @@ function GlowQuad(x,y,xx,yy,width,l,t,r,b,ribbon)
     return {l=cl,t=ct,r=cr,b=cb,u0=u0,v0=v0,u1=u1,v1=v1,kind=ribbon and 'ribbon-sheen' or 'glow'}
 end
 
-local function shown(c)
-    if not c._rallyShown then
-        c._rallyShown=true
-        c:Show()
-    end
-end
 -- Only the fast-moving highlight uses projected route receipts. A changed
 -- camera/route admission retires the prior native quad before publishing the
 -- new one. On an unchanged projected route, normal pulse bounds/UV/alpha
 -- continue updating the same control: no per-animation-frame allocation.
 local function retireGlint(c)
-    if c and not IsDestroyed(c) then
-        -- Destroy remains authoritative even if the optional neutralization
-        -- fails. Never leave the previous bright receipt active deliberately.
-        pcall(function() c:SetAlpha(0,false) end)
-        c:Destroy()
-    end
+    RoleTexture.Retire(c,false)
 end
 local function sameGlint(c,item,geometry,l,t,r,bottom,scale)
     local old=c and c._rallyGlintItem
@@ -181,10 +170,14 @@ function RetireGlints(slot)
 end
 local function draw(slot,pool,index,depth,q,color,role,alpha,item,geometry,l,t,r,bottom,scale)
     local c=pool[index]
-    if depth==3 and c and not sameGlint(c,item,geometry,l,t,r,bottom,scale) then
-        slot.frameStage='glint-retire'
+    -- Texture identity is immutable over a published physical control.
+    -- A kind/role-fallback or camera receipt change retires it, never
+    -- rebinds another texture onto a visible native raster object.
+    if c and (not RoleTexture.Matches(slot,c,'line-'..q.kind,role)
+        or (depth==3 and not sameGlint(c,item,geometry,l,t,r,bottom,scale))) then
+        slot.frameStage='stroke-retire'
         retireGlint(c)
-        c=nil
+        c=nil;pool[index]=nil
     end
     if not c then
         slot.frameStage='stroke-create'
@@ -192,19 +185,11 @@ local function draw(slot,pool,index,depth,q,color,role,alpha,item,geometry,l,t,r
         slot.frameStage='stroke-depth'
         c.Depth:Set(function() return slot.layer.Depth()+depth end)
     end
-    RoleTexture.Apply(slot,c,'line-'..q.kind,role,color,0,'stroke',q.l,q.t,q.r-q.l,q.b-q.t)
-    slot.frameStage='stroke-uv'
-    if c._rallyU0~=q.u0 or c._rallyV0~=q.v0 or c._rallyU1~=q.u1 or c._rallyV1~=q.v1 then
-        c._rallyU0,c._rallyV0,c._rallyU1,c._rallyV1=q.u0,q.v0,q.u1,q.v1
-        c:SetUV(q.u0,q.v0,q.u1,q.v1)
-    end
-    slot.frameStage='stroke-alpha-show'
-    if c._rallyAlpha~=alpha then c._rallyAlpha=alpha;c:SetAlpha(alpha) end
+    RoleTexture.Publish(slot,c,'line-'..q.kind,role,color,0,depth==3 and 'glint' or 'stroke',q,alpha)
     if depth==3 then
         c._rallyGlintItem,c._rallyGlintGeometry=item,geometry
         c._rallyGlintLeft,c._rallyGlintTop,c._rallyGlintRight,c._rallyGlintBottom,c._rallyGlintScale=l,t,r,bottom,scale
     end
-    shown(c)
 end
 
 -- One pooled control per clipped stroke. Whole-route admission is already
@@ -243,7 +228,18 @@ function Frame(slot,routes,l,t,r,bottom,scale,project,glintOnly)
             local size=pass==1 and body+width*(ribbon and .09 or .32) or pass==3 and body*.85 or body
             slot.frameStage='stroke-quad'
             local q
-            if pass==3 then q=GlowQuad(a.x,a.y,b.x,b.y,size,l,t,r,bottom,ribbon)
+            if pass==3 and not ribbon then
+                -- Native screenshot alpha .924 identified the new large
+                -- white ellipse atlas as the unsafe path. Minimalism
+                -- returns to the small, clipped line mask used in .1.9.
+                local dx,dy=b.x-a.x,b.y-a.y
+                local length=sqrt(dx*dx+dy*dy)
+                if not finite(length) or length<=0 then return end
+                local cx,cy=a.x+dx*.5,a.y+dy*.5
+                local fraction=min(.5,24/length)
+                local narrow=(cfg.width==1 and 2 or cfg.width==3 and 4.5 or 3)*min(2,scale)*.85
+                q=Quad(cx-dx*fraction,cy-dy*fraction,cx+dx*fraction,cy+dy*fraction,narrow,l,t,r,bottom)
+            elseif pass==3 then q=GlowQuad(a.x,a.y,b.x,b.y,size,l,t,r,bottom,true)
             else q=Quad(a.x,a.y,b.x,b.y,size,l,t,r,bottom,pass==2 and rails or 1,ribbon) end
             if q and ribbon and pass==2 and (legKind=='Patrol' or legKind=='AggressiveMove') then
                 q.kind=string.gsub(q.kind,'^ribbon%-tier','ribbon-scroll-tier')
@@ -294,7 +290,7 @@ function Frame(slot,routes,l,t,r,bottom,scale,project,glintOnly)
                         for i=1,4 do
                             local pulse=flow[i]
                             if pulse then
-                                local strength=1.32
+                                local strength=1.14
                                 if ribbon then strength=(pulse.leg.kind=='Patrol' or pulse.leg.kind=='AggressiveMove') and .86 or .56 end
                                 local shine=min(1,cfg.opacity*strength)*pulse.strength*fade
                                 glint(item,geometry,pulse.a,pulse.b,shine,i,pulse.leg)
@@ -322,7 +318,7 @@ function Frame(slot,routes,l,t,r,bottom,scale,project,glintOnly)
         else
             while len(pool)>count do
                 local c=pool[len(pool)]
-                if c and not IsDestroyed(c) then c:Destroy() end
+                RoleTexture.Retire(c,false)
                 table.remove(pool)
             end
         end
@@ -336,10 +332,7 @@ end
 -- marker, tier rail or flow. Same screen-clip and pooled line ownership works
 -- on either native or MAUI backend, avoiding new native render callbacks.
 local function retireDeathControl(c)
-    if c and not IsDestroyed(c) then
-        pcall(function() c:SetAlpha(0,false) end)
-        c:Destroy()
-    end
+    RoleTexture.Retire(c,false)
 end
 function RetireDeath(slot)
     local pool=slot.deathPool

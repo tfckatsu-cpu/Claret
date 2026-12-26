@@ -1,3 +1,4 @@
+local mockBitmapReceipt=dofile('tests/mock-bitmap-receipt.lua')
 -- Lua 5.3+/texlua from Experimental/ClaretRally; the product itself uses FAF LuaPlus.
 -- Exercise the installed hooks (including handlers cached before CreateUI),
 -- with high-level native camera/MAUI fixtures, not a second renderer.
@@ -49,7 +50,8 @@ local function fixture(conflict,store)
         function c:SetDropShadow(v) self.shadow=v end
         function c:AbandonKeyboardFocus() end
         function c:AcquireKeyboardFocus() end
-        function c:SetTexture(v) self.texture=v; f.writes=f.writes+1 end
+        mockBitmapReceipt(c)
+        function c:SetTexture(v,border) self.textureBorder=border; self.texture=v; f.writes=f.writes+1 end
         function c:SetColorMask(v) self.mask=v; f.writes=f.writes+1 end
         function c:SetUV(a,b,d,e) self.uv={a,b,d,e}; f.writes=f.writes+1 end
         function c:GetTopmostDepth()return 400 end

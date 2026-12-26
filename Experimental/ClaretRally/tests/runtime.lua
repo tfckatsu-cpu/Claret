@@ -1,3 +1,4 @@
+local mockBitmapReceipt=dofile('tests/mock-bitmap-receipt.lua')
 -- Independent native-shaped MAUI + shape lifecycle witness. No game graphics.
 table.getn=table.getn or function(t)return #t end
 local base=(arg and arg[1]) or 'ClaretRally'
@@ -22,14 +23,15 @@ end
 local function control(parent,kind)
     local c={parent=parent,kind=kind,Left=property(0),Top=property(0),Width=property(0),Height=property(12*scale),Depth=property(0)}
     controls[#controls+1]=c
-    c.Right=property(function() return c.Left()+c.Width() end); function c:SetClipToWidth(v) self.clip=v end
+    c.Right=property(function() return c.Left()+c.Width() end); c.Bottom=property(function() return c.Top()+c.Height() end); function c:SetClipToWidth(v) self.clip=v end
     function c:SetNeedsFrameUpdate(v) self.frame=v end
     c.renderPass=parent and parent.renderPass or 8
     function c:SetRenderPass(mask) self.renderPass=mask end
     function c:DisableHitTest() self.noHit=true end
     function c:SetDropShadow() end
     function c:SetColor(v) self.color=v end
-    function c:SetTexture(v) self.texture=v end
+    mockBitmapReceipt(c)
+    function c:SetTexture(v,border) self.textureBorder=border; self.texture=v end
     function c:SetColorMask(v) self.mask=v end
     function c:SetUV(...) self.uv={...} end
     function c:SetAlpha(v) self.alpha=v end

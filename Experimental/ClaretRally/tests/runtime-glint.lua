@@ -1,3 +1,4 @@
+local mockBitmapReceipt=dofile('tests/mock-bitmap-receipt.lua')
 table.getn=table.getn or function(t) return #t end
 math.mod=math.mod or math.fmod
 local target=(arg and arg[1]) or 'ClaretRally'
@@ -28,7 +29,8 @@ local function World()
   function c:SetDropShadow() end
   function c:SetColor() end
   function c:SetColorMask() end
-  function c:SetTexture(v) self.texture=v;w.visuals[self]=true end
+  mockBitmapReceipt(c)
+  function c:SetTexture(v,border) self.textureBorder=border; self.texture=v;w.visuals[self]=true end
   function c:SetUV(...) self.uv={...} end
   function c:SetAlpha(v) if w.failZero and v==0 then error('injected alpha failure') end;self.alpha=v end
   function c:SetSolidColor(v) self.solid=v;w.visuals[self]=true end
