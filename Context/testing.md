@@ -80,6 +80,8 @@ From a clone run `node Tests/check-core.cjs --target repo --only core-smoke.lua`
 | Camera path or controls fail after stopping | Cinema `modules/Director.lua` | `claret-cinema-director.lua` |
 | Wrong Cinema shortcut or dock settings after save | Cinema `modules/Runtime.lua`, `DockPreferences.lua` | `claret-cinema-input.lua`, `claret-cinema-dock-preferences.lua` |
 | Challenge unavailable or a disabled defense option starts | Hardcore `modules/Session.lua`, `Main.lua` · [dormant helper history](../Experimental/Hardcore-defense.md) | `claret-hardcore.lua` (active lifecycle, dormant preferences; isolated defense helper tests are not activation) |
+| Stock upgrade or template mouse restriction fails, or a retired construction guard still blocks clicks | Hardcore `modules/Construction.lua` | `claret-hardcore-construction-input.lua` (stock/ReUI route adapters, not native mouse delivery) |
+| Stock name privacy on Hardcore handoff; numbered army/client aliases after a Claret language change | Hardcore `modules/Identity.lua` | `claret-hardcore-identity.lua`, `claret-hardcore.lua` |
 | A dependent mod stops loading after a Core UID change | Core, Cinema and Hardcore `mod_info.lua` | `claret-release-dependencies.lua` |
 
 Use the [verification gaps](known-limitations.md#verification-gaps) to choose the next in-game scenario. Keep tests for selection logic separate from evidence of actual engine callback timing.
