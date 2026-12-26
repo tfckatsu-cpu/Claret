@@ -492,7 +492,7 @@ for _,native in ipairs({false,true}) do
      else markers=markers+1 end
     end
    end
-   assert(markers==6 and (native or (body==4 and shadow==4 and white>=2)),'incomplete frame or missing pulse')
+   assert(markers==6 and (native or (body==6 and shadow==6 and white>=2)),'incomplete frame or missing pulse')
    assert(left.renderPass==9 and right.renderPass==9,'must not modify stock world passes')
   end
   w.scope:Dispose()
@@ -525,6 +525,43 @@ for _,op in ipairs({'release','replace','other-peer'}) do
    assert(m and math.abs((m.Left()+m.Right())*.5-x)<=1,'fresh frame failed to recover')
    assert(gpuCount(w,'marker')==2 and #strokes(w)==2,'fresh frame has extra geometry')
   end
+  w.scope:Dispose()
+ end)
+end
+-- Both renderer paths must draw the same directed return and preserve
+-- the marker roster. A moved or cancelled point updates the return from
+-- the next real queue; no shadow, body, marker or extra white line lingers.
+for _,native in ipairs({false,true}) do
+ test('factory patrol return, exact tier/color, movement and cancellation, native='..tostring(native),function()
+  local w=World();local a=w:Factory('p',1,{FACTORY=true,STRUCTURE=true,LAND=true,TECH2=true})
+  a.pos={40,0,100};a.queue={r(1,40,0,160),{type='Patrol',ID=2,position={100,0,160}},
+   {type='Patrol',ID=3,position={100,0,220}},{type='Patrol',ID=4,position={180,0,160}}}
+  if not native then w.env.UI_DrawLine=nil end;w.idle={a};w:Start();w:Frame(.016)
+  local function containsReturn(x)
+   if native then
+    for _,line in ipairs(w:Render()) do
+     if line.a[1]==x and line.a[3]==160 and line.b[1]==100 and line.b[3]==160 and line.color:sub(3)=='c792ea' then return true end
+    end
+   else
+    for _,c in ipairs(strokes(w)) do
+     if c.texture:find('line-tier2-horizontal.png',1,true) and c.mask=='ffc792ea' and c.Left()==100 and c.Right()==x and math.abs((c.Top()+c.Bottom())*.5-160)<=.5 then return true end
+    end
+   end
+  end
+  assert(containsReturn(180) and gpuCount(w,'marker')==5,'missing closing leg or extra marker')
+  if not native then assert(#strokes(w)==10) end
+  -- Same delivered command ID, but the terminal moved.
+  a.queue[4].position[1]=220;w:Beat();w:Frame(.016)
+  assert(containsReturn(220) and not containsReturn(180) and gpuCount(w,'marker')==5)
+  -- Deleting terminal eliminates the old return; the new last patrol
+  -- point is the vertical return and reuses only current drawable space.
+  a.queue[4]=nil;w:Beat();w:Frame(.016)
+  assert(not containsReturn(220) and gpuCount(w,'marker')==4)
+  if not native then assert(#strokes(w)==8) end
+  -- With a single terminal patrol point no return and no stale control.
+  a.queue[3]=nil;w:Beat();w:Frame(.016)
+  assert(gpuCount(w,'marker')==3)
+  if not native then assert(#strokes(w)==4) end
   w.scope:Dispose()
  end)
 end

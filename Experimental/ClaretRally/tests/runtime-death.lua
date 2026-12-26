@@ -281,4 +281,17 @@ end)
 test('screen no tint uses existing baked red mask',function()
  local w,f=setup(false,true,'missing');death(w,f,'beat');local lines=deadStrokes(w);assert(#lines==2 and lines[1].texture:find('/fallback/attack/',1,true));expire(w);w.scope:Dispose()
 end)
+for _,native in ipairs({false,true}) do
+ test('confirmed death retains one actual patrol return, native='..tostring(native),function()
+  local w,f=setup(native)
+  f.queue={{type='Move',ID=1,position={60,0,40}},{type='Patrol',ID=2,position={100,0,40}},
+   {type='Patrol',ID=3,position={100,0,130}},{type='Patrol',ID=4,position={200,0,40}}}
+  w:Beat();w:Frame(.016);w:Render();w:Frame(.016)
+  assert(activeMarkers(w)==5)
+  death(w,f,'beat');local lines=deadStrokes(w);assert(#lines==5 and activeMarkers(w)==0)
+  local closure=lines[5]
+  assert(closure.Right()==200 and closure.Left()>100 and closure.Left()<150 and math.abs((closure.Top()+closure.Bottom())*.5-40)<=.5,'death copied old return edge or directed retraction incorrectly')
+  expire(w);w.scope:Dispose()
+ end)
+end
 print('PASS actual runtime death '..passed..' groups')

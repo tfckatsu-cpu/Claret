@@ -52,7 +52,7 @@ check(rec.queue[2].position[1]==30 and table.getn(rec.queue)==2,'canceled move r
 a.queue={a.queue[2],a.queue[1]};ledger.Sample(o)
 check(rec.queue[1].id==12 and rec.queue[2].id==9,'native reorder order')
 local g=geom.Build(rec.origin,rec.queue)
-check(table.getn(g.links)==2 and g.markers[3].kind=='terminal' and g.markers[3].index==2,'geometry terminal at actual last anchor')
+check(table.getn(g.links)==3 and g.links[3].fromIndex==3 and g.links[3].toIndex==2 and g.markers[3].kind=='terminal' and g.markers[3].index==2,'geometry terminal at actual last anchor')
 check(g.markers[3].point[1]==8 and g.markers[3].point[2]==2,'terminal keeps exact coordinate')
 local shadow=unit('007',2);all['007']=a
 ledger.Observe(o,shadow);ledger.Sample(o)
@@ -105,3 +105,47 @@ assert(not geom.Pulse(route,0,7))
 local _,_,c2,d2,fade2=geom.Pulse(route,period*22/(20+2.4),7)
 assert(c2 and d2 and fade2<0.25,'highlight exits with a short fading stroke')
 print('PASS Rally flow: ordered corner, exact stable anchors and entry/exit fade')
+
+-- Native command graph retains only the first looping anchor. UI rows do
+-- not expose Attack's target type, so an earlier Attack cannot establish
+-- an unambiguous Patrol return. Every other edge uses both exact indexes.
+local function path(kinds,coords)
+    local queue={}
+    for i,k in ipairs(kinds) do queue[i]={kind=k,position=coords and coords[i] or {i*10,0,i*3}} end
+    return geom.Build({0,0,0},queue)
+end
+local cases={
+    {{'Move','Patrol','Patrol','Patrol'},4,2},
+    {{'Patrol','Move','Patrol'},3,1},
+    {{'Patrol','Move'},2,1},
+    {{'Move','Patrol'},2},
+    {{'Patrol'},1},
+    {{'Move','Move'},2},
+    {{'Attack','Patrol','Patrol'},3},
+    {{'AggressiveMove','Patrol','Patrol'},3,2},
+    {{'Patrol','Attack','Patrol'},3,1},
+}
+for _,case in ipairs(cases) do
+    local kinds,n,first=case[1],case[2],case[3]
+    local g=path(kinds)
+    assert(table.getn(g.markers)==n+1)
+    assert(table.getn(g.links)==n+(first and 1 or 0))
+    for i=1,n do assert(g.links[i].fromIndex==i and g.links[i].toIndex==i+1 and g.links[i].kind==kinds[i]) end
+    if first then
+        local close=g.links[n+1]
+        assert(close.fromIndex==n+1 and close.toIndex==first+1 and close.kind=='Patrol')
+        assert(close.a[1]==n*10 and close.b[1]==first*10)
+        assert(close.start==g.links[n].finish and close.finish==g.total)
+    end
+end
+local equal=path({'Patrol','Move','Patrol'},{{10,0,10},{20,0,20},{10,0,10}})
+assert(table.getn(equal.links)==3,'identical endpoints do not create a zero length return')
+local zero=path({'Patrol','Patrol','Patrol'},{{0,0,0},{30,0,0},{30,0,0}})
+assert(table.getn(zero.links)==2 and zero.links[1].fromIndex==2 and zero.links[2].fromIndex==4 and zero.links[2].toIndex==2)
+local triangle=path({'Move','Patrol','Patrol','Patrol'},{{10,0,0},{10,0,10},{30,0,10},{30,0,40}})
+local span=math.min(7,math.max(.8,triangle.total*.12),triangle.total)
+local period=math.max(3.2,math.min(6,triangle.total/18+2.6))
+local close=triangle.links[table.getn(triangle.links)]
+local _,_,c,d,fade,_,current=geom.Pulse(triangle,(close.start+close.length*.6)/(triangle.total+span)*period,7)
+assert(c and d and fade>0 and current==close and c[1]>d[1] and c[3]>d[3],'white flow follows the actual return direction')
+print('PASS Patrol anchor, 9 route types, duplicate anchors and actual returning flow')

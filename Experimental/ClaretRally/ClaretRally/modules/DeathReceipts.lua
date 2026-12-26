@@ -74,7 +74,17 @@ function Capture(state,ledger,lease,safe,record)
     end)
     if not ok or dead~=true or not stillCurrent() then return false end
     local points=anchors(record)
-    if not points or record.unit~=unit or not stillCurrent() then return false end
+    if not points or type(geometry.links)~='table' or record.unit~=unit or not stillCurrent() then return false end
+    -- Copy the completed geometry's actual links, not a separately
+    -- reconstructed linear chain (patrol may close to a non-adjacent node).
+    -- At most one extra edge per route, no extra anchor or retained handles.
+    local edges={}
+    for _,edge in ipairs(geometry.links) do
+        local from,to=edge.fromIndex,edge.toIndex
+        if not points[from] or not points[to] or from==to or len(edges)>=len(points) then return false end
+        table.insert(edges,{fromIndex=from,toIndex=to})
+    end
+    if not edges[1] then return false end
     -- Once only even if native delivers both a beat and the ReleaseIds field.
     state.receipts[record]=nil
     local count=0
@@ -82,7 +92,7 @@ function Capture(state,ledger,lease,safe,record)
     if len(state.effects)>=MAX_EFFECTS or count+len(points)>MAX_ANCHORS then return false end
     -- Only immutable plain coordinates, internal scalar ID, and age. No
     -- unit, record, owner, view or geometry reference survives in the effect.
-    table.insert(state.effects,{id=id,points=points,age=0,duration=DURATION})
+    table.insert(state.effects,{id=id,points=points,edges=edges,age=0,duration=DURATION})
     return true
 end
 -- Caller releases the dead record before this stage. Existing driver passes

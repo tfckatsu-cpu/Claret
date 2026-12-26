@@ -1,4 +1,4 @@
-# Claret Rally 0.1.8 (experimental)
+# Claret Rally 0.1.9 (experimental)
 
 A temporary, opt-in Core add-on for visible **known own-factory rally queues**.
 
@@ -14,7 +14,7 @@ Caps protect dense screens: 256 observed factory records, at most 64 queue entri
 ## Route legend
 
 - Land = rose, air = blue, naval = teal, unknown domain = gray.
-- Move follows the domain color; Attack = bright red, AggressiveMove = deeper red, Patrol = lavender. The origin stays domain-colored. Only actual delivered positions are drawn; no automatic patrol closure or inferred attack target.
+- Move follows the domain color; Attack = bright red, AggressiveMove = deeper red, Patrol = lavender. The origin stays domain-colored. Only actual delivered positions are drawn; the patrol return joins the last node to the first Patrol node (no additional waypoint or inferred attack target).
 - Tech 1 = single rail, tech 2 = double rail, tech 3 = triple rail; unknown tech uses a plain line. Your width setting still applies. The screen renderer uses one body bitmap per leg; very long diagonals may make the width choices converge due to native UV clamping. The older native world-line backend approximates the rail effect.
 - 0.1.6 removes the number toggle and all waypoint numbering; your old stored preference is left alone. Coverage warnings remain.
 - 0.1.7 adds a short red retracting trace only for a previously displayed route when the UI can still prove its exact own factory handle is dead. No markers or flow remain on that trace. A removed handle, missing lookup, transfer, empty route or other uncertainty removes the normal route without a death effect. The trace lasts at most 320 ms and disappears immediately if the camera changes after it starts, or if the view, HUD, focus or graph ownership is lost.
@@ -38,3 +38,6 @@ This is a test build, not a Vault release. The 0.1.1 native log identified the v
 3. Move or cancel a point with Shift, then release it. Only the current route should reappear. A delivered Attack should be bright red; attack-move is a darker red, while Patrol stays purple.
 
 The renderer change was checked on host fixtures; the player's next in-game retest is the visual acceptance check.
+
+
+Patrol check: give a factory an initial Move waypoint and at least three Patrol waypoints. The return goes from the last one to the first Patrol waypoint, not to the initial Move or the factory. Move or cancel a point with Shift, then release Shift: the return must follow the actual new route. A single terminal Patrol waypoint has no return line. An earlier Attack has an ambiguous native target type; that combination remains open.

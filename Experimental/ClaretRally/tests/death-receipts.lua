@@ -1,4 +1,10 @@
 -- Actual Lua5.0.3 portable, deliberately no Lua5.1+ syntax.
+dofile('ClaretRally/modules/Geometry.lua')
+Vector=function(x,y,z) return {x,y,z} end
+local function geometry(record)
+    record.geometry=Build(record.origin,record.queue)
+    return record
+end
 dofile(arg[1] or 'ClaretRally/modules/DeathReceipts.lua')
 local len=table.getn
 local count=0
@@ -13,6 +19,7 @@ local function create(id)
     IsDestroyed=function(u) return u.destroyed end
     GetUnitById=function(k) return f.map[k] end
     local record={id=id,unit=unit,origin={10,0,20},queue={{position={30,1,40}},{position={50,2,70}}},geometry={}}
+    geometry(record)
     local l={army=1,epoch=4,records={[id]=record}}
     f.record,f.ledger=record,l;f.state=New(f.lease)
     f.check=function() return f.safe end
@@ -75,7 +82,7 @@ run('simultaneous bounded effects; no partial route',function()
   local r={id='r'..i,unit={id='r'..i,army=1,dead=true,destroyed=false},origin={1,0,1},queue={},geometry={}}
   function r.unit:GetEntityId() return self.id end;function r.unit:GetArmy() return self.army end;function r.unit:IsDead() return self.dead end
   for j=1,24 do r.queue[j]={position={j,0,2}} end
-  f.map[r.id]=r.unit;f.ledger.records[r.id]=r;visible[r]=r.geometry
+  geometry(r);f.map[r.id]=r.unit;f.ledger.records[r.id]=r;visible[r]=r.geometry
  end
  f:commit(visible);local effects=0
  for r in pairs(visible) do if Capture(f.state,f.ledger,f.lease,f.check,r) then effects=effects+1 end;f.ledger.records[r.id]=nil end
@@ -86,10 +93,20 @@ run('effect-count cap independent of marker cap',function()
  for i=1,8 do
   local r={id='tiny'..i,unit={id='tiny'..i,army=1,dead=true,destroyed=false},origin={1,0,1},queue={{position={2,0,2}}},geometry={}}
   function r.unit:GetEntityId() return self.id end;function r.unit:GetArmy() return self.army end;function r.unit:IsDead() return self.dead end
-  f.map[r.id]=r.unit;f.ledger.records[r.id]=r;visible[r]=r.geometry
+  geometry(r);f.map[r.id]=r.unit;f.ledger.records[r.id]=r;visible[r]=r.geometry
  end
  f:commit(visible);local effects=0
  for r in pairs(visible) do if Capture(f.state,f.ledger,f.lease,f.check,r) then effects=effects+1 end;f.ledger.records[r.id]=nil end
  assert(effects==4 and len(f:advance(.01))==4)
+end)
+run('exact patrol loop edge receipt, no extra anchor',function()
+ local f=create();f.record.queue={{kind='Move',position={30,1,40}},{kind='Patrol',position={60,1,65}},
+   {kind='Patrol',position={50,2,70}},{kind='Patrol',position={70,2,90}}}
+ geometry(f.record);f:commit();f.unit.dead=true;assert(f:capture())
+ local e=f.state.effects[1];assert(len(e.points)==5 and len(e.edges)==5)
+ assert(e.edges[5].fromIndex==5 and e.edges[5].toIndex==3)
+ f.record.geometry.links[5].toIndex=2;f.record.queue[2].position[1]=999
+ assert(e.edges[5].toIndex==3 and e.points[3][1]==60)
+ f.ledger.records[f.record.id]=nil;assert(len(f:advance(.01,5))==1)
 end)
 print('PASS total '..count..' source-shaped receipt cases')

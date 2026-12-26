@@ -8,19 +8,38 @@ local function vector(p) return Vector(p[1],p[2],p[3]) end
 
 function Build(origin,queue)
     local links,markers={},{ {point=vector(origin),kind='origin'} }
-    local a,total=origin,0
-    for i,b in ipairs(queue) do
-        local p=b.position
-        local dx,dy,dz=p[1]-a[1],p[2]-a[2],p[3]-a[3]
+    local previous,total=origin,0
+    local patrol,ambiguousAttack
+    local function add(a,b,fromIndex,toIndex,kind)
+        local dx,dy,dz=b[1]-a[1],b[2]-a[2],b[3]-a[3]
         local d=sqrt(dx*dx+dy*dy+dz*dz)
         if d>0 then
-            links[table.getn(links)+1]={a=vector(a),b=vector(p),start=total,finish=total+d,
-                first=a,last=p,length=d,kind=b.kind,index=i}
+            links[table.getn(links)+1]={a=vector(a),b=vector(b),start=total,finish=total+d,
+                first=a,last=b,length=d,kind=kind,fromIndex=fromIndex,toIndex=toIndex}
             total=total+d
         end
-        table.insert(markers,{point=vector(p),kind=i==table.getn(queue) and 'terminal' or 'step',
+    end
+    local count=table.getn(queue)
+    for i,b in ipairs(queue) do
+        local p=b.position
+        add(previous,p,i,i+1,b.kind)
+        table.insert(markers,{point=vector(p),kind=i==count and 'terminal' or 'step',
             index=i,command=b.kind})
-        a=p
+        -- The native command graph remembers its FIRST looping anchor.
+        -- Attack may anchor if directed at terrain; UICommandInfo does not
+        -- report that distinction. An earlier Attack makes this ambiguous.
+        if not patrol then
+            if b.kind=='Attack' then ambiguousAttack=true end
+            if b.kind=='Patrol' then patrol=i end
+        end
+        previous=p
+    end
+    -- Native AddCommandQueueToCommandGraph closes the final node to the
+    -- remembered anchor. It never includes the preceding Move in the
+    -- return link or closes each apparent contiguous patrol run separately.
+    -- No extra marker: this is one edge between two existing native nodes.
+    if patrol and patrol<count and not ambiguousAttack then
+        add(previous,queue[patrol].position,count+1,patrol+1,'Patrol')
     end
     return {links=links,total=total,markers=markers}
 end
@@ -53,7 +72,7 @@ function Pulse(geometry,time,serial)
     end
     local a,b=on(links[l-1])
     local c,d=on(links[l])
-    -- Optional exact leg indices let the screen glow respect the same
-    -- projected endpoint validity as the underlying line.
-    return a,b,c,d,min(1,(head-tail)/span),links[l-1] and links[l-1].index,links[l].index
+    -- Exact edge records let the screen glow respect both projected
+    -- endpoints, including the nonconsecutive edges in a patrol loop.
+    return a,b,c,d,min(1,(head-tail)/span),links[l-1],links[l]
 end

@@ -209,10 +209,10 @@ function Frame(slot,routes,l,t,r,bottom,scale,project)
                 end
             end
         end
-        local function glint(item,geometry,first,last,shine,piece,legIndex)
+        local function glint(item,geometry,first,last,shine,piece,leg)
             -- No white-only mark if a required projected endpoint of its
             -- actual base leg is unavailable.
-            if not first or not legIndex or not item.points[legIndex] or not item.points[legIndex+1] then return end
+            if not first or not leg or not item.points[leg.fromIndex] or not item.points[leg.toIndex] then return end
             local projectedFirst,projectedLast=project(first),project(last)
             local record=item.record
             -- Projection may re-enter native focus/queue/drag callbacks.
@@ -227,16 +227,16 @@ function Frame(slot,routes,l,t,r,bottom,scale,project)
             if owner.ledger.records[record.id]==record and item.geometry and record.geometry==item.geometry then
                 if pass<3 then
                     for _,link in ipairs(item.geometry.links) do
-                        stroke(item.points[link.index],item.points[link.index+1],opacity,item,nil,nil,link.kind)
+                        stroke(item.points[link.fromIndex],item.points[link.toIndex],opacity,item,nil,nil,link.kind)
                     end
                 elseif time then
                     slot.frameStage='stroke-flow-project'
                     local geometry=item.geometry
-                    local a,b,c,d,coverage,previousIndex,currentIndex=Geometry.Pulse(geometry,time,record.serial)
+                    local a,b,c,d,coverage,previousLeg,currentLeg=Geometry.Pulse(geometry,time,record.serial)
                     if coverage then
                         local shine=min(1,cfg.opacity*1.14)*min(1,coverage*2)*fade
-                        glint(item,geometry,a,b,shine,1,previousIndex)
-                        glint(item,geometry,c,d,shine,2,currentIndex)
+                        glint(item,geometry,a,b,shine,1,previousLeg)
+                        glint(item,geometry,c,d,shine,2,currentLeg)
                     end
                 end
             end
@@ -321,10 +321,10 @@ function DeathFrame(slot,effects,l,t,r,bottom,scale,project)
         local fade=1-effect.age/effect.duration
         local fraction=.82*fade
         local opacity=owner.config.opacity*fade
-        for i=1,len(effect.points)-1 do
+        for i,edge in ipairs(effect.edges) do
             if slot.dead or not owner.canDeathDraw(slot.view) or owner.ledger.records[effect.id] then return false end
-            local a,b=effect.points[i],effect.points[i+1]
-            local first=nextProjection[effect].points[i]
+            local a,b=effect.points[edge.fromIndex],effect.points[edge.toIndex]
+            local first=nextProjection[effect].points[edge.fromIndex]
             local last=project(Vector(a[1]+(b[1]-a[1])*fraction,a[2]+(b[2]-a[2])*fraction,a[3]+(b[3]-a[3])*fraction))
             if slot.dead or not owner.canDeathDraw(slot.view) or owner.ledger.records[effect.id] then return false end
             local q=first and last and Quad(first.x,first.y,last.x,last.y,width,l,t,r,bottom)
