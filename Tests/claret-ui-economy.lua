@@ -24,6 +24,8 @@ local function Control(parent)
             end
         end
     end
+    function c:SetNeedsFrameUpdate(v) self.frameUpdates=v end
+    function c:SetFont(name,size) self.fontSize=size end
     function c:SetDropShadow(enabled) assert(not self.dead); self.shadow=enabled end
     c.Right = Property(function() return c.Left() + c.Width() end)
     c.Bottom = Property(function() return c.Top() + c.Height() end)
@@ -149,6 +151,7 @@ local life=env.import('/mods/ClaretCore/modules/Lifecycle.lua')
 local feature=env.import('/mods/ClaretUI/modules/features/Economy.lua')
 local controller=life.Create(function(scope) feature:Start(scope,false,options) end,env.WARN)
 assert(controller:SetEnabled(true) and beat and not warning,warning)
+beat() -- first native update: stock has finished merging UnitData
 local function Tick()
     time=time+1
     beat()
@@ -454,3 +457,264 @@ assert(Find('-660') and not warning and #Hits()==0, 'preview has no interactive 
 preview:Destroy()
 assert(not options.economyCompact.OnChanged.listener and not options.economyTransparency.OnChanged.listener)
 print('PASS: per-project pause and resume, compact upkeep, toggle polarity, selection, stale input and lifecycle')
+
+-- A paused project can keep a visible card while a builder retargets. Drive
+-- the real row handlers, not only the data model: selection, zoom, pause.
+do
+    units, selection, zoom, env.UnitData = {}, {}, nil, {}
+    options.economyCompact:Set(false)
+    options.economyPassive:Set(false)
+    options.economyLocked:Set(false)
+    options.economyScale:Set(100)
+    options.economyTransparency:Set(0)
+    local targetA, targetB = Unit(90,'factory',{}), Unit(91,'factory',{})
+    local ownRates={massRequested=5,massConsumed=0,massProduced=0}
+    local a,b=Unit(1,'eng',ownRates,targetA),Unit(2,'eng',ownRates,targetA)
+    a.canPause,b.canPause=true,true
+    local current=life.Create(function(scope) feature:Start(scope,false,options) end,env.WARN)
+    assert(current:SetEnabled(true) and not warning,warning)
+    beat()
+    local startWrites,startPauses=writes,pauses
+    Click(HitFor('-10'))
+    assert(a.paused and b.paused and pauses==startPauses+1 and writes==startWrites)
+    a.rates,b.rates={},{}
+    local card=HitFor('Пауза')
+    local x,y=Press(card,nil,{Right=true})
+    b.project=targetB
+    drag:OnRelease(x,y)
+    assert(writes==startWrites+1 and selection[1]==a and not selection[2],
+        'a paused project card cannot select a builder already on another identical project')
+    Click(card,'ButtonDClick',{Right=true})
+    assert(writes==startWrites+2 and zoom==a and selection[1]==a and not selection[2])
+    Click(card)
+    assert(not a.paused and b.paused and pauses==startPauses+2 and writes==startWrites+2,
+        'only the verified retained contributor can resume')
+    current:Destroy()
+end
+print('PASS: paused project row selection, zoom, and resume verify the original target')
+
+
+-- Keep an unchanged row set mounted through a real frame-size/pixel-scale
+-- change. Both input and preference writes are observed: a stale release
+-- before the next game beat must not be interpreted on new geometry.
+do
+    units,selection,env.UnitData={},{},{}
+    options.economyScale:Set(100);options.economyCompact:Set(false);options.economyLocked:Set(false)
+    local pref={x=1150,y=680,opaque=99};options.economyPosition:Set(pref)
+    local startSaves,startWrites=saves,writes
+    frame.Left:Set(40);frame.Top:Set(30);frame.Width:Set(1920);frame.Height:Set(1080);pixel=1.25
+    local target=Unit(8,'factory',{});Unit(1,'builder',{massRequested=11,massConsumed=11,massProduced=0},target).canPause=true
+    local c=life.Create(function(scope) feature:Start(scope,false,options) end,env.WARN)
+    assert(c:SetEnabled(true));beat()
+    local h,row=table.unpack(Hits());local body=h.parent.parent
+    local bigX,bigY=body.Left(),body.Top()
+    assert(bigX>900 and bigY>520 and body.Right()<=frame.Right() and body.Bottom()<=frame.Bottom())
+    local x,y=Press(row,nil,{Right=true})
+    frame.Width:Set(900);frame.Height:Set(520)
+    drag:OnRelease(x,y)
+    assert(writes==startWrites and saves==startSaves and not selection[1], 'stale row release cannot select across a resize')
+    beat() -- same sim time: geometry must not be blocked by the sampling timer
+    assert(body.Right()<=frame.Right() and body.Bottom()<=frame.Bottom() and body.Left()>=frame.Left() and body.Top()>=frame.Top(),
+        'identical rows return within a smaller, offset viewport without reopening')
+    frame.Width:Set(1920);frame.Height:Set(1080);beat()
+    assert(body.Left()==bigX and body.Top()==bigY and options.economyPosition:Get()==pref and saves==startSaves,
+        'temporary fitting must not replace the preferred logical position or opaque fields')
+    x,y=Press(h);local old=drag;old:OnMove(x+12,y+10);menu=true;old:OnRelease(x+60,y+40);menu=false
+    assert(old.dead and body.Left()==bigX and body.Top()==bigY and saves==startSaves,'foreign input before release discards header move')
+    x,y=Press(h);old=drag;options.economyLocked:Set(true);options.economyLocked:Set(false)
+    x,y=Press(h);local fresh=drag;fresh:OnMove(x+30,y+20);old:OnCancel()
+    assert(not fresh.dead,'retired cancel must not revoke the newer header drag');fresh:OnRelease(x+30,y+20)
+    assert(saves==startSaves+1 and options.economyPosition:Get().opaque==99)
+    x,y=Press(h);old=drag;frame.Width:Set(1280);frame.Height:Set(690);old:OnMove(x+60,y+20);old:OnRelease(x+70,y+30)
+    assert(old.dead and saves==startSaves+1 and body.Right()<=frame.Right() and body.Bottom()<=frame.Bottom(),
+        'resize inside native drag callback cancels instead of saving the temporary clamp')
+    frame.Width:Set(900);frame.Height:Set(680);beat()
+    local beforeClamp=options.economyPosition:Get()
+    x,y=Press(h);drag:OnRelease(x,y-20)
+    local afterClamp=options.economyPosition:Get()
+    assert(afterClamp.x==beforeClamp.x and afterClamp.y~=beforeClamp.y and afterClamp.opaque==99,
+        'vertical drag on narrow screen must not replace preferred horizontal position')
+    x,y=Press(row,nil,{Right=true});local held=drag
+    frame.Width:Set(0);beat();assert(held.dead,'temporarily invalid frame retires held input')
+    frame.Width:Set(900);beat();held:OnRelease(x,y)
+    assert(writes==startWrites and saves==startSaves+2 and body.Right()<=frame.Right(),
+        'restored viewport cannot revive a release from before minimizing')
+    c:Destroy()
+end
+do
+    units,selection,env.UnitData={},{},{}
+    pixel=1.5;frame.Left:Set(0);frame.Top:Set(0);frame.Width:Set(2250);frame.Height:Set(1800)
+    options.economyScale:Set(200);options.economyPosition:Set({x=0,y=0})
+    for i=1,7 do
+        local target=Unit(100+i,'project'..i,{})
+        Unit(i,'builder'..i,{massRequested=i,massConsumed=i,massProduced=0},target)
+        Unit(200+i,'upkeep'..i,{energyRequested=i,energyConsumed=i,energyProduced=0})
+    end
+    local c=life.Create(function(scope) feature:Start(scope,false,options) end,env.WARN)
+    assert(c:SetEnabled(true));beat()
+    Click(HitFor('Содержание'));local h=Hits()[1];local body=h.parent.parent
+    assert(#Hits()==14 and body.Width()==888 and body.Height()>1000,'healthy full-page baseline')
+    frame.Width:Set(950);frame.Height:Set(540);beat()
+    assert(#Hits()==14 and body.Width()<888 and body.Right()<=950 and body.Bottom()<=540,
+        'same dense page scales down with the actual frame, retaining expanded rows')
+    CheckCoverage(body,1)
+    local oldFont=Find('-7').fontSize;pixel=1;beat()
+    assert(Find('-7').fontSize>oldFont,'recompute text ratio when pixel scale changes under the same fit cap')
+    frame.Width:Set(2250);frame.Height:Set(1800);pixel=1.5;beat()
+    assert(body.Width()==888 and #Hits()==14,'larger frame restores fit without losing expanded page')
+    c:Destroy()
+    local b=Control(frame)
+    local p=life.Create(function(scope) feature.CreatePreview(scope,b,options) end,env.WARN)
+    assert(p:SetEnabled(true))
+    local previewPanel=Find('Пример').parent.parent
+    frame.Width:Set(950);frame.Height:Set(540)
+    assert(previewPanel.OnFrame and previewPanel.frameUpdates,'preview owns its size observation')
+    previewPanel:OnFrame(.3)
+    assert(b.Width()<=950 and b.Height()<=540 and #Hits()==0,'preview refits without acquiring gameplay input')
+    p:Destroy();assert(previewPanel.dead and not previewPanel.frameUpdates)
+end
+print('PASS: Spending fits changed frames, keeps preferred placement and rejects stale capture')
+
+-- The real RMB release path must not be interpreted as a manual QoL map
+-- selection. Use the actual host + builder filter, including its deferred
+-- correction and stock callback ordering (native publishes after callback).
+do
+    units,selection,env.UnitData={},{},{}
+    options.economyPassive:Set(false);options.economyLocked:Set(false)
+    local site=Unit(101,'site',{})
+    local lead=Unit(102,'lead',{massRequested=5,massConsumed=5},site)
+    local assist=Unit(103,'assist',{massRequested=2,massConsumed=2},lead)
+    local outsider=Unit(104,'other',{})
+    lead.canPause,assist.canPause=true,true
+    function assist:GetGuardedEntity() return lead end
+    for _,u in ipairs({lead,assist,outsider}) do
+        function u:IsInCategory(category) return category=='ENGINEER' end
+        u.bp.CategoriesHash={ENGINEER=true}
+    end
+    local policy=env.import('/mods/ClaretQoL/modules/SmartSelectionPolicy.lua')
+    local builder=policy.CreateBuilder(function()
+        return {selectionSkipAssist=Option(true),selectionSkipAssistEngineers=Option(true),
+            selectionFilterAssistFactories=Option(true)}
+    end,function() return false end)
+    local jobs, events, calls={},0,0
+    local lock=env.import('/mods/ClaretHotbuild/modules/SelectionLock.lua').Create({
+        FilterMixed=env.import('/mods/ClaretQoL/modules/SelectionLockFilter.lua').FilterMixed,
+        Builder=builder,CanBuildSelection=function() return true end,
+        IsIgnored=function() return false end,IsShiftHeld=function() return false end,
+        Notify=function() end,Fail=function(err) error(err) end,
+        Schedule=function(job) table.insert(jobs,job) end,
+    })
+    local function Stock(_,candidate)
+        events=events+1
+        return lock:ObserveFilter(function(s) return s,false end,candidate)
+    end
+    local native=env.SelectUnits
+    local fail, substituting, silent, transition
+    env.SelectUnits=function(roster)
+        calls=calls+1
+        if fail then error('native fault') end
+        if silent then return end
+        if transition then lock:FocusChanged(2);lock:FocusChanged(1);transition=false end
+        if substituting then roster={lead,assist};substituting=false end
+        local old=selection or {};local added,removed={},{}
+        for _,u in ipairs(roster) do
+            local present=false;for _,p in ipairs(old) do if p==u then present=true end end
+            if not present then table.insert(added,u) end
+        end
+        for _,u in ipairs(old) do
+            local present=false;for _,p in ipairs(roster) do if p==u then present=true end end
+            if not present then table.insert(removed,u) end
+        end
+        lock:ObserveSelection(Stock,false,old,roster,added,removed)
+        selection=roster
+    end
+    local function Drain()
+        while jobs[1] do table.remove(jobs,1)() end
+    end
+    env.ReUI.ClaretHotbuild={SelectExplicitRosterV1=function(army,roster)
+        -- Main delegates to this exact session method when a host exists.
+        local method=lock.SelectExplicitRoster
+        if method then return method(lock,army,roster) end
+    end}
+    local c=life.Create(function(scope) feature:Start(scope,false,options) end,env.WARN)
+    assert(c:SetEnabled(true));beat()
+    local row=HitFor('-7*')
+    -- UI bridge contract runs even on a standalone UI branch with the
+    -- older peer. No mocked native success is counted as a combined test.
+    local realAPI=env.ReUI.ClaretHotbuild.SelectExplicitRosterV1
+    local supplied
+    env.ReUI.ClaretHotbuild.SelectExplicitRosterV1=function(army,roster)
+        assert(army==1 and roster[1]==lead and roster[2]==assist and not roster[3],
+            'the UI supplies the exact current row participants')
+        supplied=true;return true
+    end
+    Click(row,nil,{Right=true})
+    assert(supplied and calls==0,'UI delegates once, no duplicate native write')
+    env.ReUI.ClaretHotbuild.SelectExplicitRosterV1=function() return false end
+    local previousZoom=zoom
+    Click(row,'ButtonDClick',{Right=true})
+    assert(calls==0 and zoom==previousZoom,'UI refuses retry on host rejection')
+    env.ReUI.ClaretHotbuild.SelectExplicitRosterV1=function() return nil end
+    Click(row,nil,{Right=true});Drain()
+    assert(selection[1]==lead and not selection[2],'absent capability uses actual legacy native assist filtering')
+    env.SelectUnits({});calls,events=0,0
+    env.ReUI.ClaretHotbuild.SelectExplicitRosterV1=realAPI
+    if type(lock.SelectExplicitRoster)=='function' then
+    Click(row,nil,{Right=true});Drain()
+    assert(selection[1]==lead and selection[2]==assist and not selection[3],
+        'explicit Spending RMB must retain both actual row participants despite active assist filtering')
+    assert(events==1 and calls==1,'one native selection with stock observer')
+    env.SelectUnits({});env.SelectUnits({lead,assist});Drain()
+    assert(selection[1]==lead and not selection[2],'manual map selection still removes assisting additions')
+    env.SelectUnits({outsider})
+    Click(row,nil,{Right=true,Shift=true});Drain()
+    assert(selection[1]==outsider and selection[2]==lead and selection[3]==assist,'additive RMB keeps prior selection')
+    -- Selection locks remain authoritative, even on explicit rows.
+    env.SelectUnits({assist});assert(lock:Toggle());env.SelectUnits({})
+    Click(row,nil,{Right=true});Drain()
+    assert(selection[1]==lead and not selection[2],'explicit Spending does not defeat selection locks')
+    env.SelectUnits({assist});assert(lock:Toggle());env.SelectUnits({})
+    local before=calls;assist.army=2
+    assert(not lock:SelectExplicitRoster(1,{lead,assist}) and calls==before,'foreign selection denied')
+    assist.army=1
+    local getUnit=env.GetUnitById
+    local changed=false
+    env.GetUnitById=function(id)
+        if not changed then changed=true;lock:FocusChanged(2);lock:FocusChanged(1) end
+        return getUnit(id)
+    end
+    assert(not lock:SelectExplicitRoster(1,{lead,assist}) and calls==before,
+        'focus transition during ownership validation must fail before native write')
+    env.GetUnitById=getUnit
+    env.SelectUnits({})
+    transition=true
+    assert(lock:SelectExplicitRoster(1,{lead,assist}));Drain()
+    assert(not selection[2],'focus ABA between native write and notification invalidates authorization')
+    env.SelectUnits({})
+    fail=true
+    assert(not lock:SelectExplicitRoster(1,{lead,assist}));fail=false;warning=nil
+    env.SelectUnits({lead,assist});Drain()
+    assert(not selection[2],'failed native call must not leak the bypass')
+    env.SelectUnits({})
+    silent=true;assert(lock:SelectExplicitRoster(1,{lead,assist}));silent=false
+    env.SelectUnits({lead,assist});Drain()
+    assert(not selection[2],'missing synchronous notification must not leave a pending bypass')
+    env.SelectUnits({})
+    substituting=true
+    assert(lock:SelectExplicitRoster(1,{outsider}));Drain()
+    assert(selection[1]==lead and not selection[2],'different actual roster does not inherit the authorization')
+    local api=env.ReUI.ClaretHotbuild.SelectExplicitRosterV1
+    local savedCalls,savedZoom=calls,zoom
+    env.ReUI.ClaretHotbuild.SelectExplicitRosterV1=function() return false end
+    Click(row,'ButtonDClick',{Right=true});assert(calls==savedCalls and zoom==savedZoom,
+        'live host refusal must not retry stock selection or zoom')
+    env.ReUI.ClaretHotbuild.SelectExplicitRosterV1=function() return nil end
+    Click(row,nil,{Right=true});Drain()
+    assert(calls>savedCalls and not selection[2],'absent host explicitly falls back to native selection')
+    env.ReUI.ClaretHotbuild.SelectExplicitRosterV1=api
+    print('PASS: matched Spending + Hotbuild + QoL exact roster, stock notifications and manual filters')
+    else
+        print('PASS: standalone UI exact roster API, refusal and actual legacy native fallback; matched peer regression requires new Hotbuild')
+    end
+    c:Destroy();lock:Destroy();env.SelectUnits=native;env.ReUI.ClaretHotbuild=nil
+end

@@ -362,7 +362,11 @@ local function hudUnit(bp, hp, kills, reclaimed, econ, shield, dead)
         GetEntityId = function() return bp.BlueprintId end, GetBuildRate = function() return 12 end,
         GetHealth = function() samples = samples + 1; return hp end, GetShieldRatio = function() return shield end,
         GetEconData = function() return econ end,
-        GetStat = function(_, key) return { Value = key == 'VetExperience' and kills or reclaimed } end }
+        GetStat = function(_, key)
+            if key == 'VetMassKillCredit' then return { Value = kills } end
+            if key == 'VetExperience' then return { Value = math.floor(kills / 2) } end
+            assert(key == 'ReclaimedMass'); return { Value = reclaimed }
+        end }
 end
 local firstTank, secondTank = hudUnit(tank, 205, 41, 0), hudUnit(tank, 300, 9, 0)
 local builder = hudUnit(engineer, 70, 0, 14, {massRequested = 3.5, energyProduced = 1.2})

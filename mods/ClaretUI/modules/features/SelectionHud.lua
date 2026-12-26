@@ -28,6 +28,35 @@ local function Stat(unit, key)
     return stat and stat.Value or 0
 end
 
+-- FAF Unit.GetTotalResourceCosts includes the prerequisite chain. The
+-- blueprint generator has already priced explicit preset enhancements into
+-- SACU hull costs (including override cases where category hashes are absent).
+local function EnhancementCosts(bp, installed, categories)
+    local counted, builtIn = {}, {}
+    local preset = bp.EnhancementPresetAssigned
+    local assigned = type(preset) == 'table' and preset.Enhancements
+    if type(assigned) == 'table' then
+        for _, name in pairs(assigned) do
+            if type(name) == 'string' then builtIn[name] = true end
+        end
+    end
+    local mass, energy = 0, 0
+    for _, name in pairs(installed) do
+        while type(name) == 'string' and not counted[name] do
+            counted[name] = true
+            local enhancement = bp.Enhancements[name]
+            if type(enhancement) ~= 'table' then break end
+            if not categories[name] and not builtIn[name] then
+                local m, e = enhancement.BuildCostMass, enhancement.BuildCostEnergy
+                mass = mass + (type(m) == 'number' and m or 0)
+                energy = energy + (type(e) == 'number' and e or 0)
+            end
+            name = enhancement.Prerequisite
+        end
+    end
+    return mass, energy
+end
+
 local function ReadSelection(units)
     local available = {}
     local totals = { count = 0, massRate = 0, energyRate = 0, buildPower = 0,
@@ -41,7 +70,7 @@ local function ReadSelection(units)
                 available.health = true
                 totals.health = totals.health + health
             end
-            totals.massKilled = totals.massKilled + Stat(unit, 'VetExperience')
+            totals.massKilled = totals.massKilled + Stat(unit, 'VetMassKillCredit')
             totals.massReclaimed = totals.massReclaimed + Stat(unit, 'ReclaimedMass')
             local rates = unit:GetEconData() or {}
             totals.massRate = totals.massRate + (rates.massProduced or 0) - (rates.massRequested or 0)
@@ -70,16 +99,19 @@ local function ReadSelection(units)
 
                 local shield = bp.Defense and bp.Defense.Shield
                 local capacity = shield and shield.ShieldMaxHealth or 0
-                if bp.Enhancements then
+                if type(bp.Enhancements) == 'table' then
                     local installed = GetEnhancements(unit:GetEntityId())
-                    for _, name in pairs(installed or {}) do
-                        local enhancement = bp.Enhancements[name]
-                        if enhancement then
-                            capacity = math.max(capacity, enhancement.ShieldMaxHealth or 0)
-                            if (categories.COMMAND or categories.SUBCOMMANDER) and not categories[name] then
-                                totals.massCost = totals.massCost + (enhancement.BuildCostMass or 0)
-                                totals.energyCost = totals.energyCost + (enhancement.BuildCostEnergy or 0)
+                    if type(installed) == 'table' then
+                        for _, name in pairs(installed) do
+                            local enhancement = type(name) == 'string' and bp.Enhancements[name]
+                            if type(enhancement) == 'table' then
+                                capacity = math.max(capacity, enhancement.ShieldMaxHealth or 0)
                             end
+                        end
+                        if categories.COMMAND or categories.SUBCOMMANDER then
+                            local mass, energy = EnhancementCosts(bp, installed, categories)
+                            totals.massCost = totals.massCost + mass
+                            totals.energyCost = totals.energyCost + energy
                         end
                     end
                 end

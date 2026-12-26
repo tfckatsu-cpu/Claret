@@ -62,7 +62,7 @@ local function ShowHint(slot)
     slot.tooltip = true
 end
 
-local function Placement(scope, owner, options, pixel)
+local function Placement(scope, owner, options, getPixel)
     local panel, frame = owner.panel, GetFrame(0)
     local drag, option = nil, options.economyPosition
     local function Position(x, y)
@@ -74,6 +74,7 @@ local function Placement(scope, owner, options, pixel)
         local saved = option:Get()
         if type(saved) ~= 'table' or type(saved.x) ~= 'number' or type(saved.y) ~= 'number'
             or saved.x - saved.x ~= 0 or saved.y - saved.y ~= 0 then saved = { x = 12, y = 172 } end
+        local pixel = getPixel()
         Position(frame.Left() + math.floor(saved.x * pixel + 0.5), frame.Top() + math.floor(saved.y * pixel + 0.5))
     end
     function owner.Cancel()
@@ -93,12 +94,22 @@ local function Placement(scope, owner, options, pixel)
         local left, top = panel.Left(), panel.Top()
         drag = Dragger()
         owner.header.background:SetSolidColor(C.pressed)
+        local function CanContinue(current)
+            if current ~= drag then return false end
+            if owner.CheckGeometry() or not owner.live or not owner.interactive() or owner.header.locked then
+                if current == drag then owner.Cancel() end
+                return false
+            end
+            return true
+        end
         function drag:OnMove(newX, newY)
-            if self == drag then Position(left + newX - x, top + newY - y) end
+            if CanContinue(self) and type(newX) == 'number' and type(newY) == 'number' then
+                Position(left + newX - x, top + newY - y)
+            end
         end
         function drag:OnRelease(newX, newY)
-            if self ~= drag then return end
-            if type(newX) == 'number' and type(newY) == 'number' then self:OnMove(newX, newY) end
+            if not CanContinue(self) then return end
+            if type(newX) == 'number' and type(newY) == 'number' then Position(left + newX - x, top + newY - y) end
             drag = nil
             self:Destroy()
             owner.header.background:SetSolidColor(C.canvas)
@@ -107,13 +118,16 @@ local function Placement(scope, owner, options, pixel)
                 if type(saved) == 'table' then
                     for k, v in pairs(saved) do nextValue[k] = v end
                 end
-                nextValue.x, nextValue.y = (panel.Left() - frame.Left()) / pixel, (panel.Top() - frame.Top()) / pixel
+                local pixel = getPixel()
+                -- A temporary clamp on the other axis is not a user move.
+                if panel.Left() ~= left or type(nextValue.x) ~= 'number' then nextValue.x = (panel.Left() - frame.Left()) / pixel end
+                if panel.Top() ~= top or type(nextValue.y) ~= 'number' then nextValue.y = (panel.Top() - frame.Top()) / pixel end
                 option:Set(nextValue)
                 option:Save()
                 SavePreferences()
             end
         end
-        drag.OnCancel = owner.Cancel
+        function drag:OnCancel() if self == drag then owner.Cancel() end end
         PostDragger(panel:GetRootFrame(), event.KeyCode, drag)
     end
 end
@@ -178,7 +192,7 @@ local function Press(owner, slot, event)
         if slot.pressed == press then ClearPress(owner) end
     end
     function press.drag:OnRelease(x, y)
-        if slot.pressed ~= press then return end
+        if slot.pressed ~= press or owner.CheckGeometry() then return end
         ClearPress(owner)
         if not owner.live or not owner.interactive() or slot.invalid or not Within(slot.control, x, y) then return end
         if slot.action then
@@ -201,6 +215,7 @@ local function Bind(owner, slot, isHeader)
             return false
         end
         if not slot.enabled or not owner.live or not owner.interactive() or self:IsHidden() then return false end
+        if (kind == 'ButtonPress' or kind == 'ButtonDClick' or kind == 'MouseEnter') and owner.CheckGeometry() then return false end
         local mods = event.Modifiers or {}
         if kind == 'MouseEnter' then
             ClearHover(owner)
@@ -363,12 +378,13 @@ end
 local function Build(owner, scope, parent, options, preview)
     local pixel = Helpers.GetPixelScaleFactor()
     local frame = GetFrame(0)
+    local frameWidth, frameHeight, frameX, frameY = frame.Width(), frame.Height(), frame.Left(), frame.Top()
     local layout = options.economyCompact:Get() and compact or regular
     -- Share the fit limit so a height-constrained panel never grows wider
     -- when switching to the shorter layout.
     local maxHeight = regular.title + LIMIT * (regular.step + regular.small) + 3 * regular.small + regular.pad
-    local cap = math.min(frame.Width() / regular.width, frame.Height() / maxHeight)
     local function Scale()
+        local cap = math.min(math.max(1, frameWidth) / regular.width, math.max(1, frameHeight) / maxHeight)
         local value = options.economyScale:Get()
         if type(value) ~= 'number' or value ~= value or value < 50 or value > 200 then value = 100 end
         return math.min(pixel * value / 100, cap)
@@ -462,7 +478,7 @@ local function Build(owner, scope, parent, options, preview)
         L(header.title):AtLeftTopIn(header.surface, layout.pad + (locked and 0 or M.panelGap), header.top)
         SetHit(header, not locked and owner.live and owner.interactive() or false)
     end
-    if not preview then Placement(scope, owner, options, pixel) end
+    if not preview then Placement(scope, owner, options, function() return pixel end) end
     ApplyLock()
     -- Nunito SemiBold lacks the pause and play glyphs. Draw them at the
     -- same scale as the row and retire the old shape on state changes.
@@ -548,6 +564,7 @@ local function Build(owner, scope, parent, options, preview)
         if not force and input == enabled then return end
         input = enabled
         if not enabled then
+            if owner.Cancel then owner.Cancel() end
             ClearPress(owner)
             ClearHover(owner)
         end
@@ -644,7 +661,7 @@ local function Build(owner, scope, parent, options, preview)
         end
         Update(last)
     end
-    local function Refresh()
+    local function Refresh(geometry)
         ClearPress(owner)
         ClearHover(owner)
         if owner.Cancel then owner.Cancel() end
@@ -664,7 +681,7 @@ local function Build(owner, scope, parent, options, preview)
         end
         ApplyLock()
         local nextScale = Scale()
-        if nextScale ~= scale then
+        if nextScale ~= scale or geometry == true then
             scale = nextScale
             L.Scale = scale
             lastHeight = nil
@@ -672,18 +689,45 @@ local function Build(owner, scope, parent, options, preview)
         end
         if last and (owner.live or preview) then Update(last) end
     end
-    scope:Bind(options.economyScale.OnChanged, Refresh)
-    scope:Bind(options.economyCompact.OnChanged, Refresh)
+    local geometryInvalid
+    function owner.CheckGeometry()
+        local w, h, x, y, p = frame.Width(), frame.Height(), frame.Left(), frame.Top(), Helpers.GetPixelScaleFactor()
+        -- A minimized/transitioning native frame has no usable geometry.
+        if w <= 0 or h <= 0 or p <= 0 then
+            if not geometryInvalid then
+                geometryInvalid = true
+                ClearPress(owner)
+                ClearHover(owner)
+                if owner.Cancel then owner.Cancel() end
+            end
+            return true
+        end
+        if not geometryInvalid and w == frameWidth and h == frameHeight and x == frameX and y == frameY and p == pixel then return false end
+        geometryInvalid = false
+        frameWidth, frameHeight, frameX, frameY, pixel = w, h, x, y, p
+        Refresh(true)
+        return true
+    end
+    local function OptionRefresh()
+        if not owner.CheckGeometry() then Refresh() end
+    end
+    scope:Bind(options.economyScale.OnChanged, OptionRefresh)
+    scope:Bind(options.economyCompact.OnChanged, OptionRefresh)
     if not preview then
         scope:Bind(options.economyLocked.OnChanged, ApplyLock)
-        scope:Bind(options.economyPassive.OnChanged, Refresh)
+        scope:Bind(options.economyPassive.OnChanged, OptionRefresh)
         local loc = ReUI.ClaretCore.Localization
         scope:Defer(function() loc.Unsubscribe(panel) end)
-        loc.Subscribe(panel, scope:Guard(Refresh))
+        loc.Subscribe(panel, scope:Guard(OptionRefresh))
         owner.Restore()
+    else
+        -- The static menu sample has no economy beat of its own.
+        scope:Every(panel, 0.25, owner.CheckGeometry)
     end
     panel:Hide()
-    return { Update = Update, Hide = Hide, Refresh = Refresh, SyncInput = SyncInput }
+    return { Update = Update, Hide = Hide, Refresh = OptionRefresh, SyncInput = function()
+        if not owner.CheckGeometry() then SyncInput() end
+    end }
 end
 
 function Create(scope, parent, options, interactive, activate)

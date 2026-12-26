@@ -132,7 +132,8 @@ local function Read(unit, id, army, known)
     local key = work and 'work:' .. target .. ':' .. name or 'use:' .. name .. ':' .. (tier or 0)
     local bit = not work and UpkeepBit(bp) or nil
     return { key = key, kind = kind, tier = tier, id = id, bp = bp, target = target, bit = bit,
-        mass = mass, energy = energy, work = work, progress = work and math.min(progress, 1) or 0 }
+        mass = mass, energy = energy, work = work, progress = work and math.min(progress, 1) or 0 },
+        subject, focus and builder ~= focus and builder or nil
 end
 
 local function Accumulate(row, resource, cost)
@@ -229,22 +230,66 @@ function Create(army)
         known[id], held[id], published[id] = nil, nil, nil
         if pending then pending.rows[id] = nil end
     end
+    -- A panel-held receipt retains its original target across samples. A paused
+    -- unit can have zero demand, so Read() alone cannot confirm the project.
+    -- true = verified same endpoint; false = different/dead/foreign; nil = unknown.
+    local function HeldTarget(unit, item)
+        if not item.work then return true end -- same unit and captured upkeep bit
+        local expected = item.heldTarget
+        if not Owned(expected, army) then return false end
+        local focus = unit:GetFocus()
+        if focus == unit then focus = nil end
+        local first = focus or unit:GetGuardedEntity()
+        if not first or first == unit then
+            -- Self work (e.g. a silo) has no separate endpoint. Require the
+            -- current sampler to confirm work on this unit; nil is not evidence.
+            if expected == unit then
+                local current = Read(unit, item.id, army)
+                if current and current.work and current.target == item.id then return true end
+            end
+            return
+        end
+        if not Owned(first, army) then return false end
+        local child = first:GetFocus()
+        if child and child ~= unit then
+            return Owned(child, army) and child == expected or false
+        end
+        if first == expected then return focus and true or nil end
+        -- An assistant's original builder may lose focus while paused. Keep
+        -- the receipt recoverable, but do not select or resume without proof.
+        if first == item.heldVia then return end
+        return false
+    end
+    local function InvalidateHeld(id, forget)
+        published[id] = nil
+        if pending then pending.rows[id] = nil end
+        if forget then held[id] = nil end
+    end
     local function Sample(unit, id)
         local record = held[id]
         if record then
             -- Remember only pauses sent by this panel. Allow for the command
             -- round trip; an external resume then wins on the next sample.
             if record.unit == unit then
-                if Paused(unit, record.item) then
-                    record.deadline = nil
-                    return record.item
-                elseif record.deadline and GetGameTimeSeconds() < record.deadline then
-                    return record.item
+                local same = HeldTarget(unit, record.item)
+                if same ~= false then
+                    if Paused(unit, record.item) then
+                        record.deadline = nil
+                        return same and record.item
+                    elseif record.deadline and GetGameTimeSeconds() < record.deadline then
+                        return same and record.item
+                    end
                 end
             end
-            held[id] = nil
+            InvalidateHeld(id, true)
         end
-        return Read(unit, id, army, known)
+        local item, target = Read(unit, id, army, known)
+        if item and item.work then
+            -- Work snapshots own no orders; these borrowed handles only identify
+            -- the exact contributor and project until the next sample or release.
+            item.sampledUnit, item.sampledTarget = unit, target
+        end
+        return item
     end
     local function Remember(unit)
         if Owned(unit, army) then known[unit:GetEntityId()] = true end
@@ -339,13 +384,19 @@ function Create(army)
         if not Owned(unit, army) then Drop(id); return end
         local record = held[id]
         if previous.pin then
-            if record and record.unit == unit and record.item == previous and Paused(unit, previous) then
-                return unit, previous
+            if record and record.unit == unit and record.item == previous then
+                local same = HeldTarget(unit, previous)
+                if not same then
+                    InvalidateHeld(id, same == false)
+                elseif Paused(unit, previous) then
+                    return unit, previous
+                end
             end
         elseif not record then
-            local current = Read(unit, id, army)
+            local current, target, via = Read(unit, id, army)
             if current and current.key == previous.key and current.target == previous.target then
-                return unit, current
+                if previous.work and (unit ~= previous.sampledUnit or target ~= previous.sampledTarget) then return end
+                return unit, current, target, via
             end
         end
     end
@@ -357,12 +408,13 @@ function Create(army)
         local batches = {}
         for _, previous in ipairs(row.items) do
             if pause == (previous.pin == nil) and (previous.work or previous.bit) then
-                local unit, item = Resolve(previous)
+                local unit, item, target, via = Resolve(previous)
                 if unit and item.bit == previous.bit then
                     local orders, toggles = GetUnitCommandData({ unit })
                     local supported = item.work and HasCommand(orders, 'RULEUCC_Pause')
                         or item.bit and HasCommand(toggles, switches[item.bit])
                     if supported and Paused(unit, item) == (not pause) then
+                        if pause and item.work then item.heldTarget, item.heldVia = target, via end
                         local kind = item.bit or 'pause'
                         local batch = batches[kind] or { units = {}, items = {} }
                         batches[kind] = batch

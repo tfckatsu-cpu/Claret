@@ -84,6 +84,8 @@ local function layouter(scale)
         end})
 end
 local ignored, cached = false, false
+local modeData, cachedData = false, false
+local cacheCalls, restoreCalls, lastRestore = 0, 0, nil
 local actions, descriptions, keyMap = {}, {}, {['CTRL-M']='claret_mex_select_T1_idle',M='other'}
 local applied, postedDrag
 local modules = {
@@ -104,9 +106,18 @@ local modules = {
     ['/lua/maui/dragger.lua'] = {Dragger=function() return control() end},
     ['/lua/ui/game/tooltip.lua'] = {CreateMouseoverDisplay=function() end, DestroyMouseoverDisplay=function() end},
     ['/lua/ui/game/commandmode.lua'] = {
-        GetCommandMode=function() return {commandMode} end,
-        CacheAndClearCommandMode=function() assert(not cached); cached=true end,
-        RestoreCommandMode=function(restore) assert(cached and restore); cached=false end,
+        -- FAF 3841 uses one persistent cache for mode AND modeData. Alt can
+        -- own this cache even while GetCommandMode reports false.
+        GetCommandMode=function() return {commandMode,modeData} end,
+        CacheAndClearCommandMode=function()
+            cacheCalls=cacheCalls+1
+            cached,cachedData,commandMode,modeData=commandMode,modeData,false,false
+        end,
+        RestoreCommandMode=function(restore)
+            restoreCalls=restoreCalls+1; lastRestore=restore
+            assert(not ignored, 'restore only after selection and suppression')
+            if cached and cachedData then commandMode,modeData=cached,cachedData end
+        end,
     },
     ['/lua/ui/game/gamemain.lua'] = {
         GetStatusCluster=function() return status end,
@@ -150,7 +161,7 @@ local env = setmetatable({
     WARN=function(message) error(message) end,
     UISelectionByCategory=function(category,_,onlyOnScreen,_,last)
         discoveryCalls=discoveryCalls+1
-        assert(ignored and cached and category == 'MASSEXTRACTION STRUCTURE' and last == false)
+        assert(ignored and not commandMode and category == 'MASSEXTRACTION STRUCTURE' and last == false)
         selection=onlyOnScreen and onScreen or candidates
     end,
     GetIsPaused=function(units) return units[1].paused end,
@@ -350,8 +361,8 @@ do
         selection=fail.previousNil and nil or (fail.previous or {a})
         if fail.previousNil then selection=nil end
         local previous=selection
-        ignored=false; cached=false; commandMode='build'; order=nil
-        if fail.background then commandMode=false end
+        ignored=false; cached=false; commandMode='build'; modeData={name='ueb0101'}; order=nil
+        if fail.background then commandMode,modeData=false,false end
         env.GetSelectedUnits=function()
             reads=reads+1
             if reads==1 and fail.snapshot then error('snapshot error') end
@@ -360,8 +371,8 @@ do
         commands.CacheAndClearCommandMode=function()
             table.insert(events,'cache')
             if fail.cacheBefore then error('cache before') end
-            cached=commandMode
-            commandMode=false
+            cached,cachedData=commandMode,modeData
+            commandMode,modeData=false,false
             if fail.cacheAfter then error('cache after') end
             if fail.cacheReject then return false end
         end
@@ -392,8 +403,8 @@ do
         commands.RestoreCommandMode=function()
             table.insert(events,'mode')
             if fail.modeBefore then error('mode before') end
-            commandMode=cached
-            cached=false
+            commandMode,modeData=cached,cachedData
+            cached,cachedData=false,false
             if fail.modeAfter then error('mode after') end
         end
         env.WARN=function(message) table.insert(warnings,message) end
@@ -434,13 +445,13 @@ do
     scenario({modeBefore=true},'cache,on,discover,selection,off,mode','mode before')
     local priorCandidates=candidates
     candidates={unit(99,1,'t1','t2')}
-    scenario({background=true,discoverAfter=true},'cache,on,discover,selection,off,mode','discover after')
+    scenario({background=true,discoverAfter=true},'on,discover,selection,off','discover after')
     assert(countLabel.text=='2', 'failed background scan retains known mexes and excludes new candidates')
     candidates=priorCandidates
     env.GetSelectedUnits, env.SelectUnits, env.UISelectionByCategory = getSelected, selectUnits, discover
     game.SetIgnoreSelection, commands.CacheAndClearCommandMode, commands.RestoreCommandMode = setIgnore, cacheMode, restoreMode
     env.WARN=warn
-    selection=original; ignored=false; cached=false; commandMode=false
+    selection=original; ignored=false; cached,cachedData=false,false; commandMode,modeData=false,false
 end
 env.RunKey('claret_mex_select_T1_idle')
 assert(#selection == 2)
@@ -737,3 +748,47 @@ beat()
 assert(discoveryCalls == stopped, 'no background discovery while panel and markers are disabled')
 cleanup()
 print('Mex panel visibility, restored drag location, actions and marker transitions passed')
+
+-- Separate default marker-only runs while stock Alt owns its native cache.
+-- The setter/getter above emulate the one-slot mode/modeData contract, not FAF input.
+do
+    local commands=modules['/lua/ui/game/commandmode.lua']
+    for _,state in ipairs({{'build',{name='ueb0101'}},{'order',{name='RULEUCC_Repair'}}}) do
+        options.mexOverlay.value,options.mexNumbers.value=true,false
+        local first,second=unit(101,1,'t1','t2'),unit(102,1,'t1','t2')
+        candidates={first,second}
+        local previous={cold};selection=previous
+        commandMode,modeData=state[1],state[2]
+        commands.CacheAndClearCommandMode() -- stock Alt pressed, no actual click
+        local checks,cacheBefore,restoreBefore=discoveryCalls,cacheCalls,restoreCalls
+        cleanup=StartMexes()
+        env.SetVisible(env,false)
+        now=now+2; beat()
+        assert(discoveryCalls>checks and selection==previous and not ignored and not commandMode,
+            'the badge-only scan must still run while Alt temporarily clears the mode')
+        assert(cacheCalls==cacheBefore and restoreCalls==restoreBefore and cached==state[1] and cachedData==state[2],
+            'Mex badge discovery must not touch the cache owned by the native Alt gesture')
+        commands.RestoreCommandMode() -- stock Alt released; no intervening click
+        assert(commandMode==state[1] and modeData==state[2], 'restore exact build/repair mode data after badge scan')
+        cleanup()
+        commandMode,modeData,cached,cachedData=false,false,false,false
+    end
+    -- Explicit player action retains the former active-mode acquisition path.
+    options.mexOverlay.value=true
+    local first,second=unit(201,1,'t1','t2'),unit(202,1,'t1','t2')
+    candidates={first,second}
+    cleanup=StartMexes()
+    env.SetVisible(env,true)
+    local previous={cold};selection=previous
+    local placement={name='ueb0101'}
+    commandMode,modeData='build',placement
+    order=nil
+    local cb,rb=cacheCalls,restoreCalls
+    env.RunKey('claret_mex_upgrade_T1_idle')
+    assert(order and #order==2 and order[1]==first and order[2]==second and selection==previous,
+        'manual upgrade of both T1 mexes remains available')
+    assert(cacheCalls==cb+1 and restoreCalls==rb+1 and lastRestore==true
+        and commandMode=='build' and modeData==placement,'the explicit active-mode lease is restored exactly once')
+    cleanup()
+end
+print('PASS: marker-only Mex scans preserve the native Alt cache; explicit active-mode upgrades keep their lease')

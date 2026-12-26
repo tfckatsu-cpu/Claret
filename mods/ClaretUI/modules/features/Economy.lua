@@ -46,23 +46,38 @@ local function Run(scope, army, options)
                 end
             end
             for _, current in ipairs(GetSelectedUnits() or {}) do
-                if current:IsDead() or current:GetArmy() ~= army then return end
+                if IsDestroyed(current) or current:IsDead() or current:GetArmy() ~= army
+                    or GetUnitById(current:GetEntityId()) ~= current then return end
                 Append(current)
             end
             for _, value in ipairs(picked) do Append(value) end
             picked = selection
         end
         if not Interactive() then return end
-        SelectUnits(picked)
+        -- Spending owns an explicit contributor roster. The optional
+        -- Hotbuild host can exempt this exact native selection event from QoL
+        -- map-selection policies without suppressing stock notifications.
+        local loaded, selectExplicit = pcall(function()
+            return rawget(ReUI.ClaretHotbuild, 'SelectExplicitRosterV1')
+        end)
+        if loaded and type(selectExplicit) == 'function' then
+            local ok, accepted = pcall(selectExplicit, army, picked)
+            if not ok then
+                WARN('[ClaretUI] Spending selection failed: ' .. tostring(accepted))
+                return
+            end
+            if accepted == nil then SelectUnits(picked)
+            elseif accepted ~= true then return end
+        else
+            SelectUnits(picked)
+        end
         if modifiers.zoom and Interactive() then UIZoomTo(candidates) end
     end
     display = import('/mods/ClaretUI/modules/EconomyDisplay.lua').Create(scope, parent, options,
         Interactive, scope:Guard(Activate))
-    local function Seed()
-        roster:Sync(UnitData)
-        roster:Add(GetSelectedUnits())
-    end
-    local reseed = false
+    -- The player-only host may start inside FocusArmyChanged, after legacy
+    -- sync callbacks but before FAF merges UnitData and applies ReleaseIds.
+    local firstBeat, reseed = true, false
     local function Sync(data)
         if not OwnView(army) then return end
         -- OnSync callbacks precede the stock UnitData merge. Re-seed on the next beat.
@@ -86,6 +101,10 @@ local function Run(scope, army, options)
                 previousGameTime = nil
             end
             return
+        end
+        if firstBeat then
+            firstBeat, reseed = false, true
+            roster:Add(GetSelectedUnits())
         end
         display.SyncInput()
         local now, gameTime = GetSystemTimeSeconds(), GetGameTimeSeconds()
@@ -111,8 +130,6 @@ local function Run(scope, army, options)
     local tick = scope:Guard(Beat)
     scope:Defer(function() Game.RemoveBeatFunction(tick) end)
     Game.AddBeatFunction(tick, true)
-    Seed()
-    Beat()
 end
 
 function Start(_, scope, isReplay, options)

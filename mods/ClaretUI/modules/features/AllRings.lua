@@ -54,7 +54,7 @@ local function TargetSize(mode, name)
 end
 
 local function BuildRing(selection, position, mode, name, actual)
-    local largest, first = 0, nil
+    local largest, center = 0, nil
     local targetSize = actual and TargetSize(mode, name)
     for _, unit in ipairs(selection) do
         if EntityCategoryContains(builders, unit) then
@@ -62,12 +62,17 @@ local function BuildRing(selection, position, mode, name, actual)
             if bp then
                 local economy, footprint = bp.Economy or empty, bp.Footprint or empty
                 local padding = actual and (math.max(footprint.SizeX or 1, footprint.SizeZ or 1) + targetSize) or 2
-                largest = math.max(largest, (economy.MaxBuildDistance or 5) + padding)
-                first = first or unit
+                local radius = (economy.MaxBuildDistance or 5) + padding
+                if radius > largest then
+                    -- A queued placement needs this builder's destination,
+                    -- not another unit's position with the largest radius.
+                    local origin = position or QueuePosition(unit, mode == 'build')
+                    if origin then largest, center = radius, origin end
+                end
             end
         end
     end
-    if first then return position or QueuePosition(first, mode == 'build'), largest end
+    if center then return center, largest end
 end
 
 local function HoverRings(cache)
