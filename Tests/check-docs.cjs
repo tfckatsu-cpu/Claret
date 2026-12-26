@@ -55,19 +55,37 @@ for (const dir of ['KnowledgeBase', 'Context', 'Context/archive', 'Context/refer
 
 if (!files.includes(coreGuide)) report(coreGuide, 1, 'Required Core API reference is missing');
 
-// OpenCode discovers .opencode/skills and additional configured project roots.
+// Keep each real project skill under OpenCode's ancestor-discovered root.
+// The former project-skill URL is a Markdown pointer, not a second definition.
 const config = '.opencode/opencode.json';
-const skillRoots = JSON.parse(read(config) || '{}').skills ?? [];
-if (!skillRoots.includes('./Skills')) report(config, 1, 'Skills root is not configured');
+const skillDir = '.opencode/skills';
+const legacySkill = 'Skills/claret-project/SKILL.md';
+const extraRoots = JSON.parse(read(config) || '{}').skills ?? [];
+if (extraRoots.some(root => typeof root === 'string' && path.posix.join(root, '.') === 'Skills')) {
+  report(config, 1, 'Skills is relative to the starting directory; use the project-discovered skill root');
+}
 const skills = new Set();
-for (const dir of ['Skills', '.opencode/skills']) {
+for (const dir of [skillDir, 'Skills']) {
   for (const entry of entries(dir)) {
     if (!entry.isDirectory() || !entry.name.startsWith('claret-')) continue;
+    const file = `${dir}/${entry.name}/SKILL.md`;
+    files.push(file);
+    if (file === legacySkill) {
+      const redirect = read(file);
+      if (/^---/m.test(redirect) || !redirect.includes('](../../.opencode/skills/claret-project/SKILL.md)')) {
+        report(file, 1, 'Keep the old skill URL as a link to the current definition');
+      }
+      continue;
+    }
+    if (dir !== skillDir) report(file, 1, 'Undiscoverable skill in legacy root');
     if (skills.has(entry.name)) report(dir, 1, `Duplicate skill ID: ${entry.name}`);
     skills.add(entry.name);
-    files.push(`${dir}/${entry.name}/SKILL.md`);
   }
 }
+for (const id of ['claret-project', 'claret-orchestrator', 'claret-topic-pr']) {
+  if (!skills.has(id)) report(skillDir, 1, `Undiscovered project skill: ${id}`);
+}
+if (!files.includes(legacySkill)) report(legacySkill, 1, 'Missing old skill URL');
 
 // Check only a few unambiguous signals; reviewers still catch unlabeled policy.
 function checkPublicScope(file, lineNumber, line) {
@@ -93,8 +111,9 @@ if (!declaredCount || declaredCount !== actionIds.size) {
 
 for (const file of files) {
   const text = read(file);
-  if (file.endsWith('/SKILL.md')) {
+  if (file.endsWith('/SKILL.md') && file !== legacySkill) {
     const header = text.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? '';
+    if (!header.split('\n').includes('name: ' + path.basename(path.dirname(file)))) report(file, 1, 'Skill name must match its directory');
     if (!/^description:[ \t]*\S.+$/m.test(header)) report(file, 1, 'Missing frontmatter description');
   }
   for (const [i, line] of text.split('\n').entries()) {

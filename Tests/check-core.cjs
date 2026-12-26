@@ -81,6 +81,12 @@ try {
   if (error.code !== 'MODULE_NOT_FOUND') throw error;
   usageError('Test dependencies are missing. Run npm ci --prefix Tests --ignore-scripts');
 }
+// Check all selected-tree shipped manifests, even in a focused --only run.
+const { checkUiOnly } = require('./manifest-ui-only.cjs');
+for (const dir of Object.values(modDirs)) {
+  const file = path.join(dir, 'mod_info.lua');
+  checkUiOnly(file, fs.readFileSync(file, 'utf8'), parser);
+}
 // Checking live closures misses temporary functions such as pcall(function() ... end).
 // Inspect the pinned Fengari compiler's nested prototypes without running the module.
 function checkUpvalues(file, source) {
@@ -128,6 +134,9 @@ function check(dir) {
         }
         if (node.type === 'BinaryExpression' && node.operator === '^') {
           throw new Error(`${file}: ^ is XOR in FAF but exponentiation in local tests; use math.pow for powers`);
+        }
+        if (node.type === 'BinaryExpression' && node.operator === '%') {
+          throw new Error(`${file}: FAF LuaPlus does not support the % modulo operator; use math.mod`);
         }
         for (const value of Object.values(node)) {
           if (Array.isArray(value)) pending.push(...value);

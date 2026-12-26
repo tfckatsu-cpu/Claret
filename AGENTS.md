@@ -1,6 +1,6 @@
 # Claret agent guide
 
-Claret is a set of client-side FAF UI mods. For a different mod, use the standalone [FAF guide](KnowledgeBase/README.md) and that project's rules.
+Claret is a set of client-side FAF UI mods. For a different mod, follow that project's rules. The standalone [FAF guide](KnowledgeBase/README.md) is an optional reference, not a required workflow.
 
 ## Scope and permissions
 
@@ -18,12 +18,12 @@ Claret is a set of client-side FAF UI mods. For a different mod, use the standal
 
 ## Sources and documentation
 
-Read the relevant code in the chosen tree. Use the [maintainer map](Context/README.md) to locate unfamiliar features. Check `Main.lua`, `mod_info.lua` and the loaded build for version-sensitive claims. For third-party work follow [source](Context/README.md#sources) and [licence](Context/license-audit.md) rules. Keep project documentation in English. Update the owning page when documented behaviour changes.
+Read the relevant code in the chosen tree. The [maintainer map](Context/README.md) and standalone guide are optional lookup aids for an open question. For an unfamiliar stock API, inspect its definition and a real caller in the target FAF source. Check `Main.lua`, `mod_info.lua` and the loaded build for version-sensitive claims; label a source-only revision or an unverified API accordingly. For third-party work follow [source](Context/README.md#sources) and [licence](Context/license-audit.md) rules. Keep project documentation in English. Update the owning page when documented behaviour changes.
 
 ## Verification
 
-- For docs or workflow edits run `node Tests/check-docs.cjs`. For code start with `node Tests/check-core.cjs --target repo --only <test-file>` or select `live` for originals. [Choose a test](Context/testing.md#find-the-first-regression-test) and expand coverage for shared changes or releases.
-- Report what ran and what remains unverified. Local tests cannot establish FAF rendering, input or orders. Use [claret-project](Skills/claret-project/SKILL.md) for in-game checks.
+- For docs or workflow edits run `node Tests/check-docs.cjs`. For Lua mod code start with `node Tests/check-core.cjs --target repo --only <test-file>` or select `live` for originals. [Choose a test](Context/testing.md#find-the-first-regression-test) and expand coverage for shared changes or releases. For standalone Python or tooling changes, use the matching commands in [documentation and tool checks](Context/testing.md#documentation-checks); a focused Lua run does not exercise the Python CLI.
+- Report what ran and what remains unverified. Local tests cannot establish FAF rendering, input or orders. Use [claret-project](.opencode/skills/claret-project/SKILL.md) for in-game checks.
 
 ## Git
 

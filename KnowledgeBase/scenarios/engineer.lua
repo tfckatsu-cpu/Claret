@@ -22,11 +22,26 @@ function Run(qa)
     SelectUnits({unit})
     UIZoomTo({unit}, 1)
     WaitSeconds(1.2)
+    -- The stock frame chooses rollover before selected-unit fallback. Observe
+    -- the most recent actual writer; equal HP on another unit is not evidence.
+    local module = import('/lua/ui/game/unitview.lua')
+    local update, observed = module.UpdateWindow, false
+    local function observe(info)
+        update(info)
+        observed = info.entityId == id and info.userUnit == unit
+    end
+    module.UpdateWindow = observe
+    WaitFrames(2)
+    if module.UpdateWindow == observe then
+        module.UpdateWindow = update
+    else
+        observed = false -- do not overwrite a newer observer
+    end
     local selected = GetSelectedUnits() or {}
     qa.check('selected', table.getn(selected) == 1 and selected[1] == unit)
-    local view = import('/lua/ui/game/unitview.lua').controls
+    local view = module.controls
     LOG('FAF QA engineer id=' .. id .. ' hp=' .. unit:GetHealth() .. ' label=' .. view.health:GetText())
-    qa.check('hp_label', view.bg:GetAlpha() > 0 and not view.healthBar:IsHidden()
+    qa.check('hp_label', observed and view.bg:GetAlpha() > 0 and not view.healthBar:IsHidden()
         and string.find(view.health:GetText(), '^75 / 150%s*$'))
     qa.capture('engineer', qa.rect('engineer_panel', view.bg))
     SelectUnits(previous)

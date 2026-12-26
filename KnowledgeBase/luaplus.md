@@ -24,7 +24,7 @@ These are conservative patterns for FAF 3841. Exercise them through the actual c
 
 | Symptom | Safer implementation and check |
 |---|---|
-| An unbounded maximum crashes arithmetic | Don't assume `math.huge`. Keep `nil` for “no limit” and test `limit == nil or value <= limit`. Include zero. |
+| An unbounded maximum crashes arithmetic | Don't assume `math.huge`; the [3841 stock comment](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/sim/Projectile.lua#L975-L984) describes it as unavailable. Keep `nil` for “no limit” and test `limit == nil or value <= limit`. In a modern test VM, also exercise numeric startup and clock validation with `math.huge` absent; check zero, missing and nonfinite readings. A finite reading must not depend on an unavailable constant. |
 | `table.concat` fails on mixed rows | Render each present field into a string first. Supply a deliberate placeholder for missing values; append to a dense array. |
 | A replacement table fails in `string.gsub` | Use a function: `string.gsub(text, '$(%w+)', function(k) return names[k] or ('$' .. k) end)`. Test an unknown key. |
 | Missing bytes or damaged text | Read one byte at a time with `string.byte(s, i)`. Byte offsets are not character positions. For edit controls use the [Unicode and focus example](ui-code.md#input-and-focus). |
@@ -66,11 +66,13 @@ end
 
 | Symptom | Check first |
 |---|---|
-| `Error importing` | Find the earlier warning. A failed `doscript` removes the cache entry and raises an import error. Fix that load failure first. |
+| `Error importing` | Find the earlier warning. A failed `doscript` removes the cache entry and raises an import error. Fix that load failure first. If another loaded module captured the partial environment during a cycle, a successful retry creates a new environment but does not update that old reference. Recheck dependent modules in a clean session; do not assume retrying one import reloads its callers. |
 | `access to nonexistent global variable "Create"` | Check the file, cycles and exports. A file-level `return { Create = ... }` does not export a module field. After `local function Create()`, `Create = Create` still writes the local. |
 | An optional export seems absent | Normal field lookup falls back to `_G` and may raise or find an unrelated global. On a **loaded** module use `rawget(module, key)` to inspect only its own field. |
 
 `lazyimport(path)` or `import(path, true)` on a miss defers execution until a missing field is read or written through the metatable. `rawget` bypasses loading. The cache uses lowercase paths; a later ordinary import can return an existing lazy table without forcing it.
+
+- **Relative imports:** the [3841 loader](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/system/import.lua#L135-L155) gives each imported module its own `import` and `lazyimport`. It resolves a path not starting with `/` against that module's directory via [`FileCollapsePath`](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/engine/Core.lua#L205-L209), then calls the global loader. For example, `import('./Panel.lua')` inside `modules/Host.lua` targets a sibling, not the process working directory. An absolute virtual path bypasses this relative resolution. A test adapter must preserve the owning module directory and shared lowercase loader/cache keys, not treat every relative name as a global path. Lowercasing in the loader does not guarantee filesystem case behavior.
 
 Source: [3840 loader](https://github.com/FAForever/fa/blob/d0f37b8a19aa1e6986edbe009a43652a25b37ab6/lua/system/import.lua#L21-L178) and [3841 loader](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/system/import.lua#L21-L178), checked 2026-12-16.
 

@@ -19,10 +19,10 @@ State which tree you checked, what passed or failed, and what still needs FAF. G
 
 ## Optional OpenCode setup
 
-The [project configuration](.opencode/opencode.json) discovers [project skills](Skills) alongside [.opencode/skills](.opencode/skills). In another client, follow the linked instructions directly. No particular model or agent is required for ordinary work.
+OpenCode discovers the three [project skills](.opencode/skills) from the checkout root and its mod subdirectories. Keep shared skills under this project-discovered directory, not a path relative to the starting directory. In another client, open the linked skill directly; the former `Skills/claret-project/SKILL.md` URL is a pointer, not a second skill. No particular model or agent is required for ordinary work.
 
 - Use the default agent for focused tasks. Select [claret-orchestrator](.opencode/skills/claret-orchestrator/SKILL.md) for independent work or a separate review. Its read-only roles can inspect a supplied diff and evidence.
-- Use [claret-project](Skills/claret-project/SKILL.md) for FAF diagnosis and [claret-topic-pr](.opencode/skills/claret-topic-pr/SKILL.md) for branch selection or publication.
+- Use [claret-project](.opencode/skills/claret-project/SKILL.md) for FAF diagnosis and [claret-topic-pr](.opencode/skills/claret-topic-pr/SKILL.md) for branch selection or publication.
 - OpenCode loads optional [local instructions](https://opencode.ai/docs/instructions/) from `Context/.local/maintainer.md` when present. Keep personal preferences and the maintainer's explicit local scope there. Other clients can read the file directly in a trusted checkout.
 - To [choose a model for each role](https://opencode.ai/docs/agents/), put only the desired `agents.<id>.model` settings in the ignored root `opencode.json`. [OpenCode merges configuration](https://opencode.ai/docs/config/) with the shared role definitions. Neither local file belongs in a PR.
 
