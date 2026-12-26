@@ -1,5 +1,5 @@
-Version = '0.10.46'
-local BuildStamp = '20261218-1'
+Version = '0.10.49'
+local BuildStamp = '20261224-3'
 LOG('[Claret][build] core='..Version..' stamp='..BuildStamp)
 
 ReUI.Require {

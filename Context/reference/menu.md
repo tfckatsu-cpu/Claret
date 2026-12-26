@@ -43,7 +43,7 @@ Using `function editor:CanLeave(...)` shifts the arguments: the intent becomes `
 - Default **Ctrl+Alt+C**, assigned once and only if free. If occupied, no automatic assignment.
 - The keymapper stores the binding in the [standard FAF key profile](../../KnowledgeBase/engine.md#profiles-and-preferences); there is no second `OptionValue` copy.
 - Change: F10 → Claret → Core → **Change**, then press a combination; saved immediately. Escape cancels. **Clear binding** removes the assignment; the F10 entry stays available, and the default is not re-assigned in a later match.
-- Conflicts are rejected with the owner's name; never reset the global key map, never overwrite another action.
+- Conflicts are rejected with the owner's name. Keep the saved normal and debug maps separate: the effective lookup merges them. A session-only shortcut is not a saved assignment, and remapping or clearing removes only this action's entries from their own layer. An unreadable key profile is not rewritten. Existing foreign owners and generated modifiers are not touched by the menu's engine updates.
 - Pressing the binding while the menu is open does not create a second window and does not discard the Hotbuild draft.
 
 ## Input
