@@ -43,7 +43,7 @@ local function render(f)
  f.frame(12);f.lines={}
  local shape=f.world.viewLeft.Shapes['ClaretRally.RouteShapes']
  assert(shape,'expected actual route renderer')
- shape:Render();assert(#f.lines>0,'no actual route lines');return f.lines
+ shape:Render();assert(#f.lines>0,'no actual route lines');f.frame(1);return f.lines
 end
 local function lineStyle(lines,weight,a)
  for _,line in ipairs(lines) do
@@ -63,23 +63,30 @@ assert(f.options.enabled:Get()==false and f.options.width:Get()==2 and f.options
 change(f,'Always show rally routes','enabled',true);assert(n(f.beats)==1 and n(f.sync)==1)
 local lines=render(f);local got=labels(f)
 assert(not got['1'] and not got['2'] and not got['Number waypoints'] and f.store.own.numbers==true,'old saved true ignored, no controls or menu row')
-assert(lineStyle(lines,.18*1.25,'b3') or lineStyle(lines,.18*1.25,'b2'),'default opacity 70% / width2 not effective')
-assert(#lines>4,'default flow highlight no extra overlaid segment')
-local last=lines[#lines];f.now=0.25
-local after=render(f);assert(#after>4)
-assert(last.a[1]~=after[#after].a[1] or last.b[1]~=after[#after].b[1],'flow highlight stationary')
-change(f,'Flow highlight','flow',false);assert(#render(f)==4,'flow disabled did not remove highlights')
-change(f,'45%','opacity',45);assert(lineStyle(render(f),.18*1.25,'73'),'45% not applied to renderer')
-change(f,'100%','opacity',100);assert(lineStyle(render(f),.18*1.25,'ff'),'100% not applied')
-change(f,'1×','width',1);assert(lineStyle(render(f),.12*1.25,'ff'),'1× width not applied')
-change(f,'2.25×','width',3);assert(lineStyle(render(f),.27*1.25,'ff'),'2.25× width not applied')
-change(f,'1.5×','width',2);assert(lineStyle(render(f),.18*1.25,'ff'),'1.5× width not restored')
+assert(lineStyle(lines,.27*1.25,'b3') or lineStyle(lines,.27*1.25,'b2'),'default opacity 70% / width2 not effective')
+local function flowPosition()
+ local dot=f.read()
+ for _,c in ipairs(dot) do
+  if c.texture and c.texture:find('line-glow.png',1,true) then return c.Left(),c.Top() end
+ end
+end
+assert(#lines==4,'native base route changed')
+local x,y=flowPosition();assert(x,'default feathered overlay absent')
+f.now=0.25
+assert(#render(f)==4)
+local nx,ny=flowPosition();assert(nx and (nx~=x or ny~=y),'flow highlight stationary')
+change(f,'Flow highlight','flow',false);assert(#render(f)==4 and not flowPosition(),'flow disabled did not remove highlights')
+change(f,'45%','opacity',45);assert(lineStyle(render(f),.27*1.25,'73'),'45% not applied to renderer')
+change(f,'100%','opacity',100);assert(lineStyle(render(f),.27*1.25,'ff'),'100% not applied')
+change(f,'1×','width',1);assert(lineStyle(render(f),.18*1.25,'ff'),'1× width not applied')
+change(f,'2.25×','width',3);assert(lineStyle(render(f),.405*1.25,'ff'),'2.25× width not applied')
+change(f,'1.5×','width',2);assert(lineStyle(render(f),.27*1.25,'ff'),'1.5× width not restored')
 
 -- In-place language changes must remount localized row labels, and clicking
 -- translated controls calls the same live option, not a second registration.
 f.core.Localization.SetLanguage('ru');assertLabels(f,ru)
 render(f);got=labels(f);assert(not got['Нумерация точек'] and not got['1'] and not got['2'] and f.store.own.numbers==true)
-change(f,'Перелив линии','flow',true);assert(#render(f)>4)
+change(f,'Перелив линии','flow',true);assert(#render(f)==4 and flowPosition())
 change(f,'Всегда показывать маршруты','enabled',false)
 assert(n(f.beats)==1,'bounded fade-out keeps exactly one scope')
 f.frame(3);assert(n(f.beats)==1,'visual fade not yet complete')
@@ -103,12 +110,12 @@ local saved=f.store
 f=run(saved);click(f,'Rally routes');assertLabels(f,en)
 assert(f.options.enabled:Get()==false and f.options.opacity:Get()==100 and f.options.width:Get()==2 and f.options.numbers==nil and f.store.own.numbers==true and f.options.flow:Get())
 assert(f.flushes==0,'startup reloaded settings but should not flush')
-change(f,'Always show rally routes','enabled',true);assert(lineStyle(render(f),.18*1.25,'ff'),'persisted renderer settings lost')
+change(f,'Always show rally routes','enabled',true);assert(lineStyle(render(f),.27*1.25,'ff'),'persisted renderer settings lost')
 change(f,'Always show rally routes','enabled',false);f.frame(2)
 local driver
 for _,c in ipairs(f.controls) do if c.parent==f.root and c.OnFrame and c.frames and not c.dead then driver=c end end
 assert(driver and n(f.beats)==1,'visual retirement driver still alive')
 driver:Destroy();assert(n(f.beats)==0 and n(f.sync)==0 and not f.world.viewLeft.Shapes['ClaretRally.RouteShapes'],'direct loss ends lease')
-change(f,'Always show rally routes','enabled',true);assert(lineStyle(render(f),.18*1.25,'ff'),'fresh enable after direct retire')
+change(f,'Always show rally routes','enabled',true);assert(lineStyle(render(f),.27*1.25,'ff'),'fresh enable after direct retire')
 f.root:Destroy();assert(n(f.beats)==0 and n(f.sync)==0 and n(f.options.enabled.OnChanged.callbacks)==0)
 print('PASS all actual Core menu controls, 3 widths, opacity, moving flow, removed numeric badges, EN/RU live labels, failed saves, restart and teardown: '..root)

@@ -111,9 +111,9 @@ for _,slot in ipairs({s,t}) do
     local origin=slot.icons[1]
     local l,top=slot.view.Left(),slot.view.Top()
     assert(origin.shown and origin.Left()==l and origin.Top()==top,'partial origin clipped to correct split viewport')
-    assert(origin.Width()==8 and origin.Height()==8 and near(origin.uv[1],3/11) and near(origin.uv[2],3/11),'correct native UV crop')
+    assert(origin.Width()==10 and origin.Height()==10 and near(origin.uv[1],5/15) and near(origin.uv[2],5/15),'correct native UV crop')
     local terminal=slot.icons[2]
-    assert(terminal.Left()==l+103 and terminal.Top()==top+68,'centered terminal ring anchor')
+    assert(math.abs((terminal.Left()+terminal.Width()/2)-(l+110))<=.5 and math.abs((terminal.Top()+terminal.Height()/2)-(top+75))<=.5,'centered terminal ring anchor')
     for _,c in ipairs(slot.icons) do assert(c.noHit,'icons click-through') end
     assert(not slot.labels and not slot.labelBacks and not slot.labelLayer,'no legacy number controls')
     assert(slot.layer.noHit and not slot.status,'no unused hidden status control')
@@ -121,7 +121,7 @@ end
 -- Legacy number flag cannot create any labels; scale still updates points.
 scale=1.5
 assert(V.Frame(s))
-assert(not s.labels and not s.labelLayer and s.icons[2].Width()==23,'scale updates marker, not numbers')
+assert(not s.labels and not s.labelLayer and s.icons[2].Width()==41,'scale updates marker, not numbers')
 -- Hidden state must not draw; bad projection cannot leave prior icon visible.
 visible=false;draws={};s.shape:Render();assert(#draws==0 and not V.Frame(s),'hidden owner does no draw')
 visible=true;s.view.projectFail=true;assert(V.Frame(s))
@@ -168,49 +168,50 @@ assert(#bend.geometry.links==2 and #bend.geometry.markers==3 and not bend.geomet
 local r1,r2=view(0,0,500,500,1),view(600,50,500,500,1)
 local x1,x2=assert(V.Attach(owner,r1)),assert(V.Attach(owner,r2))
 local function renderSlot(slot)draws={};slot.shape:Render();return draws end
-local function onNativeLeg(a,b)
-    local horizontal=near(a[3],100) and near(b[3],100) and a[1]>=100 and a[1]<=120 and b[1]>=100 and b[1]<=120
-    local vertical=near(a[1],120) and near(b[1],120) and a[3]>=100 and a[3]<=120 and b[3]>=100 and b[3]<=120
-    return (horizontal or vertical) and near(a[2],3) and near(b[2],3)
+-- Native world lines stay exact; the new feathered flow uses the same
+-- screen atlas as the fallback. Inspect actual projected drawable pieces.
+local function glows(slot)
+    local pieces=slot.glintRecords[bend] or {}
+    return pieces
 end
 local seen,changes,crossed,prev=0,0,false,nil
 owner.config.flow=true
 for step=0,200 do
     clock=step/20
-    local trace=renderSlot(x1)
-    assert(#trace>=4 and #trace<=6,'bounded max two highlight lines per route')
-    local rendered=renderSlot(x2)
-    assert(#rendered==#trace,'same clock same glow split')
-    for i,d in ipairs(trace) do
-        assert(same(d.a,rendered[i].a) and same(d.b,rendered[i].b),'split geometry and phase identical')
-        if i>4 then
-            assert(onNativeLeg(d.a,d.b) and not same(d.a,d.b),'moving highlight must lie on one actual nonzero native segment')
-            assert(d.c:sub(3)=='64ccff','glow semantic color')
+    assert(V.Frame(x1) and V.Frame(x2))
+    assert(#renderSlot(x1)==4 and #renderSlot(x2)==4,'only exact native base links')
+    local g,h=glows(x1),glows(x2)
+    if g[1] and g[2] then crossed=true end
+    for i=1,2 do
+        local c,d=g[i],h[i]
+        assert((c~=nil)==(d~=nil),'same clock same glow split')
+        if c then
+            assert(c.texture:find('line-glow.png',1,true) and c.mask=='ff64ccff','soft flow atlas and semantic color')
+            local x,y=c.Left()+c.Width()*.5,c.Top()+c.Height()*.5
+            assert((math.abs(y-100)<=1 and x>=99 and x<=121) or
+                (math.abs(x-120)<=1 and y>=99 and y<=121),'pulse center lies on actual native leg, not a corner chord')
+            assert(math.abs(d.Left()-c.Left()-600)<1 and math.abs(d.Top()-c.Top()-50)<1,'split projected positions')
+            seen=seen+1
+            local sig=string.format('%.3f %.3f',x,y)
+            if prev and sig~=prev then changes=changes+1 end
+            prev=sig
         end
-    end
-    if #trace==6 then crossed=true end
-    if #trace>4 then
-        seen=seen+1
-        local d=trace[#trace]
-        local sig=table.concat({d.a[1],d.a[3],d.b[1],d.b[3]},',')
-        if prev and sig~=prev then changes=changes+1 end
-        prev=sig
     end
 end
 assert(seen>10 and changes>10 and crossed,'glow moves and crosses a bend as two exact nonchord legs')
 owner.config.flow=false
 for _,scl in ipairs({1,1.25,2}) do
     scale=scl
-    for tier,w0 in ipairs({.12,.18,.27}) do
+    for tier,w0 in ipairs({.18,.27,.405}) do
         owner.config.width=tier
         local trace=renderSlot(x1)
         assert(#trace==4,'no arrows/glow when flow disabled')
-        assert(near(trace[3].w,w0*scl) and near(trace[1].w,trace[3].w*1.9),'independent explicit line width and UI scale')
+        assert(near(trace[3].w,w0*scl) and near(trace[1].w,trace[3].w*1.32),'independent explicit line width and UI scale')
     end
     assert(V.Frame(x1))
     local ring=x1.icons[3]
     assert(ring.shown and ring.texture:find('terminal.png',1,true),'distinct terminal ring texture')
-    local size=math.floor(15*scl+.5)
+    local size=math.floor(27*scl+.5)
     assert(ring.Width()==size and ring.Height()==size,'ring size logical×UI scale once')
     assert(math.abs(ring.Left()+ring.Width()/2-120)<=.5 and math.abs(ring.Top()+ring.Height()/2-120)<=.5,'ring center true projected waypoint (pixel round only)')
 end

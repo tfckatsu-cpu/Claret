@@ -24,3 +24,13 @@ function Rails(tier)
     if tier=='TECH3' then return 3,4 end
     return 1,0
 end
+
+
+-- Art dimensions in logical pixels; callers apply UI scale exactly once.
+local markerSizes={origin=15,step=17,terminal=27}
+function MarkerSize(kind,scale)
+    return math.max(4,math.floor(markerSizes[kind]*scale+.5))
+end
+function ScreenWidth(setting,scale)
+    return (setting==1 and 6 or setting==3 and 13.5 or 9)*math.min(2,scale)
+end

@@ -193,7 +193,7 @@ end
 local function setup()
  local w=World();local a=w:Factory('a',1)
  a.pos={40,0,40};a.queue={r(1,140,0,40),r(2,140,0,140)};w.idle={a}
- w.env.UI_DrawLine=nil;w.time=1;w:Start();w:Frame()
+ w.env.UI_DrawLine=nil;w.time=.25;w:Start();w:Frame()
  assert(snap(w)==1 and liveWhite(w)==1,'first glint absent')
  return w,a
 end
@@ -205,11 +205,11 @@ test('stationary camera 120 animation frames keep bounded pooled white strokes a
  local base={};for c in pairs(w.visuals) do if c.texture and not glint(c) then base[c]=true end end
  -- Cross first-leg/corner/second-leg, continue animation without changing camera.
  for i=1,120 do
-  w.time=1+i/60;w:Frame();local n=snap(w);assert(n>=1 and n<=2)
+  w.time=.25+i/60;w:Frame();local n=snap(w);assert(n>=1 and n<=2)
  end
- assert(count(w.glintCreated)<=3,'stationary pulse recreated controls every frame: '..count(w.glintCreated))
+ assert(count(w.glintCreated)<=8,'stationary pulse recreated controls every frame: '..count(w.glintCreated))
  for c in pairs(base) do assert(w.visuals[c],'stationary flow recreated base visuals') end
- w.time=4;w:Frame();assert(snap(w)==1)
+ w.time=.95;w:Frame();assert(snap(w)==1)
  local fading=next(w.whiteFootprints);local beforeAlpha=fading.alpha
  w.game.gameUIHidden=true;w:Frame(.075);assert(snap(w)==1 and w.whiteFootprints[fading] and fading.alpha<beforeAlpha and fading.alpha>0)
  w:Frame(.075);assert(snap(w)==0)
@@ -218,7 +218,7 @@ test('stationary camera 120 animation frames keep bounded pooled white strokes a
 end)
 test('frozen pulse time + camera pan/zoom retires prior camera only, base remains pooled',function()
  local w,a=setup()
- w.time=103/207*6-.29;w:Frame();assert(snap(w)==2,'actual corner pulse two legs')
+ w.time=103/222*1.65-.13;w:Frame();assert(snap(w)==2,'actual corner pulse two legs')
  local base={};for c in pairs(w.visuals) do if c.texture and not glint(c) then base[c]=true end end
  local before={};for c in pairs(w.whiteFootprints) do before[c]=true end
  w.cameraRevision=1
@@ -248,7 +248,7 @@ end)
 test('flow off, fresh flow, unsupported queue, empty, death, graph precedence',function()
  local w,a=setup()
  w.flow=false;w:Frame();assert(snap(w)==0)
- w.flow=true;w.time=1.5;w:Frame();assert(snap(w)==1)
+ w.flow=true;w.time=.25;w:Frame();assert(snap(w)==1)
  a.queue={{ID=5,type='Guard',position={300,0,300}}};w:Beat();w:Frame();assert(snap(w)==0)
  a.queue={r(1,140,0,40),r(2,140,0,140)};w:Beat();w:Frame();assert(snap(w)==1)
  a.queue={};w:Beat();w:Frame();assert(snap(w)==0)
@@ -261,7 +261,7 @@ end)
 test('fractional camera change (diagonal UV) replaces glint despite identical rounded bounds',function()
  local w=World();local a=w:Factory('a',1)
  a.pos={40,0,40};a.queue={r(1,140,0,140)};w.idle={a};w.env.UI_DrawLine=nil
- w.time=1;w:Start();w:Frame();assert(snap(w)==1)
+ w.time=.25;w:Start();w:Frame();assert(snap(w)==1)
  local old=next(w.whiteFootprints);local x,y,ww,hh=old.Left(),old.Top(),old.Width(),old.Height();local oldU=old.uv[1]
  w.cameraRevision=1
  w.world.viewLeft.Project=function(_,p) return {x=p[1]+.0001,y=p[3]} end
@@ -281,7 +281,7 @@ test('native projection reentry replacing queue geometry cannot publish stale gl
   end
   return {x=p[1],y=p[3]}
  end
- w.time=1.2;w:Frame();assert(fired and snap(w)==0,'obsolete glint published after queue change in projection')
+ w.time=.30;w:Frame();assert(fired and snap(w)==0,'obsolete glint published after queue change in projection')
  w:Frame();assert(snap(w)==1,'fresh new geometry glint missing')
  w.scope:Dispose();retiredZero(w)
 end)
@@ -292,12 +292,12 @@ test('multi-route stationary pulses use independent per-record owners, bounded c
   local a=w:Factory(tostring(i),1);a.pos={40,0,20+i*40};a.queue={r(i,140,0,20+i*40),r(i+8,140,0,35+i*40)}
   units[i]=a
  end
- w.idle=units;w.env.UI_DrawLine=nil;w.time=1;w:Start();w:Frame();snap(w)
- for i=1,120 do w.time=1+i/60;w:Frame();assert(snap(w)<=16) end
- assert(count(w.glintCreated)<=32,'stationary multi-route churn: '..count(w.glintCreated))
+ w.idle=units;w.env.UI_DrawLine=nil;w.time=.25;w:Start();w:Frame();snap(w)
+ for i=1,120 do w.time=.25+i/60;w:Frame();assert(snap(w)<=16) end
+ assert(count(w.glintCreated)<=64,'stationary multi-route churn: '..count(w.glintCreated))
  -- Pick a visible first route glint at a frozen time, then retire only first
  -- factory. Unrelated visible glints must retain exact physical handles.
- w.time=1;w:Frame();snap(w)
+ w.time=.25;w:Frame();snap(w)
  local others={};local first=units[1];local y=first.pos[3]
  for c in pairs(w.whiteFootprints) do if c.Top()>y+25 then others[c]=true end end
  assert(count(others)>0)
@@ -324,7 +324,7 @@ test('do not draw a standalone white pulse if its actual base leg cannot project
   return {x=p[1],y=p[3]}
  end
  w:Frame();assert(snap(w)==0,'intermediate pulse projected but true first-leg anchor missing')
- w.time=4;w:Frame();assert(snap(w)==1,'unrelated valid second leg still has flow')
+ w.time=.95;w:Frame();assert(snap(w)==1,'unrelated valid second leg still has flow')
  w.scope:Dispose();retiredZero(w)
 end)
 test('route geometry changed during marker projection never supplies a stale glow path receipt',function()
@@ -345,7 +345,7 @@ local function measureDense(moving)
   local x,z=20+(i%12)*18,20+math.floor((i-1)/12)*23
   f.pos={x,0,z};f.queue={r(1,x+55,0,z+8)};w.idle[#w.idle+1]=f
  end
- w.env.UI_DrawLine=nil;w.time=1;w:Start();w:Frame()
+ w.env.UI_DrawLine=nil;w.time=.25;w:Start();w:Frame()
  local base,previous={},{}
  for c in pairs(w.visuals) do if glint(c) then previous[c]=true else base[c]=true end end
  local created,destroyed,peak,maxCreate,maxDestroy=0,0,liveWhite(w),0,0
@@ -392,5 +392,33 @@ end
 test('maximum admitted routes, static vs moving camera allocation receipts',function()
  measureDense(false)
  measureDense(true)
+end)
+test('dense patrol glint allocation is bounded by two lanes, base is stable',function()
+ local w=World()
+ for i=1,76 do
+  local a=w:Factory(tostring(i),1)
+  local x,z=22+((i-1)%9)*43,22+math.floor((i-1)/9)*42
+  a.pos={x,0,z};a.queue={r(1,x+10,0,z+4),{type='Patrol',ID=2,position={x+21,0,z+4}},
+   {type='Patrol',ID=3,position={x+31,0,z+14}},{type='Patrol',ID=4,position={x+21,0,z+25}}}
+  w.idle[#w.idle+1]=a
+ end
+ w.env.UI_DrawLine=nil;w.time=.25;w:Start();w:Frame();snap(w)
+ local base={};for c in pairs(w.visuals) do if c.texture and not glint(c) then base[c]=true end end
+ local countBase=count(base);assert(countBase==380+760,'whole routes correctly admitted')
+ local peak,births,retired=0,0,0
+ local previous={}
+ for c in pairs(w.whiteFootprints) do previous[c]=true end
+ for i=1,120 do
+  w.time=.25+i/60;w.cameraRevision=i
+  w.world.viewLeft.Project=function(_,p)return{x=p[1]+i*.08,y=p[3]+i*.04}end
+  w:Frame();local n=snap(w);assert(n<=4*76)
+  local current={};for c in pairs(w.whiteFootprints) do current[c]=true;if not previous[c] then births=births+1 end end
+  for c in pairs(previous) do if not current[c] then retired=retired+1 end end
+  previous=current;peak=math.max(peak,n)
+  for c in pairs(base) do assert(w.visuals[c],'ordinary patrol route recreated on camera pan') end
+ end
+ local allocated=#w.controls;w:Frame();snap(w);assert(#w.controls==allocated,'frozen camera/time must not allocate')
+ print(string.format('DENSE PATROL 76 routes/120 frames: born=%d retired=%d peak=%d base-stable=%d frozen-new=0',births,retired,peak,countBase))
+ w.scope:Dispose();assert(liveWhite(w)==0);retiredZero(w)
 end)
 print('Native-shaped camera-only white receipt',passed,failed);assert(failed==0)

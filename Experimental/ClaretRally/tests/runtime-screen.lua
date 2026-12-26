@@ -46,7 +46,7 @@ local function World()
     assert(self.Left.explicit and self.Top.explicit and self.Width.explicit and self.Height.explicit,'texture bound to an unpositioned raster')
     if not self.texture then assert(not self.visible,'new bitmap became visible before its first texture') end
    end
-   if w.failTexture and v:find('line-diagonal',1,true) then error('injected MAUI line texture fault C:/private/user.txt entity 123456') end;self.texture=v;self.uv=nil end
+   if w.failTexture and v:find('line-tier1-diagonal',1,true) then error('injected MAUI line texture fault C:/private/user.txt entity 123456') end;self.texture=v;self.uv=nil end
   function c:SetUV(...) self.uv={...} end
   function c:SetAlpha(v) self.alpha=v end
   function c:SetSolidColor(v) self.solid=v end
@@ -414,8 +414,8 @@ for _,missing in ipairs({false,true}) do
   assert(#centers==64 and #nodes==128,'one visible body control and exact two points per real route')
   for i,e in ipairs(expected) do
    local body=centers[i]
-   local expectedKind=e.tier=='TECH2' and 'line-tier2-horizontal.png' or e.tier=='TECH3' and 'line-tier3-horizontal.png' or 'line-solid.png'
-   local expectedWidth=e.tier=='TECH2' and 5 or e.tier=='TECH3' and 7 or 3
+   local expectedKind=e.tier=='TECH2' and 'line-tier2-horizontal.png' or e.tier=='TECH3' and 'line-tier3-horizontal.png' or 'line-tier1-horizontal.png'
+   local expectedWidth=e.tier=='TECH2' and 11 or e.tier=='TECH3' and 13 or 9
    assert(body.texture:find(expectedKind,1,true) and body.Height()==expectedWidth,'tier envelope/profile exact')
    assert(nodes[2*i-1].Left()+nodes[2*i-1].Width()/2>=e.x-.5 and math.abs(nodes[2*i].Left()+nodes[2*i].Width()/2-(e.x+25))<=.5,'exact anchors')
    if missing then
@@ -434,7 +434,7 @@ test('actual native 64 combinations preserve endpoints, body palette and tier ra
  local nextIndex=65 -- exactly 64 outer shadows precede every body
  for i,e in ipairs(expected) do
   local body=lines[nextIndex];local extra=e.tier=='TECH2' and 2 or e.tier=='TECH3' and 4 or 0
-  assert(body and math.abs(body.weight-(.18+extra*.06))<1e-8 and body.color:sub(3)==e.color:sub(3),'native body tint/width')
+  assert(body and math.abs(body.weight-(.27+extra*.06))<1e-8 and body.color:sub(3)==e.color:sub(3),'native body tint/width')
   assert(body.a[1]==e.x and body.a[3]==e.z and body.b[1]==e.x+25 and body.b[3]==e.z,'exact native line endpoints')
   nextIndex=nextIndex+1
   if extra>0 then

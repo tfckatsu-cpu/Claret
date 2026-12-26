@@ -12,7 +12,6 @@ local Death=import('/mods/ClaretRally/modules/DeathReceipts.lua')
 local floor,min,max=math.floor,math.min,math.max
 local len=table.getn
 local ID='ClaretRally.RouteShapes'
-local SIZES={origin=11,step=8,terminal=15}
 local function finite(n) return type(n)=='number' and n-n==0 end
 
 local function tint(color,opacity)
@@ -46,16 +45,11 @@ local function render(slot)
     if fade<=0 then return end
     local opacity=cfg.opacity*fade
     local lineColors={}
-    local shadow=tint(colors.canvas,min(1,cfg.opacity+.13)*fade)
-    local width=cfg.width==3 and .27 or cfg.width==1 and .12 or .18
+    local shadow=tint(colors.canvas,cfg.opacity*.45*fade)
+    local width=cfg.width==3 and .405 or cfg.width==1 and .18 or .27
     local scale=Layout.GetPixelScaleFactor()
     if not finite(scale) or scale<=0 then scale=1 end
     local weight=width*min(2,scale)
-    local time
-    if cfg.flow then
-        local ok,now=pcall(GetSystemTimeSeconds)
-        if ok and finite(now) then time=now end
-    end
     local visible,drawn={},{}
     for _,record in ipairs(owner.plan) do
         if visibleRecord(owner,record) then table.insert(visible,record) end
@@ -77,7 +71,7 @@ local function render(slot)
                     end
                     local rails,extra=Palette.Rails(record.tier)
                     local body=weight+extra*.06*min(2,scale)
-                    UI_DrawLine(l.a,l.b,line,under and body+weight*.9 or body)
+                    UI_DrawLine(l.a,l.b,line,under and body+weight*.32 or body)
                     if not under and record.geometry==geometry and owner.ledger.records[record.id]==record then drawn[record]=geometry end
                     slot.drawCount=slot.drawCount+1
                     if not under and rails>1 then
@@ -94,21 +88,6 @@ local function render(slot)
                     end
                 end
                 if record.geometry~=geometry or owner.ledger.records[record.id]~=record then drawn[record]=nil end
-            end
-        end
-    end
-    if time then
-        for _,record in ipairs(visible) do
-            if owner.ledger.records[record.id]==record and record.geometry then
-                local a,b,c,d,coverage=Geometry.Pulse(record.geometry,time,record.serial)
-                if coverage then
-                    -- Fade the glint into/out of the route ends without
-                    -- pulsing fixed waypoints, adding geometry or changing
-                    -- the regular base line.
-                    local shine=tint(colors.hudValue,min(1,cfg.opacity*1.14)*min(1,coverage*2)*fade)
-                    if a then UI_DrawLine(a,b,shine,weight*.85);slot.drawCount=slot.drawCount+1 end
-                    if c then UI_DrawLine(c,d,shine,weight*.85);slot.drawCount=slot.drawCount+1 end
-                end
             end
         end
     end
@@ -197,7 +176,7 @@ function Destroy(slot)
     if not deathOK then ReportFailure(slot,deathError,false) end
     -- Screen glint quads may have deferred native render receipts; neutralize
     -- and destroy them explicitly before the ordinary owning layer teardown.
-    if slot.backend=='screen' then
+    if slot.glintRecords then
         slot.frameStage='glint-retire'
         local ok,err=pcall(ScreenLines.RetireGlints,slot)
         if not ok then ReportFailure(slot,err,false) end
@@ -215,7 +194,7 @@ function Attach(owner,view)
     if type(view.Shapes)=='table' and view.Shapes[ID] then return nil,'foreign-shape' end
     local slot={owner=owner,view=view,icons={},deathPool={},backend=native and 'native' or 'screen'}
     slot.death=Death.New(slot)
-    if not native then slot.strokePools={{},{}};slot.glintRecords={} end
+    slot.strokePools={{},{}};slot.glintRecords={}
     local ok,err=pcall(function()
         slot.frameStage='attach-layer'
         local layer=Group(view)
@@ -240,6 +219,7 @@ function Attach(owner,view)
                 slot.dead=true
                 Death.Retire(slot.death)
                 pcall(ScreenLines.RetireDeath,slot)
+                pcall(ScreenLines.RetireGlints,slot)
                 if slot.layer and not IsDestroyed(slot.layer) then slot.layer:Destroy() end
             end
             view:AddShape(shape,ID)
@@ -296,11 +276,8 @@ function Frame(slot,delta,remaining)
         if visibleRecord(owner,record) then
             local geometry=record.geometry
             leases[record]=geometry
-            local points
-            if slot.backend=='screen' then
-                points={}
-                table.insert(screenRoutes,{record=record,geometry=geometry,points=points})
-            end
+            local points={}
+            table.insert(screenRoutes,{record=record,geometry=geometry,points=points})
             for index,mark in ipairs(geometry.markers) do
                 slot.frameStage='marker-project'
                 local x,y=projection(view,mark.point)
@@ -309,7 +286,7 @@ function Frame(slot,delta,remaining)
                 if x then
                     if points then points[index]={x=l+x,y=t+y} end
                     x,y=floor(l+x+.5),floor(t+y+.5)
-                    local size=max(4,floor(SIZES[mark.kind]*scale+.5))
+                    local size=Palette.MarkerSize(mark.kind,scale)
                     -- All three point glyphs have their true center on
                     -- the native waypoint. Terminal differs by ring/size,
                     -- never by a displaced flag, arrow or path prediction.
@@ -348,14 +325,16 @@ function Frame(slot,delta,remaining)
         end
     end
     local visible={}
+    slot.frameStage='screen-strokes'
+    if not Owns(slot) or not owner.canDraw(view) then return false end
+    -- Both backends use the same feathered screen texture for flow;
+    -- UI_DrawLine cannot sample an oriented ribbon texture natively.
+    local ok,drawn=ScreenLines.Frame(slot,screenRoutes,l,t,r,b,scale,function(p)
+        local x,y=projection(view,p)
+        if x then return {x=l+x,y=t+y} end
+    end,slot.backend=='native')
+    if not ok then return false end
     if slot.backend=='screen' then
-        slot.frameStage='screen-strokes'
-        if not Owns(slot) or not owner.canDraw(view) then return false end
-        local ok,drawn=ScreenLines.Frame(slot,screenRoutes,l,t,r,b,scale,function(p)
-            local x,y=projection(view,p)
-            if x then return {x=l+x,y=t+y} end
-        end)
-        if not ok then return false end
         visible=drawn
     else
         -- Native line visibility itself is not exposed. Require an actual

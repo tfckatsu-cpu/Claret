@@ -44,3 +44,20 @@ for _,scale in ipairs({1,1.25,2}) do
  end
 end
 print('Independent screen quad: ten exact stripe orientations/widths, axes crossing, offscreen & zero, extreme guard PASS')
+
+local glow=env.GlowQuad
+for i=0,32 do
+ local theta=i*math.pi/16
+ for _,length in ipairs({.2,2,7,30,200}) do
+  local dx,dy=math.cos(theta)*length,math.sin(theta)*length
+  local a=valid(glow(250-dx/2,250-dy/2,250+dx/2,250+dy/2,9,0,0,500,500))
+  local u,v=uv(a,250,250)
+  assert(a.kind=='glow' and math.abs((u*2048)%64-32)<1e-8 and math.abs((v*256)%64-32)<1e-8,'soft lobe centered in its actual atlas cell')
+  local clipped=assert(glow(250-dx/2,250-dy/2,250+dx/2,250+dy/2,9,250,250,500,500))
+  local u2,v2=uv(clipped,250,250)
+  assert(math.abs(u-u2)<1e-10 and math.abs(v-v2)<1e-10,'clipping cannot remap pulse')
+  assert((math.floor(a.u0*2048/64)==math.floor(a.u1*2048/64)) and
+    (math.floor(a.v0*256/64)==math.floor(a.v1*256/64)),'pulse UV cannot bleed into adjoining atlas cells')
+ end
+end
+print('PASS soft lobe: 165 geometries, clipped and signed UVs, actual tile centers')

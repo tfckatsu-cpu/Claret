@@ -53,7 +53,7 @@ function Quad(x,y,xx,yy,width,l,t,r,b,rails)
         local pixels=max(1,floor(width+.5))
         local edge=floor(cy-pixels*.5+.5)
         left,top,right,bottom=max(l,floor(x)),max(t,edge),min(r,ceil(xx)),min(b,edge+pixels)
-        if rails and rails>1 then
+        if rails then
             kind='tier'..rails..'-horizontal'
             v0,v1=(top-edge)/pixels,(bottom-edge)/pixels
         end
@@ -61,7 +61,7 @@ function Quad(x,y,xx,yy,width,l,t,r,b,rails)
         local pixels=max(1,floor(width+.5))
         local edge=floor(cx-pixels*.5+.5)
         left,top,right,bottom=max(l,edge),max(t,floor(min(y,yy))),min(r,edge+pixels),min(b,ceil(max(y,yy)))
-        if rails and rails>1 then
+        if rails then
             kind='tier'..rails..'-vertical'
             u0,u1=(left-edge)/pixels,(right-edge)/pixels
         end
@@ -69,7 +69,7 @@ function Quad(x,y,xx,yy,width,l,t,r,b,rails)
         left,top,right,bottom=max(l,floor(x-margin)),max(t,floor(min(y,yy)-margin)),min(r,ceil(xx+margin)),min(b,ceil(max(y,yy)+margin))
         if right<=left or bottom<=top then return end
         local length=sqrt(dx*dx+dy*dy)
-        local band=rails and rails>1 and 4*BAND or BAND
+        local band=rails and 4*BAND or BAND
         local du,dv=band*abs(dy)/(h*length),band*dx/(h*length)
         local sx=max(abs(left-cx),abs(right-cx))*du
         local sy=max(abs(top-cy),abs(bottom-cy))*dv
@@ -78,10 +78,46 @@ function Quad(x,y,xx,yy,width,l,t,r,b,rails)
         if dy<0 then dv=-dv end
         u0,u1=.5+(left-cx)*du,.5+(right-cx)*du
         v0,v1=.5+(top-cy)*dv,.5+(bottom-cy)*dv
-        kind=rails and rails>1 and 'tier'..rails..'-diagonal' or 'diagonal'
+        kind=rails and 'tier'..rails..'-diagonal' or 'diagonal'
     end
     if right<=left or bottom<=top then return end
     return {l=left,t=top,r=right,b=bottom,u0=u0,v0=v0,u1=u1,v1=v1,kind=kind}
+end
+
+-- A single soft rotated-lobe atlas tile. Sample the full (unclipped)
+-- projected pulse, then crop its screen rectangle/UV together. Rounding
+-- affects only raster extents, never the projected route's center. Choose
+-- 17 rotations and four aspect ratios; signed V mirrors descending legs.
+-- Perceptual angular error is bounded on purpose by capping the luminous
+-- lobe's major length, not by moving or limiting any route anchor.
+function GlowQuad(x,y,xx,yy,width,l,t,r,b)
+    if not (finite(x) and finite(y) and finite(xx) and finite(yy) and finite(width)) or width<=0 then return end
+    if xx<x then x,y,xx,yy=xx,yy,x,y end
+    local dx,dy=xx-x,yy-y
+    local length=sqrt(dx*dx+dy*dy)
+    if not finite(length) or length<.001 then return end
+    local h=min(length*.5,width*2.7)
+    local halfW=width*.5
+    local ca,sa=dx/length,dy/length
+    local ex=sqrt((h*ca)^2+(halfW*sa)^2)
+    local ey=sqrt((h*sa)^2+(halfW*ca)^2)
+    if not finite(ex) or not finite(ey) or ex<=0 or ey<=0 then return end
+    local cx,cy=x+dx*.5,y+dy*.5
+    local il,it,ir,ib=floor(cx-ex-1),floor(cy-ey-1),ceil(cx+ex+1),ceil(cy+ey+1)
+    local cl,ct,cr,cb=max(l,il),max(t,it),min(r,ir),min(b,ib)
+    if cr<=cl or cb<=ct then return end
+    local col=floor(math.acos(min(1,max(0,ca)))*32/math.pi+.5)
+    local aspect=max(1,h/halfW)
+    local row=max(0,min(3,floor(math.log(aspect)/math.log(2)+.5)))
+    -- Atlas padding remains transparent. Quantized aspect and angle are
+    -- fitted to the exact original center and clipped ellipse extents.
+    local sx,sy=max(cx-il,ir-cx),max(cy-it,ib-cy)
+    local u0=(col*64+32+(cl-cx)/sx*30)/2048
+    local u1=(col*64+32+(cr-cx)/sx*30)/2048
+    local v0=(row*64+32+(ct-cy)/sy*30)/256
+    local v1=(row*64+32+(cb-cy)/sy*30)/256
+    if dy<0 then local mirror=(2*row+1)*64/256;v0,v1=mirror-v0,mirror-v1 end
+    return {l=cl,t=ct,r=cr,b=cb,u0=u0,v0=v0,u1=u1,v1=v1,kind='glow'}
 end
 
 local function shown(c)
@@ -120,7 +156,7 @@ function RetireGlints(slot)
     if not records then return end
     local failed
     for record,pieces in pairs(records) do
-        for i=1,2 do
+        for i=1,4 do
             local ok,err=pcall(retireGlint,pieces[i])
             if not ok and not failed then failed=err end
         end
@@ -157,13 +193,13 @@ local function draw(slot,pool,index,depth,q,color,role,alpha,item,geometry,l,t,r
 end
 
 -- One pooled control per clipped stroke. Whole-route admission is already
--- bounded by the 384 marker budget; at most two base passes plus two glint
--- strokes per route. All shadows are behind all centerlines at crossings.
-function Frame(slot,routes,l,t,r,bottom,scale,project)
+-- bounded by the 384 marker budget; two base passes and at most four
+-- glints per route (two each for approach and closed patrol). All shadows are behind all centerlines at crossings.
+function Frame(slot,routes,l,t,r,bottom,scale,project,glintOnly)
     local owner=slot.owner
     local C,cfg=owner.theme.Colors,owner.config
     local fade=owner.alpha or 1
-    local width=(cfg.width==1 and 2 or cfg.width==3 and 4.5 or 3)*min(2,scale)
+    local width=Palette.ScreenWidth(cfg.width,scale)
     local time
     if cfg.flow then
         local ok,now=pcall(GetSystemTimeSeconds)
@@ -178,19 +214,21 @@ function Frame(slot,routes,l,t,r,bottom,scale,project)
     local function live()
         return not slot.dead and not owner.paused and not IsDestroyed(slot.layer)
     end
-    for pass=1,3 do
+    for pass=glintOnly and 3 or 1,3 do
         if not live() or not owner.canDraw(slot.view) then return false end
         local pool=slot.strokePools[pass]
         local color=pass==1 and C.canvas or pass==3 and C.hudValue or C.accentText
-        local opacity=(pass==1 and min(1,cfg.opacity+.13) or cfg.opacity)*fade
+        local opacity=(pass==1 and cfg.opacity*.45 or cfg.opacity)*fade
         local count=0
         local function stroke(a,b,alpha,item,geometry,piece,legKind)
             if not a or not b or alpha<=0 or not live() then return end
             local rails,extra=Palette.Rails(item.record.tier)
             local body=width+extra*min(2,scale)
-            local size=pass==1 and body+width*.9 or pass==3 and width*.85 or body
+            local size=pass==1 and body+width*.32 or pass==3 and body*.85 or body
             slot.frameStage='stroke-quad'
-            local q=Quad(a.x,a.y,b.x,b.y,size,l,t,r,bottom,pass==2 and rails or nil)
+            local q
+            if pass==3 then q=GlowQuad(a.x,a.y,b.x,b.y,size,l,t,r,bottom)
+            else q=Quad(a.x,a.y,b.x,b.y,size,l,t,r,bottom,pass==2 and rails or 1) end
             if q then
                 count=count+1
                 local strokeColor,role=color,pass==1 and 'shadow' or 'white'
@@ -229,14 +267,18 @@ function Frame(slot,routes,l,t,r,bottom,scale,project)
                     for _,link in ipairs(item.geometry.links) do
                         stroke(item.points[link.fromIndex],item.points[link.toIndex],opacity,item,nil,nil,link.kind)
                     end
-                elseif time then
+                elseif time and (not glintOnly or (slot.nativeDrawn and slot.nativeDrawn[record]==item.geometry)) then
                     slot.frameStage='stroke-flow-project'
                     local geometry=item.geometry
-                    local a,b,c,d,coverage,previousLeg,currentLeg=Geometry.Pulse(geometry,time,record.serial)
-                    if coverage then
-                        local shine=min(1,cfg.opacity*1.14)*min(1,coverage*2)*fade
-                        glint(item,geometry,a,b,shine,1,previousLeg)
-                        glint(item,geometry,c,d,shine,2,currentLeg)
+                    local flow=Geometry.Flow(geometry,time,record.serial)
+                    if flow then
+                        for i=1,4 do
+                            local pulse=flow[i]
+                            if pulse then
+                                local shine=min(1,cfg.opacity*1.32)*pulse.strength*fade
+                                glint(item,geometry,pulse.a,pulse.b,shine,i,pulse.leg)
+                            end
+                        end
                     end
                 end
             end
@@ -247,14 +289,14 @@ function Frame(slot,routes,l,t,r,bottom,scale,project)
         slot.frameStage='stroke-retire'
         if pass==3 then
             for record,pieces in pairs(slot.glintRecords) do
-                for i=1,2 do
+                for i=1,4 do
                     local c=pieces[i]
                     if c and c._rallyGlintStamp~=stamp then
                         retireGlint(c)
                         pieces[i]=nil
                     end
                 end
-                if not pieces[1] and not pieces[2] then slot.glintRecords[record]=nil end
+                if not pieces[1] and not pieces[2] and not pieces[3] and not pieces[4] then slot.glintRecords[record]=nil end
             end
         else
             while len(pool)>count do
@@ -293,7 +335,7 @@ function DeathFrame(slot,effects,l,t,r,bottom,scale,project)
     local owner=slot.owner
     local pool=slot.deathPool
     local count=0
-    local width=(owner.config.width==1 and 2 or owner.config.width==3 and 4.5 or 3)*min(2,scale)
+    local width=Palette.ScreenWidth(owner.config.width,scale)
     local _,color=Palette.Style(owner.theme.Colors,nil,'Attack')
     -- Optional transient effects must never reuse a deferred screen receipt
     -- on a moved camera. Drop them on any projected-anchor/viewport change,
@@ -327,7 +369,7 @@ function DeathFrame(slot,effects,l,t,r,bottom,scale,project)
             local first=nextProjection[effect].points[edge.fromIndex]
             local last=project(Vector(a[1]+(b[1]-a[1])*fraction,a[2]+(b[2]-a[2])*fraction,a[3]+(b[3]-a[3])*fraction))
             if slot.dead or not owner.canDeathDraw(slot.view) or owner.ledger.records[effect.id] then return false end
-            local q=first and last and Quad(first.x,first.y,last.x,last.y,width,l,t,r,bottom)
+            local q=first and last and Quad(first.x,first.y,last.x,last.y,width,l,t,r,bottom,1)
             if q and opacity>0 then
                 count=count+1
                 local old=pool[count]

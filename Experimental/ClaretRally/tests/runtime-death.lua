@@ -41,7 +41,7 @@ local function World()
   if w.maskFault~='missing' then
    function c:SetColorMask(v) if w.maskFault=='throw' then error('optional mask unavailable') end;self.mask=v end
   end
-  function c:SetTexture(v) if w.failTexture and v:find('line-diagonal',1,true) then error('injected MAUI line texture fault C:/private/user.txt entity 123456') end;self.texture=v;self.uv=nil end
+  function c:SetTexture(v) if w.failTexture and v:find('line-tier1-diagonal',1,true) then error('injected MAUI line texture fault C:/private/user.txt entity 123456') end;self.texture=v;self.uv=nil end
   function c:SetUV(...) self.uv={...} end
   function c:SetAlpha(v) self.alpha=v end
   function c:SetSolidColor(v) self.solid=v end

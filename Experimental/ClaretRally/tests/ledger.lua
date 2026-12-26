@@ -95,15 +95,15 @@ print('PASS Rally ledger + actual geometry: '..checks..' assertions')
 -- corner in two bounded strokes rather than a diagonal synthetic connector.
 math.mod=math.mod or math.fmod
 local route=geom.Build({0,0,0},{{kind='Move',position={10,0,0}},{kind='Move',position={10,0,10}}})
-local period=math.max(3.2,math.min(6,20/18+2.6))
-local a1,b1,c1,d1,fade=geom.Pulse(route,period*11/(20+2.4),7)
-assert(a1 and b1 and c1 and d1 and fade>0.99)
-assert(math.abs(a1[3])<1e-8 and math.abs(b1[1]-10)<1e-8 and
-    math.abs(c1[1]-10)<1e-8 and math.abs(d1[1]-10)<1e-8 and math.abs(d1[3]-1)<1e-8)
+local period=20/65+.52
+local flow=geom.Flow(route,period*11/(20+4.8),7)
+assert(flow[1] and flow[2] and flow[1].strength>.5 and flow[2].strength>=.4)
+assert(math.abs(flow[1].a[3])<1e-8 and math.abs(flow[1].b[1]-10)<1e-8 and
+    math.abs(flow[2].a[1]-10)<1e-8 and math.abs(flow[2].b[1]-10)<1e-8 and math.abs(flow[2].b[3]-1)<1e-8)
 assert(route.links[1].a[1]==0 and route.links[1].b[1]==10 and route.markers[3].point[3]==10)
-assert(not geom.Pulse(route,0,7))
-local _,_,c2,d2,fade2=geom.Pulse(route,period*22/(20+2.4),7)
-assert(c2 and d2 and fade2<0.25,'highlight exits with a short fading stroke')
+assert(not next(geom.Flow(route,0,7)))
+local exit=geom.Flow(route,period*24.6/(20+4.8),7)
+assert(exit[2] and exit[2].strength<.25,'highlight exits with a short fading stroke')
 print('PASS Rally flow: ordered corner, exact stable anchors and entry/exit fade')
 
 -- Native command graph retains only the first looping anchor. UI rows do
@@ -143,9 +143,23 @@ assert(table.getn(equal.links)==3,'identical endpoints do not create a zero leng
 local zero=path({'Patrol','Patrol','Patrol'},{{0,0,0},{30,0,0},{30,0,0}})
 assert(table.getn(zero.links)==2 and zero.links[1].fromIndex==2 and zero.links[2].fromIndex==4 and zero.links[2].toIndex==2)
 local triangle=path({'Move','Patrol','Patrol','Patrol'},{{10,0,0},{10,0,10},{30,0,10},{30,0,40}})
-local span=math.min(7,math.max(.8,triangle.total*.12),triangle.total)
-local period=math.max(3.2,math.min(6,triangle.total/18+2.6))
 local close=triangle.links[table.getn(triangle.links)]
-local _,_,c,d,fade,_,current=geom.Pulse(triangle,(close.start+close.length*.6)/(triangle.total+span)*period,7)
-assert(c and d and fade>0 and current==close and c[1]>d[1] and c[3]>d[3],'white flow follows the actual return direction')
-print('PASS Patrol anchor, 9 route types, duplicate anchors and actual returning flow')
+local seenApproach,seenClose,seenWrap=0,0,0
+for i=0,1000 do
+    local flow=geom.Flow(triangle,i*.005,7)
+    for slot,p in pairs(flow) do
+        if slot<=2 then
+            assert(p.leg.finish<=triangle.loopStart)
+            seenApproach=seenApproach+1
+        else
+            assert(p.leg.start>=triangle.loopStart,'loop glow must not revisit ingress')
+            if p.leg==close then
+                assert(p.a[1]>p.b[1] and p.a[3]>p.b[3],'white flow follows actual return direction')
+                seenClose=seenClose+1
+            end
+        end
+    end
+    if flow[3] and flow[4] and flow[3].leg==close and flow[4].leg.start==triangle.loopStart then seenWrap=seenWrap+1 end
+end
+assert(seenApproach>100 and seenClose>100 and seenWrap>0)
+print('PASS Patrol anchor, 9 route types, duplicate anchors, fast independent ingress and continuously wrapped return flow')
