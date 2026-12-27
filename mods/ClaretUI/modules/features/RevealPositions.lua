@@ -122,8 +122,9 @@ local function Collect()
 end
 
 local function Clear(owner)
-    for _, entry in pairs(owner.controls) do entry.control:Destroy() end
+    for _, entry in ipairs(owner.controls) do entry.control:Destroy() end
     owner.controls = {}
+    owner.layoutDirty = true
     owner.updater:SetNeedsFrameUpdate(false)
 end
 
@@ -141,7 +142,7 @@ local function CreateMarker(owner, row, view)
     local L = ReUI.UI.FloorLayouter(scale)
     local function Pixels(value) return math.floor(value * scale + 0.5) end
     local padding, gap = Pixels(6), Pixels(4)
-    local iconSize = Pixels(row.anonymous and 32 or 26)
+    local iconSize = Pixels(row.anonymous and 32 or 30)
     local hasAccent = row.color ~= nil and not row.anonymous
     local faction = factions[row.faction]
     local hasIcon = row.anonymous or faction ~= nil
@@ -156,7 +157,7 @@ local function CreateMarker(owner, row, view)
     box.Depth:Set(function() return view.Depth() + 2 end)
     local name = row.anonymous and ReUI.ClaretCore.Localization.Text('claretui.positions.unknown') or (row.name or '')
     local function Label(value, fontSize, color)
-        local label = UI.CreateText(box, value, fontSize * scale / pixel, Theme.Fonts.body)
+        local label = UI.CreateText(box, value, fontSize * scale / pixel, 'Arial Bold')
         label.Depth:Set(function() return box.Depth() + 4 end)
         label:SetColor(color)
         label:SetDropShadow(true)
@@ -166,11 +167,15 @@ local function CreateMarker(owner, row, view)
     end
     local text = Label(name, row.anonymous and 13 or 14, Theme.Colors.hudValue)
     local rating
-    if row.rating then rating = Label(tostring(math.floor(row.rating + 0.5)), 12, Theme.Colors.muted) end
+    if row.rating then
+        rating = Label(tostring(math.floor(row.rating + 0.5)), 12, Theme.Colors.text)
+        rating.Left:Set(text.Left)
+    end
     local lineGap = rating and math.max(1, Pixels(1)) or 0
     local textHeight = text.Height() + (rating and rating.Height() or 0) + lineGap
     local height = math.max(Pixels(32), textHeight + padding * 2)
-    local width = textLeft + math.max(text.Width(), rating and rating.Width() or 0) + padding
+    local textWidth = math.max(text.Width(), rating and rating.Width() or 0)
+    local width = textLeft + textWidth + padding
     box.Width:Set(width)
     box.Height:Set(height)
     text.Top:Set(function()
@@ -185,19 +190,20 @@ local function CreateMarker(owner, row, view)
     background.Top:Set(box.Top); background.Bottom:Set(box.Bottom)
     background:SetTexture(plateTexture)
     background:SetAlpha(FillAlpha(owner.options.revealPositionsFillTransparency))
+    local accentWidth, accentHeight = Pixels(2), Pixels(12)
+    local line, icon
     if hasAccent then
-        local line = Bitmap(box)
+        line = Bitmap(box)
         line.Depth:Set(function() return box.Depth() + 4 end)
         line:SetSolidColor(row.color)
         line:DisableHitTest()
-        local accentHeight = Pixels(12)
         line.Left:Set(function() return box.Left() + padding end)
         line.Top:Set(function() return box.Top() + math.floor((height - accentHeight) / 2) end)
-        line.Width:Set(Pixels(2))
+        line.Width:Set(accentWidth)
         line.Height:Set(accentHeight)
     end
     if hasIcon then
-        local icon = Bitmap(box)
+        icon = Bitmap(box)
         icon.Depth:Set(function() return box.Depth() + 4 end)
         icon:SetAlpha(1)
         icon:DisableHitTest()
@@ -208,19 +214,72 @@ local function CreateMarker(owner, row, view)
             or '/mods/ClaretUI/textures/factionmarks/' .. string.lower(faction) .. '.dds')
     end
     if not row.pos then return { control = box, background = background } end
-    box.HandleEvent = function(control, event)
+
+    local halfIcon = math.floor(iconSize / 2)
+    local anchorX = hasIcon and iconLeft + halfIcon or math.floor(width / 2)
+    local anchorY = math.floor(height / 2)
+    local captionWidth = textWidth + padding * 2
+    local captionLeft = -math.floor(captionWidth / 2)
+    local verticalGap = (hasIcon and halfIcon or 0) + gap
+    local layouts = {
+        { x = -anchorX, y = -anchorY, width = width, textLeft = textLeft, plateLeft = bkgLeft, plateRight = width },
+    }
+    if hasIcon then
+        table.insert(layouts, { x = anchorX - width, y = -anchorY, width = width, textLeft = padding,
+            plateLeft = 0, plateRight = width - bkgLeft, flipAccent = true })
+    end
+    table.insert(layouts, { x = captionLeft, y = verticalGap, width = captionWidth, textLeft = padding,
+        plateLeft = 0, plateRight = captionWidth, vertical = true })
+    table.insert(layouts, { x = captionLeft, y = -verticalGap - height, width = captionWidth, textLeft = padding,
+        plateLeft = 0, plateRight = captionWidth, vertical = true })
+
+    box.HandleEvent = function(_, event)
         if event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right) then
             owner.dismissed[row.id] = true
-            owner.controls[row.id] = nil
-            control:Destroy()
+            for index, entry in ipairs(owner.controls) do
+                if entry.control == box then
+                    table.remove(owner.controls, index)
+                    break
+                end
+            end
+            box:Destroy()
+            owner.layoutDirty = true
             if not next(owner.controls) then owner.updater:SetNeedsFrameUpdate(false) end
             return true
         end
         return false
     end
+    if icon then
+        icon:EnableHitTest()
+        icon.HandleEvent = box.HandleEvent
+    end
+
+    local function Place(layout, x, y, left, top)
+        box.Width:Set(layout.width)
+        box.Left:Set(left)
+        box.Top:Set(top)
+        text.Left:Set(left + layout.textLeft)
+        background.Left:Set(left + layout.plateLeft)
+        background.Right:Set(left + layout.plateRight)
+        if icon then
+            icon.Left:Set(x - halfIcon)
+            icon.Top:Set(y - halfIcon)
+        end
+        if line then
+            if icon then
+                local offset = layout.flipAccent and (anchorX - padding - accentWidth) or (padding - anchorX)
+                line.Left:Set(x + offset)
+                line.Top:Set(y - math.floor(accentHeight / 2))
+            else
+                line.Left:Set(left + (layout.vertical and 0 or padding))
+                line.Top:Set(top + math.floor((height - accentHeight) / 2))
+            end
+        end
+    end
     return {
-        control = box, background = background, position = Vector(row.pos[1], row.pos[2], row.pos[3]),
-        anchorX = hasIcon and iconLeft + iconSize / 2 or width / 2, anchorY = math.floor(height / 2),
+        control = box, background = background, position = Vector(row.pos[1], row.pos[2], row.pos[3]), Place = Place,
+        layouts = layouts, height = height, textWidth = textWidth, clearance = math.max(1, math.floor(gap / 2)),
+        pinX = hasIcon and (halfIcon + (hasAccent and accentWidth + gap or 0)) or nil, pinY = halfIcon,
     }
 end
 
@@ -257,12 +316,88 @@ local function Expired(owner)
     return (duration == 60 or duration == 300 or duration == 600) and GetGameTimeSeconds() >= duration
 end
 
+local function Overlap(left, top, right, bottom, otherLeft, otherTop, otherRight, otherBottom)
+    local width = math.min(right, otherRight) - math.max(left, otherLeft)
+    local height = math.min(bottom, otherBottom) - math.max(top, otherTop)
+    return math.max(0, width) * math.max(0, height)
+end
+
+local function PlaceLabels(controls, viewLeft, viewTop, viewRight, viewBottom)
+    for index, entry in ipairs(controls) do
+        if entry.x then
+            local best, bestScore, bestLeft, bestTop, captionLeft, captionRight
+            for _, layout in ipairs(entry.layouts) do
+                local left = entry.x + layout.x
+                if layout.vertical then left = math.max(viewLeft, math.min(left, viewRight - layout.width)) end
+                local top = entry.y + layout.y
+                local bottom = top + entry.height
+                local textLeft = left + layout.textLeft - entry.clearance
+                local textRight = textLeft + entry.textWidth + entry.clearance * 2
+                local visibleArea = Overlap(textLeft, top, textRight, bottom, viewLeft, viewTop, viewRight, viewBottom)
+                local score = 2 * ((textRight - textLeft) * entry.height - visibleArea)
+                for otherIndex, other in ipairs(controls) do
+                    if other.x and other ~= entry then
+                        -- Check every emblem, including those whose captions have not been placed yet.
+                        if other.pinX then
+                            score = score + Overlap(textLeft, top, textRight, bottom, other.x - other.pinX,
+                                other.y - other.pinY, other.x + other.pinX, other.y + other.pinY)
+                        end
+                        if otherIndex < index then
+                            score = score + Overlap(textLeft, top, textRight, bottom,
+                                other.captionLeft, other.captionTop, other.captionRight, other.captionTop + other.height)
+                        end
+                    end
+                end
+                if not bestScore or score < bestScore then
+                    best, bestScore, bestLeft, bestTop = layout, score, left, top
+                    captionLeft, captionRight = textLeft, textRight
+                end
+                if score == 0 then break end
+            end
+            entry.captionLeft, entry.captionRight, entry.captionTop = captionLeft, captionRight, bestTop
+            entry.Place(best, entry.x, entry.y, bestLeft, bestTop)
+            if not entry.positioned then
+                entry.positioned = true
+                entry.control:Show()
+            end
+        end
+    end
+end
+
+local function UpdatePositions(owner)
+    local view = owner.view
+    local left, top, width, height = view.Left(), view.Top(), view.Width(), view.Height()
+    local right, bottom = left + width, top + height
+    local dirty = owner.layoutDirty or left ~= owner.left or top ~= owner.top
+        or right ~= owner.right or bottom ~= owner.bottom
+    owner.left, owner.top, owner.right, owner.bottom = left, top, right, bottom
+    for _, entry in ipairs(owner.controls) do
+        local point = view:Project(entry.position)
+        local x, y
+        if point and point.x >= 0 and point.x < width and point.y >= 0 and point.y < height then
+            x, y = math.floor(left + point.x), math.floor(top + point.y)
+        end
+        if entry.x ~= x or entry.y ~= y then
+            dirty = true
+            entry.x, entry.y = x, y
+            if not x then
+                entry.positioned = false
+                entry.control:Hide()
+            end
+        end
+    end
+    if dirty then
+        PlaceLabels(owner.controls, math.ceil(left), math.ceil(top), math.floor(right), math.floor(bottom))
+        owner.layoutDirty = false
+    end
+end
+
 local function Show(owner)
     Clear(owner)
     local view = World.viewLeft
     if not owner.enabled or not owner.ready or not view or Expired(owner) then return end
     for _, row in ipairs(owner.rows) do
-        if not owner.dismissed[row.id] then owner.controls[row.id] = CreateMarker(owner, row, view) end
+        if not owner.dismissed[row.id] then table.insert(owner.controls, CreateMarker(owner, row, view)) end
     end
     owner.view = view
     owner.updater:SetNeedsFrameUpdate(next(owner.controls) ~= nil)
@@ -279,17 +414,7 @@ function Start(self, scope, isReplay, options)
     owner.updater.OnFrame = function()
         if Expired(owner) then Clear(owner); return end
         if World.viewLeft ~= owner.view then Show(owner); return end
-        for _, entry in pairs(owner.controls) do
-            local point = owner.view:Project(entry.position)
-            if point then
-                entry.control.Left:Set(math.floor(owner.view.Left() + point.x - entry.anchorX))
-                entry.control.Top:Set(math.floor(owner.view.Top() + point.y - entry.anchorY))
-                if not entry.positioned then
-                    entry.positioned = true
-                    entry.control:Show()
-                end
-            end
-        end
+        UpdatePositions(owner)
     end
     local thread
     local localization = ReUI.ClaretCore.Localization
@@ -304,7 +429,7 @@ function Start(self, scope, isReplay, options)
     scope:Bind(options.revealPositionsScale.OnChanged, function() Show(owner) end)
     scope:Bind(options.revealPositionsFillTransparency.OnChanged, function()
         local alpha = FillAlpha(options.revealPositionsFillTransparency)
-        for _, entry in pairs(owner.controls) do
+        for _, entry in ipairs(owner.controls) do
             entry.background:SetAlpha(alpha)
         end
     end)
@@ -313,7 +438,12 @@ function Start(self, scope, isReplay, options)
         WaitSeconds(5)
         while GetGameTimeSeconds() < 5 do WaitSeconds(0.1) end
         local ok, rows = pcall(Collect)
-        if ok then owner.rows = rows else WARN('[ClaretUI] start positions unavailable: ' .. tostring(rows)) end
+        if ok then
+            table.sort(rows, function(a, b) return a.id < b.id end)
+            owner.rows = rows
+        else
+            WARN('[ClaretUI] start positions unavailable: ' .. tostring(rows))
+        end
         owner.ready = true
         thread = nil
         Show(owner)

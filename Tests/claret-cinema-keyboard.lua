@@ -35,7 +35,8 @@ local function Lazy(read)
     })
 end
 local function Control(parent, label)
-    local c = {parent = parent, label = label}
+    local c = {parent = parent, label = label, children = {}}
+    if parent then table.insert(parent.children, c) end
     table.insert(controls, c)
     function c:SetText(text) self.label = text end
     function c:GetText() return self.label or '' end
@@ -46,6 +47,7 @@ local function Control(parent, label)
     function c:Destroy()
         if self.destroyed then return end
         self.destroyed = true
+        for _, child in ipairs(self.children) do child:Destroy() end
         if self.OnDestroy then self:OnDestroy() end
     end
     function c:OnDestroy() end
@@ -65,14 +67,17 @@ local function Control(parent, label)
     end
     function c:SetNeedsFrameUpdate(value) self.needsFrame = value end
     function c:GetRootFrame() return self end
-    c.Width = Lazy(function() return c.label and string.len(c.label) * 6 or 1920 end)
-    c.Height = Lazy(function() return 1080 end)
-    function c:Right() return 384 end
+    c.Width = Lazy(function() return c.layoutWidth and math.floor(c.layoutWidth * c.scale)
+        or c.label and string.len(c.label) * 6 or 1920 end)
+    c.Height = Lazy(function() return c.layoutHeight and math.floor(c.layoutHeight * c.scale) or 1080 end)
+    function c:Right() return c.Left() + c.Width() end
+    function c:Bottom() return c.Top() + c.Height() end
     c.Left = Lazy(function() return 0 end)
     c.Top = Lazy(function() return 0 end)
     c.Depth = Lazy(function() return 0 end)
     return c
 end
+local screen = Control()
 local function Find(text)
     for index = table.getn(controls), 1, -1 do
         local c = controls[index]
@@ -101,15 +106,23 @@ local function layoutFor(control)
         end
     end})
 end
+local function FloorLayouter(scale)
+    return setmetatable({ScaleNumber = function(_, value) return math.floor(value * scale) end}, {
+        __call = function(_, control)
+            control.scale = scale
+            return layoutFor(control)
+        end,
+    })
+end
 local afterUI
 local animations = false
 local reui = {
-    ClaretCore = core, Require = function() end, UI = {FloorLayouter = function() return layoutFor end},
+    ClaretCore = core, Require = function() end, UI = {FloorLayouter = FloorLayouter},
     Core = {OnPostCreateUI = function(callback) afterUI = callback end},
 }
 local active, hud, changed, toggle, debugChord = false, 'H', nil, 'Ctrl-Alt-F9', 'Shift-D'
 local dockSettings = {side = 'left', locked = true, scale = 100}
-local dockListeners, dockWrites, rejectDock = {}, 0, false
+local dockListeners, dockWrites, rejectDock, highlights = {}, 0, false, 0
 local function GetDock()
     return {side = dockSettings.side, locked = dockSettings.locked, scale = dockSettings.scale, y = dockSettings.y}
 end
@@ -170,6 +183,11 @@ local runtime = {
     Subscribe = function(owner, callback) changed = callback end,
     Unsubscribe = function() changed = nil end,
     GetDockSettings = GetDock, SetDockSettings = SetDock,
+    HighlightDock = function(once)
+        assert(not once, 'manual highlighting must work after the introduction')
+        highlights = highlights + 1
+        return true
+    end,
     SubscribeDock = function(owner, callback) dockListeners[owner] = callback end,
     UnsubscribeDock = function(owner) dockListeners[owner] = nil end,
 }
@@ -241,7 +259,8 @@ local stubs = {
     ['/mods/ClaretCore/modules/Theme.lua'] = {
         Colors = setmetatable({}, {__index = function(self, field) return field end}),
         Metrics = {buttonText = 15, title = 22, heading = 18, secondaryText = 14, text = 16, label = 13,
-            buttonHeight = 36, rowHeight = 40, panelGap = 16, padding = 24, caption = 12},
+            buttonHeight = 36, rowHeight = 40, panelGap = 16, padding = 24, caption = 12,
+            coreRowHeight = 40, coreRowStep = 48, coreControlButtonHeight = 32},
         Fonts = {body = 'b', heading = 'h'},
         AnimateCentered = function(box, overlay, layout) layout(box):AtCenterIn(overlay) end,
         Outline = function() return function() end, function() end end,
@@ -319,7 +338,8 @@ local function Import(path) return assert(stubs[path], 'unexpected import: ' .. 
 local palette = setmetatable({import = Import, SavePreferences = function() end}, {__index = _G})
 assert(loadfile(root .. 'modules/KeyboardPalette.lua', 't', palette))()
 stubs['/mods/ClaretCinema/modules/KeyboardPalette.lua'] = palette
-local editor = {ReUI = reui, import = Import, IsKeyDown = function() return false end}
+local editor = {ReUI = reui, import = Import, IsKeyDown = function() return false end,
+    GetFrame = function() return screen end}
 local styledSlider = {import = Import}
 Load('modules/Slider.lua', styledSlider)()
 stubs['/mods/ClaretCinema/modules/Slider.lua'] = styledSlider
@@ -350,19 +370,42 @@ local function T(key, value) return locale.Text('cinema.' .. key, value) end
 local function Row(id, prior)
     return T(id) .. (prior and '   ·   ' .. T('pick_rebind', prior) or '')
 end
-assert(width == 1014 and height <= 984 and Find('● Shortcuts') and Find('Show NumPad')
-    and not Find('Cinema controls'), 'show the keyboard until a chord opens the picker')
+local settings = assert(Find('Drawer button')).parent
+assert(width == 1014 and height <= 984 and Find('Show NumPad') and Find('Lock position')
+    and not Find('● Shortcuts') and not Find('Cinema controls') and dockWrites == 0,
+    'show both the keyboard and drawer settings immediately without writing the profile')
+local function MoveKeyboard(x, y)
+    page.Left:Set(function() return x + 24 end)
+    page.Top:Set(function() return y + 100 end)
+end
+MoveKeyboard(440, 12)
+assert(settings.Width() <= 376 and settings.Height() <= 236 and settings.Left() > page.Right() + 24
+    and settings:Right() <= screen:Right() and settings.Top() == 12,
+    'fit the compact window beside the top of the keyboard shell')
+MoveKeyboard(840, 412)
+assert(settings:Bottom() < 412 and settings.Top() >= 0 and settings:Right() <= screen:Right(),
+    'move above the keyboard when dragged to the bottom right')
+MoveKeyboard(840, 12)
+assert(settings.Top() > page:Bottom() + 24 and settings:Bottom() <= screen:Bottom(),
+    'use the space below the keyboard near the right screen edge')
 Click('Color by command')
 assert(profile.ClaretCinemaKeyboardColors and palette.Read(), 'save and re-read the color option')
 Click('Show NumPad')
-assert(Find('Num7') and Find('Hide NumPad'), 'expand the number pad')
+assert(Find('Num7') and Find('Hide NumPad') and Find('Drawer button').parent == settings
+    and settings.Left() > page.Left() + 224 and settings:Right() <= page:Right()
+    and settings.Top() >= page.Top() + Find('Num').parent.layoutY
+    and settings:Bottom() <= page:Bottom() - 56,
+    'use the empty area beside the number pad when no outside edge fits')
 Click('Hide NumPad')
-assert(not Find('Num7'), 'collapse the number pad')
+assert(not Find('Num7') and settings.Top() > page:Bottom() + 24, 'collapse the number pad')
+MoveKeyboard(440, 12)
 Click('Ctrl')
 Click('J')
-assert(Find(T('assigned', T('unassigned'))) and height == 920, 'show the selected chord in a modal')
+assert(Find(T('assigned', T('unassigned'))) and height == 920 and not Find('Drawer button'),
+    'hide the side window while the chord picker is modal')
 Click(Row('hud', 'H'))
-assert(hud == 'Ctrl-J' and not focus and not Find('Cinema controls'), 'assign from the grid and close')
+assert(hud == 'Ctrl-J' and not focus and not Find('Cinema controls') and Find('Drawer button').parent == settings,
+    'assign from the grid and restore the same settings window')
 Click('J', true)
 assert(hud == '', 'right click clears the Cinema assignment on a modified key')
 Click('Ctrl')
@@ -371,31 +414,35 @@ Click(T('hud'))
 assert(hud == 'H' and not focus, 'assign the cleared HUD command again')
 language = 'ru'
 page:OnLanguageChanged()
-assert(Find('● Горячие клавиши'), 'show the complete Russian shortcuts tab')
+assert(Find('Показать NumPad') and Find('Кнопка шторки') and Find('Сторона'),
+    'localize the keyboard and side window together')
+Click('Подсветить')
+assert(highlights == 1 and dockWrites == 0 and Find('Показать NumPad'),
+    'manually locate the drawer without changing its settings or leaving the keyboard')
 for _, label in ipairs(controls) do
     if label.label then assert(utf8.len(label.label), 'keep Russian labels valid UTF-8') end
 end
 language = 'en'
 page:OnLanguageChanged()
-Click('Drawer button')
-assert(Find('● Drawer button') and dockWrites == 0, 'keep dock settings accessible without writing them on open')
-local lock = assert(Find('Lock button position'))
+assert(Find('Drawer button').parent == settings and dockWrites == 0, 'language changes reuse the dock settings')
+local lock = assert(Find('Lock position'))
 local value = assert(Find('100%'))
 local right = assert(Find('Right')).parent
 local scaleSlider = assert(sliders[1])
 assert(lock.hitTestDisabled and not lock.parent.hitTestDisabled and lock.centerYIn == lock.parent
-    and lock.parent.switchWidth == width and lock.parent.switchHeight == lock.parent.layoutHeight,
+    and lock.parent.switchWidth == lock.parent.layoutWidth and lock.parent.switchHeight == lock.parent.layoutHeight
+    and lock.parent.layoutX + lock.parent.layoutWidth < settings.Width(),
     'use the full centered lock row as the shared toggle hit area')
 assert(scaleSlider.parent == value.parent and value.Left() + value.Width() == scaleSlider:Right()
     and scaleSlider:Right() == right.layoutX + right.layoutWidth
     and scaleSlider.layoutY + scaleSlider.layoutHeight <= scaleSlider.parent.layoutHeight
     and not Find('−') and not Find('+'),
     'place the slider and right-aligned percentage entirely inside the size row')
-Click('Lock button position', true)
+Click('Lock position', true)
 assert(dockSettings.locked and dockWrites == 0, 'right-click does not change the lock')
-Click('Lock button position')
+Click('Lock position')
 assert(not dockSettings.locked and not lock.parent.switchOn, 'click the row label to toggle the lock')
-Click('Lock button position')
+Click('Lock position')
 assert(dockSettings.locked and lock.parent.switchOn, 'click again to restore the saved lock')
 Click('Right')
 assert(dockSettings.side == 'right' and Find('● Right'), 'show the selected dock side without relying on color')
@@ -445,11 +492,10 @@ assert(Find('103%') and dockSettings.scale == 103 and dockWrites == savedWrites,
 ClickTrack(100)
 language = 'ru'
 page:OnLanguageChanged()
-assert(Find('● Кнопка шторки') and Find('Закрепить положение кнопки') and Find('● Слева') and Find('100%'),
+assert(Find('Кнопка шторки') and Find('Закрепить положение') and Find('● Слева') and Find('100%'),
     'localize dock controls without losing their current state')
 language = 'en'
 page:OnLanguageChanged()
-Click('Shortcuts')
 local function Mode() return T(active and 'mode_on' or 'mode_off') .. ' · ' .. toggle end
 assert(width == 1014 and height <= 984 and Find(Mode()), 'fit the inline keyboard')
 escape[1] = function() assert(not page.CanLeave(), 'the shell consumes Escape while the picker is open') end
@@ -533,7 +579,25 @@ assert(not focus and page.CanLeave(), 'hiding the host releases picker focus')
 Click('H')
 fields[#fields]:AcquireFocus()
 page:Destroy()
-assert(not changed and not focus and escape[1], 'destroying the editor releases focus and subscriptions')
+assert(not changed and not focus and escape[1] and settings.destroyed and not next(dockListeners),
+    'destroying the editor releases focus and both keyboard and dock subscriptions')
+
+for _, size in ipairs({{1920, 1080, 0.75}, {1920, 1080, 1056 / 1110}, {2560, 1440, 1.25}, {3840, 2160, 1.5}}) do
+    local w, h, scale = size[1], size[2], size[3]
+    screen.Width:Set(function() return w end)
+    screen.Height:Set(function() return h end)
+    local keyboard = section.inline(Control(), {scale = scale, setSize = function() end})
+    local x = math.floor((w - 1392 * scale) / 2) + math.floor(264 * scale)
+    local y = math.floor((h - 1110 * scale) / 2)
+    keyboard.Left:Set(function() return x + math.floor(24 * scale) end)
+    keyboard.Top:Set(function() return y + math.floor(100 * scale) end)
+    keyboard:AfterParentShow()
+    local panel = assert(Find('Drawer button')).parent
+    assert(panel.Top() == y and panel.Left() > keyboard:Right() + math.floor(24 * scale)
+        and panel:Right() <= w and panel:Bottom() <= h,
+        'keep the drawer settings on the right at menu scale ' .. tostring(scale))
+    keyboard:Destroy()
+end
 
 local drawer = {ReUI = reui, import = Import, WARN = function(message) error(message) end,
     PostDragger = function(root, key, drag) postedDrag = drag end}
@@ -556,6 +620,21 @@ local function Dock(owner)
         if control.parent == owner and control.HandleEvent and control.layoutWidth == 8 then return control end
     end
 end
+local function CheckTabIndicator(selected)
+    local indicator
+    for _, name in ipairs({'Home', 'Flight', 'Pan', 'Spin'}) do
+        local tab = assert(Find(name)).parent
+        for _, item in ipairs(controls) do
+            if item.parent == tab and item.color == 'accentText' and not item.destroyed then
+                assert(name == selected and not indicator and not item.hidden,
+                    'only the active Cinema tab may have a live underline')
+                indicator = item
+            end
+        end
+    end
+    return assert(indicator, 'the active Cinema tab has an underline')
+end
+
 local dock = Dock(edge)
 assert(dock and dock.alpha < 1 and not Find('Near field of view'), 'start with a translucent narrow edge strip')
 dock:HandleEvent({Type = 'MouseEnter'})
@@ -563,9 +642,11 @@ assert(tooltip == 'Open Cinema drawer', 'explain the icon until it is clicked')
 dock:HandleEvent({Type = 'ButtonPress'})
 assert(not tooltip and Find('Home') and not Find('Preview') and Find('Near field of view'),
     'open directly on Home')
+local homeIndicator = CheckTabIndicator('Home')
 assert(not Find('Quick') and not Find('Follow unit') and not Find('Cheat menu') and not Find('Hide HUD') and not Find('Stop'),
     'the former Quick commands have no buttons in the drawer')
 Click('Home')
+assert(CheckTabIndicator('Home') == homeIndicator, 'pressing the active tab keeps its underline')
 assert(not tooltip and Find('Near field of view') and Find('Shadow resolution'),
     'retain the general camera and picture controls on their own tab')
 assert(not Find('FAF easing') and not Find('Free camera override (Cinema)'),
@@ -590,6 +671,12 @@ assert(edge.hidden and not Find('Home'), 'hide the dock and drawer during filmin
 drawerChanged('visibility', true)
 local pane = assert(Find('Claret Cinema')).parent
 local generalHeight = assert(pane.panelHeight)
+Click('Flight')
+assert(homeIndicator.destroyed, 'switching tabs destroys the previous underline')
+local flightIndicator = CheckTabIndicator('Flight')
+Click('Home')
+assert(flightIndicator.destroyed and CheckTabIndicator('Home') ~= homeIndicator,
+    'returning to a tab creates a fresh underline')
 Click('Flight')
 assert(Find('Set point A · Ctrl-G') and not Find('B') and Find('Base time per leg, s'), 'show only existing points')
 local captureButton = assert(Find('Set point A · Ctrl-G')).parent
@@ -681,6 +768,7 @@ dock:HandleEvent({Type = 'ButtonPress'})
 assert(not Find('Rotation speed'), 'hide the full drawer when the camera button is clicked again')
 dock:HandleEvent({Type = 'ButtonPress'})
 assert(Find('Rotation speed'), 'reopen on the active tab')
+CheckTabIndicator('Spin')
 edge:Destroy()
 assert(not motionListener, 'release the camera status callback on UI teardown')
 animations = true

@@ -1,7 +1,6 @@
 local created, destroyed, pending = {}, 0, nil
 local now = 5
 local fonts, textures = {}, {}
-local requestedFont
 local function option(value)
     local listeners = {}
     local obj = {value=value, OnChanged={}}
@@ -36,7 +35,7 @@ local function control(parent)
     function c:SetSolidColor(value) self.color=value end
     function c:SetAlpha(value) self.alpha=value end
     function c:SetColor(value) self.textColor=value end
-    function c:SetDropShadow() end
+    function c:SetDropShadow(value) self.dropShadow=value end
     function c:SetTexture(path) self.texture=path; table.insert(textures,path) end
     function c:Destroy() destroyed=destroyed+1; self.destroyed=true end
     table.insert(created,c); return c
@@ -53,8 +52,12 @@ local layout = setmetatable({}, {__call=function(self, control) self.current=con
     }})
 local view = control()
 view.Left:Set(100); view.Top:Set(200); view.Width:Set(800); view.Height:Set(600)
-local projected, projectedXs
-function view:Project(pos) projectedXs[pos[1]]=true; return projected end
+local projected, projectedXs, projectedByX
+function view:Project(pos)
+    projectedXs[pos[1]]=true
+    if projectedByX then return projectedByX[pos[1]] end
+    return projected
+end
 local world = {viewLeft=view}
 local scenario = {save='live-save', Options={TeamSpawn='random', ScenarioFile='preview-scenario',
     Ratings={['Enemy name']=1467.6, ARMY_2=999}}}
@@ -72,6 +75,7 @@ local localized = {}
 assert(loadfile('../mods/ClaretUI/modules/LocalizationStrings.lua','t',localized))()
 local labels = {}
 local enemy = {name='ARMY_2', nickname='Enemy name', color='red', faction=1, human=true}
+local secondEnemy
 local env = setmetatable({
     ReUI={UI={FloorLayouter=function() return layout end}, ClaretCore={Localization={
         Text=function(key) return localized.Strings[language][key] end,
@@ -92,16 +96,16 @@ local env = setmetatable({
         } end
         if path == '/lua/maui/layouthelpers.lua' then return {GetPixelScaleFactor=function() return 1 end} end
         if path == '/mods/ClaretCore/modules/Theme.lua' then
-            return {Fonts={heading='heading', body='body'}, Colors={muted='muted', hudValue='white'},
+            return {Colors={text='light', hudValue='white'},
                 Metrics={label=13, secondaryText=14, caption=12}}
         end
         if path == '/lua/ui/uiutil.lua' then
             return {CreateText=function(parent, text, size, font)
-                requestedFont=font
                 table.insert(labels,text)
                 table.insert(fonts,size)
                 local c=control(parent)
                 c.markerText=text
+                c.markerFont=font
                 c.Width:Set(text==enemy.nickname and 150 or #text * 6)
                 c.Height:Set(12)
                 return c
@@ -116,7 +120,7 @@ local env = setmetatable({
         data.Scenario={MasterChain={_MASTERCHAIN_={Markers=path=='preview-save' and previewMarkers or markers}}}
     end,
     GetArmiesTable=function()
-        return {armiesTable={[1]={name='ARMY_1'},[2]=enemy,[3]={name='ARMY_4', nickname='Ally'}}}
+        return {armiesTable={[1]={name='ARMY_1'},[2]=enemy,[3]={name='ARMY_4', nickname='Ally'},[4]=secondEnemy}}
     end,
     GetArmyAvatars=function()
         if not ownPosition then return {} end
@@ -131,7 +135,7 @@ local env = setmetatable({
 assert(loadfile('../mods/ClaretUI/modules/features/RevealPositions.lua','t',env))()
 local function start(spawn, time)
     now=time or 5; scenario.Options.TeamSpawn=spawn
-    projected={x=20,y=30}
+    projected, projectedByX={x=20,y=30}, nil
     projectedXs={}
     labels={}; fonts={}; textures={}; created={}; destroyed=0
     local cleanup, bindings = nil, {}
@@ -224,7 +228,7 @@ assert(mapLoads==beforeFixed, 'fixed starts do not need to load the separate pre
 assert(#labels==2 and labels[1]=='Enemy name' and labels[2]=='1468', 'round the rating for the army nickname, not slot name')
 local iconPath='/mods/ClaretUI/textures/factionmarks/aeon.dds'
 assert(#textures==2 and textures[1]==platePath and textures[2]==iconPath, 'use one texture for the plate and one for the emblem')
-assert(fonts[1]==14 and fonts[2]==12 and requestedFont=='body', 'give the name stronger type than the rating')
+assert(fonts[1]==14 and fonts[2]==12, 'keep the name larger than the rating')
 local accent, background, label, icon, rating
 for _, c in ipairs(created) do
     if c.color=='red' then accent=c end
@@ -246,15 +250,15 @@ updater.OnFrame()
 assert(firstMarker.hidden)
 projected={x=20,y=30}
 updater.OnFrame()
-assert(not firstMarker.hidden and icon.Left()+13==120 and icon.Top()+13==230, 'anchor the emblem on the projected start')
+assert(not firstMarker.hidden and icon.Left()+15==120 and icon.Top()+15==230, 'anchor the emblem on the projected start')
 assert(background.Left()==firstMarker.Left() and background.Right()==firstMarker.Right(),
     'one plate covers the entire width of the marker')
 assert(background.Left()<icon.Left() and icon.Right()<label.Left() and label.Right()<background.Right()
     and background.Top()<rating.Top() and label.Bottom()<background.Bottom(), 'one padded plate contains the icon and both text lines')
-assert(rating.Left()==label.Left() and label.Top()-rating.Bottom()==1 and rating.textColor=='muted'
+assert(rating.Left()==label.Left() and label.Top()-rating.Bottom()==1 and rating.textColor=='light'
     and label.textColor=='white', 'keep the rating close to the name with lower emphasis')
 assert(accent.Width()==2 and accent.Height()==12 and accent.Right()<icon.Left(), 'a small vertical accent carries the army color')
-assert(icon.Width()==26 and icon.Height()==26 and icon.alpha==1, 'faction icon has room for its outline and stays opaque')
+assert(icon.Width()==30 and icon.Height()==30 and icon.alpha==1, 'faction icon has room for its outline and stays opaque')
 assert(background.alpha==0.8, 'new badges show the whole plate by default')
 opts.revealPositionsFillTransparency:Set(50)
 assert(background.alpha==0.5 and icon.alpha==1 and destroyed==0,
@@ -263,6 +267,8 @@ opts.revealPositionsFillTransparency:Set(0)
 assert(background.alpha==1 and icon.alpha==1, 'opaque fills do not affect the icon')
 opts.revealPositionsFillTransparency:Set(100)
 assert(background.alpha==0 and icon.alpha==1, 'a saved fully transparent setting still hides the entire plate')
+assert(label.markerFont=='Arial Bold' and label.dropShadow and rating.markerFont=='Arial Bold' and rating.dropShadow,
+    'names and ratings use bold text with shadow on the transparent plate')
 opts.revealPositionsScale:Set(150)
 assert(fonts[3]==21 and fonts[4]==18 and destroyed==1, 'scale must recreate both text rows at the new size')
 for _, c in ipairs(created) do if c.color=='red' then accent=c end end
@@ -321,4 +327,55 @@ scenario.Options.Ratings={['Enemy name']=0}
 opts,updater,finish=start('fixed')
 assert(#labels==2 and labels[2]=='0', 'a real zero rating is displayed')
 finish()
+
+secondEnemy={name='ARMY_5', nickname='Another enemy', color='blue', faction=2, human=true}
+markers.ARMY_5={position={12,0,10}}
+opts,updater,finish=start('fixed')
+opts.revealPositionsFillTransparency:Set(100)
+local firstName, firstRating, secondName, firstIcon, secondIcon
+for _, c in ipairs(created) do
+    if c.markerText==enemy.nickname then firstName=c end
+    if c.markerText=='0' then firstRating=c end
+    if c.markerText==secondEnemy.nickname then secondName=c end
+    if c.texture==iconPath then firstIcon=c end
+    if c.texture=='/mods/ClaretUI/textures/factionmarks/cybran.dds' then secondIcon=c end
+end
+assert(firstName and firstRating and secondName and firstIcon and secondIcon)
+projectedByX={[4]={x=320,y=250},[12]={x=390,y=250}}
+updater.OnFrame()
+assert(firstName.Right()<firstIcon.Left() and firstRating.Left()==firstName.Left(),
+    'move the name and rating together to the left when the next icon occupies the default label')
+assert(firstIcon.Left()+15==420 and secondIcon.Left()+15==490 and secondName.Left()>secondIcon.Right(),
+    'keep both icons on their projected starts')
+
+projectedByX={[4]={x=320,y=201},[12]={x=320,y=235}}
+updater.OnFrame()
+assert(firstName.Left()>firstIcon.Right() and secondName.Right()<secondIcon.Left(),
+    'separate captions whose rows would touch even though they clear both icons')
+
+projectedByX={[4]={x=24,y=25},[12]={x=85,y=25}}
+updater.OnFrame()
+assert(firstRating.Top()>firstIcon.Bottom() and firstName.Left()>=view.Left(),
+    'try the space below the icon when the view edge prevents placing the label on the left')
+assert(firstName.Top()>secondName.Bottom(), 'both enemy names stay readable in the crowded corner')
+
+projectedByX={[4]={x=220,y=120},[12]={x=600,y=120}}
+updater.OnFrame()
+assert(firstName.Left()>firstIcon.Right() and firstRating.Left()==firstName.Left(),
+    'return to the default placement when the starts separate')
+projectedByX[4]={x=790,y=120}
+projectedByX[12]={x=350,y=120}
+updater.OnFrame()
+assert(firstName.Right()<firstIcon.Left(), 'flip the label at the right edge even without a neighboring marker')
+projectedByX[4]=nil
+updater.OnFrame()
+assert(firstName.parent.hidden and not secondName.parent.hidden, 'hide a marker when its projection disappears')
+projectedByX[4]={x=220,y=120}
+updater.OnFrame()
+assert(not firstName.parent.hidden and firstName.Right()<firstIcon.Left(),
+    'restore a marker and resolve its placement when it returns to view')
+assert(firstName.parent:HandleEvent({Type='ButtonPress'}) and not secondName.parent.destroyed,
+    'dismissing a moved label only removes its own marker')
+finish()
 print('PASS: anonymous public spawn slots, fixed-start ratings, projection, localization, scaling, transparency and teardown')
+print('PASS: collision-aware captions, view edges, stable emblem anchors and dismissal')

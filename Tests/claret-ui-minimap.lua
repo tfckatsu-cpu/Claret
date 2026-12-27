@@ -14,10 +14,17 @@ local function control(parent)
     function item:DisableHitTest() self.clickThrough = true end
     function item:EnableHitTest() end
     function item:SetSolidColor(color) self.fill = color end
-    function item:SetTexture() end
-    function item:SetColor() end
+    function item:SetTexture(path) self.texture=path end
+    function item:SetColor(color) self.color=color end
+    function item:SetColorMask(color) self.mask=color end
+    function item:SetAlpha(value) self.alpha=value end
+    function item:SetUV(...) self.uv={...} end
+    function item:Hide() self.hidden=true end
+    function item:Show() self.hidden=false end
+    function item:SetNeedsFrameUpdate(active) self.ticking=active end
+    function item:GetStringAdvance(value) return #value * 6 end
     function item:SetText(value) self.text = value end
-    function item:SetFont() end
+    function item:SetFont(font) self.font = font end
     function item:Destroy()
         self.destroyed = true
         for _, child in ipairs(controls) do
@@ -67,13 +74,35 @@ local function floorLayouter(scale)
         return layout
     end})
 end
-local theme
+local theme, env
+local screen = control()
+screen.Width:Set(1920)
+screen.Height:Set(1080)
+screen.Right:Set(function() return screen.Width() end)
+screen.Bottom:Set(function() return screen.Height() end)
 local positionResets = 0
-local env = setmetatable({ReUI={
+env = setmetatable({WARN=error, SavePreferences=function() end, GetFrame=function() return screen end, ReUI={
     UI={FloorLayouter=floorLayouter},
     ClaretCore={Localization={Text=function(key) return key end}},
 }, import=function(path)
     if path == '/mods/ClaretCore/modules/Theme.lua' then return theme end
+    if path == '/lua/enhancementcommon.lua' then return {} end
+    if path == '/lua/ui/game/rangeoverlayparams.lua' then
+        local rgb = {AllMilitary='ff2c2c',Miscellaneous='b09200',IndirectFire='f2f029',AntiAir='29def2',
+            AntiNavy='7af229',Defense='ff8a2c',Radar='156f79',Sonar='3d7915',Omni='801616',CounterIntel='804516'}
+        local params = {}
+        for key, color in pairs(rgb) do params[key]={NormalColor='00'..color,Outer={0.04},Type=1} end
+        return {RangeOverlayParams=params}
+    end
+    if path == '/mods/ClaretUI/modules/PageThumbnail.lua' or path == '/mods/ClaretUI/modules/ThumbnailScenes.lua'
+        or path == '/mods/ClaretUI/modules/AcuVeterancy.lua'
+        or path == '/mods/ClaretUI/modules/InfoShareStyle.lua'
+        or path == '/mods/ClaretUI/modules/features/AllRingsData.lua'
+        or path == '/mods/ClaretUI/modules/MarkerLayoutEditor.lua' or path:match('^/mods/ClaretUI/modules/rally/') then
+        local module = setmetatable({}, {__index=env})
+        assert(loadfile('..' .. path, 't', module))()
+        return module
+    end
     if path == '/mods/ClaretCore/modules/HelpBadge.lua' then
         local badge = setmetatable({}, {__index=theme})
         assert(loadfile('..' .. path, 't', badge))()
@@ -88,14 +117,15 @@ local env = setmetatable({ReUI={
         assert(loadfile('..' .. path, 't', fields))()
         return fields
     end
+    if path == '/lua/maui/dragger.lua' then return {} end
     if path == '/lua/maui/group.lua' then return {Group=control} end
     if path == '/lua/maui/bitmap.lua' then return {Bitmap=control} end
-    if path == '/lua/ui/uiutil.lua' then return {SkinnableFile=function(p) return p end, CreateText=function(parent, text)
+    if path == '/lua/ui/uiutil.lua' then return {UIFile=function(p) return p end, SkinnableFile=function(p) return p end, CreateText=function(parent, text)
         local item=control(parent); item.text=text; return item
     end} end
     if path == '/lua/maui/layouthelpers.lua' then return {GetPixelScaleFactor=function() return 1 end} end
     if path == '/lua/maui/slider.lua' then return {IntegerSlider=function(parent, _, min, max, step)
-        assert(((min == 50 and max == 200) or (min == 0 and max == 100)) and step == 5)
+        assert((min == 50 and max == 200 and step == 5) or (min == 0 and max == 100 and (step == 5 or step == 1)))
         local c=control(parent)
         c._background=control(c)
         c._thumb=control(c)
@@ -109,8 +139,10 @@ theme = setmetatable({}, {__index=env})
 assert(loadfile('../mods/ClaretCore/modules/Theme.lua', 't', theme))()
 assert(loadfile('../mods/ClaretUI/modules/UiSection.lua', 't', env))()
 env.ReUI.Options = {OptionValue=option, Mods=setmetatable({}, {__newindex=function(self, key, values)
-    for _, field in ipairs(env.import('/mods/ClaretUI/modules/SelectionHudFields.lua').Fields) do
-        assert(values['selection_' .. field.key], 'ReUI loads saved options at registration')
+    if key == 'ClaretUI' then
+        for _, field in ipairs(env.import('/mods/ClaretUI/modules/SelectionHudFields.lua').Fields) do
+            assert(values['selection_' .. field.key], 'ReUI loads saved options at registration')
+        end
     end
     rawset(self, key, values)
 end})}
@@ -118,6 +150,9 @@ assert(loadfile('../mods/ClaretUI/Options.lua', 't', env))()
 local options = env.ReUI.Options.Mods.ClaretUI
 local auto, border = option(false), option(false)
 local scale, host = 0.8, control(nil)
+host.Right:Set(function() return host.Left() + host.Width() end)
+host.Left:Set(320)
+host.Top:Set(120)
 local height
 local section = env.Create(host, {scale=scale, setSize=function(width, h)
     height=h
@@ -162,12 +197,42 @@ local function assertOutline(label, color, ancestor)
     assert(top and bottom and left and right, label .. ' retains its four one-pixel borders')
 end
 local colors = theme.Colors
+local function thumbnail()
+    local sample = assert(findLabel('claretui.preview.name'), 'expected the active thumbnail').parent
+    assert(sample.clickThrough and not sample.hidden and sample.Left() >= screen.Left()
+        and sample.Left() + sample.Width() <= screen.Right()
+        and sample.Top() >= screen.Top() and sample.Top() + sample.Height() <= screen.Bottom())
+    for _, item in ipairs(controls) do
+        if item.parent == sample then assert(item.clickThrough, 'thumbnail elements never take input') end
+    end
+    return sample
+end
+local function sampleTexture(suffix)
+    local owner = thumbnail()
+    for _, item in ipairs(controls) do
+        if item.parent == owner and not item.hidden and item.texture and item.texture:find(suffix, 1, true) then
+            return item
+        end
+    end
+end
 pressLabel('claretui.tab.commander')
+local first = thumbnail()
+assert(first.Left() > host.Right() and first.Top() == 40 and sampleTexture('hamc_btn_up.dds'))
+local initialX, initialDepth = first.Left(), first.Depth()
+host.Left:Set(420)
+host.Depth:Set(1000)
+assert(first.Left() == initialX + 100 and first.Depth() == initialDepth + 1000)
+host.Left:Set(1350)
+assert(thumbnail().Top() > host.Top() + 300, 'move below a short column near the right edge')
+host.Left:Set(320)
 assert(not options.acuLocked:Get())
 pressLabel('claretui.setting.acu_locked')
 assert(options.acuLocked:Get() and options.acuLocked.saves == 1 and options.acuScale:Get() == 100)
 assert(not options.acuCompact:Get())
+pressLabel('claretui.setting.acu_veterancy')
+assert(sampleTexture('vet-uef.png') and findLabel('10%', thumbnail()), 'one earned star plus progress')
 pressLabel('claretui.setting.acu_compact')
+assert(not sampleTexture('vet-uef.png'), 'compact veterancy only uses segments')
 assert(options.acuCompact:Get() and options.acuCompact.saves == 1)
 local reset = assert(findLabel('claretui.setting.acu_reset_position')).parent
 reset:HandleEvent({Type='ButtonPress', Modifiers={Right=true}})
@@ -180,6 +245,9 @@ print('PASS: commander settings save the minimalist mode and dispatch position r
 
 assertOutline('claretui.positions.title', colors.border)
 pressLabel('claretui.positions.title')
+assert(first.destroyed and options.acuScale:ListenerCount() == 0 and sampleTexture('spawn-plate.png'))
+local plate = sampleTexture('spawn-plate.png')
+assert(plate.alpha == 0.8)
 assertOutline('claretui.positions.title', colors.selectedBorder)
 assertOutline('claretui.positions.enabled', colors.border)
 assert(not options.revealPositions:Get())
@@ -207,15 +275,42 @@ for _, item in ipairs(controls) do
     if item.parent == fillRow and item.OnValueChanged then item:OnValueChanged(45); item:OnValueSet(45) end
 end
 assert(options.revealPositionsFillTransparency:Get() == 45 and options.revealPositionsFillTransparency.saves == 1)
+assert(sampleTexture('spawn-plate.png') == plate and plate.alpha == 0.55, 'live alpha reuses the control')
+options.revealPositionsFillTransparency:Set(100)
+assert(plate.alpha == 0 and assert(sampleTexture('factionmarks/uef.dds')).alpha == 1,
+    'the faction icon remains visible with the plate hidden')
+local previewName = assert(findLabel('Nova', thumbnail()))
+local previewRating = assert(findLabel('1500', thumbnail()))
+assert(previewName.font == 'Arial Bold' and previewRating.font == 'Arial Bold',
+    'the preview uses the same bold font as the map marker')
 pressLabel('claretui.tab.minimap')
 assert(height, 'opening minimap must size the UI section')
 pressLabel('claretui.setting.minimap_auto')
+assert(findLabel('claretui.preview.hidden', thumbnail()))
 assert(auto:Get() and auto.saves == 1 and not border:Get(), 'auto-hide switch must save its own Core option')
 pressLabel('claretui.setting.minimap_border')
 assert(border:Get() and border.saves == 1, 'border switch must save its own Core option')
 assert(section.CanLeave(), 'the section must permit closing')
 print('PASS: minimap settings are reachable and update independent Core options')
 pressLabel('claretui.tab.rings')
+assert(sampleTexture('preview/range.png') and findLabel('claretui.preview.off', thumbnail()))
+local function checkRings(color, count)
+    local owner, total = thumbnail(), 0
+    for _, c in ipairs(controls) do
+        if c.parent == owner and not c.hidden and c.texture and c.texture:find('preview/range.png',1,true) then
+            assert(c.mask == color, 'use the same color as the in-game range')
+            total=total+1
+        end
+    end
+    assert(total==count,'exactly the chosen range, with a matching minimap copy when enabled')
+end
+local function hoverRange(name)
+    local row = assert(findLabel('claretui.setting.rings_'..name)).parent
+    row:HandleEvent({Type='MouseEnter'})
+    row:HandleEvent({Type='MouseExit'})
+end
+checkRings('ffff2c2c',1)
+assert(sampleTexture('cursors/selectable.dds') and not sampleTexture('commander_generic'))
 assertOutline('claretui.setting.rings_advanced', colors.border)
 local collapsedHeight = height
 local attackRow = assert(findLabel('claretui.setting.rings_attack_key')).parent
@@ -223,8 +318,21 @@ local buildRow = assert(findLabel('claretui.setting.rings_build_key')).parent
 assert(findLabel('claretui.key.shift', attackRow) and findLabel('claretui.key.shift', buildRow))
 assert(not findLabel('claretui.setting.rings_sonar'), 'advanced settings start collapsed')
 pressLabel('claretui.setting.rings_enabled')
+assert(findLabel('claretui.preview.off', thumbnail()).hidden, 'the off badge disappears')
 assert(options.allRings:Get() and options.allRings.saves == 1)
+assert(findLabel('ALT',thumbnail()))
+hoverRange('build_key')
+checkRings('ffb09200',1)
+hoverRange('regen_aura')
+checkRings(colors.health,1)
+assert(sampleTexture('selectable.dds') and not sampleTexture('commander_generic'))
+hoverRange('regen_aura_always')
+checkRings(nil,0)
+pressLabel('claretui.setting.rings_regen_aura_always')
+checkRings(colors.health,1)
+assert(not sampleTexture('selectable.dds') and sampleTexture('commander_generic'))
 pressLabel('claretui.key.control', attackRow)
+assert(findLabel('claretui.key.control', thumbnail()))
 assert(options.ringSelectionKey:Get() == 'CONTROL' and options.ringSelectionKey.saves == 1)
 pressLabel('claretui.key.control', attackRow)
 assert(options.ringSelectionKey.saves == 1, 'pressing the active key leaves the saved choice alone')
@@ -232,9 +340,29 @@ assert(options.ringBuildKey:Get() == 'SHIFT')
 pressLabel('claretui.key.control', buildRow)
 assert(options.ringBuildKey:Get() == 'CONTROL' and options.ringBuildKey.saves == 1)
 pressLabel('claretui.setting.rings_advanced')
+host.Left:Set(1350)
+screen.Height:Set(960)
+assert(thumbnail().Left() + thumbnail().Width() < host.Left(), 'use the left side for a tall column')
+screen.Height:Set(1080)
+host.Left:Set(320)
 assert(height > collapsedHeight and height + 124 <= 1110, 'expanded settings must fit inside the menu shell')
 assert(not findLabel('claretui.setting.rings_hover_key'))
+hoverRange('actual_build')
+local previousDiameter = sampleTexture('preview/range.png').Width()
+assert(findLabel('claretui.key.shift',thumbnail()) and sampleTexture('rally/terminal.png'))
+pressLabel('claretui.setting.rings_actual_build')
+assert(sampleTexture('preview/range.png').Width()>previousDiameter)
+pressLabel('claretui.setting.rings_transport_test')
+checkRings('ffaa55ff',1)
+assert(sampleTexture('gunship1_transport') and sampleTexture('selectable.dds'))
+hoverRange('sonar')
+checkRings('ff3d7915',1)
+pressLabel('claretui.setting.rings_minimap')
+checkRings('ff3d7915',2)
 pressLabel('claretui.setting.rings_sonar')
+checkRings(nil,0)
+hoverRange('radar')
+checkRings('ff156f79',2)
 assert(not options.ringsSonar:Get() and options.ringsRadar:Get())
 pressLabel('claretui.setting.rings_advanced')
 assert(height == collapsedHeight and not findLabel('claretui.setting.rings_sonar'))
@@ -320,3 +448,60 @@ assert(height + 124 <= 1110)
 pressLabel('claretui.selection.enabled')
 assert(not options.selectionHud:Get() and options.selectionHud.saves == 2)
 print('PASS: Selection Info switches fit the menu and save independent settings')
+
+if options.rally then
+    pressLabel('claretui.rally.title')
+    local rally = thumbnail()
+    local glow = sampleTexture('pulse.png')
+    assert(glow and rally.ticking)
+    local x = glow.Left()
+    rally:OnFrame(0.25)
+    assert(glow.Left() > x)
+    pressLabel('claretui.rally.flow')
+    assert(not rally.ticking and not sampleTexture('pulse.png'))
+    pressLabel('claretui.rally.flow')
+    section.BeforeParentHide()
+    options.rallyMinimap:Set(false)
+    assert(not rally.ticking and rally.hidden)
+    section.AfterParentShow()
+    assert(thumbnail() == rally and rally.ticking)
+    pressLabel('claretui.rally.title')
+    assert(rally.destroyed and not rally.ticking and not findLabel('claretui.preview.name'))
+end
+print('PASS: thumbnail placement, depth, switch, slider, motion and cleanup')
+
+pressLabel('claretui.infoshare.title')
+assert(options.infoShareCompact:Get()==false and options.infoShareCompact.saves==0)
+local function visibleSample(text)
+    local owner=thumbnail()
+    for _, c in ipairs(controls) do
+        if c.parent==owner and c.text==text and not c.hidden then return true end
+    end
+end
+assert(visibleSample('claretui.infoshare.title') and visibleSample('claretui.infoshare.acu · 81%'))
+pressLabel('claretui.infoshare.Compact')
+assert(options.infoShareCompact:Get() and options.infoShareCompact.saves==1)
+assert(not visibleSample('claretui.infoshare.title') and visibleSample('Nova · claretui.infoshare.acu'))
+assert(visibleSample('claretui.infoshare.acu · 81%') and not visibleSample('Nova  81%'))
+pressLabel('claretui.infoshare.filters')
+assert(height + 124 <= 1110 and options.infoShareCompact:Get() and visibleSample('claretui.infoshare.acu · 81%'))
+pressLabel('claretui.infoshare.Compact')
+assert(visibleSample('claretui.infoshare.title') and visibleSample('claretui.infoshare.acu · 81%'))
+assert(not options.infoShareCompact:Get() and options.infoShareCompact.saves==2)
+assert(options.infoShareList.saves==0 and options.infoShareWorld.saves==0 and options.infoShareWorkNames.saves==0)
+pressLabel('claretui.infoshare.title')
+assert(options.infoShareCompact:ListenerCount()==0)
+print('PASS: classic InfoShare is the default and compact is an independent opt-in')
+
+pressLabel('claretui.notifications.title')
+assert(sampleTexture('nuke-silo.png') and not findLabel('claretui.preview.show'))
+pressLabel('claretui.notifications.mode_center')
+pressLabel('claretui.notifications.hq_enabled')
+assert(sampleTexture('ueb0201_icon.dds') and not sampleTexture('nuke-silo.png'))
+pressLabel('claretui.notifications.nuke_enabled')
+assert(sampleTexture('nuke-silo.png') and not sampleTexture('ueb0201_icon.dds'))
+pressLabel('claretui.notifications.nuke_enabled')
+assert(sampleTexture('ueb0201_icon.dds'), 'the remaining enabled alert takes over')
+pressLabel('claretui.notifications.title')
+assert(not findLabel('claretui.preview.name') and options.notificationsMode:ListenerCount() == 0)
+print('PASS: the center sample follows the most recently enabled notification')

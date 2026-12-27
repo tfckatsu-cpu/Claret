@@ -11,6 +11,7 @@ local features = {
     { id = 'mexes', module = '/mods/ClaretUI/modules/features/Mexes.lua', option = 'mexPanel' },
     { id = 'upgradeIndicators', module = '/mods/ClaretUI/modules/features/UpgradeIndicators.lua' },
     { id = 'allRings', module = '/mods/ClaretUI/modules/features/AllRings.lua', option = 'allRings' },
+    { id = 'rally', module = '/mods/ClaretUI/modules/features/Rally.lua' },
     { id = 'infoShare', module = '/mods/ClaretUI/modules/features/InfoShare.lua' },
     { id = 'notifications', module = '/mods/ClaretUI/modules/features/Notifications.lua' },
 }

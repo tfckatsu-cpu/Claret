@@ -662,7 +662,11 @@ function Create(parent, service, embedded, memory)
             if string.find(id,'^select_.*_factories_') then return 6 end
             if id=='overcharge' or string.find(id,'^acu_') or string.find(id,'^sacu_') or string.find(id,'select_acu') then return 1 end
             if action.order then return 7 end
-            if context=='acu' or context=='sacu' then return 1 end
+            if context=='acu' or context=='sacu' then
+                -- Keep commander abilities on the first page, ahead of shared orders.
+                if action.pauseState~=nil or id=='discharge' or string.find(id,'^split_') then return 7 end
+                return 1
+            end
             if context=='engineer' or string.find(id,'engineer') then return 2 end
             if string.find(id,'air_experimentals') then return 4 end
             if context=='units' or context=='land' or context=='navy'
@@ -832,9 +836,10 @@ function Create(parent, service, embedded, memory)
             end
         end)
         local sourceContext
-        local sourceButton=Button(currentPanel,'',16,64,120,function()
+        local function GoToSource()
             if sourceContext then SelectContext(sourceContext) end
-        end)
+        end
+        local sourceButton=Button(currentPanel,'',16,64,120,GoToSource)
         Tooltip.AddAutoUpdatedControlTooltip(sourceButton,function()
             return sourceContext and ContextLabel(sourceContext) or ''
         end,function() return '' end)
@@ -1273,7 +1278,22 @@ function Create(parent, service, embedded, memory)
         frame.CanLeave=MayLeave
         local first=memory.bindingId and service.contextModel:Get(memory.bindingId)
         local rememberedContext=first and memory.contextId
-        Load(first or service.contextModel:List()[1] or NewBinding(),rememberedContext)
+        local lesson=embedded and embedded.lesson
+        if lesson then
+            Load(lesson.binding,lesson.context)
+            if lesson.context=='fighter' then
+                lesson.setMode=function(mode) SetChildMode('fighter',mode) end
+            elseif lesson.context=='mex' then
+                lesson.goToSource=GoToSource
+            end
+            if lesson.dirty then Change() end
+            if lesson.query then
+                SetQuery(lesson.query)
+                searchField:SetText(lesson.query)
+            end
+        else
+            Load(first or service.contextModel:List()[1] or NewBinding(),rememberedContext)
+        end
         RefreshRows(); RefreshSaved(); RefreshCatalog()
         local problems=service.contextModel:GetQuarantine()
         if table.getn(problems)>0 then

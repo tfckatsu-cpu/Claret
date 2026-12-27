@@ -458,7 +458,7 @@ function module:Start(scope, isReplay, options)
             y = bottom and height - sideLength or 0
             Layout(alarmCorners[index + 4]):AtLeftTopIn(panel, x, y):Width(thickness):Height(sideLength)
         end
-        Layout(label):AtCenterIn(panel, vetHeight / 2)
+        Layout(label):AtCenterIn(track, box.captionOffset and -SHIELD_HEIGHT * factor / 2 or 0)
     end
 
     local pieces
@@ -578,7 +578,9 @@ function module:Start(scope, isReplay, options)
         local compactShield = box.compact and hasShield
         local vetHeight = current.vetLevel ~= nil
             and (box.compact and veterancy.CompactHeight + COMPACT.gap or veterancy.StripHeight) or 0
-        if vetHeight ~= box.vetHeight or compactShield ~= box.compactShield or box.compact ~= box.sizedCompact then
+        local offset = hasShield and not box.compact and current.kind == 'alive'
+        if offset ~= box.captionOffset or vetHeight ~= box.vetHeight or compactShield ~= box.compactShield or box.compact ~= box.sizedCompact then
+            box.captionOffset = offset
             box.vetHeight, box.compactShield, box.sizedCompact = vetHeight, compactShield, box.compact
             ApplySize()
         end
@@ -638,7 +640,11 @@ function module:Start(scope, isReplay, options)
                     text = text .. ' | ' .. shieldText .. ' ' .. T('claretui.acu.shield')
                 end
                 label:SetText(text)
-                label:SetFont(fonts.body, metrics.caption * factor * (hasShield and 0.72 or 1))
+                local size = metrics.label * factor
+                label:SetFont(fonts.body, size)
+                local advance = label:GetStringAdvance(text)
+                local available = track.Width() - Layout:ScaleNumber(6 * factor)
+                if advance > available then label:SetFont(fonts.body, size * available / advance) end
                 label:Show()
             end
             if fraction > 0 or not box.compact then fill:Show() else fill:Hide() end

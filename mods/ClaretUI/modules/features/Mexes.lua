@@ -556,18 +556,18 @@ local function MakeMarker(view)
     return { plate = plate, progress = progress }
 end
 
-local function PaintMapProgress(marker, progress, alpha, resize)
+local function PaintMapProgress(marker, row, alpha, resize)
     local fill = marker.progress
-    local total = marker.plate.Height()
-    local height = math.floor(total * progress)
-    if not marker.tech or alpha == 0 or height == 0 then
+    if not marker.tech or alpha == 0 or row.state == 'idle' then
         if not fill:IsHidden() then fill:Hide() end
         marker.fillHeight = nil
         return
     end
 
-    -- Crop the matching mask, not just its control, so the transparent digit
-    -- and rounded corners stay aligned with the unscaled tier texture.
+    -- Distinguish a just-started or paused upgrade from an idle extractor.
+    local total = marker.plate.Height()
+    local height = math.max(1, math.floor(total * row.progress))
+    -- Crop the mask so its cutout exposes the white digit and its black outline.
     if resize or marker.fillHeight ~= height then
         marker.fillHeight = height
         fill.Height:Set(height)
@@ -634,23 +634,16 @@ local function UpdateMarkers(owner, delta)
             local y = math.floor(baseY - halfH + (tierY or 0) * pixel)
             if x ~= marker.x then marker.x = x; plate.Left:Set(x) end
             if y ~= marker.y then marker.y = y; plate.Top:Set(y) end
-            if numbered then
-                if row.tech ~= marker.tech then
-                    marker.tech = row.tech
-                    plate:SetTexture('/mods/ClaretUI/textures/engineers/tier-' .. tostring(row.tech) .. '.png', 0)
-                    marker.progress:SetTexture('/mods/ClaretUI/textures/mexes/tier-progress-' .. tostring(row.tech) .. '.png', 0)
-                    marker.progress:SetColorMask(C.health)
-                    marker.fillHeight = nil
-                    marker.color = nil
-                end
-                local color = row.state == 'idle' and C.hudValue or C.hudDamage
-                if color ~= marker.color then
-                    marker.color = color
-                    plate:SetColorMask(color)
-                end
+            if numbered and row.tech ~= marker.tech then
+                marker.tech = row.tech
+                plate:SetTexture('/mods/ClaretUI/textures/engineers/tier-' .. tostring(row.tech) .. '.png', 0)
+                plate:SetColorMask(C.hudValue)
+                marker.progress:SetTexture('/mods/ClaretUI/textures/mexes/tier-progress-' .. tostring(row.tech) .. '.png', 0)
+                marker.progress:SetColorMask(C.health)
+                marker.fillHeight = nil
             end
             local alpha = Fade.Apply(marker, plate, numbered and 1 or 0, delta)
-            PaintMapProgress(marker, row.progress, alpha, resize)
+            PaintMapProgress(marker, row, alpha, resize)
             if numbered or alpha > 0 then
                 if plate:IsHidden() then plate:Show() end
             else

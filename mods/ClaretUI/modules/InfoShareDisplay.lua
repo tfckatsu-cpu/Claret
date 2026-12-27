@@ -9,7 +9,8 @@ local Construction = import('/lua/ui/game/construction.lua')
 local Theme = import('/mods/ClaretCore/modules/Theme.lua')
 
 local C, M = Theme.Colors, Theme.Metrics
-local WIDTH, HEADER, ROW, VISIBLE = 352, 34, 40, 5
+local Style = import('/mods/ClaretUI/modules/InfoShareStyle.lua')
+local VISIBLE = 5
 local outlineOffsets = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } }
 
 local function Fade(opacity, visible, delta)
@@ -23,10 +24,40 @@ local function Setting(option, default, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
 end
 
-local function PhaseColor(phase)
+local function PhaseColor(phase, classic)
     if phase == 'done' then return C.success end
     if phase == 'cancelled' or phase == 'interrupted' then return C.warning end
-    return C.accentText
+    return classic and C.accentText or C.hudValue
+end
+
+-- Keep room for both the player and the project, even in a result row
+-- whose localized status is much wider than a percentage.
+local function Shorten(text, value, limit)
+    if text:GetStringAdvance(value) <= limit then return value end
+    local low, high, best = 1, string.len(value), '…'
+    while low <= high do
+        local mid = math.floor((low + high) / 2)
+        local pos = mid
+        while pos > 1 and string.byte(value, pos) >= 128 and string.byte(value, pos) < 192 do
+            pos = pos - 1
+        end
+        local candidate = string.sub(value, 1, pos - 1) .. '…'
+        if text:GetStringAdvance(candidate) <= limit then
+            best, low = candidate, mid + 1
+        else
+            high = pos - 1
+        end
+    end
+    return best
+end
+
+local function FitCaption(text, row, names, title, available)
+    if text:GetStringAdvance(title) <= available then return title end
+    if not names or not row.name or not row.player then return Shorten(text, title, available) end
+    local space = available - text:GetStringAdvance(' · ')
+    local work = math.min(space * 0.6, text:GetStringAdvance(row.name))
+    local player = Shorten(text, row.player, space - work)
+    return player .. ' · ' .. Shorten(text, row.name, space - text:GetStringAdvance(player))
 end
 
 local function PositionValues(position)
@@ -36,21 +67,6 @@ local function PositionValues(position)
     return x, y, z
 end
 
-local function MapCaption(row, compact)
-    if not compact then return row.name .. ' · ' .. row.status end
-    local caption = row.status
-    local eta = row.eta
-    if eta then
-        local minutes = math.floor(eta / 60)
-        local seconds = math.mod(eta, 60)
-        local countdown = string.format('%02d:%02d', math.mod(minutes, 60), seconds)
-        if minutes >= 60 then countdown = math.floor(minutes / 60) .. ':' .. countdown end
-        caption = caption .. ' · ' .. countdown
-    end
-    if row.stock then caption = caption .. ' · ×' .. row.stock end
-    return caption
-end
-
 function Create(scope, options, validate)
     local parent = Borders.GetMapGroup()
     local frame = GetFrame(0)
@@ -58,35 +74,27 @@ function Create(scope, options, validate)
     local scale = pixel
     local labelScale = pixel
     local layout = ReUI.UI.FloorLayouter(scale)
-    local localization = ReUI.ClaretCore.Localization
     local root = scope:Own(Group(parent))
     layout(root):Fill(parent)
     root:DisableHitTest()
     root.Depth:Set(function() return parent.Depth() + 80 end)
 
+    local style = Style.Layout(options)
     local panel = Group(root)
     panel.Left:Set(frame.Left)
     panel.Top:Set(frame.Top)
-    layout(panel):Width(WIDTH):Height(HEADER + VISIBLE * ROW)
+    layout(panel):Width(style.width):Height(style.header + VISIBLE * style.row)
     panel:DisableHitTest()
     panel:Hide()
     panel.Depth:Set(function() return root.Depth() + 1 end)
-    local function PanelScale() return panel.Width() / WIDTH end
+    local function PanelScale() return panel.Width() / style.width end
     local background = Bitmap(panel)
     background:SetSolidColor(C.canvas)
     background:DisableHitTest()
     background.Depth:Set(function() return panel.Depth() + 1 end)
-    background.Left:Set(panel.Left); background.Right:Set(panel.Right)
-    background.Top:Set(panel.Top); background.Bottom:Set(panel.Bottom)
-    local topRule = Bitmap(panel)
-    topRule:SetSolidColor(C.accent)
-    topRule:DisableHitTest()
-    topRule.Depth:Set(function() return panel.Depth() + 2 end)
-    topRule.Left:Set(panel.Left); topRule.Right:Set(panel.Right)
-    topRule.Top:Set(panel.Top); topRule.Height:Set(math.max(2, math.floor(2 * scale)))
-
-    local title = UI.CreateText(panel, localization.Text('claretui.infoshare.title'),
-        M.heading * scale / pixel, Theme.Fonts.heading)
+    layout(background):Fill(panel)
+    local localization = ReUI.ClaretCore.Localization
+    local title = UI.CreateText(panel, localization.Text('claretui.infoshare.title'), M.heading, Theme.Fonts.heading)
     title:SetColor(C.text)
     title:DisableHitTest()
     title.Depth:Set(function() return panel.Depth() + 3 end)
@@ -97,77 +105,100 @@ function Create(scope, options, validate)
     end)
     scope:Defer(function() localization.Unsubscribe(title) end)
 
+    -- The classic top rule becomes the drag handle in compact mode.
+    local rule = Bitmap(panel)
+    rule:DisableHitTest()
+    rule.Depth:Set(function() return panel.Depth() + 2 end)
+    rule.Left:Set(function() return panel.Left() + math.floor((panel.Width() - rule.Width()) / 2) end)
+    rule.Height:Set(function() return math.max(1, math.floor(2 * PanelScale())) end)
+    local function LayoutHeader()
+        if style == Style.Classic then
+            title:SetFont(Theme.Fonts.heading, M.heading * scale / pixel)
+            title:Show()
+            rule:SetSolidColor(C.accent)
+            rule.Width:Set(panel.Width)
+            rule.Top:Set(panel.Top)
+        else
+            title:Hide()
+            rule:SetSolidColor(C.muted)
+            rule.Width:Set(math.floor(36 * scale))
+            rule.Top:Set(function() return panel.Top() + math.floor(6 * PanelScale()) end)
+        end
+    end
+    LayoutHeader()
+
     local rowControls = {}
+    local function TrimRows(count)
+        for i = table.getn(rowControls), count + 1, -1 do
+            rowControls[i].group:Destroy()
+            rowControls[i] = nil
+        end
+    end
     local function CreateRow(index)
         local group = Group(panel)
         layout(group):Fill(panel)
         group:DisableHitTest()
-        local y = HEADER + (index - 1) * ROW
-        local rowBackground = Bitmap(group)
-        rowBackground:SetSolidColor(C.surface)
-        rowBackground:DisableHitTest()
-        rowBackground.Depth:Set(function() return panel.Depth() + 1 end)
-        rowBackground.Left:Set(function() return panel.Left() + math.floor(4 * PanelScale()) end)
-        rowBackground.Right:Set(function() return panel.Right() - math.floor(4 * PanelScale()) end)
-        rowBackground.Top:Set(function() return panel.Top() + math.floor(y * PanelScale()) end)
-        rowBackground.Height:Set(math.floor((ROW - 2) * scale))
+        local classic = style == Style.Classic
+        local y = style.header + (index - 1) * style.row
+        local function Layer(item, depth)
+            item:DisableHitTest()
+            item.Depth:Set(function() return panel.Depth() + depth end)
+            return item
+        end
+        local function Caption(color, offset)
+            local font = classic and Theme.Fonts.body or Theme.Fonts.heading
+            local text = Layer(UI.CreateText(group, '', M.secondaryText * scale / pixel, font), 5)
+            text:SetColor(color)
+            if classic then
+                text.Top:Set(function() return panel.Top() + math.floor((y + offset) * PanelScale()) end)
+            else
+                text:SetDropShadow(true)
+                text.Top:Set(function()
+                    return panel.Top() + math.floor((y + (style.row - style.line) / 2) * PanelScale() - text.Height() / 2)
+                end)
+            end
+            return text
+        end
 
-        local fill = Bitmap(group)
-        fill:DisableHitTest()
-        fill.Depth:Set(function() return panel.Depth() + 2 end)
-        fill.Left:Set(rowBackground.Left)
-        fill.Top:Set(rowBackground.Top)
-        fill.Height:Set(rowBackground.Height)
-        fill:Hide()
+        local track = Layer(Bitmap(group), 2)
+        track:SetSolidColor(classic and C.surface or C.raised)
+        track.Left:Set(function() return panel.Left() + math.floor(style.inset * PanelScale()) end)
+        track.Width:Set(function() return panel.Width() - 2 * math.floor(style.inset * PanelScale()) end)
+        local top = classic and y or y + style.row - style.line
+        local height = classic and style.row - 2 or style.line
+        track.Top:Set(function() return panel.Top() + math.floor(top * PanelScale()) end)
+        track.Height:Set(function() return math.max(1, math.floor(height * PanelScale())) end)
+        local fill = Layer(Bitmap(group), 3)
+        fill.Left:Set(track.Left)
+        fill.Top:Set(track.Top)
+        fill.Height:Set(track.Height)
+        fill.Width:Set(0)
 
-        local iconBackground = Bitmap(group)
-        iconBackground:SetSolidColor(C.raised)
-        iconBackground:DisableHitTest()
-        iconBackground.Depth:Set(function() return panel.Depth() + 3 end)
-        iconBackground.Left:Set(function() return panel.Left() + math.floor(8 * PanelScale()) end)
-        iconBackground.Top:Set(function() return panel.Top() + math.floor((y + 4) * PanelScale()) end)
-        iconBackground.Right:Set(function() return iconBackground.Left() + math.floor(30 * PanelScale()) end)
-        iconBackground.Bottom:Set(function() return iconBackground.Top() + math.floor(30 * PanelScale()) end)
+        local icon = Layer(Bitmap(group), 5)
+        local ix = classic and 8 or style.inset
+        local iy = classic and 4 or (style.row - style.icon - style.line) / 2
+        icon.Left:Set(function() return panel.Left() + math.floor(ix * PanelScale()) end)
+        icon.Top:Set(function() return panel.Top() + math.floor((y + iy) * PanelScale()) end)
+        icon.Width:Set(function() return math.floor(style.icon * PanelScale()) end)
+        icon.Height:Set(icon.Width)
 
-        local icon = Bitmap(group)
-        icon:DisableHitTest()
-        icon.Depth:Set(function() return panel.Depth() + 4 end)
-        icon.Left:Set(iconBackground.Left)
-        icon.Right:Set(iconBackground.Right)
-        icon.Top:Set(iconBackground.Top)
-        icon.Bottom:Set(iconBackground.Bottom)
-        local entry = { group = group, background = rowBackground, fill = fill, icon = icon, iconBackground = iconBackground }
-
-
-        local player = UI.CreateText(group, '', M.secondaryText * scale / pixel, Theme.Fonts.body)
-        player:SetColor(C.muted)
-        player:DisableHitTest()
-        player.Depth:Set(function() return panel.Depth() + 3 end)
-        player.Left:Set(function() return panel.Left() + math.floor(10 * PanelScale()) end)
-        local function PlayerTop() return panel.Top() + math.floor((y + 3) * PanelScale()) end
-        player.Top:Set(PlayerTop)
-        entry.playerTop = PlayerTop
-
-        local work = UI.CreateText(group, '', M.secondaryText * scale / pixel, Theme.Fonts.body)
-        work:SetColor(C.text)
-        work:DisableHitTest()
-        work.Depth:Set(function() return panel.Depth() + 3 end)
-        work.Left:Set(player.Left)
-        work.Top:Set(function() return panel.Top() + math.floor((y + 19) * PanelScale()) end)
-
-        player:SetClipToWidth(true)
-        work:SetClipToWidth(true)
-        player.Width:Set(math.floor((WIDTH - 122) * scale))
-        work.Width:Set(math.floor((WIDTH - 122) * scale))
-
-        local status = UI.CreateText(group, '', M.secondaryText * scale / pixel, Theme.Fonts.body)
-        status:SetColor(C.accentText)
-        status:DisableHitTest()
-        status.Depth:Set(function() return panel.Depth() + 3 end)
-        status.Right:Set(function() return panel.Right() - math.floor(10 * PanelScale()) end)
-        status.Top:Set(function() return panel.Top() + math.floor((y + 12) * PanelScale()) end)
-        entry.player, entry.work, entry.status = player, work, status
-        return entry
+        local caption = Caption(classic and C.muted or C.hudValue, 3)
+        local status = Caption(C.hudValue, 12)
+        caption:SetClipToWidth(true)
+        caption.Left:Set(track.Left)
+        local right = classic and 10 or style.inset
+        status.Left:Set(function() return panel.Right() - math.floor(right * PanelScale()) - status.Width() end)
+        local row = { group = group, track = track, fill = fill, icon = icon, caption = caption, status = status }
+        if classic then
+            row.iconBack = Layer(Bitmap(group), 4)
+            row.iconBack:SetSolidColor(C.raised)
+            layout(row.iconBack):Fill(icon)
+            row.work = Caption(C.text, 19)
+            row.work:SetClipToWidth(true)
+            row.work.Left:Set(caption.Left)
+            row.playerTop = function() return panel.Top() + math.floor((y + 3) * PanelScale()) end
+        end
+        return row
     end
 
     local positionOption = options.infoSharePosition
@@ -221,9 +252,13 @@ function Create(scope, options, validate)
         if not CanInteract() then return false end
         if event.Type == 'ButtonPress' and event.Modifiers and event.Modifiers.Left
             and Coordinate(event.MouseY) and not drag then
-            local rowY = (event.MouseY - panel.Top()) / PanelScale() - HEADER
-            if rowY >= 0 and event.MouseY < panel.Bottom() then
-                local index = (root.rowOffset or 0) + math.floor(rowY / ROW) + 1
+            local rowY = event.MouseY - panel.Top()
+            if rowY >= math.floor(style.header * PanelScale()) and event.MouseY < panel.Bottom() then
+                local slot = 1
+                while slot < VISIBLE and rowY >= math.floor((style.header + slot * style.row) * PanelScale()) do
+                    slot = slot + 1
+                end
+                local index = (root.rowOffset or 0) + slot
                 local row = root.rows and root.rows[index]
                 local x, y, z = PositionValues(row and row.position)
                 if x and CanInteract(row) then
@@ -247,7 +282,7 @@ function Create(scope, options, validate)
             return true
         end
         if event.Type == 'ButtonPress' and event.Modifiers and event.Modifiers.Left
-            and Coordinate(event.MouseY) and event.MouseY < panel.Top() + HEADER * scale and not drag then
+            and Coordinate(event.MouseY) and event.MouseY < panel.Top() + math.floor(style.header * PanelScale()) and not drag then
             local startX, startY = event.MouseX, event.MouseY
             local left, top = panel.Left(), panel.Top()
             if not Coordinate(startX) or not Coordinate(startY) then return false end
@@ -408,8 +443,7 @@ function Create(scope, options, validate)
                 active[row.key] = true
                 item.preview = row.preview
                 item.position = x and Vector(x, y, z)
-                local caption = MapCaption(row, compact)
-                if row.preview then caption = row.player .. ': ' .. caption end
+                local caption = Style.MapCaption(row)
                 if caption ~= item.caption then
                     item.text:SetText(caption)
                     for _, edge in ipairs(item.outline) do edge:SetText(caption) end
@@ -427,81 +461,107 @@ function Create(scope, options, validate)
     local function PaintPanel()
         local opacity = panelAlpha * panelOpacity
         background:SetAlpha(opacity)
-        topRule:SetAlpha(opacity)
-        title:SetAlpha(panelOpacity)
+        if style == Style.Classic then
+            title:SetAlpha(panelOpacity)
+            rule:SetAlpha(opacity)
+        else
+            rule:SetAlpha(locked:Get() and 0 or panelOpacity * 0.8)
+        end
         for _, row in ipairs(rowControls) do
-            if row.active then
-                row.background:SetAlpha(opacity)
-                row.player:SetAlpha(panelOpacity)
+            row.track:SetAlpha(row.work and opacity or panelOpacity)
+            if row.work then
                 row.work:SetAlpha(panelOpacity)
-                row.status:SetAlpha(panelOpacity)
-                if row.hasFill then row.fill:SetAlpha(panelOpacity) end
-                if row.iconPath then
-                    row.icon:SetAlpha(panelOpacity)
-                    row.iconBackground:SetAlpha(panelOpacity)
-                end
+                row.iconBack:SetAlpha(panelOpacity)
             end
+            row.fill:SetAlpha(panelOpacity)
+            row.caption:SetAlpha(panelOpacity)
+            row.status:SetAlpha(panelOpacity)
+            row.icon:SetAlpha(panelOpacity)
         end
     end
-    root.RenderRows = function()
-        local rows = root.rows or {}
-        local offset = root.rowOffset or 0
-        local showWorkNames = options.infoShareWorkNames:Get()
-        for index, controls in ipairs(rowControls) do
-            local row = rows[offset + index]
-            controls.active = row ~= nil
-            if row then
-                controls.background:Show(); controls.player:Show(); controls.status:Show()
-                if controls.showWorkNames ~= showWorkNames then
-                    controls.showWorkNames = showWorkNames
-                    if showWorkNames then
-                        controls.player.Top:Set(controls.playerTop)
-                    else
-                        controls.player.Top:Set(controls.status.Top)
-                    end
-                end
-                local path = IconPath(row)
-                if controls.iconPath ~= path then
-                    controls.iconPath = path
-                    if path then controls.icon:SetTexture(path) end
-                    local inset = path and 46 or 10
-                    controls.player.Left:Set(function() return panel.Left() + math.floor(inset * PanelScale()) end)
-                    controls.work.Left:Set(controls.player.Left)
-                end
-                local textWidth = math.floor((WIDTH - (path and 158 or 122)) * scale)
-                controls.player.Width:Set(textWidth)
-                controls.work.Width:Set(textWidth)
-                if path then
-                    controls.iconBackground:Show()
-                    controls.icon:Show()
-                else
-                    controls.iconBackground:Hide()
-                    controls.icon:Hide()
-                end
-                controls.player:SetText(row.player or '')
-                if showWorkNames then
-                    controls.work:SetText(row.name or '')
-                    controls.work:Show()
-                else
-                    controls.work:Hide()
-                end
-                controls.status:SetText(row.status or '')
-                controls.status:SetColor(PhaseColor(row.phase))
-                local progress = row.phase == 'done' and 100 or row.progress
-                controls.hasFill = type(progress) == 'number' and progress > 0
-                if controls.hasFill then
-                    controls.fill:SetSolidColor(row.phase == 'done' and C.selected or C.accent)
-                    controls.fill:SetAlpha(panelOpacity)
-                    controls.fill.Right:Set(controls.background.Left()
-                        + math.floor((controls.background.Right() - controls.background.Left()) * math.min(progress, 100) / 100))
-                    controls.fill:Show()
-                else
-                    controls.fill:Hide()
-                end
-            else
-                controls.icon:Hide(); controls.iconBackground:Hide()
-                controls.fill:Hide(); controls.background:Hide(); controls.player:Hide(); controls.work:Hide(); controls.status:Hide()
+
+    local function ClassicCaptions(controls, row, names, path)
+        local caption, work, status = controls.caption, controls.work, controls.status
+        if path then controls.iconBack:Show() else controls.iconBack:Hide() end
+        local inset = path and 46 or 10
+        local width = math.floor((style.width - inset - 112) * scale)
+        local size = M.secondaryText * scale / pixel
+        if controls.scale ~= scale then
+            caption:SetFont(Theme.Fonts.body, size)
+            work:SetFont(Theme.Fonts.body, size)
+            status:SetFont(Theme.Fonts.body, size)
+        end
+        caption.Left:Set(function() return panel.Left() + math.floor(inset * PanelScale()) end)
+        caption.Top:Set(names and controls.playerTop or status.Top)
+        caption:SetText(row.player or '')
+        caption.Width:Set(width)
+        if names then
+            work:SetText(row.name or '')
+            work.Width:Set(width)
+            work:Show()
+        else
+            work:Hide()
+        end
+        status:SetText(row.status or '')
+    end
+
+    local function CompactCaptions(controls, row, names, path)
+        local status, caption = controls.status, controls.caption
+        local value, title = row.status or '', Style.ListCaption(row, names)
+        if controls.value ~= value or controls.title ~= title or controls.scale ~= scale or controls.iconPath ~= path then
+            controls.value, controls.title = value, title
+            local size = M.secondaryText * scale / pixel
+            status:SetFont(Theme.Fonts.heading, size)
+            status:SetText(value)
+            local gap = math.floor(style.inset * scale)
+            local inset = path and (controls.icon.Width() + gap) or 0
+            local available = math.max(1, controls.track.Width() - inset - gap - status.Width())
+            caption:SetFont(Theme.Fonts.heading, size)
+            local advance = caption:GetStringAdvance(title)
+            if advance > available then
+                caption:SetFont(Theme.Fonts.heading, math.max(M.caption * scale / pixel, size * available / advance))
+                title = FitCaption(caption, row, names, title, available)
+                advance = caption:GetStringAdvance(title)
             end
+            caption:SetText(title)
+            local width = math.min(available, math.ceil(advance) + 1)
+            local left = inset + math.floor((available - width) / 2)
+            caption.Width:Set(width)
+            caption.Left:Set(function() return controls.track.Left() + left end)
+        end
+    end
+
+    local function RenderRow(controls, row, names)
+        local path = IconPath(row)
+        if path and path ~= controls.iconPath then controls.icon:SetTexture(path) end
+        if path then controls.icon:Show() else controls.icon:Hide() end
+        local color = PhaseColor(row.phase, style == Style.Classic)
+        local fillColor
+        if style == Style.Classic then
+            ClassicCaptions(controls, row, names, path)
+            fillColor = row.phase == 'done' and C.selected or C.accent
+        else
+            CompactCaptions(controls, row, names, path)
+            fillColor = row.phase == 'active' and C.health or color
+        end
+        controls.scale, controls.iconPath = scale, path
+        controls.status:SetColor(color)
+        local progress = row.phase == 'done' and 100 or row.progress
+        if type(progress) == 'number' and progress > 0 then
+            controls.fill:SetSolidColor(fillColor)
+            controls.fill.Width:Set(math.max(1, math.floor(controls.track.Width() * math.min(progress, 100) / 100)))
+            controls.fill:Show()
+        else
+            controls.fill:Hide()
+        end
+    end
+
+    root.RenderRows = function()
+        local offset = root.rowOffset or 0
+        local names = options.infoShareWorkNames:Get()
+        for index, controls in ipairs(rowControls) do
+            local row = root.rows[offset + index]
+            if row then RenderRow(controls, row, names) end
         end
     end
     root.OnFrame = function(self, delta)
@@ -559,22 +619,22 @@ function Create(scope, options, validate)
         end
     end
 
+    local restoreAfterResize = false
     local function ApplyAppearance()
+        local nextStyle = Style.Layout(options)
+        local changed = style ~= nextStyle
+        if changed then
+            if drag then StopDrag(drag, true) end
+            TrimRows(0)
+            style = nextStyle
+            restoreAfterResize = true
+        end
         local nextScale = pixel * Setting(options.infoShareScale, 100, 50, 200) / 100
-        if scale ~= nextScale then
+        if changed or scale ~= nextScale then
             scale = nextScale
             layout = ReUI.UI.FloorLayouter(scale)
-            layout(panel):Width(WIDTH)
-            topRule.Height:Set(math.max(2, math.floor(2 * scale)))
-            title:SetFont(Theme.Fonts.heading, M.heading * scale / pixel)
-            for _, row in ipairs(rowControls) do
-                row.background.Height:Set(math.floor((ROW - 2) * scale))
-                row.player.Width:Set(math.floor((WIDTH - 122) * scale))
-                row.work.Width:Set(math.floor((WIDTH - 122) * scale))
-                row.player:SetFont(Theme.Fonts.body, M.secondaryText * scale / pixel)
-                row.work:SetFont(Theme.Fonts.body, M.secondaryText * scale / pixel)
-                row.status:SetFont(Theme.Fonts.body, M.secondaryText * scale / pixel)
-            end
+            layout(panel):Width(style.width)
+            LayoutHeader()
         end
         panelAlpha = 1 - Setting(options.infoShareTransparency, 0, 0, 100) / 100
         local nextLabelScale = pixel * Setting(options.infoShareLabelScale, 100, 50, 200) / 100
@@ -609,14 +669,15 @@ function Create(scope, options, validate)
             root.rows = listRows
             root.rowOffset = math.min(root.rowOffset or 0, math.max(0, count - VISIBLE))
             local visibleCount = math.min(VISIBLE, count)
-            for index = table.getn(rowControls), visibleCount + 1, -1 do
-                rowControls[index].group:Destroy()
-                rowControls[index] = nil
-            end
+            TrimRows(visibleCount)
             for index = table.getn(rowControls) + 1, visibleCount do
                 rowControls[index] = CreateRow(index)
             end
-            layout(panel):Height(HEADER + visibleCount * ROW)
+            layout(panel):Height(style.header + visibleCount * style.row)
+            if restoreAfterResize then
+                Restore()
+                restoreAfterResize = false
+            end
             if panel.Right() > frame.Right() or panel.Bottom() > frame.Bottom() then
                 Place(panel.Left(), panel.Top())
             end
@@ -643,7 +704,7 @@ function Create(scope, options, validate)
     local function RefreshAppearance()
         display:Render(root.latestRows, listVisible, worldVisible, latestSilos, latestListRows)
     end
-    for _, key in ipairs({ 'Scale', 'Transparency', 'LabelScale', 'ExperimentalIcon', 'SmdIcon', 'Locked', 'WorkNames' }) do
+    for _, key in ipairs({ 'Compact', 'Scale', 'Transparency', 'LabelScale', 'ExperimentalIcon', 'SmdIcon', 'Locked', 'WorkNames' }) do
         scope:Bind(options['infoShare' .. key].OnChanged, RefreshAppearance)
     end
 

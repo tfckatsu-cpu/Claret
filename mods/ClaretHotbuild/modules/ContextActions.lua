@@ -75,10 +75,9 @@ local definitions = {
     {id='select_bombers_screen', labelKey='hotbuild.action.select_bombers_screen.label', contexts={'empty','bomber'}, select='UI_SelectByCategory +inview AIR BOMBER', selectionPolicy='exclusive'},
     {id='select_fighters', labelKey='hotbuild.action.select_fighters.label', contexts={'empty','fighter'}, special='smart_fighters', selectionPolicy='exclusive'},
     {id='select_fighters_screen', labelKey='hotbuild.action.select_fighters_screen.label', contexts={'empty','fighter'}, special='smart_fighters', onScreen=true, selectionPolicy='exclusive'},
-    {id='build_storage_nearest', labelKey='hotbuild.action.build_storage_nearest.label', descriptionKey='hotbuild.action.build_storage_nearest.description', contexts={'engineer'}, special='build_storage_nearest'},
-    {id='build_fabs_nearest', labelKey='hotbuild.action.build_fabs_nearest.label', descriptionKey='hotbuild.action.build_fabs_nearest.description', contexts={'engineer'}, special='build_fabs_nearest'},
-    -- Stingers classify as transports; land SACUs classify as builders.
-    -- Allow the same action in both rows so these mixed selections can refresh.
+    {id='build_storage_nearest', labelKey='hotbuild.action.build_storage_nearest.label', descriptionKey='hotbuild.action.build_storage_nearest.description', contexts={'engineer','sacu'}, special='build_storage_nearest'},
+    {id='build_fabs_nearest', labelKey='hotbuild.action.build_fabs_nearest.label', descriptionKey='hotbuild.action.build_fabs_nearest.description', contexts={'engineer','sacu'}, special='build_fabs_nearest'},
+    -- Keep both selector rows available for saved mixed-group refresh bindings.
     {id='select_gunships', labelKey='hotbuild.action.select_gunships.label', contexts={'empty','gunship','transport'}, select='UI_SelectByCategory AIR GROUNDATTACK', selectionPolicy='exclusive'},
     {id='select_gunships_screen', labelKey='hotbuild.action.select_gunships_screen.label', contexts={'empty','gunship','transport'}, select='UI_SelectByCategory +inview AIR GROUNDATTACK', selectionPolicy='exclusive'},
     {id='select_air_army_screen', labelKey='hotbuild.action.select_air_army_screen.label', contexts={'empty','air'}, select='UI_SelectByCategory +inview +excludeengineers AIR MOBILE', selectionPolicy='exclusive', hidden=true, compositeOnly=true},
@@ -111,12 +110,12 @@ local definitions = {
     {id='select_air_factories_screen', labelKey='hotbuild.action.select_air_factories_screen.label', contexts={'empty'}, select='UI_SelectByCategory +inview STRUCTURE FACTORY AIR TECH1,STRUCTURE FACTORY AIR TECH2,STRUCTURE FACTORY AIR TECH3', selectionPolicy='exclusive'},
     {id='select_air_factories_map', labelKey='hotbuild.action.select_air_factories_map.label', contexts={'empty'}, select='UI_SelectByCategory STRUCTURE FACTORY AIR TECH1,STRUCTURE FACTORY AIR TECH2,STRUCTURE FACTORY AIR TECH3', selectionPolicy='exclusive'},
     {id='cycle_idle_factories', labelKey='hotbuild.action.cycle_idle_factories.label', contexts={'empty'}, select='UI_Lua import("/lua/keymap/misckeyactions.lua").CycleIdleFactories()', selectionPolicy='exclusive', continuation='cycle'},
-    {id='patrol', labelKey='hotbuild.action.patrol.label', contexts={'land','air','navy'}, order='RULEUCC_Patrol'},
+    {id='patrol', labelKey='hotbuild.action.patrol.label', contexts={'land','air','navy','factory','silo_nuclear'}, order='RULEUCC_Patrol'},
     {id='mode', labelKey='hotbuild.action.mode.label', contexts={'land','air','navy'}, select='UI_Lua import("/lua/ui/game/orders.lua").CycleRetaliateStateUp()'},
-    {id='set_target_priority', labelKey='hotbuild.action.set_target_priority.label', contexts={'land','air','navy','acu','sacu'}, select='UI_LUA import("/lua/keymap/misckeyactions.lua").SetWeaponPrioritiesToUnitType()'},
+    {id='set_target_priority', labelKey='hotbuild.action.set_target_priority.label', contexts={'land','air','navy','acu','sacu','silo_nuclear'}, select='UI_LUA import("/lua/keymap/misckeyactions.lua").SetWeaponPrioritiesToUnitType()'},
     {id='set_default_target_priority', labelKey='hotbuild.action.set_default_target_priority.label', contexts={'land','air','navy'}, select='UI_LUA import("/lua/keymap/misckeyactions.lua").SetDefaultWeaponPriorities()'},
     {id='spreadattack', labelKey='hotbuild.action.spreadattack.label', contexts={'land','air','navy'}, select='UI_Lua import("/lua/ui/game/hotkeys/distribute-queue.lua").DistributeOrders(true)'},
-    {id='copy_orders', labelKey='hotbuild.action.copy_orders.label', contexts={'land','air','navy'}, select='UI_LUA import("/lua/ui/game/hotkeys/copy-queue.lua").CopyOrders()'},
+    {id='copy_orders', labelKey='hotbuild.action.copy_orders.label', contexts={'land','air','navy','silo_nuclear'}, select='UI_LUA import("/lua/ui/game/hotkeys/copy-queue.lua").CopyOrders()'},
     {id='load_transports', labelKey='hotbuild.action.load_transports.label', contexts={'land','air','navy','acu','sacu','engineer'}, select='UI_Lua import("/lua/ui/game/hotkeys/load-in-transport.lua").LoadIntoTransports(false)'},
     {id='split_layer', labelKey='hotbuild.action.split_layer.label', contexts={'land','air','navy'}, select='UI_Lua import("/lua/ui/game/selection.lua").SplitLayer()'},
     {id='split_tech', labelKey='hotbuild.action.split_tech.label', contexts={'land','air','navy'}, select='UI_Lua import("/lua/ui/game/selection.lua").SplitTech()'},
@@ -130,33 +129,33 @@ local definitions = {
     {id='suicide', labelKey='hotbuild.action.suicide.label', contexts={'land','air','navy','other'}, select='UI_Lua import("/lua/ui/game/confirmunitdestroy.lua").ConfirmUnitDestruction(false)'},
     {id='kill_selected_units', labelKey='hotbuild.action.kill_selected_units.label', contexts={'land','air','navy','acu','sacu','engineer','factory','silo_tactical','silo_nuclear','transport','mex','scout','other'},
         select='UI_Lua import("/lua/ui/game/confirmunitdestroy.lua").ConfirmUnitDestruction(true)'},
-    {id='discharge', labelKey='hotbuild.action.discharge.label', contexts={'land'}, toggle='RULEUTC_ShieldToggle', select='UI_Lua import("/lua/keymap/misckeyactions.lua").DischargeShields()'},
+    {id='discharge', labelKey='hotbuild.action.discharge.label', contexts={'land','air','navy','acu','sacu','factory','other'}, toggle='RULEUTC_ShieldToggle', select='UI_Lua import("/lua/keymap/misckeyactions.lua").DischargeShields()'},
     {id='dock', labelKey='hotbuild.action.dock.label', contexts={'air','transport','scout'}, select='UI_Lua import("/lua/ui/game/orders.lua").Dock(true)'},
-    {id='ferry', labelKey='hotbuild.action.ferry.label', contexts={'transport'}, order='RULEUCC_Ferry'},
+    {id='ferry', labelKey='hotbuild.action.ferry.label', contexts={'transport'}, order='RULEUCC_Ferry', traceTransport=true},
     {id='dock_damaged', labelKey='hotbuild.action.dock_damaged.label', contexts={'air'}, select='UI_Lua import("/lua/ui/game/hotkeys/dock-damaged.lua").DockDamaged(0.9, true)'},
-    {id='dive', labelKey='hotbuild.action.dive.label', contexts={'navy'}, select='UI_Lua import("/lua/ui/game/orders.lua").ToggleDiveOrder()'},
-    {id='dive_all', labelKey='hotbuild.action.dive_all.label', contexts={'navy'}, select='UI_Lua import("/lua/keymap/misckeyactions.lua").DiveAll()'},
-    {id='undive_all', labelKey='hotbuild.action.undive_all.label', contexts={'navy'}, select='UI_Lua import("/lua/keymap/misckeyactions.lua").SurfaceAll()'},
-    {id='repair', labelKey='hotbuild.action.repair.label', contexts={'acu','sacu','engineer'}, order='RULEUCC_Repair'},
-    {id='capture', labelKey='hotbuild.action.capture.label', contexts={'acu','sacu','engineer'}, order='RULEUCC_Capture'},
+    {id='dive', labelKey='hotbuild.action.dive.label', contexts={'navy','silo_nuclear'}, requiresOrder='RULEUCC_Dive', select='UI_Lua import("/lua/ui/game/orders.lua").ToggleDiveOrder()'},
+    {id='dive_all', labelKey='hotbuild.action.dive_all.label', contexts={'navy','silo_nuclear'}, requiresOrder='RULEUCC_Dive', select='UI_Lua import("/lua/keymap/misckeyactions.lua").DiveAll()'},
+    {id='undive_all', labelKey='hotbuild.action.undive_all.label', contexts={'navy','silo_nuclear'}, requiresOrder='RULEUCC_Dive', select='UI_Lua import("/lua/keymap/misckeyactions.lua").SurfaceAll()'},
+    {id='repair', labelKey='hotbuild.action.repair.label', contexts={'acu','sacu','engineer','land','other'}, order='RULEUCC_Repair'},
+    {id='capture', labelKey='hotbuild.action.capture.label', contexts={'acu','sacu','engineer','other'}, order='RULEUCC_Capture'},
     {id='cap', labelKey='hotbuild.action.cap.label', contexts={'acu','sacu','engineer'}, select='UI_LUA import("/lua/ui/game/hotkeys/capping.lua").HotkeyToCap(true, true)'},
     {id='abort_navigation', labelKey='hotbuild.action.abort_navigation.label', contexts={'acu','sacu','engineer'}, select='UI_Lua import("/lua/keymap/misckeyactions.lua").AbortNavigation()'},
     {id='pause_unit', labelKey='hotbuild.action.pause_unit.label', contexts={'acu','sacu','engineer','silo_tactical','silo_nuclear'}, select='UI_Lua import("/lua/ui/game/construction.lua").ToggleUnitPause()'},
-    {id='teleport', labelKey='hotbuild.action.teleport.label', contexts={'acu'}, order='RULEUCC_Teleport'},
+    {id='teleport', labelKey='hotbuild.action.teleport.label', contexts={'acu','sacu'}, order='RULEUCC_Teleport'},
     {id='filter_highest_engineer_and_assist', labelKey='hotbuild.action.filter_highest_engineer_and_assist.label', contexts={'engineer'}, select='UI_Lua import("/lua/ui/game/hotkeys/filter-engineers.lua").SelectHighestEngineerAndAssist()'},
     {id='build_templates', labelKey='hotbuild.action.build_templates.label', descriptionKey='hotbuild.action.build_templates.description', contexts={'acu','sacu','engineer'}, select='UI_Lua import("/lua/keymap/hotbuild.lua").buildAction("Templates")'},
     {id='faf_upgrade_selected', labelKey='hotbuild.action.faf_upgrade_selected.label', contexts={'factory','mex','other'}, special='context_upgrade'},
     {id='upgrade_structure', labelKey='hotbuild.action.upgrade_structure.label', contexts={'factory'}, select='UI_LUA import("/lua/ui/game/hotkeys/upgrade-structure.lua").UpgradeStructure()'},
     {id='upgrade_structure_pause', labelKey='hotbuild.action.upgrade_structure_pause.label', contexts={'factory','mex','other'}, select='UI_LUA import("/lua/ui/game/hotkeys/upgrade-structure.lua").UpgradeStructure(true)'},
     {id='create_template_factory', labelKey='hotbuild.action.create_template_factory.label', contexts={'factory'}, select='UI_Lua import("/lua/keymap/misckeyactions.lua").CreateTemplateFactory()'},
-    {id='fire_beetle_detonate', labelKey='hotbuild.action.fire_beetle_detonate.label', contexts={'other'}, special='fire_beetle'},
-    {id='pause_unit_all', labelKey='hotbuild.action.pause_unit_all.label', contexts={'other'}, select='UI_Lua import("/lua/ui/game/construction.lua").ToggleUnitPauseAll()'},
-    {id='unpause_unit_all', labelKey='hotbuild.action.unpause_unit_all.label', contexts={'other'}, select='UI_Lua import("/lua/ui/game/construction.lua").ToggleUnitUnpauseAll()'},
-    {id='toggle_production', labelKey='hotbuild.action.toggle_production.label', contexts={'other'}, toggle='RULEUTC_ProductionToggle', select='UI_Lua import("/lua/keymap/misckeyactions.lua").toggleScript("Production")', special='unit_toggle'},
+    {id='fire_beetle_detonate', labelKey='hotbuild.action.fire_beetle_detonate.label', contexts={'land','other'}, special='fire_beetle'},
+    {id='pause_unit_all', labelKey='hotbuild.action.pause_unit_all.label', contexts={'acu','sacu','engineer','factory','silo_tactical','silo_nuclear','mex','other'}, pauseState=true},
+    {id='unpause_unit_all', labelKey='hotbuild.action.unpause_unit_all.label', contexts={'acu','sacu','engineer','factory','silo_tactical','silo_nuclear','mex','other'}, pauseState=false},
+    {id='toggle_production', labelKey='hotbuild.action.toggle_production.label', contexts={'other'}, toggle='RULEUTC_ProductionToggle', special='safe_script_bits'},
     {id='toggle_intel', labelKey='hotbuild.action.toggle_intel.label', contexts={'other'}, toggle='RULEUTC_IntelToggle', select='UI_Lua import("/lua/keymap/misckeyactions.lua").toggleScript("Intel")', special='unit_toggle'},
     {id='toggle_jamming', labelKey='hotbuild.action.toggle_jamming.label', contexts={'other'}, toggle='RULEUTC_JammingToggle', select='UI_Lua import("/lua/keymap/misckeyactions.lua").toggleScript("Jamming")', special='unit_toggle'},
     {id='toggle_cloak', labelKey='hotbuild.action.toggle_cloak.label', contexts={'other'}, toggle='RULEUTC_CloakToggle', select='UI_Lua import("/lua/keymap/misckeyactions.lua").toggleScript("Cloak")', special='unit_toggle'},
-    {id='toggle_all', labelKey='hotbuild.action.toggle_all.label', contexts={'acu','sacu','engineer','factory','silo_tactical','silo_nuclear','transport','mex','scout','other'}, select='UI_Lua import("/lua/keymap/misckeyactions.lua").toggleAllScript()'},
+    {id='toggle_all', labelKey='hotbuild.action.toggle_all.label', contexts={'acu','sacu','engineer','factory','silo_tactical','silo_nuclear','transport','mex','scout','other'}, special='safe_script_bits'},
     {id='cycle_mex_screen', labelKey='hotbuild.action.cycle_mex_screen.label', contexts={'empty','mex'}, special='cycle_mex_screen', legacy=true},
     {id='cycle_mex_map', labelKey='hotbuild.action.cycle_mex_map.label', contexts={'empty','mex'}, special='cycle_mex_map', legacy=true},
     {id='upgrade_structure_under_cursor', labelKey='hotbuild.action.upgrade_structure_under_cursor.label', contexts={'empty'}, special='context_upgrade'},
@@ -170,16 +169,16 @@ local definitions = {
     {id='acu_nano', labelKey='hotbuild.action.acu_nano.label', contexts={'acu'}, special='enhancement'},
     {id='acu_special', labelKey='hotbuild.action.acu_special.label', contexts={'acu'}, special='enhancement'},
     {id='sacu_tech', labelKey='hotbuild.action.sacu_tech.label', contexts={'sacu'}, special='enhancement'},
-    {id='transport_order', labelKey='hotbuild.action.transport_order.label', contexts={'transport','other'}, order='RULEUCC_Transport'},
+    {id='transport_order', labelKey='hotbuild.action.transport_order.label', contexts={'transport','other'}, order='RULEUCC_Transport', traceTransport=true},
     {id='append_transport_cargo', labelKey='hotbuild.action.append_transport_cargo.label', descriptionKey='hotbuild.action.append_transport_cargo.description', contexts={'transport'}, special='append_transport_cargo'},
     {id='claret_strategic_rings_create', labelKey='hotbuild.action.claret_strategic_rings_create.label', descriptionKey='hotbuild.action.claret_strategic_rings_create.description', contexts={'empty'}, special='create_strategic_rings'},
     {id='claret_strategic_rings_vision', labelKey='hotbuild.action.claret_strategic_rings_vision.label', descriptionKey='hotbuild.action.claret_strategic_rings_vision.description', contexts={'empty'}, special='create_vision_ring'},
     {id='claret_selection_lock', labelKey='hotbuild.action.claret_selection_lock.label', contexts={}},
     {id='claret_selection_lock_hover', labelKey='hotbuild.action.claret_selection_lock_hover.label', contexts={}},
-    {id='reclaim', labelKey='hotbuild.action.reclaim.label', contexts={'acu','sacu','engineer','other'}, order='RULEUCC_Reclaim'},
-    {id='assist', labelKey='hotbuild.action.assist.label', contexts={'acu','sacu','engineer','other'}, order='RULEUCC_Guard'},
-    {id='move', labelKey='hotbuild.action.move.label', contexts={'acu','sacu','engineer','transport','scout','other'}, order='RULEUCC_Move'},
-    {id='attack', labelKey='hotbuild.action.attack.label', contexts={'acu','sacu','engineer','transport','scout','other'}, order='RULEUCC_Attack'},
+    {id='reclaim', labelKey='hotbuild.action.reclaim.label', contexts={'acu','sacu','engineer','land','other'}, order='RULEUCC_Reclaim'},
+    {id='assist', labelKey='hotbuild.action.assist.label', contexts={'acu','sacu','engineer','factory','transport','scout','silo_nuclear','other'}, order='RULEUCC_Guard'},
+    {id='move', labelKey='hotbuild.action.move.label', contexts={'acu','sacu','engineer','factory','transport','scout','silo_nuclear','other'}, order='RULEUCC_Move'},
+    {id='attack', labelKey='hotbuild.action.attack.label', contexts={'acu','sacu','engineer','transport','scout','silo_nuclear','other'}, order='RULEUCC_Attack'},
     {id='attack_move', labelKey='hotbuild.action.attack_move.label', contexts={'acu','sacu','engineer','transport','scout','other'}, special='attack_move'},
     {id='smart_missile', labelKey='hotbuild.action.smart_missile.label', contexts={'acu','sacu','silo_tactical','silo_nuclear'}, special='smart_missile'},
     {id='nuke', labelKey='hotbuild.action.nuke.label', contexts={'silo_nuclear'}, order='RULEUCC_Nuke'},
@@ -238,13 +237,15 @@ end
 -- The parent builder action is limited to commands valid for all three child types.
 local builderActions = {reclaim=true, assist=true, move=true, attack=true, attack_move=true,
     patrol=true, repair=true, capture=true, shield=true, stealth=true, toggle_all=true, stop=true, soft_stop=true,
-    spreadattack=true, copy_orders=true, abort_navigation=true, pause_unit=true, kill_selected_units=true}
+    spreadattack=true, copy_orders=true, abort_navigation=true, pause_unit=true,
+    pause_unit_all=true, unpause_unit_all=true, kill_selected_units=true}
 
 local byId = {}
 for _, context in ipairs(contexts) do LocalizedFields(context) end
 for _, action in ipairs(definitions) do LocalizedFields(action) end
 for _, action in ipairs(definitions) do byId[action.id]=action end
-local unitActions = {move=true,attack=true,attack_move=true,stop=true,patrol=true,mode=true,
+local unitActions = {move=true,attack=true,attack_move=true,stop=true,patrol=true,assist=true,mode=true,
+    discharge=true,pause_unit_all=true,unpause_unit_all=true,
     set_target_priority=true,set_default_target_priority=true,spreadattack=true,copy_orders=true,
     toggle_all=true,load_transports=true,split_layer=true,split_tech=true,split_into_groups_2=true,
     split_into_groups_1=true,split_into_groups_4=true,split_into_groups_8=true,split_into_groups_16=true,split_next=true,
@@ -253,21 +254,28 @@ local individualToggles={shield=true,stealth=true,toggle_production=true,toggle_
 for _, action in ipairs(definitions) do
     if individualToggles[action.id] then action.hidden=true end
     local removed={suicide=true,mode=true,dock=true,set_default_target_priority=true,upgrade_structure=true,cap=true,
-        create_template_factory=true,
+        create_template_factory=true,remove_queue=true,
         nuke=true,tactical=true,cycle_unit_types_in_sel=true,attack_move=true,select_transport=true}
     local compositeOnly={upgrade_structure_under_cursor=true,upgrade_structure_pause=true,upgrade_mex_select_next=true}
     if removed[action.id] then action.hidden=true; action.obsolete=true end
     if compositeOnly[action.id] then action.hidden=true; action.compositeOnly=true end
-    if action.id=='patrol' or action.id=='spreadattack' or action.id=='copy_orders' then
+    local split=string.find(action.id,'^split_')
+    if split then
+        builderActions[action.id]=true
+        table.insert(action.contexts,'silo_nuclear')
+    end
+    if split or action.id=='patrol' or action.id=='spreadattack' or action.id=='copy_orders' then
         for _, kind in ipairs({'acu','sacu','engineer'}) do table.insert(action.contexts,kind) end
     end
     if action.id=='spreadattack' then
-        for _, kind in ipairs({'transport','scout','silo_tactical','silo_nuclear'}) do
-            table.insert(action.contexts,kind)
-        end
+        table.insert(action.contexts,'silo_tactical')
+        table.insert(action.contexts,'silo_nuclear')
     end
-    if action.id=='patrol' then table.insert(action.contexts,'factory') end
-    if action.id=='patrol' then table.insert(action.contexts,'scout') end
+    if split or action.id=='patrol' or action.id=='spreadattack' or action.id=='copy_orders'
+        or action.id=='dock_damaged' or action.id=='set_target_priority' or action.id=='discharge' then
+        table.insert(action.contexts,'transport')
+        table.insert(action.contexts,'scout')
+    end
     if unitActions[action.id] then
         for _, kind in ipairs({'land','air','navy'}) do
             local found=false
@@ -278,7 +286,6 @@ for _, action in ipairs(definitions) do
     if action.id=='shield' or action.id=='stealth' then
         table.insert(action.contexts,'land'); table.insert(action.contexts,'navy')
     end
-    if action.id=='move' then table.insert(action.contexts,'factory') end
 end
 
 local function Contains(list, value)
@@ -320,7 +327,8 @@ end
 function Supports(id, context)
     if context=='builder' then return builderActions[id] == true end
     if context=='units' then return unitActions[id] == true end
-    if context=='missiles' then return id=='stop' or id=='pause_unit' or id=='smart_missile' or id=='toggle_all' or id=='kill_selected_units' end
+    if context=='missiles' then return id=='stop' or id=='pause_unit' or id=='pause_unit_all'
+        or id=='unpause_unit_all' or id=='smart_missile' or id=='toggle_all' or id=='kill_selected_units' end
     if context=='cursor' then return id=='upgrade_structure_under_cursor' or id=='upgrade_structure_pause' end
     local action=byId[id]
     if not action then return false end
@@ -338,10 +346,15 @@ function SupportsComposite(id, context)
     return Supports(id,context)
 end
 
-local function UnitContext(unit)
+local function BlueprintId(unit)
     local blueprint=type(unit.GetBlueprint)=='function' and unit:GetBlueprint() or nil
+    return blueprint and blueprint.BlueprintId
+end
+
+local function UnitContext(unit)
     if unit:IsInCategory('DRONE') or unit:IsInCategory('STATIONASSISTPOD') then return 'other' end
-    if blueprint and blueprint.BlueprintId=='xsb2401' then return 'silo_nuclear' end
+    local id=BlueprintId(unit)
+    if id=='xsb2401' then return 'silo_nuclear' end
     if unit:IsInCategory('COMMAND') then return 'acu' end
     if unit:IsInCategory('SUBCOMMANDER') then return 'sacu' end
     if unit:IsInCategory('ENGINEER') then return 'engineer' end
@@ -359,9 +372,13 @@ local function UnitContext(unit)
         -- SILO is also present on ordinary missile vehicles, ships and SMD.
     end
     if unit:IsInCategory('MASSEXTRACTION') then return 'mex' end
-    if unit:IsInCategory('TRANSPORTATION') and not mobileFactory then return 'transport' end
+    if unit:IsInCategory('TRANSPORTATION') then
+        -- Stinger carries one unit but flies with the gunships.
+        if unit:IsInCategory('AIR') and unit:IsInCategory('GROUNDATTACK') then return 'gunship','transport' end
+        return 'transport'
+    end
     if unit:IsInCategory('AIR') and unit:IsInCategory('INTELLIGENCE') then return 'scout' end
-    if unit:IsInCategory('MOBILE') or mobileFactory or (blueprint and blueprint.BlueprintId=='xea0002') then
+    if unit:IsInCategory('MOBILE') or id=='xea0002' then
         if unit:IsInCategory('AIR') then
             if unit:IsInCategory('BOMBER') then return 'bomber' end
             if unit:IsInCategory('GROUNDATTACK') then return 'gunship' end
@@ -402,9 +419,13 @@ function HasMobileFactory(selection)
     return false
 end
 
-function PresentContexts(selection)
+function PresentContexts(selection, useSecondary)
     local present={}
-    for _,unit in ipairs(selection or {}) do present[UnitContext(unit)]=true end
+    for _,unit in ipairs(selection or {}) do
+        local kind,secondary=UnitContext(unit)
+        if secondary and useSecondary and useSecondary(kind,secondary) then kind=secondary end
+        present[kind]=true
+    end
     return present
 end
 
@@ -448,29 +469,38 @@ local function SelectionGroupAllows(groupKind, unitKind, resolved)
     return groupKind==unitKind
 end
 
+local function IsFireBeetle(unit)
+    return BlueprintId(unit)=='xrl0302'
+end
+
 local function HasEligibleUnitCapability(action, context, capability, value)
     local selection=context.selection or {}
+    local wholeSelection=context.keyboardAction or context.rowsAgree
     local groupKind=context.resolvedContext
     local legacyUnitsFallback=context.legacyUnits and Contains(action.contexts,'other')
         and MatchesContext(selection,'units')
     if legacyUnitsFallback then groupKind='units' end
-    if not groupKind then
+    if not groupKind and not wholeSelection then
         for _, kind in ipairs(priority) do
             if Contains(action.contexts,kind) and MatchesContext(selection,kind) then
                 groupKind=kind
                 break
             end
         end
+        if not groupKind then return false end
     end
-    if not groupKind then return false end
     local resolved=context.resolvedContext~=nil
     for _, unit in ipairs(selection) do
-        local kind=UnitContext(unit)
-        if SelectionGroupAllows(groupKind,kind,resolved)
-            and (Contains(action.contexts,kind) or (combatAirContexts[kind] and Contains(action.contexts,'air'))
-                or (resolved and Supports(action.id,kind)) or legacyUnitsFallback) then
+        local eligible=wholeSelection
+        if not eligible then
+            local kind=UnitContext(unit)
+            eligible=SelectionGroupAllows(groupKind,kind,resolved) and (legacyUnitsFallback or Supports(action.id,kind))
+        end
+        if eligible and (action.id~='toggle_production' or not IsFireBeetle(unit)) then
             local orders, toggles = GetUnitCommandData({unit})
-            if Contains(capability == 'order' and orders or toggles, value) then return true end
+            local caps=orders
+            if capability=='toggle' then caps=toggles end
+            if Contains(caps,value) then return true end
         end
     end
     return false
@@ -482,7 +512,7 @@ local scriptToggles={
     RULEUTC_GenericToggle=true, RULEUTC_SpecialToggle=true, RULEUTC_CloakToggle=true,
 }
 
-local function KeyboardPauseSelection(selection)
+local function PauseSelection(selection)
     local eligible = {}
     for _, unit in ipairs(selection or {}) do
         if not unit:IsDead() and Contains(GetUnitCommandData({unit}), 'RULEUCC_Pause') then
@@ -492,28 +522,80 @@ local function KeyboardPauseSelection(selection)
     return eligible
 end
 
-local function IsKeyboardPause(action, context)
-    return context.keyboardAction and (action.id == 'pause_unit' or action.id == 'pause')
+local function UsesPauseSelection(action, context)
+    return action.pauseState~=nil or (context.keyboardAction and (action.id=='pause_unit' or action.id=='pause'))
+end
+
+local function HasNativeOrder(context,order)
+    if not context.selection or not context.selection[1] then return false end
+    if context.orders and context.orders[order] then
+        context.nativeOrderSource='selection'
+        return true
+    end
+    -- FAF can omit a capable member's order from a mixed selection snapshot.
+    for _,unit in ipairs(context.selection) do
+        if not unit:IsDead() and Contains(GetUnitCommandData({unit}),order) then
+            context.nativeOrderSource='unit'
+            return true
+        end
+    end
+    context.nativeOrderSource='absent'
+    return false
+end
+
+local function CanRepeatQueue(context)
+    if context.factorySelection~=nil then return context.factorySelection end
+    for _,unit in ipairs(context.selection or {}) do
+        if not unit:IsInCategory('FACTORY') and not unit:IsInCategory('EXTERNALFACTORY') then return false end
+    end
+    return context.selection and context.selection[1]~=nil
+end
+
+local function CanToggleAll(selection)
+    for _,unit in ipairs(selection or {}) do
+        if not IsFireBeetle(unit) then
+            local _,toggles=GetUnitCommandData({unit})
+            for _,toggle in ipairs(toggles or {}) do
+                if scriptToggles[toggle] then return true end
+            end
+        end
+    end
+    return false
 end
 
 function Available(action, context)
     if not action or not context or context.isReplay or context.focusArmy < 1 then return false end
+    -- Standalone orders have no multifunction row to resolve. Live caps
+    -- include enhancements and secondary roles that a category cannot express.
+    if context.keyboardAction and not action.obsolete then
+        local order=action.order or action.requiresOrder
+        if order then return HasNativeOrder(context,order) end
+        if action.id=='discharge' then return HasEligibleUnitCapability(action,context,'toggle',action.toggle) end
+    end
     if action.id=='faf_upgrade_selected' then
         return import('/mods/ClaretHotbuild/modules/ContextUpgrade.lua').Available(action.id,context)
     end
-    if IsKeyboardPause(action, context) then
-        return table.getn(KeyboardPauseSelection(context.selection)) > 0
+    if UsesPauseSelection(action, context) then
+        return table.getn(PauseSelection(context.selection)) > 0
     end
+    if action.id=='repeat_queue' then return CanRepeatQueue(context) end
     if context.keyboardAction and context.factorySelection and action.id=='soft_stop' then return true end
     if action.global then return true end
-    if action.id=='toggle_all' then
-        for _, unit in ipairs(context.selection or {}) do
-            local _, toggles=GetUnitCommandData({unit})
-            for _, toggle in ipairs(toggles or {}) do
-                if scriptToggles[toggle] then return true end
-            end
+    if action.id=='toggle_all' then return CanToggleAll(context.selection) end
+    if action.id=='dock_damaged' then
+        for _,unit in ipairs(context.selection or {}) do
+            if unit:IsInCategory('AIR') and not unit:IsInCategory('CANNOTUSEAIRSTAGING') then return true end
         end
         return false
+    end
+    if action.special=='append_transport_cargo' then
+        if not context.selection or not context.selection[1] then return false end
+        for _,unit in ipairs(context.selection) do
+            if not unit:IsInCategory('TRANSPORTATION') then return false end
+        end
+        local reui=rawget(_G,'ReUI')
+        return type(reui)=='table' and type(reui.ClaretCore)=='table'
+            and type(reui.ClaretCore.AppendTransportCargo)=='function'
     end
     if action.id=='load_transports' then
         local hasTransport, hasCargo = false, false
@@ -541,6 +623,7 @@ function Available(action, context)
     -- so its availability is independent of the selected unit context.
     local resolved=context.resolvedContext
     if resolved=='cursor' and Supports(action.id,'cursor') then supported=true end
+    if context.rowsAgree and SupportsComposite(action.id,resolved) then supported=true end
     if (resolved=='transport' or resolved=='scout') and Supports(action.id,resolved)
         and HasContext(context.selection,resolved) then supported=true end
     if action.id == 'upgrade_structure_under_cursor' then supported=true end
@@ -568,28 +651,19 @@ function Available(action, context)
     end
     if action.id=='patrol' or action.id=='repair' or action.id=='capture' or action.id=='teleport' or action.id=='ferry' then
         return HasEligibleUnitCapability(action,context,'order',action.order)
-    elseif action.id=='dive' or action.id=='dive_all' or action.id=='undive_all' then
-        return HasEligibleUnitCapability(action,context,'order','RULEUCC_Dive')
-    elseif action.id=='discharge' then
-        return HasEligibleUnitCapability(action,context,'toggle',action.toggle)
+    elseif action.requiresOrder then
+        return HasEligibleUnitCapability(action,context,'order',action.requiresOrder)
     end
-    if action.order and not context.orders[action.order] then return false end
+    if action.order and not context.orders[action.order] then
+        if not context.rowsAgree or action.obsolete or not HasNativeOrder(context,action.order) then return false end
+    end
     if action.special == 'enhancement' then
         return import('/mods/ClaretHotbuild/modules/ContextEnhancements.lua').Available(action.id,context)
-    end
-    if action.special == 'append_transport_cargo' then
-        for _,unit in ipairs(context.selection or {}) do
-            if UnitContext(unit)~='transport' then return false end
-        end
-        local reui = rawget(_G, 'ReUI')
-        if type(reui) ~= 'table' or type(reui.ClaretCore) ~= 'table'
-            or type(reui.ClaretCore.AppendTransportCargo) ~= 'function' then return false end
     end
     if action.special == 'fire_beetle' then
         if not context.selection or table.getn(context.selection)==0 then return false end
         for _, unit in ipairs(context.selection) do
-            local blueprint=type(unit.GetBlueprint)=='function' and unit:GetBlueprint() or nil
-            if not blueprint or blueprint.BlueprintId~='xrl0302' then return false end
+            if not IsFireBeetle(unit) then return false end
         end
     end
     if action.toggle then
@@ -761,11 +835,6 @@ local function SelectFiltered(category,onScreen,predicate,extraCategory)
     return true
 end
 
-local function BlueprintId(unit)
-    local blueprint=type(unit.GetBlueprint)=='function' and unit:GetBlueprint() or nil
-    return blueprint and blueprint.BlueprintId
-end
-
 local function SelectSatellites()
     return SelectFiltered('EXPERIMENTAL',false,function(unit) return BlueprintId(unit)=='xea0002' end)
 end
@@ -774,18 +843,20 @@ local function IsLandArmyUnit(unit)
     if unit:IsInCategory('SUBCOMMANDER') or unit:IsInCategory('SACU_BEHAVIOR') then return true end
     return unit:IsInCategory('LAND') and unit:IsInCategory('MOBILE')
         and not unit:IsInCategory('ENGINEER')
-        and BlueprintId(unit)~='xrl0403'
+        and BlueprintId(unit)~='url0401'
 end
 
 local function SelectLandArmy(onScreen)
     return SelectFiltered('LAND MOBILE',onScreen,IsLandArmyUnit,'SUBCOMMANDER')
 end
 
+local function IsMobileLandExperimental(unit)
+    local id=BlueprintId(unit)
+    return id~='url0401' and id~='xea0002'
+end
+
 local function SelectMobileLandExperimentals()
-    return SelectFiltered('EXPERIMENTAL MOBILE LAND',false,function(unit)
-        local id=BlueprintId(unit)
-        return id~='xrl0403' and id~='xea0002'
-    end)
+    return SelectFiltered('EXPERIMENTAL MOBILE LAND',false,IsMobileLandExperimental)
 end
 
 local function SelectAirExperimentals()
@@ -825,12 +896,30 @@ local function WithTransportSelection(callback)
     return callback()
 end
 
+local function ToggleAbilities(selection,productionOnly)
+    -- Production (script bit 4) fires the Fire Beetle's suicide weapon.
+    -- Pass a safe roster to the same primitives as FAF, without reselecting.
+    local targets={}
+    for _,unit in ipairs(selection) do
+        if not IsFireBeetle(unit) then table.insert(targets,unit) end
+    end
+    if not targets[1] then return false end
+    local first,last=0,8
+    if productionOnly then first,last=4,4 end
+    for bit=first,last do
+        local current=GetScriptBit(targets,bit)
+        ToggleScriptBit(targets,bit,current)
+    end
+    return true
+end
+
 function Execute(action, context, bindingId)
     if action and context and not context.isReplay and context.focusArmy >= 1
-        and IsKeyboardPause(action, context) then
-        local selection = KeyboardPauseSelection(context.selection)
+        and UsesPauseSelection(action, context) then
+        local selection = PauseSelection(context.selection)
         if table.getn(selection) == 0 then return false end
-        local paused = not GetIsPaused(selection)
+        local paused = action.pauseState
+        if paused==nil then paused=not GetIsPaused(selection) end
         SetPaused(selection, paused)
         for _, unit in ipairs(selection) do
             if (unit:IsInCategory('EXTERNALFACTORY') or unit:IsInCategory('EXTERNALFACTORYUNIT'))
@@ -920,6 +1009,7 @@ function Execute(action, context, bindingId)
         if type(reui) ~= 'table' or type(reui.ClaretCore) ~= 'table'
             or type(reui.ClaretCore.CreateStrategicRing) ~= 'function' then return false end
         return reui.ClaretCore.CreateStrategicRing(special == 'create_vision_ring')
+    elseif special=='safe_script_bits' then return ToggleAbilities(context.selection,action.id=='toggle_production')
     elseif special=='fire_beetle' then import('/lua/keymap/misckeyactions.lua').toggleScript('Production')
     elseif special=='overcharge' then import('/lua/ui/game/orders.lua').EnterOverchargeMode()
     elseif special=='attack_move' then
@@ -930,7 +1020,8 @@ function Execute(action, context, bindingId)
         for _,unit in ipairs(context.selection) do if not unit:IsRepeatQueue() then all=false end end
         for _,unit in ipairs(context.selection) do
             unit:ProcessInfo('SetRepeatQueue',all and 'false' or 'true')
-            if unit:IsInCategory('EXTERNALFACTORY') then
+            if (unit:IsInCategory('EXTERNALFACTORY') or unit:IsInCategory('EXTERNALFACTORYUNIT'))
+                and unit:GetFractionComplete()==1 then
                 local creator=unit:GetCreator(); if creator and not creator:IsDead() then creator:ProcessInfo('SetRepeatQueue',all and 'false' or 'true') end
             end
         end
@@ -970,7 +1061,7 @@ local function TargetMatches(action, unit)
     elseif special=='select_land_army_screen' or special=='select_land_army_map' then
         return IsLandArmyUnit(unit)
     elseif special=='select_mobile_land_experimentals' then
-        category='EXPERIMENTAL MOBILE LAND'; if BlueprintId(unit)=='xrl0403' or BlueprintId(unit)=='xea0002' then return false end
+        category='EXPERIMENTAL MOBILE LAND'; if not IsMobileLandExperimental(unit) then return false end
     elseif special=='select_air_experimentals' then
         category='EXPERIMENTAL AIR'; if BlueprintId(unit)=='xea0002' then return false end
     elseif special=='select_mobile_shields' then return shieldBlueprints[BlueprintId(unit)]==true

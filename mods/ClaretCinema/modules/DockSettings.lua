@@ -6,8 +6,7 @@ local function CreateText(host, UI, text, size, ratio, color, font)
     return control
 end
 
-function Create(parent, layout, runtime, width)
-    local Group = import('/lua/maui/group.lua').Group
+function Create(parent, layout, runtime)
     local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
     local UI = import('/lua/ui/uiutil.lua')
     local Theme = import('/mods/ClaretCore/modules/Theme.lua')
@@ -17,35 +16,39 @@ function Create(parent, layout, runtime, width)
     local C, M = Theme.Colors, Theme.Metrics
     local ratio = layout.scale / pixel
     local L = ReUI.UI.FloorLayouter(layout.scale)
-    local gap = 8
-    local rowHeight = M.rowHeight + gap
-    local rowStep = rowHeight + gap
-    local scaleRowHeight = rowHeight + 12
-    local statusTop = 2 * rowStep + scaleRowHeight + gap
+    local panelWidth, gap = 344, 8
+    local width = panelWidth - 2 * M.panelGap
+    local rowHeight, rowStep = M.coreRowHeight, M.coreRowStep
+    local headerHeight = rowStep
+    local scaleRowHeight = rowHeight + M.panelGap
+    local statusTop = headerHeight + 2 * rowStep + scaleRowHeight
     local height = statusTop + M.padding
     local rightEdge = width - M.panelGap
-    local root = Group(parent)
-    root:DisableHitTest()
+    local root = Bitmap(parent)
     root.Depth:Set(function() return parent.Depth() + 1 end)
-    L(root):AtLeftTopIn(parent, 0, 0):Width(width):Height(height)
+    L(root):AtLeftTopIn(parent, 0, 0):Width(panelWidth):Height(height)
+    Theme.RoundedPanel(root, L, panelWidth, height, C.canvas, C.border, true)
+    root.HandleEvent = function() return true end
+    local title = CreateText(root, UI, '', M.heading, ratio, C.text, Theme.Fonts.heading)
+    L(title):AtLeftTopIn(root, M.panelGap, 12)
 
-    local function Row(key, index, h, interactive)
+    local function Row(index, h, interactive)
         local row = Bitmap(root)
-        row.Depth:Set(function() return root.Depth() + 1 end)
-        L(row):AtLeftTopIn(root, 0, index * rowStep):Width(width):Height(h)
+        row.Depth:Set(function() return root.Depth() + 3 end)
+        L(row):AtLeftTopIn(root, M.panelGap, headerHeight + index * rowStep):Width(width):Height(h)
         row:SetSolidColor(C.surface)
-        Theme.Outline(row, L, width, rowHeight, C.border, 2)
+        Theme.Outline(row, L, width, h, C.border, 2)
         if not interactive then row:DisableHitTest() end
-        local label = CreateText(row, UI, '', M.text, ratio, C.text, Theme.Fonts.body)
-        return row, label, function() label:SetText(T(key)) end
+        return row, CreateText(row, UI, '', M.text, ratio, C.text, Theme.Fonts.body)
     end
 
-    local function Button(row, text, x, w, click)
+    local function Button(row, x, w, click)
         local control = Bitmap(row)
-        L(control):Width(w):Height(M.buttonHeight):AtLeftCenterIn(row, x)
-        control.Depth:Set(function() return row.Depth() + 1 end)
-        local edge = Theme.Outline(control, L, w, M.buttonHeight, C.border, 2)
-        local label = CreateText(control, UI, text, M.buttonText, ratio, C.text, Theme.Fonts.body)
+        local h = row == root and headerHeight or rowHeight
+        L(control):Width(w):Height(M.coreControlButtonHeight):AtLeftTopIn(row, x, (h - M.coreControlButtonHeight) / 2)
+        control.Depth:Set(function() return row.Depth() + (row == root and 3 or 1) end)
+        local edge = Theme.Outline(control, L, w, M.coreControlButtonHeight, C.border, 2)
+        local label = CreateText(control, UI, '', M.buttonText, ratio, C.text, Theme.Fonts.body)
         L(label):AtCenterIn(control)
         local state = {}
         local function Paint()
@@ -69,15 +72,20 @@ function Create(parent, layout, runtime, width)
         return {label = label, state = state, Paint = Paint}
     end
 
-    local sideRow, sideLabel, paintSideLabel = Row('cinema.dock_side', 0, rowHeight)
-    local lockRow, lockLabel, paintLockLabel = Row('cinema.dock_lock', 1, rowHeight, true)
-    local scaleRow, scaleLabel, paintScaleLabel = Row('cinema.dock_scale', 2, scaleRowHeight)
+    local sideRow, sideLabel = Row(0, rowHeight)
+    local lockRow, lockLabel = Row(1, rowHeight, true)
+    local scaleRow, scaleLabel = Row(2, scaleRowHeight)
     L(sideLabel):AtLeftCenterIn(sideRow, M.panelGap)
     L(lockLabel):AtLeftCenterIn(lockRow, M.panelGap)
     L(scaleLabel):AtLeftTopIn(scaleRow, M.panelGap, 8)
     local paintSwitch = Theme.SettingsSwitch(lockRow, L, width, rowHeight, ratio, true)
     local errorText = CreateText(root, UI, '', M.caption, ratio, C.danger, Theme.Fonts.body)
-    L(errorText):AtLeftTopIn(root, M.panelGap, statusTop):Width(width - 2 * M.panelGap)
+    L(errorText):AtLeftTopIn(root, M.panelGap, statusTop + 4):Width(width)
+    local highlightWidth = 116
+    local highlight = Button(root, panelWidth - M.panelGap - highlightWidth, highlightWidth, function()
+        errorText:SetText(runtime.HighlightDock() and '' or T('cinema.dock_unavailable'))
+    end)
+    highlight.Paint()
 
     local Refresh
     local function Change(key, value)
@@ -89,10 +97,10 @@ function Create(parent, layout, runtime, width)
         Refresh()
     end
 
-    local choiceWidth = 96
-    local left = Button(sideRow, '', rightEdge - 2 * choiceWidth - gap, choiceWidth,
+    local choiceWidth = 88
+    local left = Button(sideRow, rightEdge - 2 * choiceWidth - gap, choiceWidth,
         function() Change('side', 'left') end)
-    local right = Button(sideRow, '', rightEdge - choiceWidth, choiceWidth,
+    local right = Button(sideRow, rightEdge - choiceWidth, choiceWidth,
         function() Change('side', 'right') end)
     local scaleSlider = Slider.Create(scaleRow, L, M.panelGap, 24, width - 2 * M.panelGap, 50, 200, 10)
     local scaleValue = CreateText(scaleRow, UI, '', M.buttonText, ratio, C.accentText, Theme.Fonts.heading)
@@ -131,9 +139,11 @@ function Create(parent, layout, runtime, width)
         scaleSlider:SetValue(current.scale)
     end
     root.OnLanguageChanged = function()
-        paintSideLabel()
-        paintLockLabel()
-        paintScaleLabel()
+        title:SetText(T('cinema.dock_settings'))
+        highlight.label:SetText(T('cinema.dock_highlight'))
+        sideLabel:SetText(T('cinema.dock_side'))
+        lockLabel:SetText(T('cinema.dock_lock'))
+        scaleLabel:SetText(T('cinema.dock_scale'))
         errorText:SetText('')
         Refresh()
     end
@@ -142,7 +152,9 @@ function Create(parent, layout, runtime, width)
         runtime.UnsubscribeDock(self)
         if oldDestroy then oldDestroy(self) end
     end
-    runtime.SubscribeDock(root, Refresh)
+    runtime.SubscribeDock(root, function(kind)
+        if kind ~= 'highlight' then Refresh() end
+    end)
     root.OnLanguageChanged()
-    return root, height
+    return root
 end

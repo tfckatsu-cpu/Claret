@@ -14,6 +14,7 @@ local options = {
     economyCompact = ReUI.Options.OptionValue(false),
     economyLocked = ReUI.Options.OptionValue(false),
     economyPassive = ReUI.Options.OptionValue(false),
+    economyTooltips = ReUI.Options.OptionValue(true),
     economyScale = ReUI.Options.OptionValue(100),
     economyTransparency = ReUI.Options.OptionValue(0),
     economyPosition = ReUI.Options.OptionValue({}),
@@ -32,6 +33,7 @@ local options = {
     selectionPosition = ReUI.Options.OptionValue({}),
     selectionTransparency = ReUI.Options.OptionValue(0),
     selectionScale = ReUI.Options.OptionValue(100),
+    infoShareCompact = ReUI.Options.OptionValue(false),
     infoShareList = ReUI.Options.OptionValue(false),
     infoShareWorkNames = ReUI.Options.OptionValue(true),
     infoShareWorld = ReUI.Options.OptionValue(false),
@@ -87,12 +89,16 @@ local options = {
     ringsCounterIntel = ReUI.Options.OptionValue(true),
     ringsRegenAura = ReUI.Options.OptionValue(true),
     ringsRegenAuraAlways = ReUI.Options.OptionValue(false),
+    rallyMinimap = ReUI.Options.OptionValue(true),
 }
 
 for _, field in ipairs(import('/mods/ClaretUI/modules/SelectionHudFields.lua').Fields) do
     options['selection_' .. field.key] = ReUI.Options.OptionValue(true)
 end
-ReUI.Options.Mods['ClaretUI'] = options
+local mods = ReUI.Options.Mods
+mods['ClaretUI'] = options
+local rally = import('/mods/ClaretUI/modules/rally/Settings.lua')
+mods['ClaretUI'].rally = rally.RegisterOptions(ReUI.Options)
 
 -- Values keep their existing ReUI preference paths; UI lives in the Claret menu.
 function Main() end

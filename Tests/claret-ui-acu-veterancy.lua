@@ -1,7 +1,7 @@
 local controls = {}
 local function number(item, key)
     return setmetatable({Set = function(_, value) item[key] = value end}, {
-        __call = function() return type(item[key]) == 'function' and item[key]() or item[key] end,
+        __call = function() return type(item[key]) == 'number' and item[key] or item[key]() end,
     })
 end
 local function control(parent)
@@ -20,6 +20,7 @@ local function control(parent)
     function item:SetNeedsFrameUpdate() end
     function item:GetRootFrame() return self end
     function item:SetFont(_, size) self.size = size end
+    function item:GetStringAdvance(text) return #text * self.size / 2 end
     function item:SetText(text) self.text = text end
     function item:SetTexture(path) self.texture = path end
     function item:Show() self.visible = true end
@@ -106,61 +107,51 @@ local right = 140
 local track = { Left = function() return 40 end, Top = function() return 100 end, Width = function() return right - 40 end }
 local panel = {}
 local theme = {
-    Colors = { warning = 'gold', scrim = 'dark', text = 'white', raised = 'raised',
+    Colors = { hudShield = 'cyan', warning = 'gold', scrim = 'dark', text = 'white', raised = 'raised',
         muted = 'muted', health = 'green', danger = 'red', transparent = 'clear' },
     Metrics = { caption = 12, label = 13 }, Fonts = { body = 'font' },
 }
 local paint = env.Create(panel, track, layout, theme, {})
 paint(nil, nil, 1)
 assert(#controls == 0, 'off by default means no new HUD controls')
+right = 232
 paint(0, 0, 1)
-local bar, fill, badge = table.unpack(controls)
-assert(bar.parent == panel and fill.parent == bar and badge.parent == bar)
-assert(bar.visible and not fill.visible and badge.visible and badge.text == '0')
-assert(bar.Width() == 100 and bar.height == 14 and fill.height == bar.height, 'solid bitmaps need explicit dimensions')
-assert(bar.noHit and fill.noHit and badge.noHit)
+local bar, trough, fill, badge, percent = table.unpack(controls)
+assert(bar.parent == panel and trough.parent == bar and percent.parent == bar)
+assert(not fill.visible and badge.visible and badge.text == '0/5' and percent.text == '0%')
+assert(bar.Width() == 192 and bar.height == 18 and trough.Height() == 3 and fill.Height() == 3)
+assert(trough.Width() == 70 and fill.color == 'cyan' and trough.Left()==126)
+for i = 1, 10 do assert(controls[i].noHit) end
 paint(0, 0.25, 1)
-assert(fill.visible and fill.Width() == 25 and badge.text == '0')
-paint(0, 0.75, 1)
-assert(fill.Width() == 75 and badge.text == '0', 'XP grows within the same level')
+assert(fill.visible and fill.Width() == 17 and percent.text == '25%')
 paint(1, 0, 1)
-assert(not fill.visible and badge.text == '1', 'level-up resets the strip')
+assert(not fill.visible and badge.text == '1/5' and percent.text == '0%', 'level-up resets the strip')
+paint(1, 0.1, 1, textures.seraphim)
+assert(not badge.visible and percent.text == '10%' and fill.Width()==7)
+for i = 1, 5 do
+    local star = controls[5+i]
+    assert(star.visible and star.texture == textures.seraphim and star.width == 14)
+    assert(star.Left() == 40 + (i-1)*16 and star.alpha == (i == 1 and 1 or 0.32))
+end
+right = 328
+paint(2, 0.5, 1.5, textures.cybran)
+assert(#controls == 10 and controls[7].alpha == 1 and controls[7].texture == textures.cybran)
+assert(bar.height == 27 and controls[7].width == 21 and percent.size == 19.5)
+assert(fill.visible and fill.Width() == 52 and percent.text=='50%', 'fill tracks the actual scaled width')
+paint(5, 1, 1.5, textures.uef)
+assert(percent.text=='MAX' and fill.Width()==trough.Width())
+for i=6,10 do assert(controls[i].alpha==1 and controls[i].texture == textures.uef) end
+paint(nil)
+paint(nil)
+assert(not bar.visible)
+for i=1,10 do assert(controls[i].destroyed,'nothing left behind on disable') end
+paint(5, 1, 1.5, textures.aeon)
+assert(#controls==20 and controls[15].text=='MAX')
+for i=16,20 do assert(controls[i].visible and controls[i].texture==textures.aeon) end
 right = 240
-paint(1, 0.5, 1.5)
-assert(fill.visible and fill.Width() == 100, 'fill tracks the actual scaled width')
-assert(bar.height == 21 and fill.height == 21 and badge.size == 19.5)
-paint(nil, nil, 1.5)
-assert(not bar.visible and not fill.visible and not badge.visible, 'hide all layers on toggle off or missing ACU')
-assert(bar.destroyed and fill.destroyed and badge.destroyed, 'disable destroys the whole strip')
-paint(nil)
-paint(5, 1, 1.5)
-bar, fill, badge = controls[4], controls[5], controls[6]
-assert(bar.visible and badge.visible and badge.text == '5' and fill.Width() == bar.Width())
-assert(#controls == 6 and not bar.destroyed, 're-enabling creates a fresh strip')
-paint(0, 0, 1, textures.seraphim)
-assert(not badge.visible and #controls == 6)
-paint(2, 0.1, 1, textures.seraphim)
-local first, second = controls[7], controls[8]
-assert(first.visible and second.visible and first.parent == bar and second.parent == bar)
-assert(first.texture == textures.seraphim and second.texture == textures.seraphim)
-assert(first.noHit and second.noHit and first.offset == -second.offset and first.width == 12)
-paint(2, 0.2, 1, textures.uef)
-assert(first.texture == textures.uef and second.texture == textures.uef and #controls == 8)
-paint(1, 0, 1.5, textures.cybran)
-assert(first.texture == textures.cybran and first.offset == 0 and first.width == 18 and not second.visible)
-paint(5, 1, 1, textures.aeon)
-for index = 7, 11 do assert(controls[index].visible and controls[index].texture == textures.aeon) end
-paint(nil)
-assert(not bar.visible and not fill.visible and not badge.visible)
-assert(bar.destroyed and fill.destroyed and badge.destroyed)
-for index = 7, 11 do assert(not controls[index].visible and controls[index].destroyed, 'no icon remains while disabled') end
-paint(5, 1, 1, textures.aeon)
-bar, fill, badge = controls[12], controls[13], controls[14]
-assert(bar.visible and fill.visible and not badge.visible and #controls == 19)
-for index = 15, 19 do assert(controls[index].visible, 'same level and faction reappear after enabling') end
 paint(3, 0.4, 1)
-assert(badge.visible and badge.text == '3', 'unknown factions keep a numeric fallback')
-for index = 15, 19 do assert(not controls[index].visible) end
+assert(controls[14].visible and controls[14].text == '3/5', 'unknown factions keep a numeric fallback')
+for i=16,20 do assert(not controls[i].visible) end
 
 local firstCompact = #controls + 1
 local paintCompact = env.CreateCompact(panel, track, layout, theme, {}, 3)

@@ -22,6 +22,65 @@ local function IsKeyCaptureActive()
     return core and core.IsKeyCaptureActive and core.IsKeyCaptureActive() or false
 end
 
+-- The Core probe is developer-only. Keep a bounded transport trace in normal
+-- matches as well; neither command dispatch nor the repeat may depend on it.
+local nativeSamples=0
+local function NativeMode()
+    local mode=import('/lua/ui/game/commandmode.lua').GetCommandMode()
+    return tostring(mode[2] and mode[2].name or mode[1] or 'none')
+end
+
+local function SampleWorldCursor(owner,sample)
+    if not owner or current~=owner or not owner.active then return end
+    local world=import('/lua/ui/game/worldview.lua')
+    local view=world.viewLeft
+    if world.viewRight and world.viewRight.CursorOverWorld then view=world.viewRight end
+    LOG('[Claret][keys] native_order sample='..sample..' phase=world mode='..NativeMode()
+        ..' over_world='..tostring(view and view.CursorOverWorld)
+        ..' world_cursor='..tostring(view and view.CursorLastIdentifier))
+end
+
+local function LogNativeOrder(action,second,context,chord,phase,result,detail)
+    local options=ReUI.Options and ReUI.Options.Mods and ReUI.Options.Mods['ClaretCore']
+    local probe=options and options.probeEnabled
+    if nativeSamples>=16 and not (probe and probe:Get()) then return end
+    nativeSamples=nativeSamples+1
+    local sample=nativeSamples
+    local prefix='[Claret][keys] native_order chord='..tostring(chord)..' phase='..phase
+        ..' first='..action.id..' second='..tostring(second and second.id)
+    if detail then prefix=prefix..' detail='..string.sub(tostring(detail),1,180) end
+    if not context then LOG(prefix..' sample='..sample); return end
+    local orders=context.orders or {}
+    local unit=context.selection[1]
+    local bp=unit and unit.GetBlueprint and unit:GetBlueprint()
+    LOG(prefix
+        ..' first_in_selection_caps='..tostring(orders[action.order]==true)
+        ..' second_in_selection_caps='..tostring(second and orders[second.order]==true or false)
+        ..' cohort='..ContextActions.Classify(context.selection)..' count='..table.getn(context.selection)
+        ..' executed='..tostring(result==true)..' cursor='..NativeMode()
+        ..' source='..tostring(context.nativeOrderSource)
+        ..' sample='..sample..' time='..GetSystemTimeSeconds()
+        ..' bp='..tostring(bp and bp.BlueprintId)..' entity='..tostring(unit and unit:GetEntityId()))
+    if result then
+        local owner=current
+        ForkThread(function()
+            WaitFrames(2)
+            local ok,err=pcall(SampleWorldCursor,owner,sample)
+            if not ok then WARN('[Claret][keys] native_order sample='..sample..' world_error='..tostring(err)) end
+        end)
+    end
+end
+
+local function TraceNativeOrder(action,second,context,chord,phase,result,detail)
+    if (action and action.traceTransport) or (second and second.traceTransport) then
+        local ok,err=pcall(LogNativeOrder,action,second,context,chord,phase,result,detail)
+        if not ok then
+            WARN('[Claret][keys] native_order phase='..phase..' trace_error='..tostring(err)
+                ..(detail and ' detail='..string.sub(tostring(detail),1,180) or ''))
+        end
+    end
+end
+
 -- Diagnostic wrapper: the game action IDs encode the underlying model IDs.
 local function Dispatch(method,prefix,id,kind,chord,shiftHeld)
     local options=ReUI.Options and ReUI.Options.Mods and ReUI.Options.Mods['ClaretCore']
@@ -38,6 +97,7 @@ local function Dispatch(method,prefix,id,kind,chord,shiftHeld)
     elseif current.isReplay then status='skipped:replay'
     elseif IsKeyCaptureActive() then status='skipped:key_capture' end
     if status then
+        if kind=='action' then TraceNativeOrder(ContextActions.Get(id),nil,nil,chord,status,false) end
         if tracing then LOG('[Claret][keys] dispatch action='..action..' result='..status) end
         return false
     end
@@ -97,6 +157,22 @@ end
 
 function RefreshKeys()
     if current then return current:RefreshKeys() end
+end
+
+-- ReUI.Actions rebuilds the engine map with GetKeyMappings() one frame
+-- after CreateUI. Explicit GetKeyMappings(true) calls in Refresh and the
+-- editor must still see the original definitions for ownership checks.
+function WrapKeyMappings(original)
+    return function(includeDebug)
+        if includeDebug~=nil then return original(includeDebug) end
+        local mappings=original()
+        local keys=current and current.active and not current.isReplay and current.keyboardBindings
+        if not keys then return mappings end
+        local ok,result=pcall(keys.WithDoubleChords,keys,mappings)
+        if ok then return result end
+        WARN('[ClaretHotbuild] Double binding map failed: '..tostring(result))
+        return mappings
+    end
 end
 
 ---@param isReplay boolean
@@ -246,6 +322,22 @@ function Create(isReplay)
         acu='builder',sacu='builder',engineer='builder',
         silo_tactical='missiles',silo_nuclear='missiles',
     }
+    local function BindingContexts(binding,selection)
+        -- Stinger contributes one vote. An effective Gunships row wins;
+        -- only an unassigned gunship may use a Transport row instead.
+        local useTransport
+        return ContextActions.PresentContexts(selection,function(primary,secondary)
+            if useTransport==nil then
+                useTransport=not service.contextModel:ResolveRow(binding,primary)
+                    and service.contextModel:ResolveRow(binding,secondary)~=nil
+                for _,row in ipairs(binding.rows) do
+                    if row.context==primary and row.mode=='disabled' then useTransport=false end
+                end
+            end
+            return useTransport
+        end)
+    end
+
     local function ResolveContext(binding, selection, unitsOnly)
         if ContextActions.MatchesContext(selection,'empty') then
             if unitsOnly then return false end
@@ -256,7 +348,7 @@ function Create(isReplay)
         local count, assigned = 0, 0
         local actionId, winningKind
         local allArmy, conflict = true, false
-        local present=ContextActions.PresentContexts(selection)
+        local present=BindingContexts(binding,selection)
         for _,kind in ipairs(ContextActions.Priority()) do
             if present[kind] then
                 count=count+1
@@ -308,6 +400,9 @@ function Create(isReplay)
         if targetOrderOnly and not ContextActions.StartsTargetOrder(action) then return false end
         context.legacyUnits=legacyUnits
         context.resolvedContext=kind
+        -- All represented rows have agreed, so any of them may supply the
+        -- capability (e.g. Dive on the nuclear submarine in a mixed fleet).
+        context.rowsAgree=action~=nil and not legacyUnits and kind~='empty' and actionId~='load_transports'
         if not action or not CompositeSupports(actionId,kind) or not ContextActions.Available(action,context) then
             return true,false,T('hotbuild.runtime.s001')
         end
@@ -333,18 +428,28 @@ function Create(isReplay)
         return true,result,result and action.id or T('hotbuild.runtime.s005')
     end
 
+    local function HasOwnSelectionRows(binding,selected)
+        local assigned={}
+        for _,row in ipairs(binding.rows) do
+            if (row.mode or 'own')=='own' then assigned[row.context]=row.action end
+        end
+        for kind in pairs(selected) do
+            if not assigned[kind] then return false end
+        end
+        return next(selected)~=nil
+    end
+
     local function RunSelectionOverride(binding,context,id)
         if not binding or not binding.selectionOverride then return false end
-        if binding.keepBuilders then
-            local selected=ContextActions.PresentContexts(context.selection)
-            if selected.acu or selected.sacu or selected.engineer then return false end
-        end
+        local present=BindingContexts(binding,context.selection)
+        if binding.keepBuilders and (present.acu or present.sacu or present.engineer) then return false end
         local row=service.contextModel:ResolveRow(binding,'empty')
         local action=row and ContextActions.Get(row.action)
         if not action or not ContextActions.IsSelection(action.id) or not CompositeSupports(action.id,'empty') then
             return false
         end
-        if ContextActions.SelectionMatches(action,context.selection) then
+        if ContextActions.SelectionMatches(action,context.selection)
+            or (not binding.absolute and HasOwnSelectionRows(binding,present)) then
             local matched,result,message=continuation:Continue(id,context)
             if matched then return true,result,message end
             if not binding.absolute then
@@ -693,7 +798,10 @@ function Create(isReplay)
             if not adapter then adapter=Adapter.Create(self:Catalog()) end
             return adapter:Context(self.isReplay)
         end)
-        if not good then return false,tostring(context) end
+        if not good then
+            TraceNativeOrder(action,nil,nil,chord,'context_error',false,context)
+            return false,tostring(context)
+        end
         context.keyboardAction=true
         local double=chord and keyboardBindings:GetDouble(chord)
         local second=double and double.first==actionId and ContextActions.Get(double.second)
@@ -717,8 +825,14 @@ function Create(isReplay)
         local id='keyboard:action:'..actionId
         local quickId=chord and ('keyboard:pair:'..chord) or id
         local quickHandled,quickResult,quickMessage=continuation:ContinueQuick(quickId,context,id)
-        if quickHandled then return quickResult,quickMessage end
-        if not ContextActions.Available(action,context) then return false,T('hotbuild.runtime.s012') end
+        if quickHandled then
+            TraceNativeOrder(action,second,context,chord,'repeat',quickResult,not quickResult and quickMessage or nil)
+            return quickResult,quickMessage
+        end
+        if not ContextActions.Available(action,context) then
+            TraceNativeOrder(action,second,context,chord,'unavailable',false)
+            return false,T('hotbuild.runtime.s012')
+        end
         local continued,result,message=continuation:Continue(id,context)
         if continued then return result,message end
         local stopReceipt=stopPair and continuation:BeginStopQuick(context)
@@ -726,7 +840,10 @@ function Create(isReplay)
         if stopPair then
             continuation:FinishStopQuick(stopReceipt,quickId,second,context,called and executed)
         end
-        if not called then return false,tostring(executed) end
+        if not called then
+            TraceNativeOrder(action,second,context,chord,'execution_error',false,executed)
+            return false,tostring(executed)
+        end
         if executed then
             continuation:Remember(id,action,context)
             if second and not stopPair then
@@ -741,6 +858,7 @@ function Create(isReplay)
                 if canRepeat then continuation:RememberQuick(quickId,second,context,true) end
             end
         end
+        TraceNativeOrder(action,second,context,chord,'first',executed)
         return executed,executed and actionId or T('hotbuild.runtime.s013')
     end
 

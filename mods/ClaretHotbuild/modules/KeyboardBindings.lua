@@ -663,12 +663,16 @@ function Create(runtime)
         end
         return true
     end
+    local function BindingContext(bindings)
+        return {maps=AllMaps(),actions=GetMap('UserKeyActions'),bindings=bindings or Mapper.GetKeyMappings(true) or {},
+            generated=type(Mapper.GenerateHotbuildModifiers)=='function' and (Mapper.GenerateHotbuildModifiers() or {}) or {}}
+    end
     -- A confirmation covers the exact chord, requested binding, each saved
     -- layer, effective/default actions, generated command and pair slots.
     local function ReceiptContext()
-        local maps=AllMaps()
-        return {maps=maps,actions=GetMap('UserKeyActions'),bindings=Mapper.GetKeyMappings(true) or {},own=OwnIds(maps),
-            generated=type(Mapper.GenerateHotbuildModifiers)=='function' and (Mapper.GenerateHotbuildModifiers() or {}) or {}}
+        local context=BindingContext()
+        context.own=OwnIds(context.maps)
+        return context
     end
     local function ConflictReceipt(ref,chord,context)
         context=context or ReceiptContext()
@@ -730,8 +734,35 @@ function Create(runtime)
         return token,layers,count>1 or rawCount>1,ownerToken
     end
 
-    -- A double action belongs to a currently executable, unambiguous owner,
-    -- not merely to a saved pair under the same physical key.
+    -- Both the editor and a late map reload need the same unambiguous
+    -- owner. Return the actual map key, whose modifier order may differ.
+    local function DoubleBindingKey(context,chord,ref)
+        local id=ref.kind=='pair' and PairId(chord) or ActionId(ref)
+        local definition=context.actions[id]
+        local script=RegistrationScript(id,ref)
+        if type(definition)~='table' or definition.category~='Claret Hotbuild' or definition.action~=script then
+            return nil
+        end
+        local effective,rawCount=nil,0
+        for index,map in ipairs(context.maps) do
+            for mappedKey,value in pairs(map) do
+                if Mapper.NormalizeKeyBinding(mappedKey)==chord then
+                    if value~=id then return nil end
+                    if index<=2 then rawCount=rawCount+1 end
+                    if index==3 then
+                        local command=context.bindings[mappedKey]
+                        if effective or type(command)~='table' or command.action~=script then return nil end
+                        effective=mappedKey
+                    end
+                end
+            end
+        end
+        if not effective or rawCount>1 then return nil end
+        for mappedKey in pairs(context.generated) do
+            if Mapper.NormalizeKeyBinding(mappedKey)==chord then return nil end
+        end
+        return effective
+    end
     DoubleOwner=function(key,mods,first)
         local chord=Chord(key,mods)
         if not chord or not doubleTargets[first] or quarantinedChords[chord] then return nil,T('hotbuild.keyboard_bindings.s012') end
@@ -741,31 +772,8 @@ function Create(runtime)
             if pair.action~=first then return nil,T('hotbuild.keyboard_bindings.s012') end
             ref={kind='pair',id=chord}
         elseif pair and pair.doubleFirst and pair.doubleFirst~=first then return nil,T('hotbuild.keyboard_bindings.s012') end
-        local id=ref.kind=='pair' and PairId(chord) or ActionId(ref)
         local context=ReceiptContext()
-        local definition=context.actions[id]
-        local script=RegistrationScript(id,ref)
-        if type(definition)~='table' or definition.category~='Claret Hotbuild' or definition.action~=script then
-            return nil,T('hotbuild.keyboard_bindings.s012')
-        end
-        local effective,rawCount=0,0
-        for index,map in ipairs(context.maps) do
-            for mappedKey,value in pairs(map) do
-                if Mapper.NormalizeKeyBinding(mappedKey)==chord then
-                    if value~=id then return nil,T('hotbuild.keyboard_bindings.s012') end
-                    if index<=2 then rawCount=rawCount+1 end
-                    if index==3 then
-                        local command=context.bindings[mappedKey]
-                        if type(command)~='table' or command.action~=script then return nil,T('hotbuild.keyboard_bindings.s012') end
-                        effective=effective+1
-                    end
-                end
-            end
-        end
-        if effective~=1 or rawCount>1 then return nil,T('hotbuild.keyboard_bindings.s012') end
-        for mappedKey in pairs(context.generated) do
-            if Mapper.NormalizeKeyBinding(mappedKey)==chord then return nil,T('hotbuild.keyboard_bindings.s012') end
-        end
+        if not DoubleBindingKey(context,chord,ref) then return nil,T('hotbuild.keyboard_bindings.s012') end
         local token,_,_,owner=ConflictReceipt({kind='double',id=first},chord,context)
         if not token then return nil,T('hotbuild.keyboard_bindings.damaged') end
         return token,nil,owner
@@ -1404,6 +1412,35 @@ function Create(runtime)
         if not mapped[id] then return false,T('hotbuild.keyboard_bindings.s039') end
         return CommitMaps(proposed,{[chord]={previous=id}},{})
     end
+    local function MappedDefinition(ref,definition,chord)
+        local method=ref.kind=='preset' and 'ExecuteMappedPreset'
+            or (ref.kind=='action' and 'ExecuteKeyboardAction'
+            or (ref.legacy and 'ExecuteMappedAbsolute' or 'ExecuteMappedComposite'))
+        local copy=CopyMap(definition)
+        copy.action=string.format('UI_Lua import("/mods/ClaretHotbuild/modules/Runtime.lua").%s(%q,%q)',
+            method,ref.id,chord)
+        return copy
+    end
+
+    -- A late FAF map load uses shared, chordless UserKeyActions. Only decorate
+    -- the exact direct owner of a double; pair wrappers already carry a key.
+    function service:WithDoubleChords(mappings)
+        if pairError or type(mappings)~='table' or not SavedIsCurrent() then return mappings end
+        local context,result
+        for chord,pair in pairs(pairsByKey) do
+            if pair.doubleFirst and not (pair.preset or pair.composite or pair.action) then
+                context=context or BindingContext(mappings)
+                local ref={kind='action',id=pair.doubleFirst}
+                local key=DoubleBindingKey(context,chord,ref)
+                if key and mappings[key].category=='Claret Hotbuild' then
+                    result=result or CopyMap(mappings)
+                    result[key]=MappedDefinition(ref,mappings[key],chord)
+                end
+            end
+        end
+        return result or mappings
+    end
+
     function service:Refresh(changes)
         local maps=SavedMaps()
         local ids=OwnIds(maps)
@@ -1427,14 +1464,7 @@ function Create(runtime)
             local definition=mappings[key]
             if ref and ref.kind~='pair' and type(definition)=='table'
                 and (ref.kind~='composite' or runtime.contextModel:Get(ref.id)) then
-                local method=ref.kind=='preset' and 'ExecuteMappedPreset'
-                    or (ref.kind=='action' and 'ExecuteKeyboardAction'
-                    or (ref.legacy and 'ExecuteMappedAbsolute' or 'ExecuteMappedComposite'))
-                local copy={}
-                for field,value in pairs(definition) do copy[field]=value end
-                copy.action=string.format('UI_Lua import("/mods/ClaretHotbuild/modules/Runtime.lua").%s(%q,%q)',
-                    method,ref.id,Mapper.NormalizeKeyBinding(key))
-                mappings[key]=copy
+                mappings[key]=MappedDefinition(ref,definition,Mapper.NormalizeKeyBinding(key))
             end
         end
         local options=ReUI.Options and ReUI.Options.Mods and ReUI.Options.Mods['ClaretCore']

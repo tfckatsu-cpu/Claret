@@ -7,7 +7,7 @@ local function Property(value)
         return value()
     end})
 end
-local function Setup()
+local function Setup(compact)
     local controls, warnings, posted, snapshots = {}, {}, {}, {}
     local saves, selectionCalls, focusCalls = 0, 0, 0
     local current, badValidation, badCapture, badDestroy, cameraRead
@@ -16,7 +16,11 @@ local function Setup()
         local c={parent=parent, Left=Property(0),Top=Property(0),Width=Property(0),Height=Property(0),Depth=Property(0)}
         c.Right=Property(function() return c.Left()+c.Width() end)
         c.Bottom=Property(function() return c.Top()+c.Height() end)
-        c.SetColor,c.SetSolidColor,c.SetTexture,c.SetClipToWidth=Noop,Noop,Noop,Noop
+        c.SetClipToWidth,c.SetDropShadow=Noop,Noop
+        function c:SetColor(color) self.color=color end
+        c.SetSolidColor=c.SetColor
+        function c:SetTexture(path) self.path=path end
+        function c:GetStringAdvance(value) return utf8.len(value)*6 end
         function c:SetText(text) self.text=text;self.Width:Set(string.len(text)*6) end
         function c:SetFont() end
         function c:SetAlpha(alpha) self.alpha=alpha end
@@ -63,7 +67,7 @@ local function Setup()
         return option
     end
     local initial={x=18,y=190}
-    local options={infoSharePosition=Option(initial),infoShareLocked=Option(false),infoShareScale=Option(100),
+    local options={infoShareCompact=Option(compact==true),infoSharePosition=Option(initial),infoShareLocked=Option(false),infoShareScale=Option(100),
         infoShareTransparency=Option(0),infoShareLabelScale=Option(100),infoShareExperimentalIcon=Option(false),
         infoShareSmdIcon=Option(false),infoShareWorkNames=Option(true)}
     local function Validate(row, rows)
@@ -78,7 +82,7 @@ local function Setup()
         GetCamera=function(name) assert(name=='WorldCamera');return camera end,
         Vector=function(x,y,z) return {x,y,z} end,IsDestroyed=function(c) return c.dead end,
         SavePreferences=function() saves=saves+1 end,SelectUnits=function() selectionCalls=selectionCalls+1 end,
-        DiskGetFileInfo=function() return false end,WARN=function(message) warnings[#warnings+1]=message end,
+        DiskGetFileInfo=function(path) return path=='/icons/units/ueb4302_icon.dds' end,WARN=function(message) warnings[#warnings+1]=message end,
         PostDragger=function(root,key,drag) assert(root==frame and key=='LBUTTON');current=drag;posted[#posted+1]=drag;if badCapture then error('native PostDragger failed after acquisition') end end,
         ReUI={UI={FloorLayouter=Layout},ClaretCore={Localization={Text=function(key) return key end,Subscribe=Noop,Unsubscribe=Noop}}},
     },{__index=_G})
@@ -114,14 +118,17 @@ local function Setup()
     local A={key='A',position={100,0,110},player='A',name='SMD',kind='smd',phase='active',progress=42,status='42%'}
     local B={key='B',position={200,0,220},player='B',name='SMD',kind='smd',phase='active',progress=60,status='60%'}
     local test={A=A,B=B,eligible=eligible,display=display,controller=controller,options=options,
-        Count=function() return saves,focusCalls,selectionCalls end, panel=panel, warnings=warnings}
+        Count=function() return saves,focusCalls,selectionCalls end, panel=panel, warnings=warnings,
+        controls=controls, colors=env.import('/mods/ClaretCore/modules/Theme.lua').Colors}
     function test.Render(rows,showList,showWorld)
         display:Render(rows,showList,showWorld,{},rows)
         root:OnFrame(0.3)
     end
     function test.Click(rowOffset)
+        local header,height=34,40
+        if options.infoShareCompact:Get() then header,height=14,32 end
         return panel:HandleEvent({Type='ButtonPress',Modifiers={Left=true},MouseX=panel.Left()+15,
-            MouseY=panel.Top()+34+rowOffset*40+5,KeyCode='LBUTTON'})
+            MouseY=panel.Top()+(header+rowOffset*height+5)*options.infoShareScale:Get()/100,KeyCode='LBUTTON'})
     end
     function test.Press()
         current=nil
@@ -146,6 +153,101 @@ local function Case(name,fn)
     count=count+1;local ok,err=pcall(fn)
     if not ok then failures[#failures+1]=name .. ': ' .. tostring(err) end
 end
+Case('classic on upgrade, opt in and return without changing saved preferences',function()
+    local t=Setup()
+    local function visible(text, color)
+        for _,c in ipairs(t.controls) do
+            if not c.dead and not c.hidden and c.text==text and (not color or color==c.color) then return c end
+        end
+    end
+    local o=t.options
+    t.A.blueprint,t.A.eta='ueb4302',83
+    t.B.kind,t.B.name,t.B.blueprint='hq','HQ T2','ueb4302'
+    t.Render({t.A,t.B},true,true)
+    local title=assert(visible('claretui.infoshare.title'))
+    local player,work,status=visible('A',t.colors.muted),visible('SMD',t.colors.text),visible('42%',t.colors.accentText)
+    assert(player and work and status and player.Top()<work.Top() and player.Left()==work.Left())
+    assert(title.Top()<player.Top() and t.panel.Width()==352 and t.panel.Height()==114)
+    local fill
+    for _,c in ipairs(t.controls) do
+        if c.color==t.colors.accent and c.Width()==144 then fill=c end
+    end
+    assert(fill and fill.Height()==38 and fill.Left()==t.panel.Left()+4)
+    local smdLabel=assert(visible('42% · 01:23',t.colors.hudValue))
+    local hqLabel=assert(visible('HQ T2 · 60%',t.colors.hudValue))
+    o.infoShareTransparency:Set(100)
+    o.infoShareWorkNames:Set(false)
+    assert(fill.alpha==1 and work.hidden and player.Top()==status.Top())
+    local drag,x,y=t.Press()
+    drag:OnMove(x+90,y+8)
+    o.infoShareCompact:Set(true)
+    drag:OnRelease(x+90,y+8)
+    assert(drag.destroyCount==1 and t.Count()==0 and t.panel.Left()==18 and t.panel.Top()==190)
+    assert(t.panel.Width()==232 and t.panel.Height()==78 and title.hidden and player.dead and fill.dead)
+    assert(smdLabel.text=='42% · 01:23' and hqLabel.text=='HQ T2 · 60%', 'list style does not change map labels')
+    assert(visible('A',t.colors.hudValue) and visible('B',t.colors.hudValue), 'compact list retains player names')
+    assert(t.Click(1) and t.Focus()[1]==200)
+    o.infoShareScale:Set(125)
+    o.infoShareCompact:Set(false)
+    assert(t.panel.Width()==440 and t.panel.Height()==142 and not title.hidden and t.Click(1))
+    assert(visible('HQ T2 · 60%',t.colors.hudValue) and not visible('SMD'))
+    assert(not o.infoShareWorkNames:Get() and o.infoShareTransparency:Get()==100 and not o.infoSharePosition.saved)
+    t.Render({t.A},false,true)
+    o.infoShareCompact:Set(true)
+    assert(t.panel.hidden and visible('42% · 01:23',t.colors.hudValue))
+    t.controller:Destroy()
+    assert(not o.infoShareCompact.OnChanged.fn)
+end)
+Case('map captions keep work details without the player',function()
+    local style={math=setmetatable({mod=math.fmod},{__index=math}),string=string}
+    assert(loadfile('../mods/ClaretUI/modules/InfoShareStyle.lua','t',style))()
+    local row={kind='acu',player='Nova',name='Gun',status='81%'}
+    assert(style.MapCaption(row)=='Gun · 81%')
+    row.kind,row.eta='experimental',125
+    assert(style.MapCaption(row)=='81% · 02:05')
+    row.kind,row.player,row.stock='silo','Me',2
+    assert(style.MapCaption(row)=='81% · 02:05 · ×2')
+end)
+Case('compact work list and map caption',function()
+    local t=Setup(true)
+    t.A.blueprint='ueb4302'
+    t.A.eta=83
+    t.Render({t.A},true,true)
+    assert(t.panel.Width()==232 and t.panel.Height()==46)
+    local title,status,bar,icon,world
+    for _,c in ipairs(t.controls) do
+        if c.text=='A · SMD' then title=c end
+        if c.text=='42%' then status=c end
+        if c.color==t.colors.health then bar=c end
+        if c.path then icon=c end
+        if c.text=='42% · 01:23' and c.color==t.colors.hudValue then world=c end
+        assert(c.text~='claretui.infoshare.title' or c.hidden)
+    end
+    assert(world and not world.hidden and icon and icon.Width()==24)
+    assert(title.Top()==status.Top() and title.Left()>icon.Right() and title.Right()<status.Left())
+    assert(bar.Height()==2 and bar.Width()==92 and bar.Top()>title.Bottom())
+    t.options.infoShareTransparency:Set(100)
+    t.options.infoShareWorkNames:Set(false)
+    assert(title.text=='A' and bar.alpha==1 and status.color==t.colors.hudValue)
+    local drag,x,y=t.Press()
+    local before=bar.Left()
+    drag:OnMove(x+23,y+5)
+    assert(bar.Left()==before+23 and bar.Width()==92)
+    drag:OnCancel()
+    t.options.infoShareScale:Set(150)
+    assert(bar.Width()==138 and bar.Height()==3 and icon.Width()==36)
+    t.options.infoShareWorkNames:Set(true)
+    t.B.name=string.rep('Улучшение БМК ',10)
+    t.B.player=string.rep('Игрок',12)
+    t.B.phase,t.B.status='done','Done'
+    t.Render({t.B,t.A},true,false)
+    assert(icon.hidden and title.Right()<status.Left() and status.text=='Done')
+    assert(utf8.len(title.text) and title.text:find('… · У',1,true) and title.text:sub(-3)=='…')
+    assert(title:GetStringAdvance(title.text)<=title.Width())
+    assert(bar.color==t.colors.success and bar.Width()==330)
+    assert(t.Click(1) and t.Focus()[1]==100)
+    t.controller:Destroy()
+end)
 Case('stale row versus another valid row',function()
     local t=Setup();t.Render({t.A,t.B},true,true)
     assert(t.Click(0) and t.Focus()[1]==100)

@@ -236,6 +236,12 @@ function Open(ctx,units)
         Filter(value)
     end
     Filter('')
+    if ctx.lesson then
+        ctx.lesson.showAssigned=function(assigned)
+            active=assigned and 'assigned' or 'free'
+            Render()
+        end
+    end
     Escape.PushEscapeHandler(Close)
     return Close
 end

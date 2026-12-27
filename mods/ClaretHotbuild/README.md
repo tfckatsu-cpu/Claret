@@ -1,4 +1,4 @@
-# Claret Hotbuild 0.10.115
+# Claret Hotbuild 0.10.116
 
 Ctrl-Move rearming has moved to Claret QoL; Hotbuild alone no longer enables it.
 
@@ -16,7 +16,16 @@ Enable ReUI, Claret Core 0.10.45 or newer, and this version of Claret Hotbuild, 
 
 Hotbuild uses the shared Claret language setting. The interface follows the game language by default; choose **English** or **Russian** under F10 → Claret → Core → **Interface language** to override it. The setting is saved and applies to open Claret windows immediately.
 
-Create a binding, give it a name, and add buildings or units from the catalog. Filters help find items; the list on the right defines the order checked from top to bottom. Press **Save** next to **New Hotbuild**. Assign a key on Claret's **Keyboard** page.
+## Learn Hotbuild
+
+Choose **Tutorial** at the top of **F10 → Claret → Hotbuild**. The diagrams play automatically. Use **Pause** or **Replay** to inspect a transition.
+
+- **Hotbuild:** watch F cycle through T1, T2 and T3 generators, then a template with a T3 generator and 16 energy stores. The grid shows what the engineer would place.
+- **Multifunction:** with nothing selected, C selects fighters. Pressing C again activates Patrol. If the ACU is already selected instead, C activates Overcharge when available.
+
+Choose **How to assign F** or **How to assign C** to practice saving the example, picking a key and assigning it. **All topics** includes **How to set up W** and other short exercises. Practice leaves your shortcuts alone and issues no orders. **Esc** returns to the original editor and draft.
+
+To try the W example in your profile, choose **New Hotbuild**, enter a name such as Start and click a building cell. Pick a land factory. In the lower grid, click the land factory's T1 cell and choose an engineer. Press **Save**. On **Keyboard**, hover over a key to check its current assignment. Click a free key and choose **Claret → Hotbuild presets → Start**.
 
 When a builder is selected, the binding starts placement of a suitable building. When a factory is selected, it queues one suitable unit. Binding contents are stored in the ClaretHotbuild profile; key assignments are saved in FAF's profile key settings.
 
@@ -48,6 +57,12 @@ In normal mode, a multifunction binding applies to the current selection accordi
 
 Existing absolute multifunction bindings keep their previous behavior; the editor no longer offers the mode switch.
 
+With **Replace selection**, Hotbuild keeps a matching selection or one where every selected type has its own action. For example, assign **Select ACU** to **Nothing selected** and **Overcharge** to both ACU and SACU. A selected SACU then keeps its selection and uses Overcharge if available. A tank without an assignment still selects the ACU. **Keep selected builders** also protects builders without their own action.
+
+Stinger uses **Gunships** first. A transport-only binding still works when Gunships has no effective action and is not disabled. Strategic submarines and the Seraphim nuclear battleship keep their **Nuclear** row, which also offers fleet orders. For a mixed fleet, assign the same order to the Navy and Nuclear rows. Only units with the live capability can enable a command such as Dive.
+
+Both land army selectors include Megalith and land SACUs and exclude Scathis and ordinary engineers.
+
 The empty-selection action catalog includes separate actions for selecting land and air experimentals, satellites, the land army on screen or across the whole map, T3 mobile artillery, eligible mobile shields, Cybran T2 mobile ground stealth generators, and mobile MMLs excluding engineers. Mobile land experimentals exclude Scathis and the satellite by BlueprintId; a separate action selects the satellite. Mobile shields are limited to UEF T2, Aeon T2, and Seraphim T3. Old on-screen/map extractor-cycle actions are hidden when creating new sets, but their IDs remain available to saved profiles.
 
 The separate all-tier idle engineer action adds the nearest unselected mobile engineer with an empty command queue on each press; ACUs and SACUs are excluded. Target priority is also available in the ACU and SACU multifunction rows. The ordinary upgrade-under-cursor action follows FAF's own upgrade eligibility, so repeated presses can place successive tiers in the queue; factory HQ/support choice is left to FAF. The paused upgrade and extractor-selection chain keep their earlier behavior.
@@ -73,6 +88,12 @@ Hotbuild 0.4.0 uses the shared Claret style (Core >= 0.5.0): black/graphite back
 Building cycle menu: when a builder presses a binding, a panel shows available buildings in binding order; the current building is marked with a border and `>`. The next press updates the selection and display time. The panel hides after 1.1 seconds without another press or when leaving placement mode. Mouse input passes through the panel. Factory orders do not show it. The panel is centered near the bottom of the screen; rendering needs to be checked in FAF.
 
 ## Keyboard page — 0.10.14
+
+Standalone orders such as Patrol, Guard, Repair, Reclaim and Teleport use live FAF capabilities, including upgrades and secondary roles. Transports and scouts can copy orders and split into groups. Builders can split too. Eligible SACUs can build storages and mass fabricators around an extractor. Damaged aircraft must be able to use staging, and shield discharge requires a shield toggle.
+
+**Pause entire selection** and **Unpause entire selection** set the requested state on pause-capable units. **Repeat queue** requires a factory-only selection and includes mobile factories. Removing the last factory order is retired from the picker.
+
+**Toggle all unit abilities** and saved **Production** shortcuts skip Fire Beetles. Use **Detonate Fire Beetle** with only Fire Beetles selected.
 
 Open **F10 → Claret → Hotbuild → Keyboard**. Click a key to assign a Claret preset, a multifunction binding, a standalone action or a native FAF command. A multifunction binding runs directly: a normal binding keeps its behavior based on the selection context, while an absolute binding uses only the empty-selection action regardless of the current selection. Actions from the empty-selection context work regardless of the current selection. All T1–T3 land, air and naval factories can each be selected directly across the map. The same three actions are offered in the Empty selection context. For eligible standalone actions, the editor offers a double-tap action for the same unit type.
 
@@ -171,6 +192,8 @@ In the set list, the × button opens a confirmation with the set name and its as
 **Upgrade selected extractors** issues each eligible owned extractor's next upgrade in place. **Upgrade with pause** and **Upgrade extractor and select the next nearest one** are offered in **Under cursor**. Legacy empty-selection assignments move to the cursor when migration is unambiguous. Any remaining assignments of select-next in the empty-selection context are retired.
 
 **Load into transports** is available on the keyboard page and in the multifunction **Transport** context. A Transport row can load a mixed selection with unassigned cargo contexts. A different assigned action still blocks a conflicting selection. The action dispatches FAF's load hotkey when the selection contains a transport and mobile non-air cargo, including engineers and commanders. FAF 3841 groups cargo by T1–T3, which leaves stock ACUs outside automatic loading. Claret transport selectors temporarily suspend ASE v3 filters for their selection changes, restoring the prior filter state afterwards.
+
+Standalone **Ferry route** and **Transport** (unload) check the selected units' live FAF command capabilities separately on each press. For a double binding, press the same key again within 1.5 seconds with the same selection. Hotbuild passes the key with each direct double binding when ReUI.Actions reloads the keyboard after startup. The working build automatically logs the first 16 transport-order samples; no menu setting is required.
 
 ### Check in a new match
 
