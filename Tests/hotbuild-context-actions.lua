@@ -16,6 +16,7 @@ local function unit(categories, repeatQueue, creator)
     function u:IsRepeatQueue() return self.repeatQueue end
     function u:ProcessInfo(command, value) self.info[command]=value; self.repeatQueue=value=='true' end
     function u:GetCreator() return self.creator end
+    function u:GetFractionComplete() return self.complete or 1 end
     function u:IsDead() return false end
     function u:GetBlueprint() return self.blueprint or {} end
     return u
@@ -50,8 +51,11 @@ local wrongCategory=unit(categories('TECH1')); wrongCategory.entityId=50
 local wrongTech=unit(categories('MASSEXTRACTION','TECH3')); wrongTech.entityId=150
 function wrongCategory:GetEntityId() return self.entityId end
 function wrongTech:GetEntityId() return self.entityId end
-local fireBeetle=unit(categories('LAND')); fireBeetle.blueprint={BlueprintId='xrl0302'}
-local secondFireBeetle=unit(categories('LAND')); secondFireBeetle.blueprint={BlueprintId='xrl0302'}
+local fireBeetle=unit(categories('LAND','MOBILE')); fireBeetle.blueprint={BlueprintId='xrl0302'}
+local secondFireBeetle=unit(categories('LAND','MOBILE')); secondFireBeetle.blueprint={BlueprintId='xrl0302'}
+fireBeetle.toggles={'RULEUTC_ProductionToggle'}
+secondFireBeetle.toggles=fireBeetle.toggles
+local scathis=unit(categories('LAND','MOBILE','EXPERIMENTAL')); scathis.blueprint={BlueprintId='url0401'}
 local megalith=unit(categories('CONSTRUCTION')); megalith.blueprint={BlueprintId='xrl0403'}
 megalith.categories.LAND=true; megalith.categories.MOBILE=true; megalith.categories.EXPERIMENTAL=true
 local satellite=unit(categories('EXPERIMENTAL','AIR')); satellite.blueprint={BlueprintId='xea0002'}
@@ -117,6 +121,15 @@ local environment=setmetatable({
   return {},toggles
  end,
  GetSelectedUnits=function() return selectedForCommand end,
+ GetScriptBit=function(selection,bit)
+  for _,u in ipairs(selection) do assert(u~=fireBeetle and u~=secondFireBeetle,'general toggle reads a Fire Beetle') end
+  return bit==4
+ end,
+ ToggleScriptBit=function(selection,bit,state)
+  assert(state==(bit==4))
+  calls.bits=calls.bits or {}
+  calls.bits[bit]=selection
+ end,
  GetMouseWorldPos=function() return mousePosition end,
  SelectUnits=function(selection)
   selectedForCommand=selection; calls.selected=selection
@@ -144,8 +157,8 @@ local environment=setmetatable({
    selectedForCommand={transport}
    return
   end
-   if category=='LAND MOBILE' then selectedForCommand={mobileLand,megalith,engineerLand,sacuLand}; return end
-  if category=='EXPERIMENTAL MOBILE LAND' then selectedForCommand={megalith,satellite,landExperimental}; return end
+  if category=='LAND MOBILE' then selectedForCommand={mobileLand,megalith,scathis,engineerLand,sacuLand}; return end
+  if category=='EXPERIMENTAL MOBILE LAND' then selectedForCommand={megalith,scathis,satellite,landExperimental}; return end
   if category=='EXPERIMENTAL AIR' then selectedForCommand={satellite,airExperimental}; return end
   if category=='EXPERIMENTAL' then selectedForCommand={satellite,satelliteLauncher}; return end
   if category=='MOBILE SHIELD' then selectedForCommand={uefShield,aeonShield,seraShield,excludedNavalShield}; return end
@@ -289,6 +302,22 @@ assert(ContextActions.Supports('pause_unit','missiles') and ContextActions.Suppo
     and ContextActions.Supports('pause_unit','silo_nuclear'), 'pause is shared by both missile contexts')
 assert(ContextActions.Supports('ferry','transport') and ContextActions.Supports('dock','transport')
     and not ContextActions.Supports('ferry','units'), 'transport receives ferry and dock only in its own context')
+do
+    local hybrid=unit(categories('AIR','MOBILE','EXTERNALFACTORY','TRANSPORTATION'))
+    local ferry,unload='RULEUCC_Ferry','RULEUCC_Transport'
+    local context={selection={hybrid},focusArmy=1,keyboardAction=true,orders={}}
+    hybrid.orders={ferry,unload}
+    for _,id in ipairs({'ferry','transport_order'}) do
+        assert(ContextActions.Available(ContextActions.Get(id),context),
+            id..' falls back to native per-unit capabilities when the aggregate snapshot omits the order')
+    end
+    hybrid.orders={unload}
+    assert(not ContextActions.Available(ContextActions.Get('ferry'),context),
+        'a per-unit unload capability does not enable Ferry')
+    context.keyboardAction=false
+    assert(not ContextActions.Available(ContextActions.Get('transport_order'),context),
+        'native keyboard fallback does not bypass multifunction row classification')
+end
 assert(ContextActions.Supports('upgrade_structure_pause','mex'), 'extractors offer native rollover upgrade with pause')
 assert(ContextActions.Supports('patrol','scout') and ContextActions.Supports('dock','scout'),
     'air scouts offer patrol and docking')
@@ -469,17 +498,19 @@ assert(ContextActions.Execute(ContextActions.Get('select_satellites'),{selection
 for _,area in ipairs({'screen','map'}) do
     local action=ContextActions.Get('select_land_army_'..area)
     assert(ContextActions.Execute(action,{selection={},focusArmy=1,isReplay=false,orders={}})
-        and #calls.selected==2 and calls.selected[1]==mobileLand and calls.selected[2]==sacuLand
+        and #calls.selected==3 and calls.selected[1]==mobileLand and calls.selected[2]==megalith and calls.selected[3]==sacuLand
         and cycleCalls[#cycleCalls].onScreen==(area=='screen'),
         area..' army includes SACUs but excludes ordinary engineers and Scathis')
     assert(ContextActions.SelectionMatches(action,calls.selected)
         and not ContextActions.SelectionMatches(action,{engineerLand})
-        and not ContextActions.SelectionMatches(action,{megalith}),
+        and not ContextActions.SelectionMatches(action,{scathis}),
         area..' army recognizes an existing selection using the same filter')
 end
 assert(ContextActions.Execute(ContextActions.Get('select_experimentals'),{selection={},focusArmy=1,isReplay=false,orders={}})
-    and #calls.selected==1 and calls.selected[1]==landExperimental,
-    'mobile land experimental action filters Scathis and satellite')
+    and #calls.selected==2 and calls.selected[1]==megalith and calls.selected[2]==landExperimental
+    and ContextActions.SelectionMatches(ContextActions.Get('select_experimentals'),calls.selected)
+    and not ContextActions.SelectionMatches(ContextActions.Get('select_experimentals'),{scathis}),
+    'mobile land experimentals include Megalith but exclude Scathis and satellite')
 assert(ContextActions.Execute(ContextActions.Get('select_air_experimentals'),{selection={},focusArmy=1,isReplay=false,orders={}})
     and #calls.selected==1 and calls.selected[1]==airExperimental,
     'air experimental action filters satellite')
@@ -572,7 +603,7 @@ assert(not ContextActions.Available(discharge,context) and not ContextActions.Ex
     'discharge is unavailable when no eligible land unit has the shield capability')
 
 -- Builders is a parent of ACU, SACU, and Engineer. Repair applies across
--- those children, while engineer filtering and ACU teleport stay scoped.
+-- those children, while engineer filtering and commander teleport stay scoped.
 for _,kind in ipairs({'builder','acu','sacu','engineer'}) do
     assert(ContextActions.Supports('repair',kind),'builder repair applies to '..kind)
 end
@@ -583,15 +614,16 @@ local mobileFactory=unit(categories('FACTORY','MOBILE','LAND'))
 assert(not ContextActions.Available(ContextActions.Get('spreadattack'),{
     selection={mobileFactory},orders={},focusArmy=1,isReplay=false,
 }), 'distribute orders is unavailable when FAF would filter every selected factory')
-assert(not ContextActions.Supports('repair','units') and not ContextActions.Supports('repair','land'),
-    'builder repair does not leak into Units contexts')
+assert(not ContextActions.Supports('repair','units') and ContextActions.Supports('repair','land')
+    and ContextActions.Supports('repair','other'),
+    'Mantis and Hive can be given repair without changing the general army row')
 assert(ContextActions.Supports('filter_highest_engineer_and_assist','engineer')
     and not ContextActions.Supports('filter_highest_engineer_and_assist','builder')
     and not ContextActions.Supports('filter_highest_engineer_and_assist','acu'),
     'engineer filtering remains limited to Engineer')
 assert(ContextActions.Supports('teleport','acu') and not ContextActions.Supports('teleport','builder')
-    and not ContextActions.Supports('teleport','sacu') and not ContextActions.Supports('teleport','engineer'),
-    'ACU teleport remains an ACU-only builder action')
+    and ContextActions.Supports('teleport','sacu') and not ContextActions.Supports('teleport','engineer'),
+    'teleport is offered to both commander types')
 
 local repair=ContextActions.Get('repair')
 local mixedBuildersAndArmy={acu,engineerLand,mobileLand}
@@ -792,8 +824,7 @@ assert(not ContextActions.Available(ContextActions.Get('fire_beetle_detonate'),c
  and calls.toggle==previousToggle,'mixed blueprint selection cannot trigger detonation')
 context.selection={acu}
 
--- Other toggles are offered only in Other, check each selected unit's live
--- native toggle capability, and execute the unchanged native hotkey command.
+-- The legacy Production action stays scoped to Other.
 local otherToggle=ContextActions.Get('toggle_production')
 local listedOtherActions={}
 for _,item in ipairs(ContextActions.List()) do listedOtherActions[item.id]=true end
@@ -810,8 +841,8 @@ drone.toggles={'RULEUTC_ProductionToggle'}
 local otherToggleSelection=selectedForCommand
 local otherToggleVisibleSelections=visibleSelections
 assert(ContextActions.Available(otherToggle,context) and ContextActions.Execute(otherToggle,context)
- and calls.conexecute=='UI_Lua import("/lua/keymap/misckeyactions.lua").toggleScript("Production")',
- 'one capable selected Other unit enables and dispatches the exact native production toggle')
+ and calls.bits[4][1]==drone and calls.bits[4][2]==otherUnit and not calls.bits[0],
+ 'one capable selected Other unit enables the native production bit only')
 assert(selectedForCommand==otherToggleSelection and visibleSelections==otherToggleVisibleSelections,
  'Other toggle preserves the complete selection without hidden reselection')
 
@@ -823,20 +854,29 @@ local toggleContext={selection={mobileLand,drone},focusArmy=1}
 mobileLand.toggles={}
 drone.toggles={}
 assert(not ContextActions.Available(allToggles,toggleContext), 'there must be a native toggle to change')
+toggleContext.selection={fireBeetle,secondFireBeetle}
+assert(not ContextActions.Execute(allToggles,toggleContext),'a beetle-only selection has no safe toggle')
 drone.toggles={'RULEUTC_GenericToggle'}
-assert(ContextActions.Execute(allToggles,toggleContext)
-    and calls.conexecute=='UI_Lua import("/lua/keymap/misckeyactions.lua").toggleAllScript()',
-    'an eligible unit enables one native all-toggle command for the whole selection')
+toggleContext.selection={fireBeetle,mobileLand,secondFireBeetle,drone}
+calls.bits={}
+assert(ContextActions.Execute(allToggles,toggleContext))
+for bit=0,8 do
+    local targets=calls.bits[bit]
+    assert(#targets==2 and targets[1]==mobileLand and targets[2]==drone,
+        'every script bit excludes both beetles while preserving the other units in order')
+end
+assert(#toggleContext.selection==4 and toggleContext.selection[1]==fireBeetle
+    and visibleSelections==otherToggleVisibleSelections,'the original selection never changes')
 
 -- When the Units row is empty, its legacy fallback displays Other actions for
 -- a mobile army selection; capability is still read from each live unit.
-context.selection={mobileLand}; context.resolvedContext='other'; context.legacyUnits=true
+context.selection={mobileLand,fireBeetle}; context.resolvedContext='other'; context.legacyUnits=true
 mobileLand.toggles={'RULEUTC_ProductionToggle'}
 otherToggleSelection=selectedForCommand
 otherToggleVisibleSelections=visibleSelections
 assert(ContextActions.Available(otherToggle,context) and ContextActions.Execute(otherToggle,context)
- and calls.conexecute=='UI_Lua import("/lua/keymap/misckeyactions.lua").toggleScript("Production")',
- 'capable mobile Unit can use the Other toggle through the legacy Units-empty fallback')
+ and #calls.bits[4]==1 and calls.bits[4][1]==mobileLand,
+ 'the saved Production row cannot detonate a beetle through the legacy Other fallback')
 assert(selectedForCommand==otherToggleSelection and visibleSelections==otherToggleVisibleSelections,
  'legacy Other toggle preserves the mobile selection without reselection')
 context.selection={acu}; context.resolvedContext=nil; context.legacyUnits=nil
@@ -893,6 +933,18 @@ context.selection=units
 assert(ContextActions.Execute(ContextActions.Get('repeat_queue'),context))
 assert(not factory.repeatQueue and external.info.SetRepeatQueue=='false' and creator.info.SetRepeatQueue=='false')
 assert(ContextActions.Execute(ContextActions.Get('repeat_queue'),context) and factory.repeatQueue)
+external.categories.MOBILE=true; external.categories.NAVAL=true
+external.complete=0.5
+context.selection={external}
+assert(ContextActions.Execute(ContextActions.Get('repeat_queue'),context) and not external.repeatQueue
+    and creator.repeatQueue,'an unfinished mobile carrier does not forward repeat to its attachment')
+external.complete=1
+creator.repeatQueue=false
+assert(ContextActions.Execute(ContextActions.Get('repeat_queue'),context) and creator.repeatQueue,
+    'a completed mobile carrier forwards repeat to its living attachment')
+context.selection={factory,mobileLand}
+assert(not ContextActions.Execute(ContextActions.Get('repeat_queue'),context) and factory.repeatQueue
+    and not mobileLand.info.SetRepeatQueue,'a nonfactory must never receive SetRepeatQueue')
 
 units={factory}; context.selection=units; queue={'a','b','c'}
 assert(not ContextActions.Supports('remove_queue','factory'),

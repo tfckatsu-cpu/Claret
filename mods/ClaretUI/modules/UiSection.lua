@@ -28,6 +28,10 @@ local PREVIEW_KEYS = {
     { value = 'CONTROL', labelKey = 'claretui.key.control', width = 60 },
 }
 
+local function DetailGap(group)
+    return group.advancedOpen and group.expandedGap or DETAIL_ROW_GAP
+end
+
 local function VisibleEntries(group)
     if not group.advancedOpen and InfoBadge then return group.entries end
     local entries = {}
@@ -80,20 +84,20 @@ local function MarkerPage(options, markerLayout, markerEditor)
     }
 end
 
-local function SaveMarkerSize(option, previous, value)
+local function SaveProfileOption(option, previous, value, setting)
     local ok, err = pcall(function()
         option:Set(value)
         option:Save()
         SavePreferences()
     end)
     if not ok then
-        WARN('[ClaretUI] Could not save marker size: ' .. tostring(err))
+        WARN('[ClaretUI] Could not save ' .. setting .. ': ' .. tostring(err))
         local restored = pcall(function()
             option:Set(previous)
             option:Save()
             SavePreferences()
         end)
-        if not restored then WARN('[ClaretUI] Could not restore marker size') end
+        if not restored then WARN('[ClaretUI] Could not restore ' .. setting) end
     end
     return ok
 end
@@ -237,80 +241,24 @@ function Create(parent, layout, options, coreOptions, markerLayout)
         },
     }
 
-    local stopPreview
-    local function ClosePreview()
-        if not stopPreview then return end
-        local stop = stopPreview
-        stopPreview = nil
-        stop()
-    end
-
-    -- Keep samples next to the settings, independent of the live feature and
-    -- its saved visibility. Follow the menu when dragged; never take map input.
-    local function PreviewEntry(path)
-        local function Toggle()
-            if stopPreview then ClosePreview(); return end
-            local lifecycle = import('/mods/ClaretCore/modules/Lifecycle.lua')
-            local controller = lifecycle.Create(function(scope)
-                local frame = GetFrame(0)
-                local box = scope:Own(Group(parent))
-                box:DisableHitTest()
-                box.Depth:Set(function() return parent.Depth() + 80 end)
-                local gap = L:ScaleNumber(M.padding + M.panelGap)
-                box.Width:Set(0)
-                box.Height:Set(0)
-                box.Left:Set(function()
-                    local right = parent.Right() + gap
-                    local left = parent.Left() - gap - box.Width()
-                    local last = frame.Right() - box.Width()
-                    if right <= last then return right end
-                    if left >= frame.Left() then return left end
-                    return math.max(frame.Left(), last)
-                end)
-                box.Top:Set(function()
-                    -- An oversized stack can span both margins. Put it at the
-                    -- far edge instead of covering the button that closes it.
-                    if parent.Right() + gap + box.Width() > frame.Right()
-                        and parent.Left() - gap - box.Width() < frame.Left() then
-                        if parent.Top() > frame.Top() + frame.Height() / 2 then return frame.Top() end
-                        return math.max(frame.Top(), frame.Bottom() - box.Height())
-                    end
-                    return math.max(frame.Top(), math.min(parent.Top(), frame.Bottom() - box.Height()))
-                end)
-                local refresh = import(path).CreatePreview(scope, box, options)
-                scope:Defer(function() Localization.Unsubscribe(box) end)
-                Localization.Subscribe(box, scope:Guard(refresh))
-            end, function(message)
-                stopPreview = nil
-                WARN('[ClaretUI] preview ' .. path .. ': ' .. message)
-            end)
-            if controller:SetEnabled(true) then
-                stopPreview = function() controller:Destroy() end
-            end
-        end
-        return { labelKey = 'claretui.preview.show', activeLabelKey = 'claretui.preview.hide',
-            kind = 'action', action = Toggle, isActive = function() return stopPreview ~= nil end, height = ROW_HEIGHT }
-    end
-
     local legacyEconomy = type(rawget(_G, '__active_mods')) == 'table'
         and import('/mods/ClaretUI/modules/EconomyData.lua').LegacyActive()
     local spending = {
         { labelKey = 'claretui.economy.enabled', hintKey = 'claretui.economy.not_all',
             option = options.economyEnabled, height = ROW_HEIGHT },
-        PreviewEntry('/mods/ClaretUI/modules/features/Economy.lua'),
         { labelKey = 'claretui.economy.compact', option = options.economyCompact, height = ROW_HEIGHT },
         { labelKey = 'claretui.economy.locked',
             option = options.economyLocked, height = ROW_HEIGHT },
         { labelKey = 'claretui.economy.passive',
             option = options.economyPassive, height = ROW_HEIGHT },
+        { labelKey = 'claretui.economy.tooltips', option = options.economyTooltips, height = ROW_HEIGHT },
         { labelKey = 'claretui.mex.panel_scale', option = options.economyScale, kind = 'slider', height = 62 },
         { labelKey = 'claretui.mex.panel_transparency', option = options.economyTransparency,
             kind = 'slider', height = 62, min = 0, max = 100, step = 1, defaultValue = 0 },
     }
     if legacyEconomy then
         spending = { { labelKey = WarningBadge and 'claretui.economy.unavailable' or 'claretui.economy.no_legacy',
-                warningKey = 'claretui.economy.no_legacy', kind = 'hint', height = M.coreRowHeight },
-            PreviewEntry('/mods/ClaretUI/modules/features/Economy.lua') }
+                warningKey = 'claretui.economy.no_legacy', kind = 'hint', height = M.coreRowHeight } }
     end
     table.insert(panelPages, { labelKey = 'claretui.economy.title',
         descriptionKey = 'claretui.economy.description', entries = spending })
@@ -321,7 +269,6 @@ function Create(parent, layout, options, coreOptions, markerLayout)
             descriptionKey = 'claretui.positions.description',
             entries = {
                 { labelKey = 'claretui.positions.enabled', option = options.revealPositions, height = M.coreRowHeight },
-                PreviewEntry('/mods/ClaretUI/modules/features/RevealPositions.lua'),
                 { labelKey = 'claretui.positions.duration', option = options.revealPositionsDuration, kind = 'choice', height = ROW_HEIGHT,
                     choices = {
                         { value = 0, labelKey = 'claretui.positions.never', width = 48 },
@@ -376,26 +323,53 @@ function Create(parent, layout, options, coreOptions, markerLayout)
         },
     }
 
-    local function ToggleInfoSharePreview()
-        if stopPreview then ClosePreview(); return end
-        local infoShare = import('/mods/ClaretUI/modules/features/InfoShare.lua')
-        if infoShare.SetPreview(true) then
-            stopPreview = function() infoShare.SetPreview(false) end
-        end
+    local rally = options.rally
+    if rally then
+        table.insert(mapPages, {
+            labelKey = 'claretui.rally.title',
+            descriptionKey = 'claretui.rally.description',
+            flushOptions = true,
+            entries = {
+                { labelKey = 'claretui.rally.enabled', option = rally.enabled, height = M.coreRowHeight },
+                { labelKey = 'claretui.rally.minimap', option = options.rallyMinimap, height = M.coreRowHeight },
+                { labelKey = 'claretui.rally.style', option = rally.style, kind = 'choice', height = ROW_HEIGHT,
+                    choices = {
+                        { value = 1, labelKey = 'claretui.rally.minimal', width = 112 },
+                        { value = 2, labelKey = 'claretui.rally.ribbon', width = 88 },
+                    },
+                },
+                { labelKey = 'claretui.rally.width', option = rally.width, kind = 'choice', height = ROW_HEIGHT,
+                    choices = {
+                        { value = 1, labelKey = 'claretui.rally.width_1', width = 48 },
+                        { value = 2, labelKey = 'claretui.rally.width_2', width = 48 },
+                        { value = 3, labelKey = 'claretui.rally.width_3', width = 56 },
+                    },
+                },
+                { labelKey = 'claretui.rally.opacity', option = rally.opacity, kind = 'choice', height = ROW_HEIGHT,
+                    choices = {
+                        { value = 45, labelKey = 'claretui.rally.opacity_45', width = 48 },
+                        { value = 70, labelKey = 'claretui.rally.opacity_70', width = 48 },
+                        { value = 100, labelKey = 'claretui.rally.opacity_100', width = 56 },
+                    },
+                },
+                { labelKey = 'claretui.rally.flow', option = rally.flow, height = ROW_HEIGHT },
+            },
+        })
     end
 
     local communicationPages = {
         {
             labelKey = 'claretui.infoshare.title',
             descriptionKey = 'claretui.infoshare.description',
+            -- Fit all six filters within the Core shell when expanded.
+            expandedGap = 4,
             entries = {
                 { labelKey = 'claretui.infoshare.generalHeading', kind = 'heading', height = SECTION_HEADER_HEIGHT },
-                { labelKey = 'claretui.infoshare.previewOn', activeLabelKey = 'claretui.infoshare.previewOff',
-                    kind = 'action', action = ToggleInfoSharePreview, isActive = function() return stopPreview ~= nil end, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.filters',
                     kind = 'disclosure', height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.listHeading', kind = 'heading', height = SECTION_HEADER_HEIGHT },
                 { labelKey = 'claretui.infoshare.List', option = options.infoShareList, height = ROW_HEIGHT },
+                { labelKey = 'claretui.infoshare.Compact', option = options.infoShareCompact, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.WorkNames', option = options.infoShareWorkNames, height = ROW_HEIGHT },
                 { labelKey = 'claretui.infoshare.Locked',
                     option = options.infoShareLocked, height = ROW_HEIGHT },
@@ -410,19 +384,18 @@ function Create(parent, layout, options, coreOptions, markerLayout)
                 { labelKey = 'claretui.infoshare.Silo', option = options.infoShareSilo, height = ROW_HEIGHT },
             },
             advancedEntries = {
-                { labelKey = 'claretui.infoshare.Own', option = options.infoShareOwn, height = ROW_HEIGHT },
-                { labelKey = 'claretui.infoshare.Allies', option = options.infoShareAllies, height = ROW_HEIGHT },
-                { labelKey = 'claretui.infoshare.Smd', option = options.infoShareSmd, height = ROW_HEIGHT },
-                { labelKey = 'claretui.infoshare.Experimental', option = options.infoShareExperimental, height = ROW_HEIGHT },
-                { labelKey = 'claretui.infoshare.Acu', option = options.infoShareAcu, height = ROW_HEIGHT },
-                { labelKey = 'claretui.infoshare.Hq', option = options.infoShareHq, height = ROW_HEIGHT },
+                { labelKey = 'claretui.infoshare.Own', option = options.infoShareOwn, height = M.buttonHeight },
+                { labelKey = 'claretui.infoshare.Allies', option = options.infoShareAllies, height = M.buttonHeight },
+                { labelKey = 'claretui.infoshare.Smd', option = options.infoShareSmd, height = M.buttonHeight },
+                { labelKey = 'claretui.infoshare.Experimental', option = options.infoShareExperimental, height = M.buttonHeight },
+                { labelKey = 'claretui.infoshare.Acu', option = options.infoShareAcu, height = M.buttonHeight },
+                { labelKey = 'claretui.infoshare.Hq', option = options.infoShareHq, height = M.buttonHeight },
             },
         },
         {
             labelKey = 'claretui.notifications.title',
             descriptionKey = 'claretui.notifications.description',
             entries = {
-                PreviewEntry('/mods/ClaretUI/modules/features/Notifications.lua'),
                 { labelKey = 'claretui.notifications.hq_enabled', option = options.notificationsHQ, height = M.coreRowHeight },
                 { labelKey = 'claretui.notifications.acu_enabled', option = options.notificationsACU, height = ROW_HEIGHT },
                 { labelKey = 'claretui.notifications.nuke_enabled', option = options.notificationsNuke, height = ROW_HEIGHT },
@@ -440,11 +413,6 @@ function Create(parent, layout, options, coreOptions, markerLayout)
     }
 
     local root = Group(parent)
-    local oldDestroy = root.OnDestroy
-    root.OnDestroy = function(self)
-        ClosePreview()
-        if oldDestroy then oldDestroy(self) end
-    end
     root:DisableHitTest()
     L(root):Fill(parent)
     root.Depth:Set(function() return parent.Depth() + 1 end)
@@ -462,6 +430,16 @@ function Create(parent, layout, options, coreOptions, markerLayout)
     local rows = {}
     local detail
     local refreshDetail
+    local thumbnail, suspended
+    local function RefreshThumbnail(focus)
+        if suspended or not thumbnail then return end
+        local ok, err = pcall(thumbnail, false, focus)
+        if not ok then
+            pcall(thumbnail, true)
+            thumbnail = nil
+            WARN('[ClaretUI] Thumbnail update: ' .. tostring(err))
+        end
+    end
     local detailHeight
     local helps = {}
     local function CloseHelp()
@@ -505,6 +483,7 @@ function Create(parent, layout, options, coreOptions, markerLayout)
 
     local function ClearDetail()
         if detail then
+            thumbnail = nil
             CloseHelp()
             helps = {}
             CancelMarkerEdits()
@@ -523,7 +502,7 @@ function Create(parent, layout, options, coreOptions, markerLayout)
         local rowsHeight = 0
         for index, entry in ipairs(VisibleEntries(selected)) do
             rowsHeight = rowsHeight + entry.height
-            if index > 1 then rowsHeight = rowsHeight + DETAIL_ROW_GAP end
+            if index > 1 then rowsHeight = rowsHeight + DetailGap(selected) end
         end
         detailHeight = (selected.headerHeight or DETAIL_HEADER_HEIGHT) + math.max(rowsHeight, selected.markerLayoutHeight or 0)
         local detailWidth = (selected.rowsX or 0) + (selected.rowWidth or DETAIL_WIDTH)
@@ -575,8 +554,30 @@ function Create(parent, layout, options, coreOptions, markerLayout)
         return page, refreshRows, rowsX, rowWidth, y, AddHelp
     end
 
+    local function MountThumbnail(page, group, refreshRows)
+        local ok, update = pcall(function()
+            return import('/mods/ClaretUI/modules/PageThumbnail.lua').Create(
+                page, parent, scale, detailHeight, group, options, coreOptions, T)
+        end)
+        if not ok then
+            WARN('[ClaretUI] Thumbnail setup: ' .. tostring(update))
+            return
+        end
+        thumbnail, suspended = update, false
+        table.insert(refreshRows, RefreshThumbnail)
+        RefreshThumbnail()
+    end
+
     local function BuildDetail(group)
         local page, refreshRows, rowsX, rowWidth, y, AddHelp = BuildPage(group)
+        local function SaveOption(option, value)
+            if group.flushOptions then
+                SaveProfileOption(option, option:Get(), value, group.labelKey)
+            else
+                option:Set(value)
+                option:Save()
+            end
+        end
         local positions
         if group.markerLayoutHeight then
             local position = Group(page)
@@ -699,7 +700,7 @@ function Create(parent, layout, options, coreOptions, markerLayout)
                         return
                     end
                     cancelMarkerSize = nil
-                    if SaveMarkerSize(option, saved, newValue) then
+                    if SaveProfileOption(option, saved, newValue, 'marker size') then
                         saved, initial = newValue, newValue
                         PaintSize(newValue)
                     else
@@ -726,10 +727,25 @@ function Create(parent, layout, options, coreOptions, markerLayout)
                         canceled = true
                         if destroy then destroy(self) end
                     end
+                else
+                    option.OnChanged:Add(RefreshThumbnail)
+                    local oldDestroy = row.OnDestroy
+                    row.OnDestroy = function(self)
+                        option.OnChanged:Remove(RefreshThumbnail)
+                        if oldDestroy then oldDestroy(self) end
+                    end
                 end
                 local labelKey = entry.labelKey
                 table.insert(refreshRows, function() label:SetText(T(labelKey)) end)
             elseif entry.kind == 'keypair' or entry.kind == 'choice' then
+                local isRangeKey = group.labelKey == 'claretui.tab.rings'
+                if isRangeKey then
+                    row:EnableHitTest()
+                    row.HandleEvent = function(self, event)
+                        if event.Type == 'MouseEnter' then RefreshThumbnail(option) end
+                        return false
+                    end
+                end
                 label:SetFont(Theme.Fonts.body, M.secondaryText * ratio)
                 L(label):AtLeftTopIn(row, 16, math.floor((entry.height - M.secondaryText) / 2) - 4)
                 local choices = entry.choices or PREVIEW_KEYS
@@ -759,14 +775,15 @@ function Create(parent, layout, options, coreOptions, markerLayout)
                             active and C.selectedBorder or C.border)
                     end
                     button.HandleEvent = function(self, event)
-                        if event.Type == 'MouseEnter' then hover = true
+                        if event.Type == 'MouseEnter' then
+                            hover = true
+                            if isRangeKey then RefreshThumbnail(option) end
                         elseif event.Type == 'MouseExit' then hover, pressed = false, false
                         elseif event.Type == 'ButtonRelease' then pressed = false
                         elseif event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right) then
                             pressed = true
                             if option:Get() ~= valueKey then
-                                option:Set(valueKey)
-                                option:Save()
+                                SaveOption(option, valueKey)
                             end
                         end
                         Paint()
@@ -777,6 +794,7 @@ function Create(parent, layout, options, coreOptions, markerLayout)
                 end
                 local function Sync()
                     for _, paint in ipairs(paints) do paint() end
+                    RefreshThumbnail(option)
                 end
                 option.OnChanged:Add(Sync)
                 local oldDestroy = row.OnDestroy
@@ -791,10 +809,7 @@ function Create(parent, layout, options, coreOptions, markerLayout)
                 local paintSurface = ButtonSurface(row, DETAIL_WIDTH, entry.height)
                 L(label):AtCenterIn(row)
                 row:EnableHitTest()
-                local action, labelKey, activeLabelKey, isActive = entry.action, entry.labelKey, entry.activeLabelKey, entry.isActive
-                local function UpdateLabel()
-                    label:SetText(T(isActive and isActive() and activeLabelKey or labelKey))
-                end
+                local action = entry.action
                 local hover, pressed = false, false
                 local function Paint()
                     paintSurface(pressed and C.pressed or hover and C.hover or C.surface, C.border)
@@ -806,13 +821,11 @@ function Create(parent, layout, options, coreOptions, markerLayout)
                     elseif event.Type == 'ButtonPress' and (not event.Modifiers or event.Modifiers.Left) then
                         pressed = true
                         action()
-                        UpdateLabel()
                     end
                     Paint()
                     return true
                 end
-                table.insert(refreshRows, UpdateLabel)
-                UpdateLabel()
+                table.insert(refreshRows, function() label:SetText(T(labelKey)) end)
                 Paint()
             elseif entry.kind == 'hint' then
                 row:DisableHitTest()
@@ -860,14 +873,14 @@ function Create(parent, layout, options, coreOptions, markerLayout)
                 row.HandleEvent = function(self, event)
                     if event.Type == 'MouseEnter' then
                         hover = true
+                        if group.labelKey == 'claretui.tab.rings' then RefreshThumbnail(option) end
                     elseif event.Type == 'MouseExit' then
                         hover, pressed = false, false
                     elseif event.Type == 'ButtonRelease' then
                         pressed = false
                     elseif event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right) then
                         pressed = true
-                        option:Set(not option:Get())
-                        option:Save()
+                        SaveOption(option, not option:Get())
                     end
                     Paint()
                     return true
@@ -875,6 +888,7 @@ function Create(parent, layout, options, coreOptions, markerLayout)
                 local function Sync()
                     Paint()
                     PaintRows()
+                    RefreshThumbnail(option)
                 end
                 option.OnChanged:Add(Sync)
                 local oldDestroy = row.OnDestroy
@@ -889,15 +903,15 @@ function Create(parent, layout, options, coreOptions, markerLayout)
                     Paint()
                 end)
             end
-            y = y + entry.height + DETAIL_ROW_GAP
+            y = y + entry.height + DetailGap(group)
         end
+        if not group.markers then MountThumbnail(page, group, refreshRows) end
         refreshDetail = function()
             for _, refresh in ipairs(refreshRows) do refresh() end
         end
     end
 
     local function Navigate(group)
-        ClosePreview()
         ClearDetail()
         if selected == group then selected = nil else selected = group end
         ApplySize()
@@ -972,8 +986,17 @@ function Create(parent, layout, options, coreOptions, markerLayout)
 
     PaintRows()
 
+    local function HidePage()
+        suspended = true
+        CloseHelp()
+        CancelMarkerEdits()
+        if thumbnail then thumbnail(true) end
+        return true
+    end
+
     return {
         AfterParentShow = function()
+            suspended = false
             ApplySize()
             if refreshDetail then refreshDetail() end
         end,
@@ -984,16 +1007,7 @@ function Create(parent, layout, options, coreOptions, markerLayout)
             PaintRows()
             if refreshDetail then refreshDetail() end
         end,
-        BeforeParentHide = function()
-            CloseHelp()
-            ClosePreview()
-            CancelMarkerEdits()
-        end,
-        CanLeave = function()
-            CloseHelp()
-            ClosePreview()
-            CancelMarkerEdits()
-            return true
-        end,
+        BeforeParentHide = HidePage,
+        CanLeave = HidePage,
     }
 end

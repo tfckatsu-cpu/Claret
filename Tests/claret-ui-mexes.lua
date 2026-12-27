@@ -498,18 +498,17 @@ assert(not a.paused)
 b.pos=nil
 options.mexOverlay.value=true
 advance(0.3)
-assert(marker(1,'red') and marker(2,'white') and not marker(2,'red'))
+local activePlate=assert(marker(1,'white'), 'the upgrading extractor keeps a white digit')
+assert(marker(2,'white'))
 local panelWidth = panel.Width()
 options.mexOverlayScale.value = 200
 updater:OnFrame(0.01)
-assert(marker(1,'red').Width() == 36 and panel.Width() == panelWidth)
+assert(activePlate.Width() == 36 and panel.Width() == panelWidth)
 options.mexOverlayScale.value = 50
 updater:OnFrame(0.01)
-assert(marker(1,'red').Width() == 9)
+assert(activePlate.Width() == 9)
 options.mexOverlayScale.value = 100
 updater:OnFrame(0.01)
-local fill, activePlate
-activePlate=marker(1,'red')
 assert(not arrow(), 'the tier badge does not contain an upgrade arrow')
 local x = activePlate.Left()
 a.pos.x = a.pos.x + 7
@@ -517,39 +516,38 @@ updater:OnFrame(0.01)
 assert(activePlate.Left() == x + 7, 'the badge follows the unit projection')
 a.paused=true
 advance(0.3)
-assert(marker(1,'red') == activePlate, 'a paused upgrade keeps its red tier digit')
+assert(marker(1,'white') == activePlate, 'a paused upgrade keeps its white tier digit')
 a.paused=false
 advance(0.3)
 env.SetVisible(env,false)
-assert(panel.hidden and updater.frames and marker(1,'red') and not arrow(),
+assert(panel.hidden and updater.frames and marker(1,'white') and not arrow(),
     'tier markers stay active when the panel is disabled')
 options.mexOverlay:Set(false)
 updater:OnFrame(0.01)
-assert(marker(1,'red') == activePlate and activePlate.alpha < 1, 'disabling badges fades them out')
+assert(marker(1,'white') == activePlate and activePlate.alpha < 1, 'disabling badges fades them out')
 updater:OnFrame(0.15)
 assert(panel.hidden and not updater.frames and not arrow() and not marker(1),
     'tracking stops when the panel and tier badges are disabled')
 options.mexOverlay:Set(true)
 updater:OnFrame(0.01)
-assert(panel.hidden and updater.frames and marker(1,'red') and not arrow(),
+assert(panel.hidden and updater.frames and marker(1,'white') and not arrow(),
     'enabling badges restarts tracking without showing the panel')
 env.SetVisible(env,true)
-activePlate=assert(marker(1,'red'))
+activePlate=assert(marker(1,'white'))
+local fill
 for _, control in ipairs(controls) do
     if control.parent == activePlate and control.texture == '/mods/ClaretUI/textures/mexes/tier-progress-1.png' then fill=control end
 end
 assert(activePlate.Height() == 18 and fill.Height() == 7 and not fill.hidden)
 assert(fill.colorMask == 'green' and fill.Depth() > activePlate.Depth())
 assert(fill.alpha == activePlate.alpha, 'the mask fades together with the badge')
-for _, sample in ipairs({{0, 0}, {0.5, 9}, {1, 18}, {0.4, 7}}) do
+for _, sample in ipairs({{0, 1}, {0.01, 1}, {0.5, 9}, {1, 18}, {0.4, 7}}) do
     a.progress=sample[1]
     advance(0.3)
-    assert(fill.hidden == (sample[1] == 0))
-    if not fill.hidden then
-        assert(fill.Height() == sample[2] and fill.Bottom() == activePlate.Bottom())
-        assert(fill.Left() == activePlate.Left() and fill.Width() == activePlate.Width())
-        assert(fill.uv[1] == 0 and fill.uv[2] == 1 - sample[2] / 18 and fill.uv[3] == 1 and fill.uv[4] == 1)
-    end
+    assert(not fill.hidden and activePlate.colorMask == 'white', 'green progress starts immediately behind a white digit')
+    assert(fill.Height() == sample[2] and fill.Bottom() == activePlate.Bottom())
+    assert(fill.Left() == activePlate.Left() and fill.Width() == activePlate.Width())
+    assert(fill.uv[1] == 0 and fill.uv[2] == 1 - sample[2] / 18 and fill.uv[3] == 1 and fill.uv[4] == 1)
 end
 options.mexOverlayScale.value=150
 updater:OnFrame(0.01)
@@ -594,7 +592,7 @@ updater:OnFrame(0.15)
 assert(marker(1,'white') == activePlate and not arrow() and fill.hidden and track.hidden)
 a.focus,a.progress=target,0.9
 advance(0.3)
-assert(marker(1,'red') == activePlate)
+assert(marker(1,'white') == activePlate and not fill.hidden and fill.Height() == 16)
 a.dead=true
 target.fraction=1
 c.pos=nil

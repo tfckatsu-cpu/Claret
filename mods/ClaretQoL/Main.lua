@@ -1,5 +1,5 @@
 Version = '0.1.29'
-local BuildStamp = '20261225-1'
+local BuildStamp = '20261227-1'
 LOG('[Claret][build] qol=' .. Version .. ' stamp=' .. BuildStamp)
 
 ReUI.Require {
@@ -34,7 +34,8 @@ function Main(isReplay)
             if type(mod) ~= 'table' or type(mod.uid) ~= 'string' or mod.uid == '' then
                 ctrlReason = 'roster'
             else
-                if mod.uid == 'claret-qol-026' or mod.uid == 'claret-qol-025'
+                if mod.uid == 'claret-qol-032' or mod.uid == 'claret-qol-026'
+                    or mod.uid == 'claret-qol-025'
                     or mod.uid == 'claret-qol-010'
                     or mod.uid == 'claret-qol-009' or mod.uid == 'claret-qol-008'
                     or mod.uid == 'claret-qol-007' or mod.uid == 'claret-qol-006'

@@ -1,5 +1,5 @@
 Version = '0.10.49'
-local BuildStamp = '20261224-3'
+local BuildStamp = '20261226-1'
 LOG('[Claret][build] core='..Version..' stamp='..BuildStamp)
 
 ReUI.Require {
@@ -118,7 +118,9 @@ function Main(isReplay)
     }
     ReUI.Core.OnPreCreateUI(function()
         menuKey:Initialize()
-        import('/lua/ui/game/tabs.lua').AddToMenu {
+        local tabs = import('/lua/ui/game/tabs.lua')
+        local add = rawget(tabs, 'AddClaretSettingsToMenu') or tabs.AddToMenu
+        add {
             action = 'Claret.Settings', label = 'Claret', tooltip = Localization.Text('core.settings.tooltip'),
             func = function() menu:Open() end,
         }

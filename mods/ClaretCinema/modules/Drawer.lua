@@ -83,9 +83,7 @@ function Create(parent, director, runtime)
         L(control):AtLeftTopIn(host, x, y):Width(w):Height(h)
         control.Depth:Set(function() return host.Depth() + 1 end)
         local edge, resizeEdge, indicator
-        if tab then
-            indicator = Block(control, C.accentText, 8, h - 2, w - 16, 2, 1)
-        else
+        if not tab then
             edge, resizeEdge = Theme.Outline(control, L, w, h)
         end
         local button = {control = control}
@@ -97,8 +95,13 @@ function Create(parent, director, runtime)
         local function Paint()
             control:SetSolidColor(button.disabled and C.surface or button.pressed and C.pressed or button.selected and (button.hover and C.accentPressed or C.selected)
                 or button.hover and C.hover or tab and C.surface or C.raised)
-            if indicator then
-                indicator:SetHidden(not button.selected)
+            if tab then
+                if button.selected and not indicator then
+                    indicator = Block(control, C.accentText, 8, h - 2, w - 16, 2, 1)
+                elseif not button.selected and indicator then
+                    indicator:Destroy()
+                    indicator = nil
+                end
                 button.label:SetColor(button.selected and C.text or C.muted)
             else
                 edge(not button.disabled and (button.hover or button.selected) and C.selectedBorder or C.border)
@@ -1020,10 +1023,84 @@ function Create(parent, director, runtime)
         end
     end
     ApplyDock()
+
+    local function ClearHighlight()
+        local marker = state.highlight
+        if not marker then return end
+        state.highlight = nil
+        marker:SetNeedsFrameUpdate(false)
+        marker:Destroy()
+    end
+
+    local function BuildHighlight()
+        -- Paint over the real strip, even when the settings menu is in front.
+        -- Keep the strip's hit area, hover opacity and position untouched.
+        local depth = math.max(16, parent:GetTopmostDepth() - owner.Depth() + 1)
+        local marker = Bitmap(owner)
+        state.highlight = marker
+        marker:DisableHitTest()
+        marker.Depth:Set(function() return owner.Depth() + depth end)
+        L(marker):Fill(dock)
+        marker:SetSolidColor(C.warning)
+        local w, h = 252, 56
+        local badge = Bitmap(marker)
+        badge:DisableHitTest()
+        badge.Depth:Set(function() return marker.Depth() + 1 end)
+        L(badge):AtLeftTopIn(marker, 0, 0):Width(w):Height(h)
+        badge.Top:Set(function()
+            local centered = marker.Top() + math.floor((marker.Height() - badge.Height()) / 2)
+            return math.max(parent.Top(), math.min(centered, parent.Top() + parent.Height() - badge.Height()))
+        end)
+        local arrow = Text(badge, '', 0, 0, M.title, C.warning, true)
+        local heading = Text(badge, '', 0, 0, M.heading, C.text, true)
+        local hint = Text(badge, '', 0, 0, M.secondaryText)
+        marker.Refresh = function()
+            local right = runtime.GetDockSettings().side == 'right'
+            local x = right and 12 or 44
+            badge.Left:Set(function()
+                if right then return marker.Left() - math.floor(8 * scale) - badge.Width() end
+                return marker.Left() + marker.Width() + math.floor(8 * scale)
+            end)
+            arrow:SetText(right and '→' or '←')
+            heading:SetText(T('cinema.dock_hint'))
+            hint:SetText(T('cinema.dock_click'))
+            L(arrow):AtLeftTopIn(badge, right and w - 36 or 12, 14)
+            arrow.Top:Set(function()
+                local centered = marker.Top() + math.floor((marker.Height() - arrow.Height()) / 2)
+                return math.max(badge.Top(), math.min(centered, badge.Top() + badge.Height() - arrow.Height()))
+            end)
+            L(heading):AtLeftTopIn(badge, x, 6)
+            L(hint):AtLeftTopIn(badge, x, 30)
+        end
+        marker.Refresh()
+        Theme.RoundedPanel(badge, L, w, h, C.canvas, C.warning, true)
+        local remaining, animate = 7, UI.GetAnimationPrefs()
+        local previous = marker.OnFrame
+        marker.OnFrame = function(self, elapsed)
+            if previous then previous(self, elapsed) end
+            remaining = remaining - elapsed
+            if remaining <= 0 then ClearHighlight()
+            elseif animate and remaining < 0.4 then self:SetAlpha(remaining / 0.4, true) end
+        end
+        marker:SetNeedsFrameUpdate(true)
+    end
+
+    local function Highlight()
+        if state.hidden then return false end
+        ClearHighlight()
+        local ok, message = pcall(BuildHighlight)
+        if not ok then
+            ClearHighlight()
+            WARN('[ClaretCinema] Could not highlight drawer: ' .. tostring(message))
+        end
+        return ok
+    end
+
     local dockEvent = dock.HandleEvent
     dock.HandleEvent = function(self, event)
         local handled
         if event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right) then
+            ClearHighlight()
             if runtime.GetDockSettings().locked then
                 handled = dockEvent(self, event)
             elseif type(event.MouseX) == 'number' and type(event.MouseY) == 'number' and not dockDrag then
@@ -1088,6 +1165,7 @@ function Create(parent, director, runtime)
     end
 
     director.Listen(function(statusKey)
+        if statusKey then ClearHighlight() end
         if statusKey == 'cinema.camera_unavailable' then
             state.error = statusKey
             state.motion = nil
@@ -1111,7 +1189,9 @@ function Create(parent, director, runtime)
             return
         end
         if kind == 'visibility' then
+            state.hidden = not ok
             if not ok then
+                ClearHighlight()
                 CancelDrag()
                 CancelDockDrag()
                 DismissButtonTooltip()
@@ -1131,11 +1211,14 @@ function Create(parent, director, runtime)
         if kind == 'action' then Report(ok, message) end
         if refreshPage then refreshPage() end
     end)
-    runtime.SubscribeDock(owner, function()
+    runtime.SubscribeDock(owner, function(kind)
+        if kind == 'highlight' then return Highlight() end
         CancelDockDrag()
         ApplyDock()
+        if state.highlight then state.highlight.Refresh() end
     end)
     localization.Subscribe(owner, function()
+        if state.highlight then state.highlight.Refresh() end
         if not pane then return end
         title:SetText(T('cinema.drawer_title'))
         for _, pair in ipairs(tabs) do tabButtons[pair[1]].label:SetText(T(pair[2])) end
@@ -1145,6 +1228,7 @@ function Create(parent, director, runtime)
     end)
     local previousDestroy = owner.OnDestroy
     owner.OnDestroy = function(self)
+        state.highlight = nil
         CancelDrag()
         CancelDockDrag()
         DismissButtonTooltip()

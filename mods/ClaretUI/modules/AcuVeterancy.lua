@@ -1,7 +1,5 @@
 -- The simulation reports cumulative XP, not progress within a single level.
 local MAX_LEVEL = 5
-local ICON_SIZE = 12
-local ICON_STEP = 15
 local TEXTURES = {
     aeon = '/mods/ClaretUI/textures/acu/vet-aeon.png',
     cybran = '/mods/ClaretUI/textures/acu/vet-cybran.png',
@@ -9,7 +7,15 @@ local TEXTURES = {
     uef = '/mods/ClaretUI/textures/acu/vet-uef.png',
 }
 
-StripHeight = 14
+-- Logical dimensions shared by the live HUD and the settings example.
+StripHeight = 18
+Strip = { icon = 14, step = 16, dim = 0.32, left = 86, right = 36, height = 3 }
+
+function ProgressText(level, progress)
+    if level >= MAX_LEVEL then return 'MAX' end
+    return tostring(math.floor(progress * 100 + 0.00001)) .. '%'
+end
+
 CompactHeight = 3
 local function IsFinite(value)
     -- LuaPlus has no math.huge. Non-finite values do not subtract to zero.
@@ -117,84 +123,92 @@ end
 
 function Create(panel, track, Layout, Theme, above)
     local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
-    local bar, fill, badge
-    local icons = {}
+    local UI = import('/lua/ui/uiutil.lua')
+    local bar, trough, fill, badge, percent, icons
     local lastLevel, lastProgress, lastScale, lastTexture
+
+    local function Layer(item, depth)
+        item:DisableHitTest()
+        item.Depth:Set(function() return bar.Depth() + depth end)
+        return item
+    end
+
+    local function Caption()
+        local text = Layer(UI.CreateText(bar, '', Theme.Metrics.caption, Theme.Fonts.body), 2)
+        text:SetColor(Theme.Colors.text)
+        text:SetDropShadow(true)
+        text.Top:Set(function() return bar.Top() + math.floor((bar.Height() - text.Height()) / 2) end)
+        return text
+    end
+
     return function(level, progress, scale, texture)
         if level == nil then
-            if bar ~= nil then
-                fill:Hide()
-                badge:Hide()
-                for _, icon in ipairs(icons) do icon:Hide() end
+            if bar then
                 bar:Hide()
                 bar:Destroy()
-                bar, fill, badge = nil, nil, nil
-                icons = {}
+                bar, trough, fill, badge, percent, icons = nil, nil, nil, nil, nil, nil
                 lastLevel, lastProgress, lastScale, lastTexture = nil, nil, nil, nil
             end
             return
         end
-        if bar == nil then
-            local UI = import('/lua/ui/uiutil.lua')
-            bar = Bitmap(panel)
-            bar:SetSolidColor(Theme.Colors.scrim)
+        if not bar then
+            bar = import('/lua/maui/group.lua').Group(panel)
             bar:DisableHitTest()
             bar.Depth:Set(function() return above.Depth() + 1 end)
-            -- Bitmap.Width normally comes from the texture, not its anchors.
-            -- The track's edges are already in screen pixels.
             bar.Width:Set(function() return track.Width() end)
-            fill = Bitmap(bar)
-            fill:SetSolidColor(Theme.Colors.warning)
-            fill:DisableHitTest()
-            fill.Depth:Set(function() return bar.Depth() + 1 end)
-            badge = UI.CreateText(bar, '', Theme.Metrics.caption, Theme.Fonts.body)
-            badge:SetColor(Theme.Colors.text)
-            badge:SetDropShadow(true)
-            badge:DisableHitTest()
-            badge.Depth:Set(function() return fill.Depth() + 1 end)
+            trough = Layer(Bitmap(bar), 1)
+            trough:SetSolidColor(Theme.Colors.raised)
+            fill = Layer(Bitmap(bar), 2)
+            fill:SetSolidColor(Theme.Colors.hudShield)
+            fill.Left:Set(trough.Left)
+            fill.Top:Set(trough.Top)
+            fill.Height:Set(trough.Height)
+            badge, percent = Caption(), Caption()
+            badge.Left:Set(bar.Left)
+            percent.Left:Set(function() return bar.Left() + bar.Width() - percent.Width() end)
+            icons = {}
+            for i = 1, MAX_LEVEL do icons[i] = Layer(Bitmap(bar), 2) end
         end
-        if scale ~= lastScale then
+        local resized = scale ~= lastScale
+        if resized then
             Layout(bar):AtLeftTopIn(track, 0, -StripHeight * scale):Height(StripHeight * scale)
-            Layout(fill):AtLeftTopIn(bar, 0, 0):Height(StripHeight * scale)
-            Layout(badge):AtCenterIn(bar)
+            Layout(trough):AtLeftTopIn(bar, Strip.left * scale, (StripHeight - Strip.height) * scale / 2)
+            trough.Width:Set(math.max(1, bar.Width() - Layout:ScaleNumber((Strip.left + Strip.right) * scale)))
+            trough.Height:Set(math.max(1, Layout:ScaleNumber(Strip.height * scale)))
             badge:SetFont(Theme.Fonts.body, Theme.Metrics.label * scale)
+            percent:SetFont(Theme.Fonts.body, Theme.Metrics.label * scale)
         end
-        if progress ~= lastProgress then
+        if resized or level ~= lastLevel or texture ~= lastTexture then
+            if texture then
+                badge:Hide()
+            else
+                badge:SetText(tostring(level) .. '/' .. MAX_LEVEL)
+                badge:Show()
+            end
+            for i, icon in ipairs(icons) do
+                if texture and texture ~= lastTexture then icon:SetTexture(texture) end
+                if resized or texture ~= lastTexture then
+                    Layout(icon):AtLeftTopIn(bar, (i - 1) * Strip.step * scale, (StripHeight - Strip.icon) * scale / 2)
+                        :Width(Strip.icon * scale):Height(Strip.icon * scale)
+                end
+                if texture then
+                    icon:SetAlpha(i <= level and 1 or Strip.dim)
+                    icon:Show()
+                else
+                    icon:Hide()
+                end
+            end
+        end
+        if resized or level ~= lastLevel or progress ~= lastProgress then
+            percent:SetText(ProgressText(level, progress))
             if progress > 0 then
-                fill.Width:Set(function() return math.max(1, math.floor(bar.Width() * progress)) end)
+                fill.Width:Set(math.max(1, math.floor(trough.Width() * progress)))
                 fill:Show()
             else
+                fill.Width:Set(0)
                 fill:Hide()
             end
         end
-        if level ~= lastLevel or scale ~= lastScale or texture ~= lastTexture then
-            if texture then
-                badge:Hide()
-                for index = 1, level do
-                    local icon = icons[index]
-                    if icon == nil then
-                        icon = Bitmap(bar)
-                        icon:DisableHitTest()
-                        icon.Depth:Set(function() return fill.Depth() + 1 end)
-                        icons[index] = icon
-                    end
-                    if icon.vetTexture ~= texture then
-                        icon:SetTexture(texture)
-                        icon.vetTexture = texture
-                    end
-                    local offset = (index - (level + 1) / 2) * ICON_STEP * scale
-                    Layout(icon):Width(ICON_SIZE * scale):Height(ICON_SIZE * scale):AtCenterIn(bar, 0, offset)
-                    icon:Show()
-                end
-            else
-                badge:SetText(tostring(level))
-                badge:Show()
-            end
-            for index = (texture and level or 0) + 1, table.getn(icons) do
-                icons[index]:Hide()
-            end
-        end
-        if lastLevel == nil then bar:Show() end
         lastLevel, lastProgress, lastScale, lastTexture = level, progress, scale, texture
     end
 end

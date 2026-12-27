@@ -1,5 +1,5 @@
 name = "Claret Core"
-uid = "claret-core-067"
+uid = "claret-core-070"
 version = 70
 description = [[
 [EN] Requires ReUI.

@@ -1,5 +1,35 @@
-local width, tabTop, keyboardTop = 1014, 52, 104
+local width, keyboardTop, numPadTop = 1014, 104, 370
 local dialogHeight = 920
+
+local function KeyboardHeight(padOpen)
+    return keyboardTop + (padOpen and 650 or 360) + 56
+end
+
+local function AnchorDock(root, dock, L, M, padOpen)
+    local screen = GetFrame(0)
+    -- Core insets the inline editor by 24 on the sides and 100 at the top.
+    local inset, header, gap = L:ScaleNumber(M.padding), L:ScaleNumber(100), L:ScaleNumber(M.panelGap)
+    local function Position()
+        local lastX, lastY = screen.Right() - dock.Width(), screen.Bottom() - dock.Height()
+        local x, y = root.Right() + inset + gap, root.Top() - header
+        if x > lastX then
+            local below = root.Bottom() + inset + gap
+            local above = y - gap - dock.Height()
+            x = root.Right() + inset - dock.Width()
+            if below <= lastY then
+                y = below
+            elseif padOpen and above < screen.Top() then
+                -- The number pad occupies only the left end of its rows.
+                x, y = root.Right() - dock.Width(), root.Top() + L:ScaleNumber(keyboardTop + numPadTop)
+            else
+                y = above
+            end
+        end
+        return math.max(screen.Left(), math.min(lastX, x)), math.max(screen.Top(), math.min(lastY, y))
+    end
+    dock.Left:Set(function() local x = Position(); return x end)
+    dock.Top:Set(function() local _, y = Position(); return y end)
+end
 
 local function Build(root, layout, memory)
     local base = '/mods/ClaretCinema/modules/'
@@ -16,7 +46,8 @@ local function Build(root, layout, memory)
     local L = ReUI.UI.FloorLayouter(layout.scale)
     local ratio = layout.scale / import('/lua/maui/layouthelpers.lua').GetPixelScaleFactor()
     local state = {mods = {}, held = {}, colors = palette.Read()}
-    local refresh, show
+    local refresh, rebuild
+    local dock = import(base .. 'DockSettings.lua').Create(root, layout, runtime)
 
     local function Position(control, parent, x, y, w, h)
         L(control):AtLeftTopIn(parent, x, y):Width(w):Height(h)
@@ -168,7 +199,8 @@ local function Build(root, layout, memory)
         ResetHover()
         dialog.Destroy()
         if not teardown then
-            Resize(tabTop + state.height)
+            Resize(state.height)
+            dock:Show()
             refresh()
         end
     end
@@ -180,6 +212,7 @@ local function Build(root, layout, memory)
         if reason and not runtime.GetAssignment(chord) then Report(reason); return end
         ResetHover()
         Report()
+        dock:Hide()
         Resize(dialogHeight)
         local overlay = Panel(root, 0, 0, width, dialogHeight, C.transparent)
         overlay.Depth:Set(function() return root.Depth() + 80 end)
@@ -285,7 +318,7 @@ local function Build(root, layout, memory)
         end
         for _, row in ipairs(keys.Rows) do
             local x, y = row[1], row[2]
-            if y < 370 or memory.cinemaPad then
+            if y < numPadTop or memory.cinemaPad then
                 for _, spec in ipairs(row[3]) do
                     x = x + (spec[4] or 0) * 56
                     Key(x, keyboardTop + y, spec)
@@ -294,7 +327,7 @@ local function Build(root, layout, memory)
             end
         end
         Button(state.body, 0, 48, 160, T(memory.cinemaPad and 'cinema.numpad_open' or 'cinema.numpad_closed'),
-            function() memory.cinemaPad = not memory.cinemaPad; show('keys') end)
+            function() memory.cinemaPad = not memory.cinemaPad; rebuild() end)
         ColorControls()
         state.mode = Button(state.body, 0, 0, 292, '', function()
             state.confirm = false
@@ -367,30 +400,20 @@ local function Build(root, layout, memory)
         if state.hover then Describe(state.hover) end
     end
 
-    local tabWidth = (width - 8) / 2
-    local shortcuts = Button(root, 0, 0, tabWidth, '', function() show('keys') end)
-    local dock = Button(root, tabWidth + 8, 0, tabWidth, '', function() show('dock') end)
-    show = function(name)
+    rebuild = function()
         ClosePicker(true)
         ResetHover()
         state.status, state.caps, state.confirm = nil, nil, false
         if state.body then state.body:Destroy() end
-        local selected = name == 'keys'
-        memory.cinemaPage = name
-        shortcuts.Set((selected and '● ' or '') .. T('cinema.shortcuts'), true, selected)
-        dock.Set((not selected and '● ' or '') .. T('cinema.dock_settings'), true, not selected)
-        if not selected then
-            state.body, state.height = import(base .. 'DockSettings.lua').Create(root, layout, runtime, width)
-            Position(state.body, root, 0, tabTop, width, state.height)
-        else
-            state.height = keyboardTop + (memory.cinemaPad and 650 or 360) + 56
-            state.body = Group(root)
-            state.body:DisableHitTest()
-            Position(state.body, root, 0, tabTop, width, state.height)
-            Grid()
-            refresh()
-        end
-        Resize(tabTop + state.height)
+        state.height = KeyboardHeight(memory.cinemaPad)
+        state.body = Group(root)
+        state.body:DisableHitTest()
+        Position(state.body, root, 0, 0, width, state.height)
+        Grid()
+        refresh()
+        Resize(state.height)
+        AnchorDock(root, dock, L, M, memory.cinemaPad)
+        dock:Show()
     end
 
     root.CanLeave = function(_, continuation)
@@ -410,7 +433,10 @@ local function Build(root, layout, memory)
         ClosePicker()
         ResetHover()
     end
-    root.OnLanguageChanged = function() show(memory.cinemaPage or 'keys') end
+    root.OnLanguageChanged = function()
+        dock.OnLanguageChanged()
+        rebuild()
+    end
     local oldDestroy = root.OnDestroy
     root.OnDestroy = function(self)
         runtime.Unsubscribe(root)
@@ -418,7 +444,7 @@ local function Build(root, layout, memory)
         Tip()
         if oldDestroy then oldDestroy(self) end
     end
-    show(memory.cinemaPage or 'keys')
+    rebuild()
     runtime.Subscribe(root, function(kind)
         if kind == nil or kind == 'bindings' then
             refresh()
@@ -431,7 +457,7 @@ function Create(parent, layout, memory)
     local root = import('/lua/maui/group.lua').Group(parent)
     root:DisableHitTest()
     root.Depth:Set(function() return parent.Depth() + 1 end)
-    ReUI.UI.FloorLayouter(layout.scale)(root):AtLeftTopIn(parent, 0, 0):Width(width):Height(tabTop + keyboardTop + 416)
+    ReUI.UI.FloorLayouter(layout.scale)(root):AtLeftTopIn(parent, 0, 0):Width(width):Height(KeyboardHeight(memory.cinemaPad))
     local opened = false
     root.AfterParentShow = function(self)
         if opened then return end

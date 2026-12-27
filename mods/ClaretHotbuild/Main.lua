@@ -1,6 +1,6 @@
-Version = '0.10.115'
+Version = '0.10.116'
 -- Bump for every Hotbuild code change so the loaded build is identifiable.
-local BuildStamp = '20261225-2'
+local BuildStamp = '20261227-3'
 LOG('[Claret][build] hotbuild='..Version..' stamp='..BuildStamp)
 
 ReUI.Require {
@@ -62,6 +62,7 @@ function Main(isReplay)
         return service
     end
 
+    ReUI.Core.Hook('/lua/keymap/keymapper.lua', 'GetKeyMappings', Runtime.WrapKeyMappings)
     ReUI.Core.Hook('/lua/keymap/hotkeylabels.lua', 'getKeyTables', function(original)
         return function()
             -- Keep the stock source of truth and its ReUI setIdRelations wrapper.

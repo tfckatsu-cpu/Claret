@@ -1,5 +1,5 @@
 name = 'Claret Hardcore'
-uid = 'claret-hardcore-008'
+uid = 'claret-hardcore-012'
 version = 12
 icon = '/mods/ClaretHardcore/icon.png'
 description = [[
@@ -16,4 +16,4 @@ enabled = true
 exclusive = false
 ui_only = true
 ReUI = 'ClaretHardcore=0.1.24'
-requires = {'claret-core-067'}
+requires = {'claret-core-070'}

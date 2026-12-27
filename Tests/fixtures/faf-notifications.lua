@@ -48,37 +48,39 @@ function Run(qa)
     local notifications = find('claretui.notifications.title')
     qa.check('ui', not notifications:IsHidden())
     press(notifications)
-    local toggle = find('claretui.preview.show')
-    qa.check('notifications', not toggle:IsHidden())
-    qa.rect('toggle', toggle:GetParent())
+    local setting = find('claretui.notifications.hq_enabled')
+    qa.check('notifications', not setting:IsHidden())
+    local preview = find('claretui.preview.name')
+    local box = preview:GetParent()
     qa.capture('menu')
-    press(toggle)
-    qa.check('show', toggle:GetText() == text('claretui.preview.hide'))
-    qa.check('cards', table.getn(labels) == 3)
+    qa.check('show', not preview:IsHidden() and not box:IsHidden())
+    local alerts = {}
+    local off = find('claretui.preview.off')
+    for _, label in ipairs(labels) do
+        if label:GetParent() == box and label ~= preview and label ~= off then
+            table.insert(alerts, label)
+        end
+    end
+    qa.check('cards', table.getn(alerts) == 3)
     local frame = qa.layout.ReadRect(qa.frame)
-    local box = labels[1]:GetParent():GetParent()
     local stack = qa.rect('stack', box)
-    local arranged = qa.layout.CheckInside(stack, frame) and not box:IsHidden()
+    local arranged = qa.layout.CheckInside(stack, frame)
+        and qa.layout.CheckSeparate(stack, qa.rect('setting', setting:GetParent()))
     local readable = true
     local previous
-    for i, label in ipairs(labels) do
-        local card = label:GetParent()
-        local bounds = qa.rect('card' .. i, card)
+    for i, label in ipairs(alerts) do
         local glyphs = qa.rect('label' .. i, label)
-        arranged = arranged and not card:IsHidden() and card:GetAlpha() > 0
-            and qa.layout.CheckInside(bounds, stack)
-            and math.abs(bounds.left + bounds.right - stack.left - stack.right) <= 2
-            and (not previous or (previous.bottom < bounds.top and qa.layout.CheckSeparate(previous, bounds)))
+        arranged = arranged and qa.layout.CheckInside(glyphs, stack)
+            and (not previous or (previous.bottom < glyphs.top and qa.layout.CheckSeparate(previous, glyphs)))
         readable = readable and not label:IsHidden() and label:GetAlpha() > 0
-            and label:GetText() ~= '' and qa.layout.CheckInside(glyphs, bounds)
-            and label:GetStringAdvance(label:GetText()) <= bounds.right - glyphs.left + 1
-        previous = bounds
+            and label:GetText() ~= '' and label:GetStringAdvance(label:GetText()) <= stack.right - glyphs.left + 1
+        previous = glyphs
     end
     qa.check('layout', arranged)
     qa.check('labels', readable)
     qa.capture('preview', stack)
-    press(toggle)
-    qa.check('hide', IsDestroyed(box) and toggle:GetText() == text('claretui.preview.show'))
+    press(notifications)
+    qa.check('hide', IsDestroyed(box) and IsDestroyed(setting))
     qa.capture('hidden', stack)
     menu.Open()
     WaitSeconds(0.6)

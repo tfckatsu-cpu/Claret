@@ -24,6 +24,7 @@ function Create(parent, layout, pages, memory)
     local ratio = scale / pixel
     local width, height = 1080, 984
     local navHeight, navGap = 48, 8
+    local tabsWidth = width - 192
     local childHeight = height - navHeight - navGap - 8
     local childScale = scale * childHeight / 920
     local childWidth = width * childScale / scale
@@ -68,20 +69,86 @@ function Create(parent, layout, pages, memory)
             if state.disposed or not pages[index] then return end
             state.index = index
             memory.pageId = pages[index].id
+            state.height = nil
             if layout.setHeight then layout.setHeight(nil) end
             SetSelected(index)
             if state.child then state.child:Destroy(); state.child = nil end
             if pages[index].open then
                 local child = pages[index].open(content, { scale = childScale, setHeight = function(childHeightValue)
                     if not state.disposed and state.index == index and layout.setHeight then
-                        layout.setHeight(childHeightValue and (navHeight+navGap+childHeightValue*childScale/scale) or nil)
+                        state.height = childHeightValue and (navHeight+navGap+childHeightValue*childScale/scale) or nil
+                        if not state.tour then layout.setHeight(state.height) end
                     end
                 end })
                 state.child = child
             end
         end
 
+        -- Keep the actual page, including its draft and dialogs, mounted while
+        -- the tutorial uses a separate viewport and its own sample data.
+        local toggle = Surface(root, tabsWidth, 0, width-tabsWidth-6, navHeight, C.surface)
+        local edge = Theme.Outline(toggle, L, width-tabsWidth-6, navHeight, C.selectedBorder)
+        local caption = Text(toggle, 'hotbuild.tour.open', 0, 0, Theme.Metrics.buttonText, C.accentText)
+        L(caption):AtCenterIn(toggle)
+        local function UpdateToggle()
+            caption:SetText(Localization.Text(state.tour and 'hotbuild.tour.exit' or 'hotbuild.tour.open'))
+            toggle:SetSolidColor(state.tour and C.selected or C.surface)
+            edge(C.selectedBorder)
+        end
+        local function SelectPage(id)
+            for i,page in ipairs(pages) do
+                if page.id==id then SetSelected(i); return end
+            end
+            SetSelected(0)
+        end
+        local function CloseTour()
+            if not state.tour then return end
+            local tour = state.tour
+            state.tour = nil
+            if state.escape then state.escape.PopEscapeHandler(); state.escape=nil end
+            tour:Destroy()
+            if state.disposed then return end
+            content:Show()
+            SetSelected(state.index)
+            UpdateToggle()
+            if layout.setHeight then layout.setHeight(state.height) end
+            if state.child and state.child.AfterParentShow then state.child:AfterParentShow() end
+        end
+        state.CloseTour = CloseTour
+        local function StartTour()
+            local tour = Group(root)
+            state.tour = tour
+            tour:DisableHitTest()
+            L(tour):AtLeftTopIn(root,childLeft,navHeight+navGap):Width(childWidth):Height(childHeight)
+            tour.Depth:Set(function() return content.Depth()+160 end)
+            content:Hide()
+            if layout.setHeight then layout.setHeight(nil) end
+            UpdateToggle()
+            local success, failure = pcall(function()
+                local guide = import('/mods/ClaretHotbuild/modules/Tutorial.lua')
+                guide.Open(tour,childScale,SelectPage,CloseTour,pages[state.index].id)
+                local escape = import('/lua/ui/dialogs/eschandler.lua')
+                escape.PushEscapeHandler(function() CloseTour(); return true end)
+                state.escape = escape
+            end)
+            if not success then
+                CloseTour()
+                WARN('[Claret Hotbuild] Tutorial could not open: '..tostring(failure))
+            end
+        end
+        toggle.HandleEvent=function(self,event)
+            if state.disposed then return true end
+            if event.Type=='MouseEnter' then self:SetSolidColor(C.hover); edge(C.accentText)
+            elseif event.Type=='MouseExit' or event.Type=='ButtonRelease' then UpdateToggle()
+            elseif event.Type=='ButtonPress' and event.Modifiers and event.Modifiers.Left then
+                self:SetSolidColor(C.pressed)
+                if state.tour then CloseTour() else StartTour() end
+            end
+            return true
+        end
+
         local function AttemptLeave(intent, action, continuation)
+            CloseTour()
             local child = state.child
             if not (child and child.CanLeave) then action(); if continuation then continuation(true) end; return end
             state.serial = state.serial + 1
@@ -107,14 +174,20 @@ function Create(parent, layout, pages, memory)
 
         for i, page in ipairs(pages) do
             local pageIndex, pageId = i, page.id
-            local x = (i - 1) * (width / table.getn(pages))
-            local w = width / table.getn(pages)
+            local w = tabsWidth / table.getn(pages)
+            local x = (i - 1) * w
             local control = Surface(root, x, 0, w - 6, navHeight, C.raised)
             local outline = Theme.Outline(control, L, w - 6, navHeight)
             local label = Text(control, page.titleKey and Localization.Text(page.titleKey) or page.title or page.id, 8, 0, 15, C.text)
             L(label):AtCenterIn(control)
             local item = { control = control, outline = outline, label = label }
             control.HandleEvent = function(self, event)
+                if state.tour then
+                    if event.Type=='ButtonPress' and event.Modifiers and event.Modifiers.Left then
+                        state.tour.GoPage(pageId)
+                    end
+                    return true
+                end
                 if event.Type == 'MouseEnter' and pageIndex ~= state.index then self:SetSolidColor(C.hover)
                 elseif event.Type == 'MouseExit' and pageIndex ~= state.index then self:SetSolidColor(C.raised)
                 elseif event.Type == 'ButtonPress' and not (event.Modifiers and event.Modifiers.Right) and pageIndex ~= state.index then
@@ -130,6 +203,8 @@ function Create(parent, layout, pages, memory)
             for index,page in ipairs(pages) do
                 if nav[index] then nav[index].label:SetText(page.titleKey and Localization.Text(page.titleKey) or page.title or page.id) end
             end
+            UpdateToggle()
+            if state.tour then state.tour.OnLanguageChanged() end
             if state.child and state.child.OnLanguageChanged then state.child.OnLanguageChanged() end
         end)
 
@@ -156,6 +231,7 @@ function Create(parent, layout, pages, memory)
     root.OnDestroy = function(self)
         state.disposed = true
         Localization.Unsubscribe(root)
+        state.CloseTour()
         state.serial = state.serial + 1
         local child = state.child
         state.child = nil
@@ -173,7 +249,7 @@ function Create(parent, layout, pages, memory)
         return false
     end
     root.OnKeyboardEvent = function(event)
-        if state.child and state.child.OnKeyboardEvent then state.child.OnKeyboardEvent(event) end
+        if not state.tour and state.child and state.child.OnKeyboardEvent then state.child.OnKeyboardEvent(event) end
     end
     root.AfterParentShow = function()
         if state.OpenInitial then state.OpenInitial() end
@@ -182,7 +258,8 @@ function Create(parent, layout, pages, memory)
         end
     end
     root.RequestClose = function()
-        if state.child and state.child.RequestClose then state.child.RequestClose() end
+        if state.tour then state.CloseTour()
+        elseif state.child and state.child.RequestClose then state.child.RequestClose() end
     end
     return root
 end

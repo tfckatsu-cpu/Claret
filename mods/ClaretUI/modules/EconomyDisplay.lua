@@ -62,6 +62,12 @@ local function ShowHint(slot)
     slot.tooltip = true
 end
 
+local function HideHint(slot)
+    if not slot.tooltip then return end
+    Tooltip.DestroyMouseoverDisplay()
+    slot.tooltip = nil
+end
+
 local function Placement(scope, owner, options, getPixel)
     local panel, frame = owner.panel, GetFrame(0)
     local drag, option = nil, options.economyPosition
@@ -148,7 +154,7 @@ local function ClearHover(owner)
     if not slot then return end
     owner.hover = nil
     slot.targets = nil
-    if slot.tooltip then Tooltip.DestroyMouseoverDisplay(); slot.tooltip = nil end
+    HideHint(slot)
     PaintSurface(owner, slot)
 end
 
@@ -223,7 +229,7 @@ local function Bind(owner, slot, isHeader)
             if slot.invalid then return false end
             if slot.row then slot.targets = Targets(slot.row) end
             PaintSurface(owner, slot)
-            ShowHint(slot)
+            if owner.showTooltips then ShowHint(slot) end
         elseif (kind == 'ButtonPress' or kind == 'ButtonDClick') and (mods.Left or mods.Right) then
             if mods.Ctrl or mods.Alt or not Within(control, event.MouseX, event.MouseY) then return false end
             if isHeader then
@@ -275,7 +281,7 @@ local function PaintSlot(owner, slot, row)
     slot.invalid = stale
     local lead = row.lead
     if stale then
-        if slot.tooltip then Tooltip.DestroyMouseoverDisplay(); slot.tooltip = nil end
+        HideHint(slot)
         slot.detail:SetText(T('ended'))
         slot.glyph(nil)
         Rates(slot, nil)
@@ -716,6 +722,12 @@ local function Build(owner, scope, parent, options, preview)
     if not preview then
         scope:Bind(options.economyLocked.OnChanged, ApplyLock)
         scope:Bind(options.economyPassive.OnChanged, OptionRefresh)
+        local tooltips = options.economyTooltips
+        owner.showTooltips = tooltips:Get()
+        scope:Bind(tooltips.OnChanged, function()
+            owner.showTooltips = tooltips:Get()
+            if not owner.showTooltips and owner.hover then HideHint(owner.hover) end
+        end)
         local loc = ReUI.ClaretCore.Localization
         scope:Defer(function() loc.Unsubscribe(panel) end)
         loc.Subscribe(panel, scope:Guard(OptionRefresh))

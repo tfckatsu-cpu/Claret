@@ -71,7 +71,8 @@ local function Option(value)
         Set=function(self,v) value=v; if event.listener then event.listener(self,v) end end}
 end
 local options = {economyEnabled=Option(true), economyScale=Option(100), economyPosition=Option({tag=5}),
-    economyPassive=Option(false), economyLocked=Option(false), economyCompact=Option(false), economyTransparency=Option(0)}
+    economyPassive=Option(false), economyLocked=Option(false), economyCompact=Option(false),
+    economyTooltips=Option(true), economyTransparency=Option(0)}
 local env = setmetatable({
     math=setmetatable({pow=function(base, exponent) return base ^ exponent end}, {__index=math}),
     table=dofile('Tests/lua50-sizes-helper.lua')(), UnitData={}, GetInputCapture=Noop,
@@ -227,8 +228,19 @@ for _,c in ipairs(controls) do
 end
 project:HandleEvent({Type='MouseEnter'})
 assert(tooltip.text=='' and tooltip.body=='ЛКМ — пауза\n'..selectionHint)
+local hoverFill=project.parent.fill
+options.economyTooltips:Set(false)
+assert(not tooltip and project.parent.fill==hoverFill, 'disabling hints closes the popup and preserves hover')
+header:HandleEvent({Type='MouseEnter'})
+assert(not tooltip, 'header hint stays hidden')
+project:HandleEvent({Type='MouseEnter'})
+assert(not tooltip, 'project hint stays hidden')
 Click(project,nil,{Right=true})
 assert(writes==1 and selection[1]==acu and not selection[2], 'click selects the builder, not the unfinished project')
+project:HandleEvent({Type='MouseExit'})
+options.economyTooltips:Set(true)
+project:HandleEvent({Type='MouseEnter'})
+assert(tooltip and tooltip.body=='ЛКМ — пауза\n'..selectionHint, 'enabling hints restores them on hover')
 project:HandleEvent({Type='MouseExit'})
 Click(project,'ButtonDClick',{Right=true})
 assert(zoom==acu and writes==2)
@@ -335,9 +347,20 @@ assert(HitFor('Пауза')==project,'a zero-cost project stays pinned after the
 options.economyCompact:Set(false)
 assert(not tooltip and #Hits()==2 and panel.Width()==wideWidth and panel.Height()==wideHeight)
 project=HitFor('Пауза')
+local neighbor=HitFor('-1')
+local pausedHits, pausedHeight, neighborTop=#Hits(), panel.Height(), neighbor.Top()
 Click(project)
 assert(not warning and pauses==2 and not acu.paused and not helper.paused and prior.paused and writes==3,warning)
+assert(not project.dead and #Hits()==pausedHits and panel.Height()==pausedHeight and neighbor.Top()==neighborTop,
+    'resume must keep the construction card and its neighbor in place immediately')
 project:HandleEvent({Type='MouseExit'})
+Tick()
+assert(not project.dead and #Hits()==pausedHits and HitFor('-1')==neighbor and neighbor.Top()==neighborTop
+    and not Find('Пауза') and not Find('-50'), 'keep the row through a zero-cost sample without showing old rates')
+acu.rates=rates
+Tick()
+assert(HitFor('-50')==project and HitFor('-1')==neighbor, 'new rates go into the existing row')
+acu.rates={}
 other.rates={}
 local function Building(id,name,kind,cap,bit,energy)
     local unit=Unit(id,name,{energyRequested=energy,energyConsumed=energy,energyProduced=0})
@@ -374,13 +397,28 @@ HitFor('Пауза'):HandleEvent({Type='MouseExit'})
 assert(not shield.state and switches==1 and Find('-120') and not Find('-200'))
 shield.rates={}
 Tick()
-Click(HitFor('Пауза'))
+local shieldRow=HitFor('Пауза')
+local radarRow=HitFor('-20')
+Click(shieldRow)
 assert(shield.state and switches==2 and writes==3)
-Click(HitFor('-20'))
+Tick()
+assert(not shieldRow.dead and HitFor('-20')==radarRow and #Hits()==5 and HitFor('-120')==summary,
+    'expanded upkeep keeps the same members and sums only reported spending during resume')
+shield.rates={energyRequested=200,energyConsumed=200,energyProduced=0}
+Tick()
+assert(HitFor('-200')==shieldRow and HitFor('-20')==radarRow)
+shield.rates={}
+Click(radarRow)
 assert(radar.state and switches==3)
+Tick()
+radarRow=HitFor('Пауза')
 radar.state=false
+local radarRates=radar.rates
+radar.rates={}
 Tick()
-Tick()
+assert(not Find('Пауза') and not radarRow.dead and HitFor('-100')==summary,
+    'a switch resumed outside Spending also keeps its card until rates return')
+radar.rates=radarRates
 Tick()
 assert(not Find('Пауза') and Find('-20'), 'manual resume wins')
 Click(HitFor('-100'))
@@ -389,11 +427,15 @@ Click(summary)
 Tick()
 assert(#Hits()==2 and not Find('Пауза'))
 Click(summary)
-Click(HitFor('Пауза'))
+local fabRow=HitFor('Пауза')
+Click(fabRow)
 assert(not fab.state and switches==5 and writes==3, 'expand and resume without changing selection')
 radar.rates, fab.rates={},{}
 local passive=Unit(14,'consumer',{energyConsumed=18})
 sync({UnitData=env.UnitData})
+Tick()
+assert(not fabRow.dead and HitFor('-18*')==summary and #Hits()==4,
+    'a placeholder contributes to the row count but not to the total')
 Tick()
 assert(HitFor('-18*')==summary and #Hits()==3)
 HitFor('×1'):HandleEvent({Type='MouseEnter'})
@@ -431,6 +473,7 @@ controller:Destroy()
 assert(not beat and panel.dead and #Hits()==0 and not warning,warning)
 assert(not options.economyLocked.OnChanged.listener and not options.economyCompact.OnChanged.listener)
 assert(not options.economyTransparency.OnChanged.listener)
+assert(not options.economyTooltips.OnChanged.listener)
 pixel=1.5
 options.economyScale:Set(200)
 options.economyTransparency:Set(100)

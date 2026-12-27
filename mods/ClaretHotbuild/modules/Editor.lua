@@ -205,6 +205,8 @@ function Create(parent, service, embedded, memory)
         local Controls=import('/mods/ClaretHotbuild/modules/EditorControls.lua')
         local UI,Helpers=setup.UI,setup.Helpers
         local Tooltip,Escape=setup.Tooltip,setup.Escape
+        local lesson=setup.embedded and setup.embedded.lesson
+        if lesson then Escape=lesson.escape end
         local frame,pixel,scale,ratio,L=setup.frame,setup.pixel,setup.scale,setup.ratio,setup.L
         local embedded,parent,service=setup.embedded,setup.parent,setup.service
         local shared=setup.shared
@@ -759,7 +761,7 @@ function Create(parent, service, embedded, memory)
                 frame=frame,L=L,Theme=Theme,T=T,Panel=Panel,Text=Text,Button=Button,Controls=Controls,
                 Tooltip=Tooltip,Escape=Escape,UI=UI,Bitmap=Bitmap,scale=scale,ratio=ratio,fit=Fitted,
                 styles=styles,factions=factions,catalog=catalog,fold=Fold,bindings=bindings,
-                keys=keyboard and keyboard:PresetKeys() or {},
+                keys=keyboard and keyboard:PresetKeys() or {},lesson=lesson,
                 onClose=function() CloseOverview=nil end,
             },units)
         end
@@ -1335,7 +1337,14 @@ function Create(parent, service, embedded, memory)
                 self:ShowSearchHint(value=='')
                 top=1; Render()
             end
-            search:SetText(''); Render()
+            if lesson then
+                lesson.field=search
+                lesson.results=pool
+                lesson.preview=function(show)
+                    if show then ShowPreview(pool[1].record,1) else HidePreview() end
+                end
+            end
+            search:SetText(lesson and lesson.query or ''); Render()
         end
         local function Draw(cell,id)
             local r=id and catalog:Get(id)
@@ -1455,6 +1464,12 @@ function Create(parent, service, embedded, memory)
             s.statusFn(T('hotbuild.problems.summary',table.getn(problems),problems[1].reason),true)
         end
         frame.AfterParentShow=function() Refresh() end
+        if lesson then
+            if lesson.enterName then lesson.field=name end
+            if lesson.dirty then Change() end
+            if lesson.picker then Pick(lesson.picker,1,'UEF',lesson.tier) end
+            if lesson.overview then OpenOverview(false) end
+        end
     end)
     if not ok then frame:Destroy(); error(err) end
     return frame

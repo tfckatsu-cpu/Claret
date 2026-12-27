@@ -5,17 +5,18 @@ table.getn = table.getn or function(t)
     while t[n + 1] ~= nil do n = n + 1 end
     return n
 end
-local function run(missing, guard, replacement, invalid)
+local function run(missing, guard, replacement, invalid, resume)
     local units, calls = {}, {}
+    local now = 5
     local env = setmetatable({
         IsDestroyed = function(u) return u.dead end,
         GetUnitById = function(id) return units[id] end,
-        GetGameTimeSeconds = function() return 5 end,
+        GetGameTimeSeconds = function() return now end,
         GetIsPaused = function(xs) return xs[1].paused or false end,
         GetUnitCommandData = function() return { RULEUCC_Pause = true }, {}, {} end,
         SetPaused = function(xs, on)
             for _, u in ipairs(xs) do
-                u.paused = on
+                if on or resume ~= 'rejected' then u.paused = on end
                 table.insert(calls, { unit = u, on = on })
             end
         end,
@@ -74,6 +75,28 @@ local function run(missing, guard, replacement, invalid)
     end
     local captured = assert(roster:Toggle(live).byKey[live.key])
     assert(captured.paused == 2 and table.getn(calls) == 2)
+    if resume then
+        same.econ, changed.econ = {}, {}
+        local waiting = assert(roster:Toggle(captured).byKey[live.key])
+        assert(waiting.paused == 0 and not waiting.controllable and not waiting.energy)
+        assert(not roster:Toggle(waiting) and table.getn(calls) == 4, 'cannot repeat a pending resume')
+        now = 6
+        assert(roster:Step(32, false).byKey[live.key])
+        if resume == 'retargeted' then
+            same.focus, changed.focus = b, b
+            assert(not roster:Current(waiting)[1] and not roster:Step(32, false).byKey[live.key],
+                'a different target invalidates the transition before the deadline')
+            return
+        end
+        now = 7
+        local final = roster:Step(32, false).byKey[live.key]
+        if resume == 'rejected' then
+            assert(final and final.paused == 2 and final.controllable, 'a failed resume restores the paused controls')
+        else
+            assert(not final, 'a project without fresh spending expires')
+        end
+        return
+    end
     if invalid then
         if invalid=='dead' then a.dead=true
         elseif invalid=='foreign' then a.army=2
@@ -113,6 +136,9 @@ run(false, false, nil, "dead")
 run(false, false, nil, "foreign")
 run(false, false, nil, "foreign-hop")
 run(false, false, nil, "reused-id")
+run(false, false, nil, nil, 'rejected')
+run(false, false, nil, nil, 'retargeted')
+run(false, false, nil, nil, 'expired')
 
 -- A self-project at zero delivery still has positive requested mass and progress.
 -- Without evidence of the original target, a held action must be temporarily

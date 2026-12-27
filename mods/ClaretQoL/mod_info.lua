@@ -1,6 +1,6 @@
 name = 'Claret QoL'
 icon = '/mods/ClaretQoL/icon.png'
-uid = 'claret-qol-026'
+uid = 'claret-qol-032'
 version = 32
 description = [[
 [EN] Requires Claret Core and ReUI.

@@ -15,10 +15,15 @@ local function Control(parent)
     local c = { parent=parent, children={}, Depth={Set=Noop},
         Height={Set=function(self, value) self.value=value end} }
     c.Left = Property(function() return c.x end)
+    c.Top = Property(function() return c.y end)
     c.Width = Property(function() return c.width or string.len(c.text) * 5 end)
     c.Right = function() return c.Left() + c.Width() end
     if parent then table.insert(parent.children, c) end
     c.EnableHitTest, c.SetFont, c.SetColor, c.SetColorMask = Noop, Noop, Noop, Noop
+    c.SetUV, c.SetNeedsFrameUpdate = Noop, Noop
+    function c:Show() self.hidden=false end
+    function c:Hide() self.hidden=true end
+    function c:GetStringAdvance(value) return string.len(value) * 5 end
     function c:DisableHitTest() self.passive=true end
     function c:SetAlpha(alpha) self.alpha=alpha end
     function c:SetSolidColor(value) self.fill=value end
@@ -56,18 +61,25 @@ local function Option(value)
         listeners=listeners,
         OnChanged={Add=function(_, fn) listeners[fn]=true end, Remove=function(_, fn) listeners[fn]=nil end},
         Get=function() return value end,
-        Set=function(_, n) writes=writes+1; value=n end,
+        Set=function(self, n)
+            writes=writes+1
+            value=n
+            for fn in pairs(listeners) do fn(self, n) end
+        end,
         Save=function(self) writes=writes+1; saved=value; self.saved=value end,
         Restore=function() value=saved end,
     }
 end
 
 local theme = Load('/mods/ClaretCore/modules/Theme.lua', {})
+theme.RoundedPanel = Noop
 theme.Outline, theme.SettingsSwitch = function() return Noop, Noop end, function() return Noop end
 local strings = Load('/mods/ClaretUI/modules/LocalizationStrings.lua', {}).Strings
 local language = 'en'
 local env = setmetatable({}, {__index=_G})
 env.SavePreferences = Noop
+env.WARN = error
+env.GetFrame = function() return {Width=function() return 3200 end, Height=function() return 1800 end} end
 env.ReUI = {
     UI={FloorLayouter=function(scale)
         return setmetatable({ScaleNumber=function(_, n) return math.floor(n * scale) end},
@@ -83,7 +95,8 @@ local stubs = {
     ['/lua/maui/group.lua']={Group=Control},
     ['/lua/maui/bitmap.lua']={Bitmap=Control},
     ['/lua/maui/layouthelpers.lua']={GetPixelScaleFactor=function() return 1 end},
-    ['/lua/ui/uiutil.lua']={CreateText=function(parent, text) local c=Control(parent); c:SetText(text); return c end},
+    ['/lua/ui/uiutil.lua']={UIFile=function(path) return path end,
+        CreateText=function(parent, text) local c=Control(parent); c:SetText(text); return c end},
     ['/lua/maui/slider.lua']={IntegerSlider=function(parent)
         local c=Control(parent)
         c._background, c._thumb=Control(c), Control(c)
@@ -102,7 +115,7 @@ Load('/mods/ClaretUI/Options.lua', env)
 Load('/mods/ClaretUI/modules/UiSection.lua', env)
 
 local function Label(control, text)
-    if control.destroyed then return end
+    if control.destroyed or control.hidden then return end
     if control.text == text then return control end
     for _, child in ipairs(control.children) do
         local found=Label(child, text)
@@ -127,6 +140,7 @@ local orderedTitles = {
     'Markers', 'Mex', 'Upgrades', 'Engineers', 'Idle units',
     'InfoShare', 'Notifications',
 }
+if options.rally then table.insert(orderedTitles, 7, 'Rally routes') end
 local rows, byTitle = {}, {}
 for i, title in ipairs(orderedTitles) do
     local row = assert(Label(host, title), 'direct navigation row: ' .. title).parent
@@ -163,6 +177,7 @@ end
 for i, title in ipairs({'Panels', 'Map', 'Indicators', 'Communication'}) do
     local heading = assert(Label(host, title), 'visible group heading: ' .. title)
     local first = ({1, 4, 7, 12})[i]
+    if options.rally and i > 2 then first = first + 1 end
     local icon = icons[i]
     assert(heading.parent == list and heading.passive and not heading.HandleEvent and heading.y < rows[first].y,
         'heading is a noninteractive label above its group')
@@ -180,7 +195,13 @@ assert(rows[#rows].y + rows[#rows].height == collapsedHeight, 'navigation height
 
 local health, scales, mex = byTitle['ACU Health'], byTitle.Markers, byTitle.Mex
 local upgrades, engineers, acu = byTitle.Upgrades, byTitle.Engineers, byTitle['Idle units']
+for _, title in ipairs({'Spending', 'Reveal Positions', 'Notifications', 'InfoShare'}) do
+    Click(byTitle[title])
+    assert(Label(host, 'Preview') and not Label(host, 'Show preview') and not Label(host, 'Hide preview'),
+        title .. ' shows a thumbnail without an extra button')
+end
 Click(scales)
+assert(not Label(host, 'Preview'), 'marker sizes already have inline samples')
 assert(Label(host, 'Idle ACU / factories') and Label(host, 'Engineer tier') and Label(host, 'Mex tier')
     and Label(host, 'Upgrade arrow') and not Label(host, 'Assist stars') and not Label(host, 'Selection lock'),
     'UI alone offers all four marker sizes without loading either optional mod')
@@ -204,7 +225,7 @@ assert(not list.destroyed and Label(host, 'Idle engineers only') and not Label(h
     'switching keeps the navigation visible without a duplicate engineer slider')
 Click(acu)
 local idle = assert(Label(host, 'Factories'), 'idle factory switch')
-local idleDescription = assert(Label(host, 'Yellow Zs mark idle ACUs and factories.'), 'idle description in English')
+local idleDescription = assert(Label(host, assert(strings.en['claretui.idle_buildings.description'])), 'idle description in English')
 assert(not Label(host, 'Indicator scale'), 'no duplicate idle marker size')
 assert(options.idleMarkerScale:Get() == 100, 'idle markers default to their original size')
 assert(Label(host, 'ACU') and next(options.idleBuildings.listeners) and not options.idleBuildings:Get()
@@ -223,7 +244,7 @@ end
 assert(Label(host, 'Мексы').parent == mex and Label(host, 'Улучшение').parent == upgrades
     and Label(host, 'Инженеры').parent == engineers
     and Label(host, 'Бездействие').parent == acu and Label(host, 'Панель БМК').parent == health
-    and Label(host, 'Заводы') == idle and Label(host, 'Жёлтые Z над БМК и заводами означают простой.') == idleDescription
+    and Label(host, 'Заводы') == idle and Label(host, assert(strings.ru['claretui.idle_buildings.description'])) == idleDescription
     and Label(host, 'Значки').parent == scales,
     'open navigation and detail relocalize in place')
 Click(health)
@@ -252,8 +273,8 @@ assert(not next(options.infoShareHq.listeners) and next(options.infoShareExperim
     'Shared filters are collapsed while map icons remain available')
 Click(filters)
 CheckInfoShareGroups({
-    'Общее для списка и карты', 'Показать предпросмотр', 'Какие работы показывать', 'Показывать мои работы',
-    'Показывать улучшения своих HQ', 'Панель списка', 'Показывать список работ', 'Прозрачность фона окна',
+    'Общее для списка и карты', 'Какие работы показывать', 'Показывать мои работы',
+    'Показывать улучшения своих HQ', 'Панель списка', 'Показывать список работ', 'Компактный стиль', 'Прозрачность фона окна',
     'Подписи и значки на карте', 'Подписи над объектами', 'Значки эксперименталок', 'Показывать зарядку ракет',
 })
 local mapHeading = InfoShareRow('Подписи и значки на карте')
@@ -261,9 +282,11 @@ local divider = mapHeading.children[2]
 assert(mapHeading.passive and divider.passive and divider.fill == theme.Colors.border and divider.Height.value == 1,
     'Detail groups retain their passive, pixel-safe divider')
 assert(size[3].right > closedHeight and next(options.infoShareHq.listeners), 'Expanding filters grows the detail pane')
+assert(size[3].right + 124 <= theme.Metrics.panelHeight, 'expanded InfoShare fits in the shell')
 language = 'en'
 editor.OnLanguageChanged()
 assert(InfoShareRow('Map labels and icons') == mapHeading, 'InfoShare detail headings relocalize in place')
+assert(InfoShareRow('Compact style') and not options.infoShareCompact:Get())
 Click(InfoShareRow('Which work to show'))
 assert(size[3].right == closedHeight and not next(options.infoShareHq.listeners), 'Collapsing filters restores the compact pane')
 assert(writes == 0, 'mounting, navigating and relocalizing never write settings')
@@ -276,6 +299,7 @@ local markerLayout = {Limit=56, Has=function() return true end, Get=Noop}
 local combined = env.Create(together, {scale=1.5, setSize=function(w,h,columns) nextSize={w,h,columns} end},
     options, {}, markerLayout)
 Click(Label(together, 'Markers').parent)
+assert(not Label(together, 'Preview'), 'the draggable marker layout replaces the separate thumbnail')
 local function Slider(label)
     local function Find(control)
         if control.destroyed then return end
@@ -368,4 +392,84 @@ env.Create(together, {scale=1, setSize=Noop}, options, {})
 Click(Label(together, 'Значки').parent)
 assert(Slider('Замок выделения'):GetValue() == 155 and Slider('Звёзды ассиста'):GetValue() == 120,
     'reopening UI picks up changes made by the option owners')
+Click(assert(Label(together, 'Расходы')).parent)
+local hoverHints = assert(Label(together, 'Подсказки при наведении')).parent
+local pauseHint = 'ЛКМ — пауза'
+local spendingRate = assert(Label(together, '42.8'))
+assert(options.economyTooltips:Get() == true)
+assert(Label(together, pauseHint) and Label(together, 'ПКМ — выделить'), 'the default sample shows the popup')
+Click(hoverHints)
+assert(options.economyTooltips:Get() == false and options.economyTooltips.saved == false,
+    'Spending saves the hover hints preference')
+assert(not Label(together, pauseHint) and Label(together, '42.8') == spendingRate,
+    'the same preview removes its popup immediately')
+Click(hoverHints)
+assert(options.economyTooltips:Get() == true and options.economyTooltips.saved == true)
+assert(Label(together, pauseHint), 're-enabling the option restores the sample popup')
+local passive = assert(Label(together, 'Пропускать клики на карту')).parent
+Click(passive)
+assert(not Label(together, pauseHint), 'passive mode also suppresses the example hover')
+Click(passive)
+assert(Label(together, pauseHint))
+local spendingScene = env.import('/mods/ClaretUI/modules/ThumbnailScenes.lua').Pages['claretui.economy.title']
+for _, compact in ipairs({false, true}) do
+    for _, scale in ipairs({50, 100, 200}) do
+        local sceneOptions = setmetatable({economyCompact=Option(compact), economyScale=Option(scale)}, {__index=options})
+        local panelBottom, hintBottom
+        local canvas = {T=env.ReUI.ClaretCore.Localization.Text, image=Noop, label=Noop}
+        function canvas.rect(x, y, width, height, color, _, layer)
+            panelBottom = panelBottom or y + height
+            if layer == 7 and color == theme.Colors.border then
+                assert(y >= panelBottom + theme.Metrics.helpLineGap, 'the hint must clear both sample rows')
+                assert(x >= 0 and x + width <= theme.Metrics.corePanelWidth, 'the hint fits the preview width')
+                hintBottom = y + height
+            end
+        end
+        spendingScene(canvas, sceneOptions)
+        assert(hintBottom and hintBottom <= 4 * theme.Metrics.coreRowStep - theme.Metrics.panelRadius,
+            'the hint fits inside the preview border')
+    end
+end
 print('PASS: direct navigation, grouped InfoShare settings, localized headings, and cleanup')
+
+if strings.en['claretui.rally.title'] then
+    local legacy = {
+        enabled = Option(true), opacity = Option(45), width = Option(3), flow = Option(false), style = Option(2),
+    }
+    env.ReUI.Options.Mods.ClaretRally = legacy
+    Load('/mods/ClaretUI/Options.lua', env)
+    options = env.ReUI.Options.Mods.ClaretUI
+    assert(options.rally == legacy, 'UI must use the existing ClaretRally profile options')
+
+    together = Control()
+    local page = env.Create(together, {scale=1.25, setSize=Noop}, options, {})
+    local before = writes
+    Click(assert(Label(together, 'Точки сбора')).parent)
+    assert(Label(together, 'Очереди точек сбора ваших заводов.') and Label(together, 'Лента'))
+    assert(legacy.style:Get() == 2 and legacy.opacity:Get() == 45 and options.rallyMinimap:Get() and writes == before)
+
+    Click(assert(Label(together, 'Минимализм')).parent)
+    Click(assert(Label(together, '1,5×')).parent)
+    Click(assert(Label(together, '100%')).parent)
+    Click(assert(Label(together, 'Бегущая подсветка')).parent)
+    Click(assert(Label(together, 'Показывать на миникарте')).parent)
+    assert(options.rallyMinimap.saved==false and legacy.enabled:Get(), 'minimap visibility saves independently')
+    Click(assert(Label(together, 'Показывать маршруты')).parent)
+    assert(legacy.style.saved == 1 and legacy.width.saved == 2 and legacy.opacity.saved == 100
+        and legacy.flow.saved == true and legacy.enabled.saved == false)
+    env.SavePreferences = function() env.SavePreferences=Noop; error('flush failed') end
+    Click(assert(Label(together, '70%')).parent)
+    assert(legacy.opacity:Get() == 100 and legacy.opacity.saved == 100, 'failed Rally saves roll back')
+
+    language = 'en'
+    page.OnLanguageChanged()
+    assert(Label(together, 'Ribbon') and Label(together, 'Moving highlight')
+        and Label(together, 'Show on minimap') and not Label(together, 'Лента'))
+    Click(assert(Label(together, 'Rally routes')).parent)
+    for _, option in pairs(legacy) do
+        assert(not next(option.listeners), 'closing Rally removes its settings subscriptions')
+    end
+    assert(not next(options.rallyMinimap.listeners))
+    together:Destroy()
+    print('PASS: localized Rally controls read and save the original profile options')
+end

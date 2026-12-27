@@ -346,7 +346,7 @@ function Create(parent, service, embedded, perf)
     local Group=import('/lua/maui/group.lua').Group
     local Helpers=import('/lua/maui/layouthelpers.lua')
     local Tooltip=import('/lua/ui/game/tooltip.lua')
-    local Escape=import('/lua/ui/dialogs/eschandler.lua')
+    local Escape=embedded and embedded.lesson and embedded.lesson.escape or import('/lua/ui/dialogs/eschandler.lua')
     local pixel=Helpers.GetPixelScaleFactor()
     local scale=embedded and embedded.scale or math.max(0.25,math.min(pixel,(parent.Width()-24)/1080,(parent.Height()-24)/920))
     local ratio=scale/pixel; local L=ReUI.UI.FloorLayouter(scale)
@@ -471,8 +471,9 @@ function Create(parent, service, embedded, perf)
         Panel(frame, 24, 20, 4, 24, C.accent):DisableHitTest()
         Text(frame, 'hotbuild.page.keyboard.title', 40, 16, Theme.Metrics.title)
         Text(frame, 'hotbuild.keyboard.instructions', 24, 54, Theme.Metrics.secondaryText, C.muted)
-        local modifier={ctrl=false,shift=false,alt=false}
-        local Prefs=import('/lua/user/prefs.lua')
+        local lesson=embedded and embedded.lesson
+        local modifier={ctrl=false,shift=lesson and lesson.shift or false,alt=false}
+        local Prefs=lesson and lesson.prefs or import('/lua/user/prefs.lua')
         local colorPreference='ClaretHotbuildKeyboardColors'
         local paletteAvailable=true
         for _,token in pairs(kindTokens) do
@@ -955,6 +956,7 @@ function Create(parent, service, embedded, perf)
                     if selectedGroup.native and (not selectedGroup.items or selectedGroup.stale) then LoadNative(selectedGroup) end
                     currentChoices=FilterChoices(selectedGroup.items or {})
                 end
+                if embedded and embedded.lesson then embedded.lesson.results=currentChoices end
                 local count=table.getn(currentChoices)
                 top=math.max(1,math.min(top,count-visible+1))
                 if list:IsScrollable() then list.scrollbar:Show() else list.scrollbar:Hide() end
@@ -1107,7 +1109,17 @@ function Create(parent, service, embedded, perf)
             Button(box,'hotbuild.keyboard_editor.s042',638,12,98,32,function() CloseDialog() end,false)
             env.uiState.dialogEscape=function() CloseDialog(); return true end
             Escape.PushEscapeHandler(env.uiState.dialogEscape)
-            PickGroup(claret,selectedGroup)
+            local sample=embedded and embedded.lesson
+            if sample and sample.search then sample.field=search end
+            if sample and sample.native then PickGroup(faf,faf.groups[1])
+            else PickGroup(claret,sample and claret.groups[sample.group] or selectedGroup) end
+            if sample and sample.query then
+                search:SetText(sample.query)
+                searchText=Fold(sample.query)
+                search:ShowSearchHint(false)
+                DrawChoices()
+            end
+            if sample and sample.double and actionsRef then OpenDouble(actionsRef) end
             return true
         end
         local function DrawModifiers()
@@ -1151,6 +1163,7 @@ function Create(parent, service, embedded, perf)
         local paintColorSwitch=Theme.SettingsSwitch(colorRow,L,224,36,ratio,true)
         paintColorSwitch(colorsEnabled)
         colorRow.HandleEvent=function(self,event)
+            if lesson then return true end
             if event.Type=='ButtonPress' and event.Modifiers and event.Modifiers.Left then
                 if not paletteAvailable then Status(T('hotbuild.keyboard.colors.core_required'),true); colorError=true; return true end
                 local previous=colorsEnabled
@@ -1294,19 +1307,25 @@ function Create(parent, service, embedded, perf)
             DrawModifiers(); Refresh()
         end
         watcher.OnFrame=function()
+            if lesson then return end
             UpdateHeld(IsKeyDown(17),IsKeyDown(16),IsKeyDown(18))
         end
         local oldHide=frame.OnHide
         frame.OnHide=function(self,hidden)
-            watcher:SetNeedsFrameUpdate(not hidden)
-            if hidden then UpdateHeld(false,false,false) else watcher:OnFrame() end
+            if not lesson then
+                watcher:SetNeedsFrameUpdate(not hidden)
+                if hidden then UpdateHeld(false,false,false) else watcher:OnFrame() end
+            end
             if oldHide then return oldHide(self,hidden) end
         end
-        watcher:SetNeedsFrameUpdate(true)
-        watcher:OnFrame()
+        if not lesson then watcher:SetNeedsFrameUpdate(true); watcher:OnFrame() end
         LoadAssignments()
         local paintStart=perf and perf:Now()
         Refresh(); DrawModifiers()
+        if lesson then
+            if lesson.key then OpenChoices(lesson.key,lesson.key)
+            elseif lesson.layout then OpenFaf(choiceEnv,Button,Tooltip) end
+        end
         local pairProblems
         if service.keyboardBindings and service.keyboardBindings.GetPairWarnings then
             pairProblems=service.keyboardBindings:GetPairWarnings()

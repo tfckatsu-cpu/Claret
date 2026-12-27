@@ -166,6 +166,14 @@ runtimeEnvironment=setmetatable({
             orders[#orders+1]='RULEUCC_Attack'
         end
         if units and #units==1 and units[1].canPause then orders[#orders+1]='RULEUCC_Pause' end
+        local seen={}
+        if not commandModule.omitMixedTransportCaps or #units==1 then
+            for _,selectedUnit in ipairs(units or {}) do
+                for _,order in ipairs(selectedUnit.extraOrders or {}) do
+                    if not seen[order] then orders[#orders+1]=order; seen[order]=true end
+                end
+            end
+        end
         return orders, {}, category
     end,
     EntityCategoryGetUnitList=function(category) return category=='BUILDABLE' and {'ueb1101','ueb0101'} or {} end,
@@ -207,6 +215,7 @@ runtimeEnvironment=setmetatable({
         if path=='/lua/ui/game/commandmode.lua' then return commandModule end
         if path=='/lua/ui/game/orders.lua' then
             return {
+                EnterOverchargeMode=function() table.insert(commandCalls,{'overcharge',selected[1]}) end,
                 Stop=function(units) table.insert(commandCalls,{'stop',units}) end,
                 SoftStop=function(units)
                     table.insert(commandCalls,{'soft_stop',units})
@@ -404,6 +413,11 @@ assert((function()
     assert(commandModule.pauseState)
     assert(#commandModule.pauseTargets==1 and commandModule.pauseTargets[1]==factory and selected[1]==scout)
     assert(Runtime.ExecuteKeyboardAction('pause_unit') and not commandModule.pauseState)
+    for _,id in ipairs({'pause_unit_all','pause_unit_all','unpause_unit_all','unpause_unit_all'}) do
+        assert(Runtime.ExecuteKeyboardAction(id) and commandModule.pauseState==(id=='pause_unit_all'))
+        assert(#commandModule.pauseTargets==1 and commandModule.pauseTargets[1]==factory and selected[1]==scout,
+            'explicit pause states are idempotent and only target capable units')
+    end
     scout.canPause=true
     selected={scout}
     assert(Runtime.ExecuteKeyboardAction('pause') and commandModule.pauseState and commandModule.pauseTargets[1]==scout)
@@ -412,6 +426,170 @@ assert((function()
     selected=previousSelection
     return true
 end)())
+do
+    local oldData,oldSelection,oldMode=runtimeEnvironment.GetUnitCommandData,selected,commandMode
+    local oldCommands,oldSelects=commandCalls,selectCalls
+    commandCalls,selectCalls={},{}
+    local function mock(id,categories,orders,toggles)
+        local u=makeUnit('CANNOT_BUILD')
+        for category in categories:gmatch('%w+') do u.categories[category]=true end
+        u.GetBlueprint=function() return {BlueprintId=id} end
+        u.orders={}
+        for order in orders:gmatch('%w+') do table.insert(u.orders,'RULEUCC_'..order) end
+        u.toggles=toggles or {}
+        return u
+    end
+    -- Simulate a missing aggregate cap, including for a mixed fleet.
+    runtimeEnvironment.GetUnitCommandData=function(units)
+        if #units==1 then return units[1].orders,units[1].toggles,'EMPTY' end
+        return {},{},'EMPTY'
+    end
+    local transport=mock('uea0104','MOBILE AIR TRANSPORTATION CANNOTUSEAIRSTAGING','Patrol Guard')
+    local stinger=mock('uea0203','MOBILE AIR GROUNDATTACK TRANSPORTATION','Patrol Guard Move Attack Ferry Transport')
+    local scout=mock('uea0101','MOBILE AIR INTELLIGENCE','Patrol Guard')
+    local sub=mock('ues0304','MOBILE NAVAL SILO NUKE','Move Attack Patrol Guard Dive Nuke')
+    local ship=mock('xss0302','MOBILE NAVAL SILO NUKE','Move Attack Patrol Guard Nuke')
+    local silo=mock('ueb2305','STRUCTURE SILO NUKE','Nuke')
+    local escort=mock('ues0302','MOBILE NAVAL','Move Attack Patrol Guard')
+    local mantis=mock('url0107','MOBILE LAND','Repair')
+    local harb=mock('ual0303','MOBILE LAND','Repair Reclaim')
+    local mega=mock('xrl0403','MOBILE LAND EXPERIMENTAL CONSTRUCTION','Repair Reclaim')
+    local hive=mock('xrb0104','STRUCTURE ENGINEER STATIONASSISTPOD','Repair Capture Reclaim')
+    local factory=mock('ueb0101','STRUCTURE FACTORY LAND','Guard')
+    local sacu=mock('xsl0301','MOBILE LAND SUBCOMMANDER ENGINEER TECH3','Teleport Overcharge')
+    local eng=mock('uel0105','MOBILE LAND ENGINEER TECH1','Repair')
+    local acu=mock('uel0001','MOBILE LAND COMMAND ENGINEER','Overcharge')
+    local function order(units,id,cap)
+        selected=units
+        local before=#commandCalls
+        assert(Runtime.ExecuteKeyboardAction(id) and #commandCalls==before+1 and selected==units
+            and commandMode[2].name=='RULEUCC_'..cap,id..' for '..units[1]:GetBlueprint().BlueprintId)
+    end
+    for _,u in ipairs({transport,scout,stinger,sub,ship}) do order({u},'patrol','Patrol') end
+    for _,u in ipairs({transport,scout,stinger,sub,ship,factory}) do order({u},'assist','Guard') end
+    for _,u in ipairs({sub,ship}) do
+        order({u},'move','Move')
+        order({u},'attack','Attack')
+        order({u},'smart_missile','Nuke')
+    end
+    for _,u in ipairs({mantis,harb,mega,hive}) do order({u},'repair','Repair') end
+    for _,u in ipairs({harb,mega,hive}) do order({u},'reclaim','Reclaim') end
+    order({hive},'capture','Capture')
+    order({sacu},'teleport','Teleport')
+    order({silo,transport},'patrol','Patrol')
+    for _,u in ipairs({silo,mantis}) do
+        selected={u}
+        assert(not Runtime.ExecuteKeyboardAction('patrol') and not Runtime.ExecuteKeyboardAction('dive'))
+    end
+    selected={escort,sub}
+    for _,id in ipairs({'dive','dive_all','undive_all'}) do
+        local before=#selectCalls
+        assert(Runtime.ExecuteKeyboardAction(id) and #selectCalls==before+1)
+    end
+    assert(not Runtime.ExecuteKeyboardAction('smart_missile'),'a mixed fleet cannot launch')
+    assert(service.contextModel:Put({id='role_test',name='Fleet',rows={
+        {context='navy',action='dive'},{context='silo_nuclear',action='dive'},
+    }}))
+    assert(service:ExecuteKeyboardComposite('role_test'),'the second role can supply Dive after row consensus')
+    selected={ship}
+    assert(not service:ExecuteKeyboardComposite('role_test'),'a nuclear battleship cannot dive')
+    for _,u in ipairs({transport,scout,stinger,sub,eng,sacu,acu}) do
+        selected={u}
+        for _,id in ipairs({'copy_orders','split_layer','split_tech','split_into_groups_4','split_next'}) do
+            assert(Runtime.ExecuteKeyboardAction(id) and selectCalls[#selectCalls]==service.contextActions.Get(id).select,
+                id..' for '..u:GetBlueprint().BlueprintId)
+        end
+    end
+    for _,u in ipairs({scout,stinger}) do
+        selected={u}
+        assert(Runtime.ExecuteKeyboardAction('dock_damaged'))
+    end
+    selected={transport}
+    assert(not Runtime.ExecuteKeyboardAction('dock_damaged'),'staging exclusion wins over AIR')
+    local carrier=mock('uaa0310','AIR MOBILE EXTERNALFACTORY','Move Guard Patrol Pause')
+    local creator=mock('attachment','FACTORY EXTERNALFACTORYUNIT','Pause')
+    function carrier:GetCreator() return creator end
+    function carrier:GetFractionComplete() return 1 end
+    function carrier:IsRepeatQueue() return self.repeating end
+    function carrier:ProcessInfo(key,value)
+        assert(key=='SetRepeatQueue')
+        self.repeating=value=='true'
+    end
+    creator.ProcessInfo=carrier.ProcessInfo
+    selected={carrier}
+    assert(Runtime.ExecuteKeyboardAction('repeat_queue') and carrier.repeating and creator.repeating)
+    selected={carrier,escort}
+    assert(not Runtime.ExecuteKeyboardAction('repeat_queue') and carrier.repeating and creator.repeating,
+        'a factory and its escort are not a factory-only selection')
+    local beetle=mock('xrl0302','MOBILE LAND','Attack',{'RULEUTC_ProductionToggle'})
+    local shield=mock('uel0307','MOBILE LAND SHIELD','Move',{'RULEUTC_ShieldToggle'})
+    assert(service.contextModel:Put({id='role_test',name='Abilities',rows={{context='other',action='toggle_all'}}}))
+    local productionTargets
+    runtimeEnvironment.GetScriptBit=function() return false end
+    runtimeEnvironment.ToggleScriptBit=function(units,bit)
+        if bit==4 then productionTargets=units end
+    end
+    selected={beetle,shield}
+    assert(service:ExecuteKeyboardComposite('role_test') and #productionTargets==1 and productionTargets[1]==shield
+        and selected[1]==beetle,'the legacy Other row never sends the production bit to a Fire Beetle')
+    runtimeEnvironment.GetScriptBit=nil
+    runtimeEnvironment.ToggleScriptBit=nil
+    local storagePath='/mods/ClaretHotbuild/modules/StorageFabs.lua'
+    local previous=modules[storagePath]
+    modules[storagePath]={buildStorageNearest=function() return selected[1]==sacu end,
+        buildFabsNearest=function() return selected[1]==sacu end}
+    selected={sacu}
+    assert(Runtime.ExecuteKeyboardAction('build_storage_nearest') and Runtime.ExecuteKeyboardAction('build_fabs_nearest'))
+    modules[storagePath]=previous
+    for _,u in ipairs({transport,escort,acu,sacu,mock('ueb4202','STRUCTURE SHIELD','')}) do
+        selected={u}
+        assert(not Runtime.ExecuteKeyboardAction('discharge'))
+        u.toggles={'RULEUTC_ShieldToggle'}
+        assert(Runtime.ExecuteKeyboardAction('discharge'))
+    end
+    assert(service.contextModel:Put({id='role_test',name='Gunships',selectionOverride=true,keepBuilders=true,rows={
+        {context='empty',action='select_gunships'},{context='gunship',action='move'},{context='transport',action='ferry'},
+    }}))
+    local gunship=mock('uea0305','MOBILE AIR GROUNDATTACK','Move')
+    for _,group in ipairs({{stinger},{stinger,gunship}}) do
+        selected=group
+        local before=#commandCalls
+        assert(service:ExecuteKeyboardComposite('role_test') and #commandCalls==before+1
+            and commandMode[2].name=='RULEUCC_Move' and selected==group,'Ctrl-D gives Stinger gunship priority')
+    end
+    selected={stinger}
+    assert(service.contextModel:Put({id='role_test',name='Transport',rows={{context='transport',action='ferry'}}}))
+    assert(service:ExecuteKeyboardComposite('role_test') and commandMode[2].name=='RULEUCC_Ferry')
+    selected={stinger,eng}
+    assert(service.contextModel:Put({id='role_test',name='Transport',rows={{context='transport',action='load_transports'}}}))
+    assert(service:ExecuteKeyboardComposite('role_test') and selectCalls[#selectCalls]:find('LoadIntoTransports',1,true))
+    selected={stinger}
+    assert(service.contextModel:Put({id='role_test',name='Disabled',rows={
+        {context='gunship',mode='disabled'},{context='transport',action='ferry'},
+    }}))
+    assert(not service:ExecuteKeyboardComposite('role_test'),'disabled gunships do not fall through to Ferry')
+    assert(service.contextModel:Put({id='role_test',name='Commanders',selectionOverride=true,rows={
+        {context='empty',action='select_acu_only'},{context='acu',action='overcharge'},{context='sacu',action='overcharge'},
+    }}))
+    commandModule.EndCommandMode()
+    simulateSelection=acu
+    for _,u in ipairs({sacu,acu}) do
+        selected={u}
+        assert(service:ExecuteKeyboardComposite('role_test') and commandCalls[#commandCalls][1]=='overcharge'
+            and commandCalls[#commandCalls][2]==u and selected[1]==u,'own Overcharge precedes selection replacement')
+    end
+    selected={sacu}; sacu.orders={}
+    assert(not Runtime.ExecuteKeyboardAction('teleport') and not service:ExecuteKeyboardComposite('role_test')
+        and selected[1]==sacu,'missing enhancements do not issue commands or change commanders')
+    for _,group in ipairs({{mantis},{eng},{}}) do
+        selected=group
+        assert(service:ExecuteKeyboardComposite('role_test') and selected[1]==acu)
+    end
+    simulateSelection=nil
+    assert(service.contextModel:Delete('role_test'))
+    commandCalls,selectCalls=oldCommands,oldSelects
+    runtimeEnvironment.GetUnitCommandData,selected,commandMode=oldData,oldSelection,oldMode
+end
 probeEnabled=true; diagnosticLines={}
 assert(Runtime.ExecuteKeyboardAction('select_acu'),'direct context action is handled through key entry point')
 Runtime.Execute('legacy')
@@ -1028,7 +1206,9 @@ do
     local fighter=makeUnit('MOBILE','AIR','HIGHALTAIR','ANTIAIR')
     local bomber=makeUnit('MOBILE','AIR','HIGHALTAIR','ANTIAIR','BOMBER','GROUNDATTACK')
     local gunship=makeUnit('MOBILE','AIR','GROUNDATTACK')
-    local transport=makeUnit('MOBILE','AIR','TRANSPORTATION','GROUNDATTACK')
+    local transport=makeUnit('MOBILE','AIR','TRANSPORTATION')
+    local stinger=makeUnit('MOBILE','AIR','TRANSPORTATION','GROUNDATTACK')
+    assert(service.contextActions.Classify({stinger})=='gunship')
     local scout=makeUnit('MOBILE','AIR','INTELLIGENCE')
     for kind,aircraft in pairs({fighter=fighter,bomber=bomber,gunship=gunship,transport=transport,scout=scout}) do
         assert(service.contextActions.Classify({aircraft})==kind)
@@ -1487,6 +1667,8 @@ do
     assert(offered.ping_marker and offered.ping_alert and offered.ping_move and offered.ping_attack,
         'all native map communication actions are offered for keyboard assignment')
     assert(offered.toggle_all, 'the keyboard offers the consolidated toggle')
+    assert(not offered.remove_queue and service.contextActions.Get('remove_queue').obsolete,
+        'retired queue removal remains identifiable without being offered for assignment')
     for _,duplicate in ipairs({'shield','stealth','toggle_production','toggle_intel','toggle_jamming','toggle_cloak'}) do
         assert(not offered[duplicate], 'individual toggle is hidden from new assignments: '..duplicate)
     end
@@ -1674,6 +1856,178 @@ for _,first in ipairs(transportActions) do
     assert(#choices==2,'transport action offers the other transport actions: '..first..' -> '..#choices)
     for _,choice in ipairs(choices) do assert(choice.id~=first,'transport action does not offer itself') end
 end
+
+local function checkTransportDoubleBindings()
+    local ferry,unload='RULEUCC_Ferry','RULEUCC_Transport'
+    local light=makeUnit('AIR','MOBILE','TRANSPORTATION','TECH1')
+    local heavy=makeUnit('AIR','MOBILE','TRANSPORTATION','TECH2','CANTRANSPORTCOMMANDER','SNIPEMODE')
+    local stinger=makeUnit('AIR','MOBILE','GROUNDATTACK','TRANSPORTATION','TECH2')
+    local hybrid=makeUnit('AIR','MOBILE','EXTERNALFACTORY','TRANSPORTATION','TECH3')
+    local armed=makeUnit('AIR','MOBILE','GROUNDATTACK','TECH2')
+    local disabled=makeUnit('AIR','MOBILE','TRANSPORTATION','TECH2')
+    for i,transport in ipairs({light,heavy,stinger,hybrid,armed,disabled}) do
+        transport.entityId=530+i
+        transport.extraOrders=i<5 and {ferry,unload} or (i==5 and {'RULEUCC_Attack'} or {})
+    end
+    local key,mods,chord='Tab',{},'Tab'
+    local oldProbe=probeEnabled
+    probeEnabled=true
+    commandModule.omitMixedTransportCaps=true
+    local originalMappings=mapper.GetKeyMappings
+    mapper.GetKeyMappings=Runtime.WrapKeyMappings(originalMappings)
+    for _,pair in ipairs({{'transport_order','ferry',unload,ferry},{'ferry','transport_order',ferry,unload}}) do
+        assert(service.keyboardBindings:Set({kind='action',id=pair[1]},key,mods))
+        assert(service:SetDoubleForKey(key,mods,pair[1],pair[2]))
+        -- ReUI.Actions rebuilds the keyboard one frame after CreateUI, after
+        -- the feature has already installed its own per-key wrappers.
+        local registered=preferences.UserKeyActions[preferences.UserKeyMap.Tab]
+        local originalScript=registered.action
+        local saves=saveCount
+        runtimeEnvironment.IN_ClearKeyMap()
+        runtimeEnvironment.IN_AddKeyMapTable(mapper.GetKeyMappings())
+        assert(registered.action==originalScript and saveCount==saves,
+            'the late rebuild must not edit the registered action or the saved profile')
+        local script=engineKeyMap[chord].action:gsub('^UI_Lua ', '')
+        local press=assert(load('return '..script,'transport double binding','t',runtimeEnvironment))
+        selected={heavy}
+        service:BreakQuick()
+        assert(press() and commandMode[2].name==pair[3])
+        testNow=testNow+0.2
+        assert(press() and commandMode[2].name==pair[4],
+            'the delayed ReUI keymap reload must preserve both transport presses: '..script)
+        assert(service:DoubleReceipt(key,mods,pair[1]),'a runtime wrapper must not change the editor ownership check')
+        if pair[1]=='transport_order' then
+            local owner=preferences.UserKeyMap.Tab
+            local alias=preferences.UserKeyMap.F12
+            preferences.UserKeyMap.F12=owner
+            local mapped=mapper.GetKeyMappings()
+            assert(mapped.Tab~=registered and mapped.F12==registered and mapped.F12.action==originalScript,
+                'a shared definition must not transfer the Tab repeat to an alias')
+            preferences.UserKeyMap.F12=alias
+            registered.action='foreign command'
+            assert(mapper.GetKeyMappings().Tab==registered,'a different command under the same ID is not a double')
+            registered.action=originalScript
+            preferences.UserKeyMap.Tab='OtherAction'
+            assert(mapper.GetKeyMappings().Tab.action=='native:OtherAction','a dormant double never reclaims a rebound key')
+            preferences.UserKeyMap.Tab=owner
+            assert(mapper.GetKeyMappings(true).Tab==registered,'editor reads retain the exact registered definition')
+            local normalize=mapper.NormalizeKeyBinding
+            mapper.NormalizeKeyBinding=function(k) return k=='Shift-Ctrl-X' and 'Ctrl-Shift-X' or normalize(k) end
+            local modified={ctrl=true,shift=true}
+            assert(service.keyboardBindings:Set({kind='action',id=pair[1]},'X',modified))
+            assert(service:SetDoubleForKey('X',modified,pair[1],pair[2]))
+            local parallel=mapper.GetKeyMappings()
+            assert(parallel['Ctrl-Shift-X'].action:find('"Ctrl-Shift-X"',1,true)
+                and parallel.Tab.action:find('"Tab"',1,true),'two doubles with the same action keep their own chords')
+            generatedModifiers['Shift-Ctrl-X']={action='generated'}
+            local contested=mapper.GetKeyMappings()
+            assert(contested['Ctrl-Shift-X']==preferences.UserKeyActions[owner]
+                and contested.Tab.action:find('"Tab"',1,true),
+                'a generated modifier in a different order blocks only its normalized chord')
+            generatedModifiers['Shift-Ctrl-X']=nil
+            assert(service.keyboardBindings:Clear({kind='action',id=pair[1]},'X',modified))
+            mapper.NormalizeKeyBinding=normalize
+            -- A stale alias may still invoke the registered command directly.
+            local raw=originalScript:gsub('^UI_Lua ', '')
+            local nativePress=assert(load('return '..raw,'FAF transport binding','t',runtimeEnvironment))
+            local oldDown=runtimeEnvironment.IsKeyDown
+            runtimeEnvironment.IsKeyDown=function(k) return k=='Tab' end
+            local view={CursorOverWorld=true}
+            modules['/lua/ui/game/worldview.lua']={viewLeft=view,viewRight=false}
+            local pending
+            runtimeEnvironment.ForkThread=function(callback) pending=callback end
+            runtimeEnvironment.WaitFrames=function(n) assert(n==2) end
+            probeEnabled=false
+            selected={heavy}
+            heavy.GetBlueprint=function() return {BlueprintId='xsa0104'} end
+            local ran,why=press()
+            assert(ran and why==pair[1] and commandMode[2].name==unload)
+            assert(diagnosticLines[#diagnosticLines]:find('chord=Tab phase=first',1,true) and pending,
+                'a normal match records the first transport press without the hidden Core probe')
+            view.CursorLastIdentifier=unload
+            pending()
+            testNow=testNow+0.1
+            ran,why=press()
+            assert(ran and why==pair[2] and commandMode[2].name==ferry)
+            assert(diagnosticLines[#diagnosticLines]:find('phase=repeat',1,true)
+                and diagnosticLines[#diagnosticLines]:find('source=selection',1,true))
+            -- The UI may reset the mode before the world view changes cursor.
+            commandModule.EndCommandMode()
+            pending()
+            assert(diagnosticLines[#diagnosticLines]:find('phase=world mode=none',1,true)
+                and diagnosticLines[#diagnosticLines]:find('world_cursor=RULEUCC_Transport',1,true))
+            assert(press())
+            ran,why=nativePress()
+            assert(ran and why==pair[1] and diagnosticLines[#diagnosticLines]:find('chord=nil phase=first',1,true),
+                'a chordless alias must not consume the Tab repeat even when Tab is held')
+            service:BreakQuick()
+            selected={disabled}
+            assert(not press() and diagnosticLines[#diagnosticLines]:find('source=absent',1,true))
+            commandModule.selectionRead=function() error('unavailable selection') end
+            assert(not press() and diagnosticLines[#diagnosticLines]:find('phase=context_error',1,true)
+                and diagnosticLines[#diagnosticLines]:find('unavailable selection',1,true))
+            commandModule.selectionRead=nil
+            selected={heavy}
+            local start=commandModule.StartCommandMode
+            assert(press())
+            commandModule.StartCommandMode=function() error('mode rejected') end
+            assert(not press() and diagnosticLines[#diagnosticLines]:find('phase=repeat',1,true)
+                and diagnosticLines[#diagnosticLines]:find('mode rejected',1,true))
+            commandModule.StartCommandMode=start
+            selected={disabled}
+            for i=1,16 do assert(not press()) end
+            local count=#diagnosticLines
+            selected={heavy}
+            assert(press() and press() and commandMode[2].name==ferry and #diagnosticLines==count,
+                'transport diagnostics stop automatically without disabling the double binding')
+            runtimeEnvironment.ForkThread=nil
+            runtimeEnvironment.WaitFrames=nil
+            modules['/lua/ui/game/worldview.lua']=nil
+            runtimeEnvironment.IsKeyDown=oldDown
+            probeEnabled=true
+        end
+        for i,selection in ipairs({{light},{heavy},{stinger},{hybrid},{light,heavy},{armed},{disabled}}) do
+            service:BreakQuick()
+            selected=selection
+            local before=#commandCalls
+            local ran,why=press()
+            if i<=5 then
+                assert(ran and why==pair[1] and #commandCalls==before+1 and commandMode[2].name==pair[3],
+                    pair[1]..' starts on capable selection '..i..', not on a specific transport tier or primary context')
+                testNow=testNow+0.1
+                ran,why=press()
+                assert(ran and why==pair[2] and #commandCalls==before+2 and commandMode[2].name==pair[4],
+                    pair[2]..' replaces the native cursor on the second press for selection '..i)
+                assert(selected==selection,'orders do not change the selection')
+            else
+                assert(not ran and not press() and #commandCalls==before,
+                    'a transport category or an unrelated order is not authority to start a transport order')
+            end
+        end
+        service:BreakQuick()
+        selected={heavy}
+        assert(press())
+        heavy.extraOrders={pair[3]}
+        local before=#commandCalls
+        assert(not press() and #commandCalls==before,
+            'the repeat rechecks live command capabilities instead of using the first press snapshot')
+        heavy.extraOrders={ferry,unload}
+        assert(service.keyboardBindings:Clear({kind='action',id=pair[1]},key,mods))
+    end
+    mapper.GetKeyMappings=originalMappings
+    local sawMixedRepeat=false
+    for _,line in ipairs(diagnosticLines) do
+        if line:find('native_order chord=Tab phase=repeat first=transport_order second=ferry',1,true)
+            and line:find('first_in_selection_caps=false second_in_selection_caps=false',1,true)
+            and line:find('count=2 executed=true cursor=RULEUCC_Ferry source=unit',1,true) then sawMixedRepeat=true end
+    end
+    assert(sawMixedRepeat,'diagnostics show the native repeat and cursor when aggregate caps are missing')
+    commandModule.omitMixedTransportCaps=nil
+    probeEnabled=oldProbe
+    selected={}
+    commandModule.EndCommandMode()
+end
+checkTransportDoubleBindings()
 
 assert(service.keyboardBindings:Set({kind='action',id='append_transport_cargo'},'V',{}))
 assert(service.keyboardBindings:SetDoubleForKey('V',{},'append_transport_cargo','ferry'))

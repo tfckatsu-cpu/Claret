@@ -1,6 +1,7 @@
 -- Aggregate only UI-observed spenders. No ALLUNITS scan, score mirror or SIM data.
 -- Ignore gaps below half of the smallest displayed decimal, not missing fields.
 local SHORTFALL_STEP = 0.05
+local COMMAND_WAIT = 2
 local empty = {}
 local channels = { 'mass', 'energy' }
 -- FAF 3841 orders.lua: shields use the opposite bit polarity. Never guess
@@ -165,7 +166,7 @@ local function Rank(list, totals)
         if a.short ~= b.short then return a.short == true end
         return a.share > b.share or a.share == b.share and a.key < b.key
     end)
-    -- Paused rows sort to the end first; put each back at its original rank.
+    -- Move paused or resuming rows back to their original rank.
     for i, row in ipairs(list) do
         if row.pin and row.pin < i then
             table.remove(list, i)
@@ -189,9 +190,10 @@ local function Group(rows)
         if item.progress > row.lead.progress or item.progress == row.lead.progress and id < row.lead.id then
             row.lead = item
         end
-        if item.work or item.bit then row.controllable = true end
-        if item.pin then
-            row.pin, row.paused = item.pin, row.paused + 1
+        if not item.resuming and (item.work or item.bit) then row.controllable = true end
+        if item.pin then row.pin = item.pin end
+        if item.pin and not item.resuming then
+            row.paused = row.paused + 1
         else
             for _, resource in ipairs(channels) do
                 local cost = item[resource]
@@ -265,31 +267,54 @@ function Create(army)
         if pending then pending.rows[id] = nil end
         if forget then held[id] = nil end
     end
-    local function Sample(unit, id)
-        local record = held[id]
-        if record then
-            -- Remember only pauses sent by this panel. Allow for the command
-            -- round trip; an external resume then wins on the next sample.
-            if record.unit == unit then
-                local same = HeldTarget(unit, record.item)
-                if same ~= false then
-                    if Paused(unit, record.item) then
-                        record.deadline = nil
-                        return same and record.item
-                    elseif record.deadline and GetGameTimeSeconds() < record.deadline then
-                        return same and record.item
-                    end
-                end
-            end
-            InvalidateHeld(id, true)
-        end
+    local function BeginResume(record, position, now)
+        -- Keep the card while FAF applies the command and reports fresh costs.
+        -- Preserve the paused snapshot for input validation and a failed resume.
+        local item = {}
+        for key, value in pairs(record.item) do item[key] = value end
+        item.resuming, item.pin, item.mass, item.energy = true, position, nil, nil
+        record.resume, record.deadline = item, now + COMMAND_WAIT
+        return item
+    end
+    local function ReadActive(unit, id)
         local item, target = Read(unit, id, army, known)
         if item and item.work then
             -- Work snapshots own no orders; these borrowed handles only identify
             -- the exact contributor and project until the next sample or release.
             item.sampledUnit, item.sampledTarget = unit, target
         end
-        return item
+        return item, target
+    end
+    local function Sample(unit, id)
+        local record = held[id]
+        if not record then return ReadActive(unit, id) end
+        local item = record.item
+        local same = record.unit == unit and HeldTarget(unit, item)
+        if same ~= false then
+            local paused = Paused(unit, item)
+            local now = GetGameTimeSeconds()
+            if not record.resume then
+                if paused then record.deadline = nil end
+                if paused or record.deadline and now < record.deadline then return same and item end
+                if paused == false then BeginResume(record, item.pin, now) end
+            end
+            if record.resume then
+                if paused == false then
+                    local current, target = ReadActive(unit, id)
+                    if current and current.key == item.key and (not item.work or target == item.heldTarget) then
+                        held[id] = nil
+                        return current
+                    end
+                end
+                if now < record.deadline then return record.resume end
+                if paused then
+                    record.resume, record.deadline = nil, nil
+                    return same and item
+                end
+            end
+        end
+        InvalidateHeld(id, true)
+        return ReadActive(unit, id)
     end
     local function Remember(unit)
         if Owned(unit, army) then known[unit:GetEntityId()] = true end
@@ -384,11 +409,11 @@ function Create(army)
         if not Owned(unit, army) then Drop(id); return end
         local record = held[id]
         if previous.pin then
-            if record and record.unit == unit and record.item == previous then
+            if record and record.unit == unit and (record.resume or record.item) == previous then
                 local same = HeldTarget(unit, previous)
                 if not same then
-                    InvalidateHeld(id, same == false)
-                elseif Paused(unit, previous) then
+                    if same == false or not previous.resuming then InvalidateHeld(id, same == false) end
+                elseif previous.resuming or Paused(unit, previous) then
                     return unit, previous
                 end
             end
@@ -407,7 +432,7 @@ function Create(army)
         local pause = row.paused == 0
         local batches = {}
         for _, previous in ipairs(row.items) do
-            if pause == (previous.pin == nil) and (previous.work or previous.bit) then
+            if not previous.resuming and pause == (previous.pin == nil) and (previous.work or previous.bit) then
                 local unit, item, target, via = Resolve(previous)
                 if unit and item.bit == previous.bit then
                     local orders, toggles = GetUnitCommandData({ unit })
@@ -435,12 +460,13 @@ function Create(army)
                 ToggleScriptBit(batch.units, kind, old)
             end
             for i, item in ipairs(batch.items) do
+                local record = held[item.id]
                 if pause then
                     item.pin = row.position
-                    held[item.id] = { unit = batch.units[i], item = item, deadline = GetGameTimeSeconds() + 2 }
+                    held[item.id] = { unit = batch.units[i], item = item, deadline = GetGameTimeSeconds() + COMMAND_WAIT }
                     published[item.id] = item
-                else
-                    held[item.id], published[item.id] = nil, nil
+                elseif record and record.item == item then
+                    published[item.id] = BeginResume(record, row.position, GetGameTimeSeconds())
                 end
             end
         end

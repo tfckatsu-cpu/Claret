@@ -189,6 +189,16 @@ function GetAutoHideHud() return autoHideHud end
 function IsCasterPresenting() return caster ~= nil or commanderSurvey ~= nil end
 function SubscribeDock(owner, callback) dockListeners[owner] = callback end
 function UnsubscribeDock(owner) dockListeners[owner] = nil end
+local function NotifyDock(kind)
+    local handled = false
+    for _, callback in pairs(dockListeners) do
+        local ok, result = pcall(callback, kind)
+        if not ok then WARN('[ClaretCinema] Dock refresh failed: ' .. tostring(result))
+        elseif result == true then handled = true end
+    end
+    return handled
+end
+
 function GetDockSettings()
     if dockPreferences then return dockPreferences.Get() end
     return {side = 'left', locked = true, scale = 100}
@@ -212,6 +222,19 @@ local function SaveProfileValue(prefs, key, value, previous)
         WARN('[ClaretCinema] Profile preference rollback failed: ' .. key)
     end
     return ok
+end
+
+function HighlightDock(once)
+    if not once then return NotifyDock('highlight') end
+    local prefs = import('/lua/user/prefs.lua')
+    local key = 'ClaretCinemaDockHintSeen'
+    local read, seen = pcall(prefs.GetFromCurrentProfile, key)
+    if not read or (seen ~= nil and seen ~= false) then return false end
+    if not NotifyDock('highlight') then return false end
+    if not SaveProfileValue(prefs, key, true, seen) then
+        WARN('[ClaretCinema] Could not save drawer hint dismissal')
+    end
+    return true
 end
 
 function GetZoomMode() return controls and controls.GetZoomMode() or 'vanilla' end
@@ -945,12 +968,7 @@ function Start(isReplay, observer)
     local view = prefs.GetFromCurrentProfile('ClaretCinemaAutoHideHud')
     LoadCardSettings(prefs)
     autoHideHud = view == 'icons' and 'icons' or view == true
-    dockPreferences = import('/mods/ClaretCinema/modules/DockPreferences.lua').Create(prefs, SavePreferences, function()
-        for _, callback in pairs(dockListeners) do
-            local ok, message = pcall(callback)
-            if not ok then WARN('[ClaretCinema] Dock refresh failed: ' .. tostring(message)) end
-        end
-    end)
+    dockPreferences = import('/mods/ClaretCinema/modules/DockPreferences.lua').Create(prefs, SavePreferences, NotifyDock)
     local saved = prefs.GetFromCurrentProfile(preference)
     local legacy = prefs.GetFromCurrentProfile('ClaretCinemaHudKey')
     local fresh = saved == nil and legacy == nil

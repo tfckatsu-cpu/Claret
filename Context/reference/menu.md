@@ -4,7 +4,7 @@
 
 > **Answers:** launcher/panel geometry, section registration, key capture, Escape, drag, welcome window. **Read when:** the menu will not open or close, a section is missing, a draft is lost, input is captured wrongly. **Next:** `architecture.md` for the contract; [UI rules](../ui-rules.md) for depth and input.
 
-All Claret settings live in **F10 → Claret**. There are no ReUI Options tabs for Claret UI. Implementation: `ClaretCore/modules/Menu.lua`, keybind in `modules/MenuKey.lua`, F10 entry registered through `import('/lua/ui/game/tabs.lua').AddToMenu`.
+All Claret settings live in **F10 → Claret**. There are no ReUI Options tabs for Claret UI. `ClaretCore/hook/lua/ui/game/tabs.lua` places Claret first in the stock F10 menu so it stays visible in short windows. `ClaretCore/modules/Menu.lua` owns the settings panels and `modules/MenuKey.lua` owns the shortcut.
 
 ## Shell
 
