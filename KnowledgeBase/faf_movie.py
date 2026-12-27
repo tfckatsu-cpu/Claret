@@ -132,7 +132,8 @@ def worker(pipe, stop, job, pid, ticks, record, capture):
 
 class Capture:
     """Keep synchronous PrintWindow in a child so it cannot own the deadline."""
-    def __init__(self, job, pid, options, ticks):
+    def __init__(self, job, pid, options, ticks, window):
+        self.window = window
         self.job = job
         self.started = False
         self.stop = mp.Event()
@@ -149,7 +150,7 @@ class Capture:
             match = re.search(rb'FAF-CINE camera (\d+)x(\d+)\s', data)
             if match:
                 size = tuple(map(int, match.groups()))
-                if size != (1600, 900):
+                if size != self.window:
                     raise Invalid('unexpected_capture_size')
                 self.pipe.send(size)
                 self.started = True

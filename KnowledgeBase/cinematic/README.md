@@ -3,7 +3,7 @@
 Use [faf_cinematic.py](../faf_cinematic.py) only for an explicit request to stage or film a scene.
 For QA, keep using [faf_run.py](../replay-runner.md). Its stock maps, fixtures, probe,
 timeouts and evidence rules are unchanged. Cinematic has no diagnostic PASS, replay input,
-user Lua, extra mods or multiplayer mode.
+user Lua, arbitrary mod list or multiplayer mode.
 
 ## Try Dual Gap
 
@@ -36,13 +36,17 @@ The runner uses a disposable profile and a private map. Stock engine effects sti
 py -3 -I -B KnowledgeBase/faf_cinematic.py run @sceneArgs --qualified-test-session
 ```
 
-By default the shot plays muted in a 1600 × 900 window with the HUD hidden. Esc skips
+By default the stock engine plays muted in a 1600 × 900 window with the HUD hidden.
+The disposable profile requests High graphics and High shadows (2048). Esc skips
 the shot. The game exits at the last keyframe. Run again for a fresh world.
 Use the same options for preflight and playback.
 
 | Option | Effect |
 |---|---|
+| `--borderless` | Fit the window to the primary monitor, including the taskbar area. Supports capture and recording up to 3840 × 2160. Mutually exclusive with `--fullscreen`. |
 | `--fullscreen` | Use the primary desktop mode and enable game effects at master volume 35. Music stays off. Cannot be combined with capture or recording. |
+| `--engine draiget` | Stage a pinned local x64 engine alongside the required stock install. Request Vulkan, 4096 shadows and near shadow cascades. Requires explicit shader cache consent. |
+| `--claret-cinema MODS_DIR` | Also stage ReUI, ClaretCore and ClaretCinema from a trusted local mods directory. The JSON route retains camera control. |
 | `--capture` | Save six PNGs of the game client, sampled by elapsed wall time. |
 | `--record` | Save silent `review.avi` (MJPEG, 24 fps) from the window only. Requires an interpreter with Pillow and JPEG support. May be combined with `--capture`. |
 
@@ -56,6 +60,36 @@ directory. A `played` result confirms the session, display mode, start interval 
 processed event count. It cannot confirm every order succeeded or that the shot looks
 right. A destroyed group or target can leave an order with no effect. A skipped shot
 can leave partial PNG samples. Keep logs, paths and footage private unless approved.
+
+## Film in a borderless window with Draiget and Claret Cinema
+
+After approval for shader cache changes, reuse `$sceneArgs` above. Set the path to the
+directory containing the three installed UI mod folders.
+
+```powershell
+$film = @('--borderless', '--engine', 'draiget', '--claret-cinema', 'C:\Mods',
+          '--allow-shared-cache', '--capture')
+py -3 -I -B KnowledgeBase/faf_cinematic.py preflight @sceneArgs @film
+py -3 -I -B KnowledgeBase/faf_cinematic.py run @sceneArgs @film --qualified-test-session
+```
+
+The [window helper](../faf_borderless.py) follows the
+[FAF Rust Client approach](https://github.com/FAForeverRustClient/FAForeverRustClient/blob/c942e414e2d8ea4d66126ef3592cf8b8d8611f68/crates/faf-app/src/infra/borderless.rs#L347-L389).
+It removes the frame from the launched process's window and fits it to the primary
+display without requesting focus. The adapter stays `windowed`. Keep the window
+visible during startup. The player checks the client dimensions when the shot starts.
+
+The [runtime check](../faf_cine_runtime.py) accepts the installed Draiget 2026.11.016
+package (51b37d2-dirty) under `bin_x64` beside `bin`. It checks the executable,
+compiler DLLs, Lua archive and engine files before and after staging. A different
+package stops the run. Omit the option for stock playback. The x64 option requires
+an existing Game.prefs so the runner can hold it read-only while the game runs.
+The engine can write to shared graphics caches. No engine or mod is downloaded.
+
+The optional Claret check reads the installed UIDs and requires Cinema's Core pin
+to match. It checks the active set, UI hooks and Cinema drawer startup in the log.
+The HUD stays hidden. This exercises Cinema startup in a player session, without
+starting a second flight or testing Cinema's keyboard controls.
 
 ## Write a scene
 

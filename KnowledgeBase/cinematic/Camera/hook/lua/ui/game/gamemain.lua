@@ -37,7 +37,9 @@ local function Screen()
     ConExecute('cam_NearFOV 75')
     ConExecute('cam_FarFOV 75')
     ConExecute('ren_ShadowLOD 450')
-    ConExecute('ren_ShadowSize 2048')
+    local prefs = import('/lua/user/prefs.lua')
+    local resolution = prefs.GetOption('shadow_resolution') == 4096 and 4096 or 2048
+    ConExecute('ren_ShadowSize ' .. resolution)
     ConExecute('ren_SelectBoxes false')
     ConExecute('UI_RenderUnitBars false')
     ConExecute('ui_RenderIcons false')
@@ -52,7 +54,9 @@ local function Screen()
     GetCursor():Hide()
     ConExecute('ren_Oblivion false')
     LOG('FAF-CINE camera ' .. frame.Width() .. 'x' .. frame.Height()
-        .. ' adapter=' .. tostring(import('/lua/user/prefs.lua').GetOption('primary_adapter')))
+        .. ' adapter=' .. tostring(prefs.GetOption('primary_adapter'))
+        .. ' shadows=' .. resolution .. ' quality=' .. tostring(prefs.GetOption('shadow_quality'))
+        .. ' fidelity=' .. tostring(prefs.GetOption('fidelity')))
     local duration = route[table.getn(route)][1]
     local t
     repeat

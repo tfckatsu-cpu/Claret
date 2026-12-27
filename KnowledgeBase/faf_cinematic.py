@@ -18,6 +18,7 @@ if __name__ == '__main__':
     sys.path.append(str(HERE))
 import faf_run as fa
 import faf_scene as scene
+import faf_cine_runtime as runtime
 
 ASSETS = HERE / 'cinematic'
 UID = 'faf-cinematic-camera-1'
@@ -31,7 +32,11 @@ def arguments(argv):
     parser.add_argument('--scene', required=True, help='Cinematic JSON file')
     parser.add_argument('--terrain', required=True, help='Trusted unpacked .scmap, without map Lua')
     parser.add_argument('--output-root', required=True, help='Existing private local folder')
-    parser.add_argument('--fullscreen', action='store_true', help='Use the primary desktop mode')
+    display = parser.add_mutually_exclusive_group()
+    display.add_argument('--fullscreen', action='store_true', help='Use the primary desktop mode')
+    display.add_argument('--borderless', action='store_true', help='Fill the primary monitor in windowed mode')
+    parser.add_argument('--engine', choices=['stock', 'draiget'], default='stock')
+    parser.add_argument('--claret-cinema', metavar='MODS_DIR', help='Load ReUI, ClaretCore and ClaretCinema')
     parser.add_argument('--record', action='store_true', help='Record the game client as silent MJPEG AVI')
     parser.add_argument('--capture', action='store_true', help='Capture PNG samples')
     parser.add_argument('--qualified-test-session', action='store_true')
@@ -39,6 +44,7 @@ def arguments(argv):
     a = parser.parse_args(argv)
     fa.require(a.command != 'run' or a.qualified_test_session, 'qualified_test_session_required')
     fa.require(not (a.fullscreen and (a.record or a.capture)), 'capture_requires_windowed_client')
+    fa.require(a.engine != 'draiget' or a.allow_shared_cache, 'draiget_requires_shared_cache_consent')
     return a
 
 
@@ -55,11 +61,20 @@ def prepare(host, options):
         capture=False, allow_shared_cache=options.allow_shared_cache,
         ui_mod=[(UID, str(ASSETS / 'Camera'))], ui_scale=1,
         protect=[str(terrain), str(recipe), str(ASSETS / 'battle.lua')])
+    if options.claret_cinema:
+        args.ui_mod.extend(runtime.claret_mods(options.claret_cinema, host))
     fa.faf_discover.resolve(args, host, fa)
     plan = fa.preflight(args, host)
+    draiget = options.engine == 'draiget'
+    if draiget:
+        fa.require(plan['primary'].exists(), 'draiget_requires_protectable_preferences')
+        runtime.add_engine(plan, host, args)
     fa.no_retail_collision(plan['retail'], MAP_NAMES)
     fa.check_archives([Path(args.faf_root) / 'gamedata/lua.nx2'], fa.AUDITED_BUILD, fa.faf_fixture.REVISION)
-    fa.require(plan['mod_hooks'] == [HOOK], 'unexpected_camera_hooks')
+    hooks = [HOOK]
+    if options.claret_cinema:
+        hooks.extend('/mods/' + name + '/hook/lua/ui/game/gamemain.lua' for name in ('reui', 'claretcinema'))
+    fa.require(set(hooks) <= set(plan['mod_hooks']), 'missing_camera_hooks')
     baseline = fa.snapshot(plan['guards'])
     fa.require(all(baseline[p] is not None for p in plan['guards'][1:]), 'protected_input_missing')
     with fa.input_file(terrain) as f:
@@ -69,20 +84,28 @@ def prepare(host, options):
     if options.record:
         from faf_movie import check_encoder
         check_encoder()
-    reserve = (2048 if options.record else 128) * fa.MIB
+    if options.borderless:
+        plan['window'] = desktop_window(host, options)
+    reserve = (2048 if options.record else 256) * fa.MIB
     fa.require(shutil.disk_usage(plan['out']).free >= sum(plan['sizes'].values())
                + terrain.stat().st_size + reserve, 'insufficient_movie_space')
-    # Only the camera is staged and enabled. Discard the default QA probe expectations.
-    plan.update(map_names=MAP_NAMES, uids=[UID], hooks=[HOOK], scenario=None,
+    # Discard the default QA probe expectations. Only explicitly selected UI mods are active.
+    uids = [uid for uid, _ in args.ui_mod]
+    plan.update(map_names=MAP_NAMES, uids=uids, hooks=hooks, scenario=None,
+                executable=runtime.EXE if draiget else Path('bin') / fa.EXE,
                 terrain=terrain, baseline=baseline, spec=spec, size=size, args=args,
                 summary=dict(map_size=size, terrain_sha256=baseline[terrain], scene_sha256=baseline[recipe],
                              events=len(spec['events']), ticks=spec['camera'][-1][0], settle=scene.SETTLE,
-                             fullscreen=options.fullscreen, record=options.record, capture=options.capture))
+                             engine=options.engine, ui_mods=uids, shadow_resolution=4096 if draiget else 2048,
+                             borderless=options.borderless, fullscreen=options.fullscreen,
+                             record=options.record, capture=options.capture))
     return plan
 
 
 def stage(job, plan):
     fa.stage(plan['args'], plan, job)
+    if plan['executable'] == runtime.EXE:
+        runtime.package(job / 'bin_x64')
     fa.check_archives((job / 'gamedata').iterdir(), fa.AUDITED_BUILD, fa.faf_fixture.REVISION)
     scene.check_units(plan['spec'], job / 'gamedata/units.nx2')
     folder = job / 'vault/maps' / scene.MAP
@@ -109,7 +132,14 @@ def display_mode(host):
     return f'{width},{height},{hz if hz > 1 else 60}'
 
 
-def verify(data, count, mode):
+def desktop_window(host, options):
+    w, h, _ = map(int, display_mode(host).split(','))
+    fa.require(w >= 640 and h >= 480 and (not (options.capture or options.record)
+               or (w <= 3840 and h <= 2160)), 'unsupported_borderless_size')
+    return w, h
+
+
+def verify(data, count, mode, window=(1600, 900)):
     placed = re.search(rb'FAF-CINE placed (\d+)', data)
     action = re.search(rb'FAF-CINE action (\d+)', data)
     camera = re.search(rb'FAF-CINE camera (\d+)x(\d+) adapter=([^\s]+)', data)
@@ -118,7 +148,7 @@ def verify(data, count, mode):
                and int(action[1]) - int(placed[1]) == scene.SETTLE
                and int(end[1]) == count, 'scene_incomplete')
     fa.require(camera[3].decode('ascii') == mode, 'unexpected_display_mode')
-    expected = (1600, 900) if mode == 'windowed' else tuple(map(int, mode.split(',')[:2]))
+    expected = window if mode == 'windowed' else tuple(map(int, mode.split(',')[:2]))
     fa.require((int(camera[1]), int(camera[2])) == expected, 'unexpected_size')
     return dict(placed=int(placed[1]), action=int(action[1]), width=int(camera[1]), height=int(camera[2]))
 
@@ -128,10 +158,12 @@ def monitor(child, job, options, plan, mode, cancelled):
     active = fa.ActiveMods()
     deadline = time.monotonic() + 60 + plan['summary']['ticks'] / 5
     recording = None
+    window = plan.get('window', (1600, 900))
+    fitted = False
     try:
         if options.capture or options.record:
             from faf_movie import Capture
-            recording = Capture(job, child.pid, options, plan['summary']['ticks'])
+            recording = Capture(job, child.pid, options, plan['summary']['ticks'], window)
         while child.poll() is None:
             fa.require(not cancelled[0], 'cancelled')
             fa.require(time.monotonic() < deadline, 'cinematic_timeout')
@@ -139,24 +171,36 @@ def monitor(child, job, options, plan, mode, cancelled):
                 size = fa.plain(log, stat.S_ISREG).st_size
                 fa.require(size <= fa.LOG_LIMIT, 'log_size_limit')
                 offset = active.offset
-                fa.require(not active.unexpected(log, size, {UID}), 'unexpected_active_mod')
-                if recording and active.offset > offset:
+                fa.require(not active.unexpected(log, size, set(plan['uids'])), 'unexpected_active_mod')
+                if (recording or options.borderless) and active.offset > offset:
                     # Send only new complete lines to the capture controller.
                     with fa.input_file(log) as stream:
                         stream.seek(offset)
-                        recording.poll(stream.read(active.offset - offset))
+                        lines = stream.read(active.offset - offset)
+                    if options.borderless and b'FAF-CINE camera ' in lines:
+                        fitted = plan['borderless_ready'].is_set()
+                    if recording:
+                        recording.poll(lines)
             time.sleep(.025 if recording else .1)
         fa.require(child.returncode == 0, 'game_failed')
         # Include lines flushed between the last poll and process exit.
         observed = fa.log_summary(job, plan, fa.AUDITED_BUILD)
         fa.require(observed['active_mod_set_matches'], 'unexpected_mod_set')
         fa.require(observed['game_loaded'] and observed['lua_revision'] == fa.faf_fixture.REVISION
-                   and observed['replay_redirected'] and observed['required_hooks'][HOOK],
+                   and observed['replay_redirected'] and all(observed['required_hooks'].values()),
                    'unexpected_cinematic_session')
         data = fa.bounded_bytes(log, fa.LOG_LIMIT)
         if b'FAF-CINE skipped' in data:
             return dict(status='skipped')
-        result = verify(data, plan['summary']['events'], mode)
+        if options.borderless:
+            fa.require(fitted, 'borderless_window_unconfirmed')
+        if options.engine == 'draiget':
+            fa.require(b'Engine build: 51b37d2-dirty x64 Release' in data, 'unexpected_engine_build')
+        if options.claret_cinema:
+            fa.require(b'[ClaretCinema] Shooting drawer ready' in data, 'claret_cinema_not_ready')
+        result = verify(data, plan['summary']['events'], mode, window)
+        quality = 'shadows={} quality=3 fidelity=2'.format(plan['summary']['shadow_resolution'])
+        fa.require(quality.encode() in data, 'unexpected_graphics_settings')
         if recording:
             result.update(recording.finish())
         return dict(status='played', **result)
@@ -165,16 +209,23 @@ def monitor(child, job, options, plan, mode, cancelled):
             recording.close()
 
 
+def preferences(plan, mode, fullscreen):
+    data = fa.prefs_bytes(plan['profile'], plan['uids'], 1).replace(b'windowed', mode.encode())
+    renderer = "graphics_api = 'vulkan', shadow_cascades = 3, " if plan['executable'] == runtime.EXE else ''
+    return data.replace(b'master_volume = 0,', (
+        'fidelity_presets = 2, fidelity = 2, shadow_quality = 3, texture_level = 0, level_of_detail = 2, '
+        f"shadow_resolution = {plan['summary']['shadow_resolution']}, bloom_render = 0, "
+        f'{renderer}render_skydome = 1, loading_tips = false, music_volume = 0, '
+        f'master_volume = {35 if fullscreen else 0},').encode())
+
+
 def play(host, job, plan, options, cancelled):
     profile = plan['profile']
     prefs = plan['prefs'] / (profile + '.prefs')
     mode = display_mode(host) if options.fullscreen else 'windowed'
-    data = fa.prefs_bytes(profile, [UID], 1).replace(b'windowed', mode.encode())
-    data = data.replace(b'master_volume = 0,', (
-        'fidelity = 2, shadow_quality = 3, texture_level = 0, level_of_detail = 2, '
-        'render_skydome = 1, loading_tips = false, music_volume = 0, '
-        f'master_volume = {35 if options.fullscreen else 0},').encode())
-    argv = [str(job / 'bin' / fa.EXE), '/init', fa.INIT, '/prefs', prefs.name, '/profile', profile,
+    data = preferences(plan, mode, options.fullscreen)
+    exe = job / plan['executable']
+    argv = [str(exe), '/init', fa.INIT, '/prefs', prefs.name, '/profile', profile,
             '/map', scene.MAP, '/noAi', '/faction', '1', '/seed', '42', '/nomusic', '/nobugreport',
             '/log', str(job / 'game.log'), '/savereplay', str(job / 'local.scfareplay')]
     startup = None
@@ -190,11 +241,14 @@ def play(host, job, plan, options, cancelled):
     fa.write_new(prefs, data)
     try:
         with (nullcontext() if options.fullscreen else host.foreground_guard()) as guard:
-            child = subprocess.Popen(argv, cwd=job / 'bin', startupinfo=startup,
+            child = subprocess.Popen(argv, cwd=exe.parent, startupinfo=startup,
                                      creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
             plan['child'] = child
             if guard:
                 guard.pid = child.pid
+            if options.borderless:
+                import faf_borderless
+                plan['borderless_ready'] = faf_borderless.watch(host.user, child, plan['window'])
             return monitor(child, job, options, plan, mode, cancelled)
     finally:
         if 'child' in plan:
@@ -214,9 +268,13 @@ def execute(options):
         print(json.dumps(dict(private_artifact_dir=str(job))), file=sys.stderr, flush=True)
         try:
             stage(job, plan)
-            result = play(host, job, plan, options, cancelled)
+            with (runtime.protect_preferences(host, plan['primary'])
+                  if options.engine == 'draiget' else nullcontext()):
+                result = play(host, job, plan, options, cancelled)
         finally:
             fa.require('child' not in plan or plan['child'].poll() is not None, 'owned_process_exit_unconfirmed')
+            if options.engine == 'draiget':
+                runtime.cleanup(job)
             fa.require(fa.cleanup_stage(job), 'stage_cleanup_failed')
             fa.require(fa.snapshot(plan['guards']) == plan['baseline'], 'protected_input_changed')
         result.update(plan['summary'], private_artifact_dir=str(job), protected_inputs='unchanged')

@@ -28,7 +28,8 @@ class CinematicTests(unittest.TestCase):
         self.paths = ['--terrain', 'map.scmap', '--scene', 'shot.json', '--output-root', 'out']
 
     def test_strict_runner_does_not_accept_cinematic_flags_or_events(self):
-        for flag in ('--fullscreen', '--record', '--scene', '--terrain', '--cinematic'):
+        for flag in ('--fullscreen', '--record', '--scene', '--terrain', '--cinematic',
+                     '--borderless', '--engine', '--claret-cinema'):
             with self.subTest(flag=flag), patch.object(sys, 'argv', ['faf_run', 'run', '--quick', flag]):
                 with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                     faf_run.arguments()
@@ -41,11 +42,61 @@ class CinematicTests(unittest.TestCase):
 
     def test_cinematic_command_requires_explicit_session_and_capture(self):
         a = cine.arguments(['preflight', *self.paths])
-        self.assertFalse(a.record or a.capture or a.fullscreen or a.allow_shared_cache)
+        self.assertFalse(a.record or a.capture or a.fullscreen or a.borderless or a.allow_shared_cache or a.claret_cinema)
+        self.assertEqual(a.engine, 'stock')
         with self.assertRaises(Invalid):
             cine.arguments(['run', *self.paths])
         with self.assertRaises(Invalid):
             cine.arguments(['preflight', *self.paths, '--record', '--fullscreen'])
+
+    def test_borderless_keeps_windowed_adapter_and_uses_physical_size(self):
+        opts = cine.arguments(['preflight', *self.paths, '--borderless', '--record'])
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            cine.arguments(['preflight', *self.paths, '--borderless', '--fullscreen'])
+        with patch.object(cine, 'display_mode', return_value='2560,1440,120'):
+            self.assertEqual(cine.desktop_window(None, opts), (2560, 1440))
+        with patch.object(cine, 'display_mode', return_value='7680,4320,60'), self.assertRaises(Invalid):
+            cine.desktop_window(None, opts)
+        capture = faf_movie.Capture.__new__(faf_movie.Capture)
+        capture.window = (2560, 1440)
+        capture.started, capture.stop, capture.pipe = False, threading.Event(), Mock()
+        with self.assertRaisesRegex(Invalid, 'unexpected_capture_size'):
+            capture.poll(b'FAF-CINE camera 1600x900 adapter=windowed\n')
+        capture.poll(b'FAF-CINE camera 2560x1440 adapter=windowed\n')
+        capture.pipe.send.assert_called_once_with(capture.window)
+
+    def test_draiget_package_and_cache_opt_in(self):
+        with self.assertRaisesRegex(Invalid, 'shared_cache_consent'):
+            cine.arguments(['preflight', *self.paths, '--engine', 'draiget'])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'fafengine').mkdir()
+            for name in ('main_x64.exe', 'dxcompiler.dll', 'dxil.dll', 'faf-re-lua.nx2', 'fafengine/test.lua'):
+                (root / name).write_bytes(b'never executable')
+            with self.assertRaisesRegex(Invalid, 'unsupported_draiget_package'):
+                cine.runtime.package(root)
+
+    def test_claret_uses_only_requested_ui_mods_and_checks_core_dependency(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            ids = ['reui-1.4.1', 'claret-core-070', 'claret-cinema-041']
+            for name, uid in zip(cine.runtime.CLARET, ids):
+                mod = root / name
+                mod.mkdir()
+                path = mod / 'mod_info.lua'
+                path.write_bytes(f"uid = '{uid}'\nui_only = true\n".encode())
+            host = Mock()
+            with self.assertRaisesRegex(Invalid, 'cinema_core_mismatch'):
+                cine.runtime.claret_mods(root, host)
+            path.write_bytes(path.read_bytes() + b"requires = {'claret-core-070'}\n")
+            self.assertEqual([uid for uid, _ in cine.runtime.claret_mods(root, host)], ids)
+            plan = dict(profile='test', uids=[cine.UID, *ids], executable=cine.runtime.EXE,
+                        summary=dict(shadow_resolution=4096))
+            prefs = cine.preferences(plan, 'windowed', False)
+            for value in (b'primary_adapter = "windowed"', b'shadow_resolution = 4096', b'shadow_quality = 3',
+                          b'fidelity = 2', b'claret-cinema-041', b"graphics_api = 'vulkan'"):
+                self.assertIn(value, prefs)
+            self.assertNotIn(b'claret-cinema', faf_run.prefs_bytes('test', [], 1))
 
     def test_terrain_header_and_scene_limits(self):
         self.assertEqual(scene.terrain_size(b'Map\x1a' + bytes(12) + struct.pack('<ff', 512, 1024)), (512, 1024))
@@ -122,7 +173,7 @@ class CinematicTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             job = Path(tmp)
             plan = dict(map_names=cine.MAP_NAMES, uids=[cine.UID], hooks=[cine.HOOK],
-                        summary=dict(ticks=210, events=64))
+                        summary=dict(ticks=210, events=64, shadow_resolution=2048))
             log = job / 'game.log'
             lines = (f'debug: Lua user environment initialized with game version 3841, game type FAF '
                      f'and at commit hash {faf_fixture.REVISION}\n'
@@ -132,7 +183,7 @@ class CinematicTests(unittest.TestCase):
                      f'info: Saving replay to "{job / "local.scfareplay"}"\n'
                      f'info: Hooked /lua/ui/game/gamemain.lua with {cine.HOOK}\n'
                      'info: FAF-CINE placed 2\ninfo: FAF-CINE action 17\n'
-                     'info: FAF-CINE camera 2560x1440 adapter=2560,1440,120\n'
+                     'info: FAF-CINE camera 2560x1440 adapter=2560,1440,120 shadows=2048 quality=3 fidelity=2\n'
                      'info: FAF-CINE complete events=64 game=22.7\n')
             child = Mock(returncode=0)
             child.poll.return_value = 0
@@ -143,6 +194,8 @@ class CinematicTests(unittest.TestCase):
                 return cine.monitor(child, job, options, plan, '2560,1440,120', [False])
 
             self.assertEqual(observe(lines)['status'], 'played')
+            with self.assertRaisesRegex(Invalid, 'unexpected_graphics_settings'):
+                observe(lines.replace('quality=3', 'quality=1'))
             with self.assertRaisesRegex(Invalid, 'unexpected_mod_set'):
                 observe(lines + 'info: Active mods in session:\ninfo:    "Other" v1 (other) by Test\n')
             with self.assertRaisesRegex(Invalid, 'unexpected_cinematic_session'):
@@ -150,6 +203,7 @@ class CinematicTests(unittest.TestCase):
 
     def test_capture_waits_for_camera_and_stops_at_completion(self):
         capture = faf_movie.Capture.__new__(faf_movie.Capture)
+        capture.window = (1600, 900)
         capture.started, capture.stop, capture.pipe = False, threading.Event(), Mock()
         capture.poll(b'info: FAF-CINE placed 2\ninfo: FAF-CINE action 17\n')
         capture.pipe.send.assert_not_called()
