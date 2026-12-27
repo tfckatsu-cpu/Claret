@@ -91,6 +91,51 @@ to match. It checks the active set, UI hooks and Cinema drawer startup in the lo
 The HUD stays hidden. This exercises Cinema startup in a player session, without
 starting a second flight or testing Cinema's keyboard controls.
 
+## Set up the lens and shadows before playback
+
+With `--claret-cinema`, add an optional `cinema` object beside `camera` in the
+scene JSON. The following example starts wide, narrows the view over eight
+simulation seconds and widens it again by the end of the Dual Gap shot.
+
+```json
+{
+  "cinema": {
+    "nearFov": 90, "farFov": 85,
+    "nearPitch": 25, "farPitch": 70,
+    "shadowLod": 800, "shadowSize": 4096,
+    "timeline": [
+      {"tick": 80, "nearFov": 60, "farFov": 60},
+      {"tick": 140, "shadowLod": 600},
+      {"tick": 210, "nearFov": 85, "farFov": 85}
+    ]
+  }
+}
+```
+
+Use any subset of the six initial fields. Omit `timeline` for a fixed preset.
+The runner applies initial values through Cinema's Director under the black frame.
+It rejects the block without `--claret-cinema`. Without the block the original
+75° FOV, shadow distance 450 and engine-specific shadow resolution remain in effect.
+
+| Field | Integer range | Effect |
+|---|---|---|
+| `nearFov`, `farFov` | 10–180 | Near and far field of view in degrees. Set both equal for the same angle across zoom levels. |
+| `nearPitch`, `farPitch` | 10–180 | Cinema's camera pitch settings. Use the depression in each `camera` key to set the actual angle of a scripted shot. |
+| `shadowLod` | 100–1000 | Shadow render distance. |
+| `shadowSize` | 100–2048 on stock or 100–4096 on Draiget | Shadow map resolution. Use 2048 for the stock engine in this example. |
+
+Use up to 64 timeline keys in increasing order from tick 1 through the last camera tick.
+Each key specifies a target for one or more fields that have an initial value.
+Each field follows its own smooth curve between targets, independent of other
+fields' keys. Repeat a value at a later tick to hold it until then. Resolution
+changes in a single step at the target tick to avoid reallocating a shadow map
+every frame. All times use the camera's simulation clock, after the settling interval.
+
+The private report includes the requested `cinema` block. The player checks
+`FAF-CINE visual` entries for initial settings and target values in the log.
+These entries confirm that the controls accepted the values. Inspect captured
+frames to assess the rendered view. No Cinema settings are saved to the regular profile.
+
 ## Write a scene
 
 Only the selected `.scmap` is copied. The tool generates a private scenario, save
@@ -98,7 +143,8 @@ and battle script. Vault map scripts, markers and adjacent custom assets are omi
 Use self-contained terrain up to 256 MiB with each dimension a power of two from
 64 to 4096. Check terrain height, passability and unit clearance visually.
 
-Use UTF-8 JSON up to 64 KiB with integer numbers and exactly these four keys.
+Use UTF-8 JSON up to 64 KiB with integer numbers. The four required keys below
+can be accompanied by the optional [Cinema settings](#set-up-the-lens-and-shadows-before-playback).
 
 * `version` is `1`. `start` is the player marker `[x, z]`. Keep all horizontal positions,
   including formation edges, at least four units inside the map.

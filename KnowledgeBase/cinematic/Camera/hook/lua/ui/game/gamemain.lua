@@ -1,5 +1,6 @@
 -- Simulation ticks, focus XYZ, heading, depression, distance.
-local route = import('/mods/Camera/route.lua').route
+local shot = import('/mods/Camera/route.lua')
+local route = shot.route
 
 local function Fly(camera, t)
     local n = table.getn(route)
@@ -34,16 +35,22 @@ local function Screen()
         exit.SafeQuit()
     end)
     camera:HoldRotation()
-    ConExecute('cam_NearFOV 75')
-    ConExecute('cam_FarFOV 75')
-    ConExecute('ren_ShadowLOD 450')
+    ConExecute('ren_Oblivion true')
     local prefs = import('/lua/user/prefs.lua')
     local resolution = prefs.GetOption('shadow_resolution') == 4096 and 4096 or 2048
-    ConExecute('ren_ShadowSize ' .. resolution)
+    local tracks = shot.cinema or {}
+    if not tracks.nearFov then ConExecute('cam_NearFOV 75') end
+    if not tracks.farFov then ConExecute('cam_FarFOV 75') end
+    if not tracks.shadowLod then ConExecute('ren_ShadowLOD 450') end
+    if not tracks.shadowSize then ConExecute('ren_ShadowSize ' .. resolution) end
+    local visuals
+    if shot.cinema then
+        visuals = import('/mods/Camera/visuals.lua').Create(tracks)
+        visuals(0)
+    end
     ConExecute('ren_SelectBoxes false')
     ConExecute('UI_RenderUnitBars false')
     ConExecute('ui_RenderIcons false')
-    ConExecute('ren_Oblivion true')
     ConExecute('ren_UI false')
     GetCursor():Hide()
     -- Wait for the map clock, keeping the opening composition through startup.
@@ -61,6 +68,7 @@ local function Screen()
     local t
     repeat
         t = math.max(0, GetGameTimeSeconds() * 10 - clock.start)
+        if visuals then visuals(t) end
         Fly(camera, t)
         WaitFrames(1)
     until t >= duration

@@ -80,6 +80,8 @@ def prepare(host, options):
     with fa.input_file(terrain) as f:
         size = scene.terrain_size(f.read(24))
     spec = scene.parse(fa.bounded_bytes(recipe, fa.HEADER_LIMIT), size)
+    shadow_limit = 4096 if draiget else 2048
+    tracks = scene.check_cinema(spec, options.claret_cinema, shadow_limit)
     scene.check_units(spec, Path(args.faf_root) / 'gamedata/units.nx2')
     if options.record:
         from faf_movie import check_encoder
@@ -93,12 +95,14 @@ def prepare(host, options):
     uids = [uid for uid, _ in args.ui_mod]
     plan.update(map_names=MAP_NAMES, uids=uids, hooks=hooks, scenario=None,
                 executable=runtime.EXE if draiget else Path('bin') / fa.EXE,
-                terrain=terrain, baseline=baseline, spec=spec, size=size, args=args,
+                terrain=terrain, baseline=baseline, spec=spec, size=size, args=args, tracks=tracks,
                 summary=dict(map_size=size, terrain_sha256=baseline[terrain], scene_sha256=baseline[recipe],
                              events=len(spec['events']), ticks=spec['camera'][-1][0], settle=scene.SETTLE,
-                             engine=options.engine, ui_mods=uids, shadow_resolution=4096 if draiget else 2048,
+                             engine=options.engine, ui_mods=uids, shadow_resolution=shadow_limit,
                              borderless=options.borderless, fullscreen=options.fullscreen,
                              record=options.record, capture=options.capture))
+    if tracks:
+        plan['summary']['cinema'] = spec['cinema']
     return plan
 
 
@@ -153,6 +157,16 @@ def verify(data, count, mode, window=(1600, 900)):
     return dict(placed=int(placed[1]), action=int(action[1]), width=int(camera[1]), height=int(camera[2]))
 
 
+def verify_visuals(data, tracks):
+    opened = data.find(b'FAF-CINE camera ')
+    finished = data.find(b'FAF-CINE complete ')
+    for name, points in tracks.items():
+        markers = list(re.finditer(rb'FAF-CINE visual ' + name.encode() + rb' (\d+) (\d+)\r?\n', data))
+        fa.require([(int(m[1]), int(m[2])) for m in markers] == points
+                   and markers[0].start() < opened < finished
+                   and all(opened < m.start() < finished for m in markers[1:]), 'cinema_timeline_incomplete')
+
+
 def monitor(child, job, options, plan, mode, cancelled):
     log = job / 'game.log'
     active = fa.ActiveMods()
@@ -198,6 +212,7 @@ def monitor(child, job, options, plan, mode, cancelled):
             fa.require(b'Engine build: 51b37d2-dirty x64 Release' in data, 'unexpected_engine_build')
         if options.claret_cinema:
             fa.require(b'[ClaretCinema] Shooting drawer ready' in data, 'claret_cinema_not_ready')
+            verify_visuals(data, plan['tracks'])
         result = verify(data, plan['summary']['events'], mode, window)
         quality = 'shadows={} quality=3 fidelity=2'.format(plan['summary']['shadow_resolution'])
         fa.require(quality.encode() in data, 'unexpected_graphics_settings')

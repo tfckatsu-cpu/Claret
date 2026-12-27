@@ -169,6 +169,51 @@ class CinematicTests(unittest.TestCase):
             with self.assertRaisesRegex(Invalid, 'unknown_scene_unit'):
                 scene.check_units(self.spec, path)
 
+    def test_optional_visual_tracks_and_engine_limits(self):
+        profile = 'FAFQA-' + '0' * 24
+        self.assertIn(b'cinema = false', scene.generate(self.spec, (1024, 1024), profile)[3])
+        self.assertEqual(scene.check_cinema(self.spec, False, 2048), {})
+        self.spec['cinema'] = dict(nearFov=90, shadowSize=2048, nearPitch=25, timeline=[
+            dict(tick=40, nearFov=60), dict(tick=80, shadowSize=4096), dict(tick=210, nearFov=85)])
+        spec = scene.parse(json.dumps(self.spec).encode(), (1024, 1024))
+        with self.assertRaisesRegex(Invalid, 'cinema_requires_claret_cinema'):
+            scene.check_cinema(spec, False, 4096)
+        with self.assertRaisesRegex(Invalid, 'unsupported_shadow_size'):
+            scene.check_cinema(spec, True, 2048)
+        tracks = scene.check_cinema(spec, True, 4096)
+        self.assertEqual(tracks['nearFov'], [(0, 90), (40, 60), (210, 85)])
+        self.assertEqual(tracks['nearPitch'], [(0, 25)])
+        camera = scene.generate(spec, (1024, 1024), profile)[3]
+        self.assertIn(b'nearFov = {{0,90},{40,60},{210,85}}', camera)
+        self.assertIn(b'shadowSize = {{0,2048},{80,4096}}', camera)
+
+    def test_closed_visual_fields_and_timeline(self):
+        for value in (None, {}, [], dict(nearFov=True), dict(nearFov=9), dict(farFov=181),
+                      dict(nearPitch=0), dict(farPitch=190), dict(shadowLod=99), dict(shadowSize=4097),
+                      dict(command='cam_NearFOV'), dict(nearFov=90, timeline='no'),
+                      dict(nearFov=90, timeline=[dict(tick=1, nearFov=85)] * 65)):
+            self.spec['cinema'] = value
+            with self.subTest(value=value), self.assertRaises(Invalid):
+                scene.parse(json.dumps(self.spec).encode(), (1024, 1024))
+        for key in (False, {}, dict(tick=3), dict(tick=0, nearFov=80), dict(tick=1, nearFov=90),
+                    dict(tick=211, nearFov=90), dict(tick=5, farFov=60), dict(tick=10, nearFov=90.5),
+                    dict(tick=5, nearFov='90'), dict(tick=5, lua='command')):
+            self.spec['cinema'] = dict(nearFov=90, timeline=[dict(tick=1, nearFov=85), key])
+            with self.subTest(key=key), self.assertRaises(Invalid):
+                scene.parse(json.dumps(self.spec).encode(), (1024, 1024))
+
+    def test_visual_markers_must_cover_the_shot(self):
+        tracks = dict(nearFov=[(0, 90), (40, 60)])
+        start = b'info: FAF-CINE visual nearFov 0 90\r\n'
+        opening = b'info: FAF-CINE camera 1600x900 adapter=windowed\n'
+        end = b'info: FAF-CINE visual nearFov 40 60\n'
+        done = b'info: FAF-CINE complete events=64\n'
+        cine.verify_visuals(start + opening + end + done, tracks)
+        for bad in (opening + start + end + done, start + opening + done, start + opening + done + end,
+                    start + opening + end.replace(b'60', b'61') + done):
+            with self.assertRaisesRegex(Invalid, 'cinema_timeline_incomplete'):
+                cine.verify_visuals(bad, tracks)
+
     def test_exit_checks_final_session_even_after_last_poll(self):
         with tempfile.TemporaryDirectory() as tmp:
             job = Path(tmp)

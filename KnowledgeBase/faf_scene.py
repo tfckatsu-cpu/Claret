@@ -10,6 +10,11 @@ from faf_smoke import Invalid, input_file
 MAP = 'fafcinema'
 PREFIX = f'/maps/{MAP}/{MAP}'
 SETTLE = 15
+VISUAL = {
+    'nearFov': (10, 180), 'farFov': (10, 180),
+    'nearPitch': (10, 180), 'farPitch': (10, 180),
+    'shadowLod': (100, 1000), 'shadowSize': (100, 4096),
+}
 
 
 def check(ok, reason):
@@ -28,12 +33,45 @@ def point(x, z, size):
     return number(x, 4, size[0] - 4) and number(z, 4, size[1] - 4)
 
 
+def visual_tracks(settings, duration):
+    """Each animated field has an explicit initial value and its own key times."""
+    check(type(settings) is dict, 'invalid_cinema')
+    fields = set(settings) - {'timeline'}
+    check(fields and fields <= VISUAL.keys(), 'invalid_cinema_fields')
+    tracks = {}
+    for name, bounds in VISUAL.items():
+        if name in fields:
+            check(number(settings[name], *bounds), 'invalid_cinema_value')
+            tracks[name] = [(0, settings[name])]
+    timeline = settings.get('timeline', [])
+    check(type(timeline) is list and len(timeline) <= 64, 'invalid_cinema_timeline')
+    last = 0
+    for key in timeline:
+        check(type(key) is dict and number(key.get('tick'), last + 1, duration), 'invalid_cinema_tick')
+        last = key['tick']
+        changes = set(key) - {'tick'}
+        check(changes and changes <= fields, 'invalid_cinema_target')
+        for name in changes:
+            check(number(key[name], *VISUAL[name]), 'invalid_cinema_value')
+            tracks[name].append((last, key[name]))
+    return tracks
+
+
+def check_cinema(spec, enabled, max_shadow):
+    if 'cinema' not in spec:
+        return {}
+    check(enabled, 'cinema_requires_claret_cinema')
+    tracks = visual_tracks(spec['cinema'], spec['camera'][-1][0])
+    check(all(value <= max_shadow for _, value in tracks.get('shadowSize', [])), 'unsupported_shadow_size')
+    return tracks
+
+
 def parse(data, size):
     try:
         scene = json.loads(data.decode('utf-8-sig'), object_pairs_hook=unique)
     except (ValueError, RecursionError):
         raise Invalid('invalid_scene_json') from None
-    check(isinstance(scene, dict) and set(scene) == {'version', 'camera', 'events', 'start'}
+    check(isinstance(scene, dict) and set(scene) - {'cinema'} == {'version', 'camera', 'events', 'start'}
           and number(scene['version'], 1, 1), 'invalid_scene_schema')
     start = scene['start']
     check(type(start) is list and len(start) == 2 and point(*start, size), 'invalid_start')
@@ -48,6 +86,8 @@ def parse(data, size):
               and number(zoom, 10, 4096), 'invalid_keyframe')
         last = tick
     check(camera[0][0] == 0 and last >= 20, 'invalid_duration')
+    if 'cinema' in scene:
+        visual_tracks(scene['cinema'], last)
     events = scene['events']
     check(type(events) is list and 1 <= len(events) <= 512, 'invalid_event_count')
     groups = {}
@@ -134,4 +174,12 @@ Scenario = {{
               + 'local events = {\n' + ',\n'.join(events) + '\n}\n')
     keys = ['{' + ','.join(map(str, key)) + '}' for key in scene['camera']]
     camera = 'route = {\n' + ',\n'.join(keys) + '\n}\n'
+    if 'cinema' in scene:
+        tracks = visual_tracks(scene['cinema'], scene['camera'][-1][0])
+        camera += 'cinema = {\n'
+        for name, points in tracks.items():
+            camera += name + ' = {' + ','.join(f'{{{t},{v}}}' for t, v in points) + '},\n'
+        camera += '}\n'
+    else:
+        camera += 'cinema = false\n'
     return tuple(s.encode('ascii') for s in (scenario, save, script, camera))
