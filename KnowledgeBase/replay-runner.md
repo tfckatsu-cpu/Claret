@@ -4,6 +4,8 @@
 
 Use [faf_run.py](faf_run.py) with trusted local inputs and an owner-approved Windows desktop session. Requires Python 3.9+, retail Forged Alliance and the audited **FAF 3841 x86** install. The runner uses Python's standard library. Any command-line agent can run it without a vision model, desktop driver, VM or client login.
 
+For an explicit request to film a battle, use the separate [Cinematic player](cinematic/README.md). It cannot produce diagnostic results. Keep using this runner for UI checks.
+
 ## Start without a replay
 
 For player UI, use an existing private output directory and a stock skirmish map. This example starts a local sandbox, checks for a player army, captures the client and quits. Include `--allow-shared-cache` only with approval for normal shader cache changes.
