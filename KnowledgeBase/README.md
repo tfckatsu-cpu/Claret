@@ -52,6 +52,7 @@ These links are optional lookup references for a specific question. Open one onl
 | New or changed appearance, placement or animation | [Visual test and iteration](visual-testing.md) |
 | Collect JSON, geometry and screenshots in a local skirmish or replay | [Windows CLI](replay-runner.md) · [Factory and chat scenarios](replay-runner.md#two-stock-scenarios-in-one-game) |
 | Set up units, health, economy and construction without editing a mod | [Offline JSON recipes](replay-runner.md#prepare-a-world-from-json) |
+| Film an offline battle or review a take | [Cinematic player](cinematic/README.md) · [Optional field notes for agents](cinematic/shot-notes.md) |
 | Panel drifts or draws behind another | [Scale](ui-code.md#coordinates-and-scale) · [depth](ui-code.md#depth-and-stacking) |
 | Clicks blocked, controls left behind, Escape | [Hit testing](ui-code.md#hit-testing) · [cleanup](ui-code.md#controls-and-lifecycle) · [focus](ui-code.md#input-and-focus) |
 | Mixed selection, missing units or entity ID types | [Selection and unit identity](engine.md#selection) · [buildability](engine.md#blueprints-categories-and-buildability) |

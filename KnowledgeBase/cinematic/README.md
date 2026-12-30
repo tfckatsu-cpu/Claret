@@ -5,6 +5,8 @@ For QA, keep using [faf_run.py](../replay-runner.md). Its stock maps, fixtures, 
 timeouts and evidence rules are unchanged. Cinematic has no diagnostic PASS, replay input,
 user Lua, arbitrary mod list or multiplayer mode.
 
+For composition, timing and review, see the [optional field notes for agents](shot-notes.md).
+
 ## Try Dual Gap
 
 Use the [Windows setup](../first-check.md#python-on-windows) and review the
@@ -45,8 +47,10 @@ Use the same options for preflight and playback.
 |---|---|
 | `--borderless` | Fit the window to the primary monitor, including the taskbar area. Supports capture and recording up to 3840 × 2160. Mutually exclusive with `--fullscreen`. |
 | `--fullscreen` | Use the primary desktop mode and enable game effects at master volume 35. Music stays off. Cannot be combined with capture or recording. |
-| `--engine draiget` | Stage a pinned local x64 engine alongside the required stock install. Request Vulkan, 4096 shadows and near shadow cascades. Requires explicit shader cache consent. |
+| `--engine draiget` | Stage a pinned local x64 engine alongside the required stock install. Request Vulkan and 4096 shadows. Near shadow cascades are disabled for overhead walks. Requires explicit shader cache consent. |
 | `--claret-cinema MODS_DIR` | Also stage ReUI, ClaretCore and ClaretCinema from a trusted local mods directory. The JSON route retains camera control. |
+| `--manual` | Apply the first camera key once, request a pause when action starts and leave the HUD, cursor, camera and exit controls to the player. Use a plain camera route without `cinema`, `overhead`, `--capture` or `--record`. Works with `--claret-cinema`. |
+| `--cheats` | With `--manual`, enable the built-in offline debug controls in the disposable profile. Alt+F2 opens the unit menu with default bindings. The normal profile stays unchanged. |
 | `--capture` | Save six PNGs of the game client, sampled by elapsed wall time. |
 | `--record` | Save silent `review.avi` (MJPEG, 24 fps) from the window only. Requires an interpreter with Pillow and JPEG support. May be combined with `--capture`. |
 
@@ -54,6 +58,11 @@ Recording reserves 2 GiB beyond staging and limits video payload to 1.5 GiB. Mis
 frames repeat the previous image to preserve wall time. Compare `readbacks` to
 `frames` before judging smoothness. Simulation slowdown can lengthen the movie.
 Keep the window visible and at its requested size. No desktop or audio is recorded.
+
+In manual mode the normal startup deadline ends at `FAF-CINE manual ready`.
+Unpause to start the orders. Later camera keys only bound event scheduling.
+Exit the game normally to finish the private session and release its staged files.
+The runner reports `manual_exit` without claiming automated playback completed.
 
 Inspect `cinematic.json`, `game.log` and requested media in the reported private job
 directory. A `played` result confirms the session, display mode, start interval and
@@ -91,6 +100,36 @@ to match. It checks the active set, UI hooks and Cinema drawer startup in the lo
 The HUD stays hidden. This exercises Cinema startup in a player session, without
 starting a second flight or testing Cinema's keyboard controls.
 
+## Film a straight overhead walk
+
+Use the [short calibration scene](overhead.json) with the retail terrain
+`SCMP_036.scmap` in the same preflight and run commands. It needs no optional UI mods.
+Select this mode by replacing the `camera` array with an `overhead` object.
+Omit `cinema` so lens and shadow distance stay at engine defaults.
+
+```json
+{"overhead": {"commander": "lead", "focusY": 19, "ticks": 36, "speed": -2}}
+```
+
+* Name one `blue` UEF commander (`uel0001`) spawned at tick 0, heading 0,
+  altitude 0. The whole blue army uses white paint in this mode. The named
+  commander holds fire by default. Set `"holdFire": false` on its spawn to opt out.
+* Give that group one `move` order along +Z, keeping X unchanged. Leave at least
+  2 units plus 0.17 per remaining tick before the destination. The example uses
+  53 units. The camera waits for the order tick, then follows a measured acceleration
+  curve at render time. It cannot follow turns, collisions or changes in ground height.
+* Set absolute `focusY` (0–512) near ground height plus one. `ticks` (20–1200)
+  counts the entire shot including any delay before the move. Heading stays at 0°,
+  depression at 90° and distance at 80. The player disables camera shake.
+* Optional integer `speed` ranges from −6 to 0 and defaults to −2. The timeout
+  and capture schedule account for it. A 36-tick shot takes about 5.7 seconds at
+  −2 and 14.3 seconds at −6. The player preserves wall time in the recorded file.
+
+Preflight reports the calculated origin, move tick, zoom and speed. Playback checks
+the reported game speed and camera target zoom at the end of the shot, then records
+`measured_ticks_per_second` in `cinematic.json`. Inspect the actual frames for drift
+and uneven motion. See [timing and review](shot-notes.md#time-the-event) for slow captures.
+
 ## Set up the lens and shadows before playback
 
 With `--claret-cinema`, add an optional `cinema` object beside `camera` in the
@@ -114,7 +153,7 @@ simulation seconds and widens it again by the end of the Dual Gap shot.
 
 Use any subset of the six initial fields. Omit `timeline` for a fixed preset.
 The runner applies initial values through Cinema's Director under the black frame.
-It rejects the block without `--claret-cinema`. Without the block the original
+It rejects the block without `--claret-cinema`. For regular camera routes without the block the original
 75° FOV, shadow distance 450 and engine-specific shadow resolution remain in effect.
 
 | Field | Integer range | Effect |
@@ -143,8 +182,9 @@ and battle script. Vault map scripts, markers and adjacent custom assets are omi
 Use self-contained terrain up to 256 MiB with each dimension a power of two from
 64 to 4096. Check terrain height, passability and unit clearance visually.
 
-Use UTF-8 JSON up to 64 KiB with integer numbers. The four required keys below
-can be accompanied by the optional [Cinema settings](#set-up-the-lens-and-shadows-before-playback).
+Use UTF-8 JSON up to 64 KiB with integer numeric values. Supply `version`, `start`, `events`
+and either a `camera` route with optional [Cinema settings](#set-up-the-lens-and-shadows-before-playback)
+or an [overhead walk](#film-a-straight-overhead-walk).
 
 * `version` is `1`. `start` is the player marker `[x, z]`. Keep all horizontal positions,
   including formation edges, at least four units inside the map.
@@ -161,6 +201,7 @@ can be accompanied by the optional [Cinema settings](#set-up-the-lens-and-shadow
 | Operation | Additional fields |
 |---|---|
 | `spawn` | New group with `army` (`blue` or `red`), stock blueprint ID `unit`, `x`, `z`. Optional `heading` (−360 to 360 degrees) and `altitude` (0–100 above the surface) default to zero. |
+| Fire control on `spawn` | Optional boolean `holdFire`. Set it to `true` for every member of this group to hold fire, including late arrivals. Only the overhead lead defaults to `true`. |
 | Formation on `spawn` | Optional `count` (1–128, default 1), `columns` (1–count, default count), signed column spacing `dx` and row spacing `dz` (−512 to 512). Use nonzero spacing on each repeated axis. Maximum 512 units across the shot. |
 | `move`, `advance`, `patrol` | Existing group and destination `x`, `z`. Advance uses aggressive movement. |
 | `attack` | Existing group and `target`, a previously spawned opposing group. Targets the first surviving member. |
@@ -168,6 +209,13 @@ can be accompanied by the optional [Cinema settings](#set-up-the-lens-and-shadow
 There are ten ticks per simulation second. The opening spawns happen under a black
 frame with neutral armies and weapons held. Aircraft with positive altitude get a
 straight approach along their heading. After **15 ticks (1.5 simulation seconds)**
-the script clears the approach orders, enables combat and starts the camera and event
-clock at zero. Later spawns and orders follow file order without an extra delay.
+the script clears the approach orders, enables combat for unrestricted groups and
+starts the camera and event clock at zero. Later spawns and orders follow file order
+without an extra delay.
+
+Preflight lists restricted groups under `hold_fire` when present. They can move,
+patrol and be targeted. The player rejects `attack` or `advance` orders issued
+to them. It checks their native fire state when action begins or when they spawn
+later. Other groups can still shoot at them.
+
 The example runs for 21 simulation seconds with 168 units and 64 events.

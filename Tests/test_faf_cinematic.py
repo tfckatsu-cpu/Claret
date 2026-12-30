@@ -65,6 +65,25 @@ class CinematicTests(unittest.TestCase):
         capture.poll(b'FAF-CINE camera 2560x1440 adapter=windowed\n')
         capture.pipe.send.assert_called_once_with(capture.window)
 
+    def test_manual_handoff_is_explicit_and_excludes_capture(self):
+        opts = cine.arguments(['preflight', *self.paths, '--manual', '--borderless'])
+        self.assertTrue(opts.manual)
+        for flag in ('--record', '--capture'):
+            with self.assertRaisesRegex(Invalid, 'manual_session_requires_no_capture'):
+                cine.arguments(['preflight', *self.paths, '--manual', flag])
+
+    def test_native_cheats_are_explicit_and_limited_to_manual_profiles(self):
+        with self.assertRaisesRegex(Invalid, 'cheats_require_manual_session'):
+            cine.arguments(['preflight', *self.paths, '--cheats'])
+        self.assertFalse(cine.arguments(['preflight', *self.paths, '--manual']).cheats)
+        opts = cine.arguments(['preflight', *self.paths, '--manual', '--cheats'])
+        plan = dict(profile='test', uids=[cine.UID], executable=cine.runtime.EXE,
+                    summary=dict(manual=True, shadow_resolution=4096))
+        self.assertNotIn(b'enable_debug_facilities', cine.preferences(plan, 'windowed', False))
+        plan['summary']['cheats'] = opts.cheats
+        self.assertIn(b'debug = { enable_debug_facilities = true }', cine.preferences(plan, 'windowed', False))
+        self.assertNotIn(b'enable_debug_facilities', faf_run.prefs_bytes('test', [], 1))
+
     def test_draiget_package_and_cache_opt_in(self):
         with self.assertRaisesRegex(Invalid, 'shared_cache_consent'):
             cine.arguments(['preflight', *self.paths, '--engine', 'draiget'])
@@ -134,7 +153,99 @@ class CinematicTests(unittest.TestCase):
         self.assertIn(b'local settleTicks = 15', script)
         self.assertIn(b'unit="uaa0310"', script)
         self.assertIn(b'{210,', camera)
+        self.assertIn(b'overhead = false', camera)
+        self.assertIn(b'local whiteArmy = false', script)
+        self.assertIn(b'local holdFire = {}', script)
         self.assertIn(b'ui_only = true', (KB / 'cinematic/Camera/mod_info.lua').read_bytes())
+
+    def test_overhead_inherits_the_walk_start_and_keeps_the_shot_data_only(self):
+        size = (256, 256)
+        spec = scene.parse((KB / 'cinematic/overhead.json').read_bytes(), size)
+        self.assertEqual(scene.duration(spec), 36)
+        self.assertEqual(scene.check_cinema(spec, False, 2048), {})
+        del spec['overhead']['speed']
+        self.assertEqual(scene.overhead_camera(spec)['speed'], -2)
+        spec['overhead'].update(ticks=101, speed=-6)
+        move = next(e for e in spec['events'] if e['name'] == 'lead' and e['op'] == 'move')
+        move['tick'] = 65
+        spec['events'].sort(key=lambda e: e['tick'])
+        parsed = scene.parse(json.dumps(spec).encode(), size)
+        _, _, script, camera = scene.generate(parsed, size, 'FAFQA-' + '0' * 24)
+        self.assertIn(b'local whiteArmy = true', script)
+        self.assertIn(b'local holdFire = {["lead"]=true,["west"]=true}', script)
+        self.assertIn(b'route = false', camera)
+        self.assertIn(b'cinema = false', camera)
+        self.assertIn(b'x=145,y=19,z=118,zoom=80,moveTick=65,ticks=101,speed=-6', camera)
+
+    def test_hold_fire_is_per_group_for_opening_and_late_spawns(self):
+        size = (256, 256)
+        spec = json.loads((KB / 'cinematic/overhead.json').read_bytes())
+        spec['events'][0]['holdFire'] = False
+        spec['events'].append(dict(tick=6, op='spawn', unit='url0107', army='red',
+                                   name='late', x=128, z=110, count=3, dx=2, holdFire=True))
+        spec['events'].append(dict(tick=7, op='attack', name='east', target='late'))
+        for mode in ('overhead', 'camera'):
+            if mode == 'camera':
+                del spec['overhead']
+                spec['camera'] = [[0, 145, 19, 118, 0, 90, 80], [36, 145, 19, 123, 0, 90, 80]]
+            parsed = scene.parse(json.dumps(spec).encode(), size)
+            self.assertEqual(scene.hold_fire_groups(parsed), ['west', 'late'])
+            script = scene.generate(parsed, size, 'FAFQA-' + '0' * 24)[2]
+            self.assertIn(b'local holdFire = {["west"]=true,["late"]=true}', script)
+            self.assertNotIn(b'holdFire=', script)
+        for order in (dict(op='attack', target='east'), dict(op='advance', x=128, z=100)):
+            spec['events'][-1] = dict(tick=7, name='late', **order)
+            with self.assertRaisesRegex(Invalid, 'conflicting_hold_fire_order'):
+                scene.parse(json.dumps(spec).encode(), size)
+        for value in (0, 1, None, 'true', [], {}):
+            spec['events'][0]['holdFire'] = value
+            with self.subTest(value=value), self.assertRaisesRegex(Invalid, 'invalid_spawn'):
+                scene.parse(json.dumps(spec).encode(), size)
+
+    def test_overhead_rejects_mixed_modes_unsafe_fields_and_incompatible_walks(self):
+        raw = (KB / 'cinematic/overhead.json').read_bytes()
+        for field, edits in (
+                ('scene', [dict(overhead=None), dict(camera=[]), dict(cinema=dict(nearFov=75))]),
+                ('overhead', [dict(speed=True), dict(speed=-7), dict(speed=1), dict(speed='-2'),
+                              dict(ticks=19), dict(ticks=1201), dict(focusY=1.5), dict(focusY=-1),
+                              dict(zoom=45), dict(commander='unknown'), dict(command='foo')]),
+                ('spawn', [dict(unit='uel0202'), dict(army='red'), dict(count=2, dx=3),
+                           dict(heading=180), dict(altitude=3)]),
+                ('move', [dict(x=146), dict(z=120), dict(z=83), dict(op='patrol')])):
+            for edit in edits:
+                spec = json.loads(raw)
+                target = dict(scene=spec, overhead=spec['overhead'], spawn=spec['events'][0], move=spec['events'][4])
+                target[field].update(edit)
+                with self.subTest(field=field, edit=edit), self.assertRaises(Invalid):
+                    scene.parse(json.dumps(spec).encode(), (256, 256))
+        spec = json.loads(raw)
+        spec['events'].append(dict(tick=12, op='move', name='lead', x=145, z=172))
+        with self.assertRaisesRegex(Invalid, 'invalid_overhead_orders'):
+            scene.parse(json.dumps(spec).encode(), (256, 256))
+
+    def test_slow_take_uses_wall_time_and_disposable_draiget_settings(self):
+        summary = dict(ticks=101, shadow_resolution=4096)
+        plan = dict(profile='test', uids=[cine.UID], executable=cine.runtime.EXE, summary=summary)
+        self.assertEqual(cine.playback_seconds(summary), 10.1)
+        self.assertIn(b'shadow_cascades = 3', cine.preferences(plan, 'windowed', False))
+        summary['overhead'] = dict(speed=-6, zoom=80)
+        self.assertAlmostEqual(cine.playback_seconds(summary), 40.209, places=2)
+        prefs = cine.preferences(plan, 'windowed', False)
+        self.assertIn(b'shadow_cascades = 0', prefs)
+        self.assertIn(b'shadow_resolution = 4096', prefs)
+        plan['executable'] = Path('bin') / faf_run.EXE
+        self.assertNotIn(b'shadow_cascades', cine.preferences(plan, 'windowed', False))
+
+    def test_overhead_requires_rendered_zoom_and_game_speed_evidence(self):
+        shot = dict(speed=-6, zoom=80)
+        marker = b'info: FAF-CINE overhead speed=-6 zoom=80 ticksPerSecond=2.5119\r\n'
+        start, end = b'FAF-CINE camera 2560x1440\n', b'FAF-CINE complete events=8\n'
+        data = start + marker + end
+        self.assertEqual(cine.verify_overhead(data, shot)['measured_ticks_per_second'], 2.5119)
+        for bad in (start + end, marker + start + end, start + end + marker,
+                    data.replace(b'-6', b'-2'), data.replace(b'80', b'81'), data.replace(b'2.5119', b'0')):
+            with self.assertRaisesRegex(Invalid, 'unexpected_overhead_settings'):
+                cine.verify_overhead(bad, shot)
 
     def test_delayed_action_is_required_and_ordered(self):
         data = (b'FAF-CINE placed 2\nFAF-CINE action 17\nFAF-CINE camera 1600x900 adapter=windowed\n'
@@ -239,6 +350,12 @@ class CinematicTests(unittest.TestCase):
                 return cine.monitor(child, job, options, plan, '2560,1440,120', [False])
 
             self.assertEqual(observe(lines)['status'], 'played')
+            options.manual = True
+            with self.assertRaisesRegex(Invalid, 'manual_session_incomplete'):
+                observe(lines)
+            self.assertEqual(observe(lines.split('info: FAF-CINE complete')[0]
+                                     + 'info: FAF-CINE manual ready\n')['status'], 'manual_exit')
+            options.manual = False
             with self.assertRaisesRegex(Invalid, 'unexpected_graphics_settings'):
                 observe(lines.replace('quality=3', 'quality=1'))
             with self.assertRaisesRegex(Invalid, 'unexpected_mod_set'):

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "start": [20, 20],
+  "overhead": {"commander": "lead", "focusY": 19, "ticks": 36, "speed": -2},
+  "events": [
+    {"tick": 0, "op": "spawn", "name": "lead", "army": "blue", "unit": "uel0001", "x": 145, "z": 118},
+    {"tick": 0, "op": "spawn", "name": "west", "army": "blue", "unit": "uel0303", "x": 127, "z": 130, "heading": 155, "holdFire": true},
+    {"tick": 0, "op": "spawn", "name": "east", "army": "blue", "unit": "uel0202", "x": 158, "z": 126, "heading": 212},
+    {"tick": 0, "op": "spawn", "name": "scout", "army": "blue", "unit": "uel0101", "x": 165, "z": 133, "heading": 197},
+    {"tick": 0, "op": "move", "name": "lead", "x": 145, "z": 171},
+    {"tick": 0, "op": "move", "name": "west", "x": 135, "z": 109},
+    {"tick": 2, "op": "move", "name": "east", "x": 153, "z": 105},
+    {"tick": 4, "op": "move", "name": "scout", "x": 158, "z": 101}
+  ]
+}
