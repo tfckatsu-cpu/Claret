@@ -47,13 +47,16 @@ local mod = setmetatable({
         else Choose(units, nil, reentryAdded) end
     end,
 }, {__index = _G})
+mod.import = function(path)
+    assert(path == '/mods/ClaretCore/modules/SelectionService.lua')
+    local core = setmetatable({}, {__index=mod})
+    assert(loadfile('..' .. path, 't', core))()
+    return core
+end
 local loaded, loadError = loadfile('../mods/ClaretHotbuild/modules/SelectionLock.lua', 't', mod)
 assert(loaded, loadError or 'selection lock loads')
 loaded()
-local filter = setmetatable({}, {__index=_G})
-assert(loadfile('../mods/ClaretQoL/modules/SelectionLockFilter.lua', 't', filter))()
 local cfg = {
-    FilterMixed = filter.FilterMixed,
     IsShiftHeld = function() return shiftHeld end,
     IsIgnored = function() return suppressed end,
     Schedule = function(job) table.insert(jobs, job) end,
@@ -97,6 +100,24 @@ a.dead = false
 unitsById[1] = b
 assert(not lock:ToggleHovered(), 'recycled entity identity is ignored')
 unitsById[1] = a
+
+Reset()
+cfg.CanBuildSelection=function() return not mode end
+assert(not lock:SelectLocked() and not next(writes))
+selected={a,b,c}
+assert(lock:Toggle())
+selected={off}
+mode=true
+assert(not lock:SelectLocked() and not next(writes))
+mode=false
+focus=2
+assert(not lock:SelectLocked() and not next(writes))
+focus=1
+c.dead=true
+assert(lock:SelectLocked() and table.getn(selected)==2)
+assert((selected[1]==a and selected[2]==b) or (selected[1]==b and selected[2]==a))
+assert(lock:HasLocks() and not next(jobs))
+c.dead=false
 
 Reset()
 assert(not lock:Toggle(), 'key is inert for an empty selection')

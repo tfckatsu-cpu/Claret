@@ -255,7 +255,7 @@ end
 
 local function SetHit(slot, enabled)
     -- Input is a leaf above all artwork. Never recursively enable the icons,
-    -- captions or empty area when restoring interaction after the menu closes.
+    -- captions or empty area when restoring interaction after input capture.
     if not slot.control or slot.enabled == enabled then return end
     slot.enabled = enabled
     if enabled then slot.control:EnableHitTest() else slot.control:DisableHitTest() end

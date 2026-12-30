@@ -1,6 +1,6 @@
-# Claret QoL 0.1.29
+# Claret QoL 0.1.33
 
-Client-only Claret module requiring Claret Core 0.10.41 and ReUI. Its settings
+Client-only Claret module requiring Claret Core 0.10.50 and ReUI. Its settings
 page is registered through the official Core QoL entry in the Claret menu.
 It includes instant assist, startup land factory placement and a nominal 90/120/144 FPS
 cap (all off by default), plus the Ctrl move-order lock (on by default).
@@ -10,8 +10,8 @@ explanations. In Smart Selection, assign a chord to
 **Engineers** or **Factories** to enable that filter, or choose **None** to
 disable it. New profiles start with both unassigned. Older profiles retain their
 effective choices: previously disabled Builder choices remain off, and active
-choices are inherited until individually edited. These filters require an
-active Claret Hotbuild selection service. FAF selects normally first; Claret then drops nonmatching
+choices are inherited until individually edited. Core runs these filters with or without Hotbuild.
+FAF selects normally first. Claret then drops nonmatching
 new additions if a matching addition remains. Existing selections are not
 removed by the builder filter. It uses the current modifier keys, not mouse
 event provenance, so other unignored selections with the same modifiers may
@@ -19,14 +19,17 @@ qualify. It does not run in replays, with the detected Delis selection mod, or
 when another hook bypasses the stock selection path. The correction is
 deferred; it does not delay orders.
 
-**Box selection method** defaults to **Standard**. The box filters require
-an active Claret Hotbuild 0.10.91 or later. Drag with the left mouse button
-in the main view without modifiers. Splitting or restoring the primary view
+**Box selection method** defaults to **Standard**. Core runs all three methods
+without Hotbuild. Drag with the left mouse button
+in the main view without modifiers. You can try changes on the map while
+the Claret menu stays open. Recording a key binding pauses box filtering,
+assist double-click filtering and the **Select assist group** shortcut.
+Splitting or restoring the primary view
 rebinds the filter to the new left view and discards any unfinished gesture
 from the old view. The right view keeps its native input. Hover over any
 method for an animated example that reflects the current priority setting.
 
-With Hotbuild 0.10.115, QoL 0.1.29 and land priority enabled, a land box can include completed, owned SACUs skipped by native selection. A matching left release or a held-to-up sensor transition must pair with a nonempty native selection. QoL never uses the pointer in a later frame to extend the box. A native left mouse event may carry RawKeyCode=0; a contradictory explicit release or focus change cancels the optional gesture. With either older peer, the new peer permits only native-roster narrowing, not recovery.
+With land priority enabled, a land box can include completed, owned SACUs skipped by native selection. A matching left release or a held-to-up sensor transition must pair with a nonempty native selection. QoL never uses the pointer in a later frame to extend the box. A native left mouse event may carry RawKeyCode=0; a contradictory explicit release or focus change cancels the optional gesture. If an older Hotbuild lacks the recovery hooks, Claret can only narrow the native roster.
 
 QoL checks synced units, idle engineers, and still-valid SACUs discovered earlier in the match. A previously unseen working SACU may be unavailable. Selection locks, skip-assisting options, and stock low-priority exclusions apply. Projection uses unit centers, not the native mesh outline. Synthetic tests cover the supported receipts, but the availability and ordering of those receipts during physical FAF drags still require in-game verification.
 

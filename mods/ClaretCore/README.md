@@ -1,4 +1,4 @@
-# Claret Core 0.10.49
+# Claret Core 0.10.50
 
 The open settings shell refits its launcher, panel and close controls after a window or UI scale change without closing a mounted editor, saving its draft or applying a pending confirmation. An embedded module still owns its own internal layout.
 
@@ -6,7 +6,7 @@ If FAF starts without an active profile, the menu shortcut works for the current
 
 **Settings size** offers 100%, 125%, and 150% in the Core section. The default 125% keeps the original size. The saved size applies when the settings menu next opens and is capped to fit the screen.
 
-Shared foundation for Claret, UID `claret-core-070`. Requires ReUI. Core works on its own and does not depend on Claret Hotbuild.
+Shared foundation for Claret, UID `claret-core-071`. Requires ReUI. Core works on its own and does not depend on Claret Hotbuild.
 
 Claret UI exposes the minimap options under F10 → Claret → UI → Minimap. Manual minimap visibility remains under FAF control; automatic hiding does not save over that preference. The user confirmed the features and manual closing in game on 2026-11-20; compatibility with other minimap mods was not specified.
 
@@ -24,12 +24,11 @@ No shipped session imports or registers them, so they never load in game (`impor
 
 ## Selection integration
 
-In live matches, Core can install an outer selection hook after checking the
-active mod roster. A compatible Hotbuild can claim it before ReUI applies the
-hooks and take ownership once the UI is ready. If the handshake fails, the
-existing hook path stays in use. Hotbuild owns the selection lock and integrates
-QoL's filters when available. The handshake does not prove which input triggered
-a selection event.
+Core handles selection changes in live matches. QoL can register Smart Selection
+directly when Hotbuild is absent. Hotbuild can use selection locks without QoL.
+With both modules enabled, Core applies locks and QoL filters together so
+they share a single correction. Replays and Delis Better Selection Control v6
+keep their own selection behavior.
 
 ## Connecting other mods
 

@@ -192,11 +192,11 @@ local function Keyboard(parent,layout,scene)
         return {{heading=T('hotbuild.keyboard.group.orders'),level=1},
             {ref={kind='native',id='patrol'},label=Action('patrol')}}
     end
-    function service:PreviewFaf()
-        return {added=1,skipped={},rows={
-            {chord='W',previous=sample.name,name='FAF Hotbuild W'},
-            {chord='Shift+W',previous='',name='FAF Hotbuild W'},
-            {chord='Ctrl+Alt+C',previous='',name='Claret'},
+    function service:PreviewTransfer()
+        return {added=1,kept={},rows={
+            {chord='W',previous='Builders',name='FAF · Builders'},
+            {chord='Shift+W',previous='Builders',name='FAF · Builders'},
+            {chord='Alt+W',previous='Builders',name='FAF · Builders'},
         }}
     end
     return import('/mods/ClaretHotbuild/modules/KeyboardEditor.lua').Create(parent,service,layout)

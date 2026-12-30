@@ -8,6 +8,10 @@ The sessions below ran FAF 3841 (`f643861f`) and ReUI 1.4.1. The date is when th
 
 | Checked | Mod and version | BuildStamp | Scenario | Result and evidence | What remains unknown |
 |---|---|---|---|---|---|
+| 2026-12-30 | Hotbuild 0.10.121 | `20261230-7` | Synthetic mod commands in the transfer preview, RU at 1600×900 / 1, FAF 3841. | **Observed · Agent screenshots + Log.** Run `914f5e8d` passed. The backup warning, short combination names and risk count fit. Including a proposed fallback moved the count from four to three. The original preferences hash was unchanged. | Lua button events and synthetic planner inputs. No native key presses, import commit, mod removal or orders tested in game. |
+| 2026-12-30 | Hotbuild 0.10.120 | `20261230-5` | Repeat import and backup preview, then select Shift+W and W in tutorial topic 9, RU at 1600×900 / 1. | **Observed · Agent screenshots + Log.** Run `22bd5c6e` passed. The highlight enclosed all three sample rows. Their click areas aligned within two pixels. Shift+W showed the retry hint, W showed the backup reminder. The original preferences hash was unchanged. | Lua handlers. No native mouse, clipboard or saved changes tested in game. |
+| 2026-12-30 | Hotbuild 0.10.119 | `20261230-2` | Open import and backup at 1600×900, RU, scale 1. | **Failed · Agent screenshots.** Run `7d65cd7d` showed exposed keyboard fragments behind both dialogs. The Changes and Unchanged tabs looked identical. | Disposable skirmish with default keys. |
+| 2026-12-30 | Hotbuild 0.10.120 | `20261230-4` | Skip a key, switch lists, check incomplete and valid backup codes, clear and cancel. | **Observed · Agent screenshots + Log.** RU at 1600×900 / 1 and 1280×800 / 1.25, US at 1600×900 / 1.25. Runs `1b4d238f`, `fd8597ba`, `5324a2ef` showed opaque dialogs, a highlighted list and separate action buttons. The valid code revealed counts and restore. The invalid code showed a red error. | Lua events and synthetic input. No physical input, clipboard, import commit or restore commit exercised. |
 | 2026-12-26 | Hotbuild 0.10.115 | `20261226-4` | Restart the offline x64 match and repeat Tab, including a selection starting with T2 `uaa0104`. | **Failed · Player + Log.** `offline-1798299279701576200-13.log:1812,1926,2395,2420,2628–2661` shows 16 `chord=nil` first presses and only Transport cursors. The player reported recovery without another restart. Lines 2666–2668 show keymap and template refresh activity. | The trace reached its limit before recovery. The log does not identify which code last installed the map. See the [ReUI reload path](hotbuild-rules.md#transports-and-map-communication-01050-2026-11-21). |
 | 2026-12-26 | Hotbuild 0.10.115 | `20261226-3` | Offline x64 `51b37d2-dirty`, scale 185. Press Tab twice for Transport → Ferry route. | **Observed · Player + Log.** The player confirmed both worked. `offline-1798299279701576200-13.log:1,837,952,961,1430,1680–1715` shows six pairs with explicit Tab and matching world cursor identifiers two frames later. The first units included `xsa0104` (T2). | Earlier failure not established. No chord recovery was used. This observation does not verify the subsequent trace cleanup in `20261226-4`. |
 | 2026-12-16 | Hotbuild 0.10.100 | `20261216-3` | Preset editor, building and unit overviews, and green Aeon tiles. | **Observed · Player.** The player confirmed the changes after reporting the incorrect Aeon tint. Offline log `offline-1797380228272537500-1.log:9070` identifies the corrected build. | Individual scales and languages were not reported. |
@@ -49,6 +53,12 @@ These are source locations for the observations, not files needed by a clean che
 | L | `offline-1797148025901082200-1.log` | 10926, 10937 | Both Direction examples confirmed by the player |
 | M | `offline-1797148025901082200-1.log` | 13107, 13118 | 13187: land priority option loaded; wheel results confirmed by the player |
 | N | `offline-1797148025901082200-1.log` | 15127, 15138 | 15207: land priority option loaded; the player confirmed the new previews |
+
+## Player report with unverified versions
+
+| Checked | Mod | Scenario | Result and evidence | What remains unknown |
+|---|---|---|---|---|
+| 2026-12-30 | Hotbuild | Export a gameplay backup, delete `Game.prefs` and restore the backup in FAF. | **Observed · Player.** The maintainer confirmed successful recovery on their own profile. | The report did not identify the loaded Hotbuild build, FAF patch, ReUI version or session mode. Individual assignments were not itemized. |
 
 ## Next checks
 

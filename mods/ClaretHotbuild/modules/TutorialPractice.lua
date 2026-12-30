@@ -129,7 +129,7 @@ local function Explore(ctx)
     elseif id=='compare' then
         for i=1,3 do
             local first=i==1
-            ctx.hit({64,250+(i-1)*30,952,29},function()
+            ctx.hit({48,214+(i-1)*36,984,35},function()
                 ctx.say(first and 'replaceW' or 'emptyKey',first)
             end)
         end

@@ -3,7 +3,7 @@ local controls, beat, onSync, onSelection = {}, nil, nil, nil
 local now, army, scale, checks = 0, 1, 1, 0
 local visualTime, shiftHeld = 1.1, false
 local frameTime, projections, vectors = nil, 0, 0
-local hovered, selectedUnits, lineCalls, menuBlocked = nil, nil, {}, false
+local hovered, selectedUnits, lineCalls, capturing = nil, nil, {}, false
 local function var(initial)
     return setmetatable({value=initial, SetValue=function(self, value) self.value=value end, Set=function() end},
         {__call=function(self)
@@ -163,7 +163,7 @@ local function visible(role, worldView)
     return result
 end
 local targetX, targetY
-env.Start(scope, options, nil, function() return menuBlocked end, {Get=function(id)
+env.Start(scope, options, nil, function() return capturing end, {Get=function(id)
     if id == 'qol.assist_target' then return targetX, targetY end
 end})
 assert(not beat and not onSync and not driver.frame, 'the parent must be enabled to activate the overlay')
@@ -270,9 +270,9 @@ view.CursorOverWorld = false
 view.shape:Render()
 assert(#lineCalls == 2 and not env.SelectHoveredGroup(), 'leaving the map ignores stale rollover data')
 view.CursorOverWorld = true
-menuBlocked = true
-assert(not env.SelectHoveredGroup() and not selectedUnits, 'the hotkey does not select while using Claret settings')
-menuBlocked = false
+capturing = true
+assert(not env.SelectHoveredGroup() and not selectedUnits, 'the hotkey does not select while recording a key')
+capturing = false
 assert(env.SelectHoveredGroup() and selectedUnits[1] == c and #selectedUnits == 3, 'native action selects the direct group')
 a.guard = nil
 assert(not env.SelectHoveredGroup(), 'a formerly assisting hovered unit does not select a stale group')

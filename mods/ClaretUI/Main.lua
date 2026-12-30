@@ -1,6 +1,6 @@
-Version = '0.2.182'
+Version = '0.2.184'
 -- Bump for every Claret UI code change so the loaded build is identifiable.
-local BuildStamp = '20261227-1'
+local BuildStamp = '20261230-10'
 LOG('[Claret][build] ui='..Version..' stamp='..BuildStamp)
 
 ReUI.Require {

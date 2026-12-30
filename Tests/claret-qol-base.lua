@@ -22,6 +22,7 @@ local api = {
         return true
     end,
 }
+local registeredBuilder
 local environment = setmetatable({
     ReUI = {
         Require = function() end,
@@ -30,6 +31,7 @@ local environment = setmetatable({
         ClaretCore = {
             HasCapability = function(name) return name == 'module_registry_v1' end,
             APIv1 = api,
+            RegisterSelectionPolicyV1 = function(policy) registeredBuilder = policy; return true end,
         },
     },
     import = function(path)
@@ -66,6 +68,7 @@ local environment = setmetatable({
 local mod = setmetatable({}, {__index=environment})
 assert(loadfile('../mods/ClaretQoL/Main.lua', 't', mod))()
 local result = mod.Main(false)
+assert(registeredBuilder == builderProvider, 'QoL hands the same builder to Core without Hotbuild')
 assert(result.BuilderSelectionV1 == builderProvider, 'builder provider is exported in gameplay')
 assert(result.BuilderSelectionV1.Ready(), 'export uses the live options and native key reader')
 local filter = result.SelectionLockFilterV1

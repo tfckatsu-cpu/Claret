@@ -23,7 +23,7 @@ local function Run(scope, army, options)
     end
     local function Interactive()
         return Visible() and not options.economyPassive:Get() and not GetInputCapture()
-            and not mode()[1] and not ReUI.ClaretCore.IsKeyCaptureActive() and not ReUI.ClaretCore.IsMenuOpen()
+            and not mode()[1] and not ReUI.ClaretCore.IsKeyCaptureActive()
     end
     local display
     local function Activate(row, modifiers)
@@ -54,11 +54,10 @@ local function Run(scope, army, options)
             picked = selection
         end
         if not Interactive() then return end
-        -- Spending owns an explicit contributor roster. The optional
-        -- Hotbuild host can exempt this exact native selection event from QoL
-        -- map-selection policies without suppressing stock notifications.
+        -- Preserve the exact contributor roster with either selection host.
         local loaded, selectExplicit = pcall(function()
-            return rawget(ReUI.ClaretHotbuild, 'SelectExplicitRosterV1')
+            return rawget(ReUI.ClaretCore, 'SelectExplicitRosterV1')
+                or rawget(ReUI.ClaretHotbuild, 'SelectExplicitRosterV1')
         end)
         if loaded and type(selectExplicit) == 'function' then
             local ok, accepted = pcall(selectExplicit, army, picked)

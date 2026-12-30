@@ -1,4 +1,4 @@
--- Match-local input for Hotbuild's existing selection transaction. Native
+-- Match-local input for Core's selection transaction. Native
 -- drags can hide motion and release from WorldView. A wheel event carries
 -- a fresh mouse position, but the normal cursor query can stay at the press.
 local domains = {[-1]='naval', [1]='air'}

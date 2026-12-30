@@ -1,3 +1,4 @@
+-- Compatibility export for older Hotbuild builds.
 -- Leave an intentionally all-locked selection alone. No engine reads or writes.
 function FilterMixed(selection, isLocked, army)
     local unlocked, hasLocked = {}, false

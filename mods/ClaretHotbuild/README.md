@@ -1,4 +1,4 @@
-# Claret Hotbuild 0.10.116
+# Claret Hotbuild 0.10.122
 
 Ctrl-Move rearming has moved to Claret QoL; Hotbuild alone no longer enables it.
 
@@ -12,7 +12,7 @@ Selecting the ACU moves the camera to it. The **Select ACU** key can be configur
 
 0.10.14: refined the depth of the modal keyboard assignment list and restoration of hover states. These fixes require in-game verification.
 
-Enable ReUI, Claret Core 0.10.45 or newer, and this version of Claret Hotbuild, then start a new match. Hotbuild is always active; there is no menu toggle. A previously saved disable option is ignored; the profile and bindings are saved. Open the main menu with F10 → Claret → Hotbuild. Claret tabs have been removed from ReUI Options.
+Enable ReUI, Claret Core 0.10.50 or newer, and this version of Claret Hotbuild, then start a new match. Hotbuild is always active; there is no menu toggle. A previously saved disable option is ignored; the profile and bindings are saved. Open the main menu with F10 → Claret → Hotbuild. Claret tabs have been removed from ReUI Options.
 
 Hotbuild uses the shared Claret language setting. The interface follows the game language by default; choose **English** or **Russian** under F10 → Claret → Core → **Interface language** to override it. The setting is saved and applies to open Claret windows immediately.
 
@@ -29,13 +29,26 @@ To try the W example in your profile, choose **New Hotbuild**, enter a name such
 
 When a builder is selected, the binding starts placement of a suitable building. When a factory is selected, it queues one suitable unit. Binding contents are stored in the ClaretHotbuild profile; key assignments are saved in FAF's profile key settings.
 
-## FAF Hotbuild layout
+## Import my hotkeys
 
-On **Keyboard**, choose **FAF Hotbuild layout**. Review the current and new assignments, then choose **Apply layout**. This includes the game's camera, group, menu and debug shortcuts, plus **Ctrl+Alt+C** to open Claret. Keys outside the layout keep their assignments. Cancel or press Esc to leave the preview.
+Back up Game.prefs before importing. An error can cost you your bindings. On **Keyboard**, choose **Import my hotkeys**. Review **Changes** and **Unchanged**. Press Esc to cancel or choose **Backed up, import now** to confirm. Claret reads the active profile and never creates a full copy of Game.prefs.
 
-The **Hotbuild** tab opens on the first of 20 editable presets. For example, W places factories or orders a T1 engineer, and S places mass extractors or orders a T2 engineer. G also opens building templates and M upgrades selected structures. Shift and Alt combinations are separate Claret assignments. If the Shift chord is unassigned, an applicable factory preset still queues one unit; otherwise only a real FAF-generated modifier can run. It does not execute the unshifted Claret action.
+Recognized build groups become editable Hotbuild presets. Supported selection-dependent commands become Multifunction sets. The factory Soft stop / Hard stop pair uses a 1.5 second window. A factory queues one unit even with Shift. Generated shortcuts follow their source when free. **Skip** and **Include** apply to a key and its generated shortcuts together.
 
-Applying the layout again reuses matching presets, including renamed ones. If you have edited a preset's contents, Claret keeps your version and creates a separate copy for the original layout. Each new preset counts toward the limit of 64.
+Active Claret bindings stay in place. If a current command conflicts with a dormant Claret assignment whose registration is intact, the current command takes priority. The preview names the old assignment before detaching it. Old sets remain in the editor. Choose **Skip** to leave that key alone. With a missing registration, review the optional change under **Unchanged**. The importer preserves ambiguous registrations, debug keys and commands with no supported equivalent. Mex Rebuild Hotkey commands stay on their keys and are excluded from both lists and counts. Ordinary extractor templates remain eligible.
+
+Under **Unchanged**, review any missing blueprint IDs before choosing **Include** for an incomplete group. Empty groups, malformed entries and unavailable template layouts stay unchanged. Identical sets are reused. Each list holds up to 64 sets.
+
+The FAF variants preserve filters such as nearest, idle, visible and engineer exclusion. Tactical and nuclear launches keep separate orders. Toggle all excludes Fire Beetles. Specific Target Priorities can use a double press on the same blueprint within one second. A double press on the ground resets priorities. Without STP, choosing **Include** uses FAF target categories. Named Evo priorities require its active hook. You can opt into replacing UI Party's selection lock. Given a mix of locked and unlocked units, Claret locks the group and UI Party unlocks it. Other unsupported mod actions still need their original mods.
+
+## Gameplay backup
+
+1. On **Keyboard → Gameplay backup**, choose **Copy backup code**. Paste the entire line into a text file outside Game.prefs and save it. The clipboard alone is temporary.
+2. Before resetting your profile, reopen the saved text, paste it into the backup field and choose **Check code**. Check the counts. Keep a separate copy of the old Game.prefs until you have verified the result.
+3. After the reset, enable Claret and any mods your keys require. In a disposable match, paste the code again and check it. **Replace and restore** replaces the current profile's listed data. Back up the destination first.
+4. Restart the game immediately. FAF loads some templates at startup. Claret pauses Hotbuild and its editors until restart to protect the restored data.
+
+The code contains normal and debug bindings by action ID, Claret presets, Multifunction sets and keyboard assignments including doubles, permanent building and factory templates, and ReUI.Hotbuild / HotBuild Overhaul groups. It excludes game and mod options, temporary templates and action scripts. Mods register their own commands when loaded. Preserve any custom scripts separately. Use only your own backup codes.
 
 ## Saved data
 
@@ -47,11 +60,11 @@ Bindings are stored per chord in `ClaretHotbuildKeyboard` (`chord -> preset / co
 
 With a compatible Claret UI build, a Spending row explicitly selects its owned contributors without applying QoL map builder/assist/box filtering to that exact selection event. Native filtering and selection locks remain active; ordinary map selections are unchanged.
 
-Selection lock requires Claret QoL. It keeps locked units out of mixed selections while allowing them to be selected separately. Hold **Shift** while selecting to include locked units without unlocking them. In **Keyboard → Claret → Exclusives → Unit selection**, assign separate keys to toggle the selected units and the owned unit under the cursor; neither action has a default key. Press the same key again to unlock. A gold padlock marks locked units. Switching focus in Union parks the previous army’s locks without drawing them; returning to that army rechecks the exact living unit before showing a lock. A dead, transferred or replaced unit does not inherit it. All locks clear at the end of the match. The cursor action applies to the left world view; the lock is unavailable in replays or when Delis Better Selection Control v6 is active. Selection correction is deferred, so a locked unit in a transient mixed selection can still receive a command before correction.
+Selection lock works with or without Claret QoL. It keeps locked units out of mixed selections while allowing them to be selected separately. Hold **Shift** while selecting to include locked units without unlocking them. In **Keyboard → Claret → Exclusives → Unit selection**, assign separate keys to toggle the selected units and the owned unit under the cursor; neither action has a default key. Press the same key again to unlock. A gold padlock marks locked units. Switching focus in Union parks the previous army’s locks without drawing them; returning to that army rechecks the exact living unit before showing a lock. A dead, transferred or replaced unit does not inherit it. All locks clear at the end of the match. The cursor action applies to the left world view; the lock is unavailable in replays or when Delis Better Selection Control v6 is active. Selection correction is deferred, so a locked unit in a transient mixed selection can still receive a command before correction.
 
-Move and resize the padlock under **UI → Indicators → Markers**. Without Claret UI, change its size under **QoL → Marker size**. Both menus use the same Hotbuild setting (50–200%, default 100%). The padlock fades in when a unit is locked and fades out when it is unlocked.
+Move and resize the padlock under **UI → Indicators → Markers**. If you use QoL without Claret UI, change its size under **QoL → Marker size**. Both menus use the same Hotbuild setting (50–200%, default 100%). The padlock fades in when a unit is locked and fades out when it is unlocked.
 
-Claret QoL 0.1.9 adds an optional **Box selection method** under **QoL → Smart Selection**. Hotbuild applies the requested domain to the whole unmodified box after locks and assist filtering. The wheel or drag direction affects only that box. Shift selections and assigned shortcuts retain their existing behavior. With the matched QoL 0.1.29 and Hotbuild 0.10.115 builds, confirmed missing SACUs may enter that same selection transaction: they must still pass assist, lock, stock priority and ownership checks. If either peer lacks the new recovery contract, the new peer does not add inferred units.
+Claret QoL adds an optional **Box selection method** under **QoL → Smart Selection**. Core applies the requested domain to the whole unmodified box after locks and assist filtering. The wheel or drag direction affects only that box. Shift selections and assigned shortcuts retain their existing behavior. Core can include confirmed missing SACUs in the same selection. They must pass assist, lock, stock priority and ownership checks. Older QoL builds without recovery support can only narrow the native roster.
 
 In normal mode, a multifunction binding applies to the current selection according to its selected context. Absolute mode uses only the **Nothing selected** row, regardless of the current selection. Assign a multifunction binding in the **Actions** slot on the **Keyboard** page.
 

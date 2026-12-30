@@ -355,21 +355,33 @@ assert(foreignOnlyKey.color==theme.Colors.raised and calls.chords[#calls.chords]
 assert(requestedHeight==570, 'collapsed keyboard requests compact panel height')
 do
     local applied=0
-    function service:PreviewFaf()
+    local wide=string.rep('Щ',80)
+    function service:PreviewTransfer()
         local rows={}
         for i=1,17 do rows[i]={chord='Key '..i,previous='Old '..i,name='New '..i} end
-        return {rows=rows,added=20,skipped={},Apply=function()
+        rows[2]={chord='Key 2',previous=wide,name=wide,choice='Key 2'}
+        return {rows=rows,added=20,kept={},Apply=function()
             applied=applied+1
             return true,'Applied'
         end}
     end
-    clickText('Раскладка FAF Hotbuild')
+    clickText('Перенести мои бинды')
     assert(requestedHeight==920 and #escapeHandlers==1 and findText('Old 1') and not findText('New 17'))
+    local row=findText('Key 2').parent
+    local fitted=0
+    for _,cell in ipairs(row.children) do
+        if cell.text and cell.text:sub(-3)=='…' then
+            fitted=fitted+1
+            local edge=cell.x<480 and 480 or findText('Пропустить').parent.x
+            assert(cell.x+cell:GetStringAdvance(cell.text)<edge and utf8.len(cell.text))
+        end
+    end
+    assert(fitted==2 and tooltips[row].detail()==wide..' → '..wide)
     clickText('>')
     assert(findText('New 17') and not findText('Old 1') and applied==0)
     assert(escapeHandlers[1]() and #escapeHandlers==0 and applied==0 and requestedHeight==570)
-    clickText('Раскладка FAF Hotbuild')
-    clickText('Применить')
+    clickText('Перенести мои бинды')
+    clickText('Копия есть, перенести')
     assert(applied==1 and #escapeHandlers==0 and requestedHeight==570 and findText('Applied'))
 end
 assert(not findText('Сочетание для назначения:') and not findKey('Num7'), 'modifier bar is removed and numpad starts collapsed')

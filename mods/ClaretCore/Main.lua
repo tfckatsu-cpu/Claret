@@ -1,5 +1,5 @@
-Version = '0.10.49'
-local BuildStamp = '20261226-1'
+Version = '0.10.50'
+local BuildStamp = '20261230-8'
 LOG('[Claret][build] core='..Version..' stamp='..BuildStamp)
 
 ReUI.Require {
@@ -263,6 +263,9 @@ function Main(isReplay)
         pending = {}
         menuKey:Start()
         uiReady = true
+        if selectionGate and selectionGate.Start then
+            selectionGate.Start(owner, {IsKeyCaptureActive = function() return menu:IsKeyCaptureActive() end})
+        end
         local welcomeOk, welcomeError = pcall(function()
             local Welcome = import('/mods/ClaretCore/modules/Welcome.lua')
             if Welcome.ShouldShowWelcome(options.welcomeDismissed:Get()) then
@@ -369,6 +372,8 @@ function Main(isReplay)
         HasCapability = HasCapability,
         APIv1 = api,
         ClaimSelectionGateV1 = selectionGate and selectionGate.Claim,
+        RegisterSelectionPolicyV1 = selectionGate and selectionGate.RegisterPolicy,
+        SelectExplicitRosterV1 = selectionGate and selectionGate.SelectExplicit,
         MarkerLayoutV1 = markerLayout,
         Localization = Localization,
         IsMenuOpen = function() return menu:IsOpen() end,

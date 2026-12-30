@@ -33,6 +33,7 @@ function Create(runtime)
         append_transport_cargo=true, dock=true, stop=true, soft_stop=true,
     }
     local doubleTargets={
+        priority_common={priority_exact=true},
         select_acu=acuOrderTargets,
         select_acu_only=acuOrderTargets,
         select_transport={select_transport_screen=true,select_transport_map=true},
@@ -70,12 +71,12 @@ function Create(runtime)
     local pairError
     local lastSaved, snapshotKnown
     local function CaptureSaved()
-        local plain=import('/mods/ClaretHotbuild/modules/FafPreset.lua')
+        local plain=import('/mods/ClaretHotbuild/modules/ProfileData.lua')
         lastSaved,snapshotKnown=plain.PlainCopy(Prefs.GetFromCurrentProfile(profileName))
     end
     local function SavedIsCurrent()
         if not snapshotKnown then return false end
-        local plain=import('/mods/ClaretHotbuild/modules/FafPreset.lua')
+        local plain=import('/mods/ClaretHotbuild/modules/ProfileData.lua')
         local current,ok=plain.PlainCopy(Prefs.GetFromCurrentProfile(profileName))
         return ok and plain.Same(current,lastSaved)
     end
@@ -108,8 +109,14 @@ function Create(runtime)
         return Mapper.NormalizeKeyBinding(table.concat(bits,'-'))
     end
     function service:GetChoiceAvailability(ref)
+        if type(ref)=='table' and ref.kind=='action' then
+            local action=ContextActions.Get(ref.id)
+            if action and action.priorityName and not ContextActions.HasPriorityHook('SetWeaponPrioritiesHotkey') then
+                return false,T('hotbuild.transfer.evo')
+            end
+        end
         if type(ref)=='table' and ref.kind=='action'
-            and (ref.id=='claret_selection_lock' or ref.id=='claret_selection_lock_hover') then
+            and (ref.id=='claret_selection_lock' or ref.id=='claret_selection_lock_hover' or ref.id=='claret_select_locked') then
             local available,reason=runtime:SelectionLockAvailability()
             if not available then return false,T(reason or 'hotbuild.selection_lock.unavailable') end
         end
@@ -287,9 +294,7 @@ function Create(runtime)
         for chord,pair in pairs(source) do result[chord]={preset=pair.preset,composite=pair.composite,action=pair.action,doubleFirst=pair.doubleFirst,doubleSecond=pair.doubleSecond} end
         return result
     end
-    local function LoadPairs()
-        local saved=Prefs.GetFromCurrentProfile(profileName)
-        rawAssignments=nil
+    local function ReadPairs(saved,invalid,owned)
         if saved==nil then return {} end
         if type(saved)~='table' or (saved.version~=1 and saved.version~=2) or type(saved.assignments)~='table' then
             return nil,nil,T('hotbuild.keyboard_bindings.s004')
@@ -297,8 +302,6 @@ function Create(runtime)
         for field in pairs(saved) do
             if field~='version' and field~='assignments' then return nil,nil,T('hotbuild.keyboard_bindings.s004') end
         end
-        rawAssignments=saved.assignments
-        quarantinedChords={}
         local result,warnings={},{}
         for chord,pair in pairs(saved.assignments) do
             local reason
@@ -333,15 +336,59 @@ function Create(runtime)
                 end
             end
             if reason then
-                if type(chord)=='string' then quarantinedChords[chord]=true end
+                if type(chord)=='string' then invalid[chord]=true end
                 table.insert(warnings, {chord=tostring(chord),reason=reason})
             elseif pair.preset or pair.composite or pair.action or doubleFirst then
                 result[chord]={preset=pair.preset,composite=pair.composite,action=pair.action,doubleFirst=doubleFirst,doubleSecond=doubleSecond}
-                managed[chord]=true
+                owned[chord]=true
             end
         end
         return result,warnings
     end
+    local function LoadPairs()
+        local saved=Prefs.GetFromCurrentProfile(profileName)
+        rawAssignments=type(saved)=='table' and saved.assignments or nil
+        quarantinedChords={}
+        return ReadPairs(saved,quarantinedChords,managed)
+    end
+    function service:ValidBackupKeyboard(saved,normal,debug)
+        local result,warnings=ReadPairs(saved,{},{})
+        if not result or next(warnings or {}) or
+            not import('/mods/ClaretHotbuild/modules/ProfileData.lua').Same(result,saved and saved.assignments or {}) then
+            return false
+        end
+        for _,map in ipairs({normal,debug}) do
+            for key,id in pairs(map) do
+                if string.sub(id,1,string.len(pairPrefix))==pairPrefix then
+                    local chord=Mapper.NormalizeKeyBinding(key)
+                    if not result[chord] or PairId(chord)~=id then return false end
+                end
+            end
+        end
+        return true
+    end
+    function service:BackupCode()
+        return import('/mods/ClaretHotbuild/modules/ProfileBackup.lua').CreateCode(self)
+    end
+    function service:PreviewRestore(code)
+        if runtime.isReplay or runtime.backupRestored then return nil,'hotbuild.backup.blocked' end
+        local preview,why=import('/mods/ClaretHotbuild/modules/ProfileBackup.lua').PreviewRestore(self,code)
+        if not preview then return nil,why end
+        local apply=preview.Apply
+        function preview:Apply()
+            if not runtime.active or runtime.backupRestored then return false,'hotbuild.backup.blocked' end
+            local ok,message=apply(self)
+            if ok or message=='hotbuild.backup.uncertain' then
+                -- FAF caches the template lists at module load. Prevent a
+                -- stale editor or closing refresh from writing over the restore.
+                runtime.backupRestored=message
+                runtime.active=false
+            end
+            return ok,message
+        end
+        return preview
+    end
+    function service:RestoreStatus() return runtime.backupRestored end
     -- Quarantined raw records are merged back verbatim; only managed chords
     -- removed by the user disappear from the saved profile.
     local function Profile(pairsValue)
@@ -449,7 +496,7 @@ function Create(runtime)
     end
     local DoubleOwner
     local function PersistDouble(proposed,key,mods,first,owner,errorKey)
-        local plain=import('/mods/ClaretHotbuild/modules/FafPreset.lua')
+        local plain=import('/mods/ClaretHotbuild/modules/ProfileData.lua')
         local beforePairs,beforeManaged=CopyPairs(pairsByKey),CopyMap(managed)
         local before=Prefs.GetFromCurrentProfile(profileName)
         local previous,known=plain.PlainCopy(before)
@@ -988,22 +1035,25 @@ function Create(runtime)
 
     function service:GetChoices()
         local choices={presets={},composites={},actions={}}
+        local hasEvo=ContextActions.HasPriorityHook and ContextActions.HasPriorityHook('SetWeaponPrioritiesHotkey')
         for _,b in ipairs(runtime.model:List()) do table.insert(choices.presets,{ref={kind='preset',id=b.id},label=b.name}) end
         for _,b in ipairs(runtime.contextModel:List()) do table.insert(choices.composites,{ref={kind='composite',id=b.id},label=b.name,absolute=b.absolute==true}) end
         for _,a in ipairs(ContextActions.List()) do
-            if not a.legacy and not a.hidden and a.id~='sacu_tech' then
+            if not a.legacy and not a.hidden and a.id~='sacu_tech' and (not a.priorityName or hasEvo) then
                 local label = a.id == 'smart_missile' and T('hotbuild.keyboard_bindings.s031')
-                    or T(a.labelKey or a.label or a.id)
+                    or (a.labelFormatter and a.label) or T(a.labelKey or a.label or a.id)
                 table.insert(choices.actions,{ref={kind='action',id=a.id},label=label,
                     searchLabel=SearchText(a.labelKey or a.label or a.id),context=a.contexts})
             end
         end
         return choices
     end
-    -- Single-key edits, set deletion and the complete FAF layout share one
-    -- rollback boundary. New presets must be visible when labels refresh.
-    local function CommitMaps(proposed,changes,cleanupIds,additions)
-        if not next(changes) and not next(cleanupIds) and not (additions and next(additions)) then return true end
+    -- Single-key edits, set deletion and transfer share the rollback boundary.
+    local function CommitMaps(proposed,changes,cleanupIds,transfer)
+        if runtime.backupRestored then return false,T('hotbuild.backup.blocked') end
+        if not next(changes) and not next(cleanupIds) then return true end
+        local additions=transfer and transfer.additions
+        local composites=transfer and transfer.composites
         if not SavedIsCurrent() then return false,T('hotbuild.keyboard_bindings.s037') end
         for chord in pairs(changes) do
             if quarantinedChords[chord] then return false,T('hotbuild.keyboard_bindings.damaged') end
@@ -1011,13 +1061,27 @@ function Create(runtime)
         local beforePairs=pairsByKey
         local beforeManaged=CopyMap(managed)
         local beforePresets=additions and Prefs.GetFromCurrentProfile('ClaretHotbuild')
-        local added={}
+        local beforeContexts=composites and Prefs.GetFromCurrentProfile('ClaretHotbuildContexts')
+        local added,addedContexts={},{}
         local beforeProfile=Prefs.GetFromCurrentProfile(profileName)
         local beforeUser=Prefs.GetFromCurrentProfile('UserKeyMap')
         local beforeDebug=Prefs.GetFromCurrentProfile('UserDebugKeyMap')
         local beforeActions=CopyMap(Prefs.GetFromCurrentProfile('UserKeyActions'))
         local beforeDescriptions=CopyMap(descriptions)
         local maps={CopyMap(beforeUser or CurrentMap()),CopyMap(beforeDebug or DebugMap())}
+        local expected=transfer and {}
+        local function SameProfile()
+            return not transfer or not transfer.source.profile or GetPreference('profile.current')==transfer.source.profile
+        end
+        local function Write(field,value)
+            if expected then
+                assert(SameProfile())
+                local copy,known=import('/mods/ClaretHotbuild/modules/ProfileData.lua').PlainCopy(value)
+                assert(known)
+                expected[field]=copy
+            end
+            Prefs.SetToCurrentProfile(field,value)
+        end
         if not beforeUser then
             -- GetCurrentKeyMap includes the default debug shortcuts. Keep
             -- them in their own layer on a player's first saved layout.
@@ -1027,16 +1091,33 @@ function Create(runtime)
         end
         local good,err=pcall(function()
             local touched=KeyboardMaps.Edit(maps,changes,cleanupIds,Mapper.NormalizeKeyBinding)
+            if expected then
+                expected.UserKeyMap=CopyMap(maps[1])
+                expected.UserDebugKeyMap=CopyMap(maps[2])
+                expected.UserKeyActions=CopyMap(transfer.source.actions)
+                for chord,edit in pairs(changes) do
+                    expected.UserKeyActions[edit.id]={category='Claret Hotbuild',
+                        action=RegistrationScript(edit.id,{kind='pair',id=chord})}
+                end
+            end
             if additions and next(additions) then
                 for _,binding in ipairs(additions) do
                     assert(not runtime.model:Get(binding.id))
                     assert(runtime.model:Put(binding))
                     table.insert(added,binding.id)
                 end
-                Prefs.SetToCurrentProfile('ClaretHotbuild',runtime.model:Export())
+                Write('ClaretHotbuild',runtime.model:Export())
+            end
+            if composites and next(composites) then
+                for _,binding in ipairs(composites) do
+                    assert(not runtime.contextModel:Get(binding.id))
+                    assert(runtime.contextModel:Put(binding))
+                    table.insert(addedContexts,binding.id)
+                end
+                Write('ClaretHotbuildContexts',runtime.contextModel:Export())
             end
             pairsByKey=proposed
-            Prefs.SetToCurrentProfile(profileName,Profile(proposed))
+            Write(profileName,Profile(proposed))
             for chord,edit in pairs(changes) do
                 if edit.ref then Register(edit.id,edit.ref) end
                 if not proposed[chord] then cleanupIds[PairId(chord)]=true end
@@ -1052,27 +1133,63 @@ function Create(runtime)
                 end
                 Prefs.SetToCurrentProfile('UserKeyActions',actions)
             end
+            assert(SameProfile())
             if touched then KeyboardMaps.Save(Prefs,Mapper,maps) end
             -- Refresh registers the new batch's pair definitions. Save only
             -- after they resolve in the engine, alongside the preset data.
             local refreshed,refreshError=service:Refresh(changes); if refreshed==false then error(refreshError or 'refresh failed') end
+            local function CheckTransfer()
+                if not transfer then return end
+                assert(SameProfile())
+                local same=import('/mods/ClaretHotbuild/modules/ProfileData.lua').Same
+                for field,value in pairs(expected) do
+                    if field~='UserKeyActions' then assert(same(Prefs.GetFromCurrentProfile(field),value)) end
+                end
+                local actions=Prefs.GetFromCurrentProfile('UserKeyActions')
+                local current=CurrentMap()
+                for chord,edit in pairs(changes) do
+                    assert(current[chord]==edit.id and same(actions[edit.id],expected.UserKeyActions[edit.id]))
+                end
+            end
+            CheckTransfer()
             SavePreferences()
+            CheckTransfer()
         end)
         if not good then
             pairsByKey=beforePairs
             managed=beforeManaged
             for _,id in ipairs(added) do runtime.model:Delete(id) end
+            for _,id in ipairs(addedContexts) do runtime.contextModel:Delete(id) end
             local restored=true
+            local function RestoreField(key,value)
+                if expected then
+                    if not expected[key] then return end
+                    assert(SameProfile())
+                    local module=import('/mods/ClaretHotbuild/modules/BindingTransfer.lua')
+                    local current=Prefs.GetFromCurrentProfile(key)
+                    local replacement,complete=module.RestoreValue(key,value,expected[key],current)
+                    if not complete then restored=false end
+                    if replacement==current then return end
+                    value=replacement
+                end
+                Prefs.SetToCurrentProfile(key,value)
+                if expected then
+                    local plain=import('/mods/ClaretHotbuild/modules/ProfileData.lua')
+                    assert(plain.Same(Prefs.GetFromCurrentProfile(key),value))
+                end
+            end
             local function Restore(key,value)
-                if not pcall(Prefs.SetToCurrentProfile,key,value) then restored=false end
+                if not pcall(RestoreField,key,value) then restored=false end
             end
             if next(added) then Restore('ClaretHotbuild',beforePresets) end
+            if next(addedContexts) then Restore('ClaretHotbuildContexts',beforeContexts) end
             Restore(profileName,beforeProfile)
             Restore('UserKeyMap',beforeUser)
             Restore('UserDebugKeyMap',beforeDebug)
             Restore('UserKeyActions',beforeActions)
             for id in pairs(descriptions) do descriptions[id]=nil end
             for id,value in pairs(beforeDescriptions or {}) do descriptions[id]=value end
+            if not SameProfile() then return false,T('hotbuild.faf.restore_error') end
             local refreshed,result=pcall(service.Refresh,service)
             local saved=pcall(SavePreferences)
             if not restored or not refreshed or result==false or not saved then
@@ -1083,87 +1200,53 @@ function Create(runtime)
         CaptureSaved()
         return true
     end
-    local function FafPlan()
+    local function TransferPlan(choices)
         if pairError then return nil,pairError end
-        if not runtime.model:CanWrite() or next(runtime.model:GetQuarantine()) or next(pairWarnings) then
-            return nil,T('hotbuild.faf.damaged')
+        if not runtime.model:CanWrite() or not runtime.contextModel:CanSave()
+            or next(runtime.model:GetQuarantine()) or next(runtime.contextModel:GetQuarantine()) or next(pairWarnings) then
+            return nil,T('hotbuild.transfer.damaged')
         end
-        local preset=import('/mods/ClaretHotbuild/modules/FafPreset.lua')
-        local saved=Prefs.GetFromCurrentProfile(profileName)
-        if (saved and (saved.version~=1 and saved.version~=2 or type(saved.assignments)~='table'))
-            or not preset.Same(saved and saved.assignments or {},pairsByKey) then
-            return nil,T('hotbuild.faf.changed')
+        if not SavedIsCurrent() then return nil,T('hotbuild.transfer.changed') end
+        local env=ReceiptContext()
+        env.pairs=CopyPairs(pairsByKey)
+        env.receipt,env.pairId,env.label,env.text=ConflictReceipt,PairId,Label,T
+        env.normalize,env.actionName=Mapper.NormalizeKeyBinding,Mapper.GetActionName
+        env.choices=choices
+        env.pairScript=function(chord) return RegistrationScript(PairId(chord),{kind='pair',id=chord}) end
+        env.validSlot=function(pair)
+            if pair.preset and not runtime.model:Get(pair.preset) then return false end
+            if pair.composite and not runtime.contextModel:Get(pair.composite) then return false end
+            if pair.action and not ContextActions.Get(pair.action) then return false end
+            return not pair.doubleFirst or (ContextActions.Get(pair.doubleFirst) and ContextActions.Get(pair.doubleSecond))
         end
-        local stored=Prefs.GetFromCurrentProfile('ClaretHotbuild')
-        if stored then
-            local model=import('/mods/ClaretHotbuild/modules/Model.lua').Create(stored)
-            if not model:CanWrite() or not preset.Same(model:Export(),runtime.model:Export()) then
-                return nil,T('hotbuild.faf.changed')
-            end
-        end
-        local plan,reason=preset.Build(runtime,Mapper.NormalizeKeyBinding,pairsByKey)
+        local plan,reason=import('/mods/ClaretHotbuild/modules/BindingTransfer.lua').Plan(runtime,env)
         if not plan then return nil,T(reason) end
-        local maps=AllMaps()
-        local ids=OwnIds(maps)
-        local _,byChord=KeyboardMaps.Index(maps,Mapper.NormalizeKeyBinding)
-        local proposed=CopyPairs(pairsByKey)
-        local changes,rows,ownership={},{},{}
-        local receiptContext=ReceiptContext()
-        for chord,target in pairs(plan.targets) do
-            local before=byChord[chord] or {}
-            local id=target.pair and PairId(chord) or target.id
-            local oldPair=pairsByKey[chord]
-            local same=before[id]
-            if same then
-                for other in pairs(before) do if other~=id then same=false end end
-            end
-            if not same or (target.pair and not preset.Same(oldPair,target.pair)) then
-                local labels={}
-                for old in pairs(before) do
-                    table.insert(labels,ids[old] and Label(ids[old]) or Mapper.GetActionName(old) or old)
-                end
-                if oldPair and not before[PairId(chord)] then
-                    table.insert(labels,Label({kind='pair',id=chord}))
-                end
-                if oldPair and oldPair.doubleSecond then
-                    table.insert(labels,Label({kind='action',id=oldPair.doubleSecond}))
-                end
-                table.sort(labels)
-                local name=target.name or Mapper.GetActionName(id) or id
-                if target.pair and target.pair.action then
-                    name=name..' · '..Label({kind='action',id=target.pair.action})
-                end
-                local receipt=ConflictReceipt({kind='layout',id=id},chord,receiptContext)
-                if not receipt then return nil,T('hotbuild.faf.changed') end
-                ownership[chord]=receipt
-                table.insert(rows,{chord=chord,previous=table.concat(labels,' / '),name=name})
-                proposed[chord]=target.pair
-                changes[chord]={replace=true,id=id,debug=target.debug,previousIds=before,previousPair=oldPair}
-            end
-        end
-        table.sort(rows,function(a,b)
-            if (a.previous=='')~=(b.previous=='') then return a.previous~='' end
-            return a.chord<b.chord
-        end)
-        plan.changes,plan.rows,plan.proposed,plan.ownership=changes,rows,proposed,ownership
         return plan
     end
-    function service:PreviewFaf()
-        local ok,plan,message=pcall(FafPlan)
-        if not ok then return nil,T('hotbuild.faf.unavailable') end
+    function service:PreviewTransfer(decisions)
+        local choices=CopyMap(decisions or {})
+        local ok,plan,message=pcall(TransferPlan,choices)
+        if not ok then
+            WARN('[ClaretHotbuild] Transfer preview failed: '..tostring(plan))
+            return nil,T('hotbuild.transfer.unavailable')
+        end
         if not plan then return nil,message end
-        local preset=import('/mods/ClaretHotbuild/modules/FafPreset.lua')
-        local preview={rows=plan.rows,added=table.getn(plan.additions),skipped=plan.skipped}
+        local plain=import('/mods/ClaretHotbuild/modules/ProfileData.lua')
+        local preview={rows=plain.PlainCopy(plan.rows),kept=plain.PlainCopy(plan.kept),dependencies=plan.dependencies,
+            added=table.getn(plan.additions)+table.getn(plan.composites)}
         function preview:Apply()
-            -- A confirmation covers exactly the occupants and presets shown.
-            local ready,current=pcall(FafPlan)
-            if not ready or not current or not preset.Same(current,plan) then
-                return false,T('hotbuild.faf.changed')
+            local ready,current=pcall(TransferPlan,choices)
+            if not ready or not current or not plain.Same(current,plan) then
+                return false,T('hotbuild.transfer.changed')
             end
-            local saved,err=CommitMaps(current.proposed,current.changes,{},current.additions)
+            if not next(current.changes) then return false,T('hotbuild.transfer.current') end
+            local saved,err=CommitMaps(current.proposed,current.changes,{},current)
             if not saved then return false,err end
             service.firstInstalled=current.first
-            return true,T('hotbuild.faf.done')
+            if current.dependencies>0 then
+                return true,T('hotbuild.transfer.doneMods',table.getn(current.rows),current.dependencies)
+            end
+            return true,T('hotbuild.transfer.done',table.getn(current.rows),table.getn(current.kept))
         end
         return preview
     end
@@ -1228,7 +1311,7 @@ function Create(runtime)
             table.insert(keys,chord)
         end
         table.sort(keys)
-        local plain=import('/mods/ClaretHotbuild/modules/FafPreset.lua')
+        local plain=import('/mods/ClaretHotbuild/modules/ProfileData.lua')
         local snapshot,known=plain.PlainCopy({keys=keys,chords=receipts,definitions=definitions})
         if not known then return nil,T('hotbuild.identity.unreadable') end
         return snapshot
@@ -1238,7 +1321,7 @@ function Create(runtime)
         if expected then
             local current,why=service:DeleteReceipt(kind,id)
             if not current then return false,why end
-            local plain=import('/mods/ClaretHotbuild/modules/FafPreset.lua')
+            local plain=import('/mods/ClaretHotbuild/modules/ProfileData.lua')
             if not plain.Same(current,expected) then return false,T('hotbuild.keyboard_bindings.s037') end
         else
             local ok,why=service:CanDeleteSlot(kind,id)
@@ -1442,6 +1525,7 @@ function Create(runtime)
     end
 
     function service:Refresh(changes)
+        if runtime.backupRestored then return false,T('hotbuild.backup.blocked') end
         local maps=SavedMaps()
         local ids=OwnIds(maps)
         local assigned,byChord=KeyboardMaps.Index(maps,Mapper.NormalizeKeyBinding)

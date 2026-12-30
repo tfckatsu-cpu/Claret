@@ -24,6 +24,30 @@ function FactionStyles()
     return styles
 end
 
+-- These two dialogs temporarily replace the keyboard. Cover the full visible
+-- page, including the NumPad if expanded, without stretching a compact backup.
+function KeyboardDialog(env,title,height,expand)
+    local state,frame,L=env.uiState,env.frame,env.L
+    local pageHeight=expand and 920 or state.keyboardHeight or 920
+    if env.embedded and env.embedded.setHeight then env.embedded.setHeight(pageHeight) end
+    local overlay=env.Panel(frame,0,0,1080,pageHeight,C.canvas)
+    state.overlay=overlay
+    overlay.Depth:Set(function() return frame.Depth()+80 end)
+    overlay.HandleEvent=function() return true end
+    local box=env.Group(overlay)
+    state.dialog=box
+    L(box):Width(1032):Height(height):AtCenterIn(overlay)
+    Theme.AnimateCentered(box,overlay,L)
+    box.Depth:Set(function() return overlay.Depth()+1 end)
+    local back=env.Panel(box,0,0,1032,height,C.canvas)
+    back.Depth:Set(function() return box.Depth()+1 end)
+    back:DisableHitTest()
+    Theme.Outline(box,L,1032,height,C.border)
+    env.Panel(box,24,16,4,24,C.accent):DisableHitTest()
+    env.Text(box,title,36,16,21)
+    return box
+end
+
 function Field(parent, layout, textScale, x, y, width, maxChars, searchHint)
     local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
     local Edit = import('/lua/maui/edit.lua').Edit

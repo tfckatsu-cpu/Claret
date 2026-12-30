@@ -236,9 +236,9 @@ if toggle then
             if c~=shield and not c.hidden and not c.destroyed then
                 local left=ox+(c.centered and (parent.Width()-c.Width())/2 or c.x or 0)
                 local top=oy+(c.centered and (parent.Height()-c.Height())/2 or c.y or 0)
-                -- FAF layout rows expose their chord as a tooltip. The tutorial
+                -- Transfer rows expose their chord as a tooltip. The tutorial
                 -- owns the exercise click on these read-only preview rows.
-                local previewRow=c.tooltip and w==952 and h==29 and c.tooltip()~=''
+                local previewRow=c.tooltip and w==984 and h==35 and c.tooltip()~=''
                 if (c.HandleEvent or previewRow) and not c.disabled and math.abs(left-x)<1 and math.abs(top-y)<1
                     and c.Width()==w and c.Height()==h then return c end
                 local hit=hitsControl(c,left,top,x,y,w,h,shield)
@@ -360,7 +360,7 @@ if toggle then
             if not find(view,label('try.lockOne')) then feedback('lockGroup'); press(192,366) end
             feedback('lockOne')
         elseif step=='compare' then
-            press(64,280); feedback('emptyKey'); press(64,250); feedback('replaceW')
+            press(48,250); feedback('emptyKey'); press(48,214); feedback('replaceW')
         else error('missing exercise at step '..step) end
         if not view.destroyed then
             local advance=assert(find(view,label(last and 'done' or 'next')),step)

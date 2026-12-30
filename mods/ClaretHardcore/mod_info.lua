@@ -1,6 +1,6 @@
 name = 'Claret Hardcore'
-uid = 'claret-hardcore-012'
-version = 12
+uid = 'claret-hardcore-013'
+version = 13
 icon = '/mods/ClaretHardcore/icon.png'
 description = [[
 [EN] Requires Claret Core and ReUI.
@@ -16,4 +16,4 @@ enabled = true
 exclusive = false
 ui_only = true
 ReUI = 'ClaretHardcore=0.1.24'
-requires = {'claret-core-070'}
+requires = {'claret-core-071'}

@@ -2,7 +2,7 @@
 -- inactive bitmap as insufficient to hide its children or their hit areas.
 local units, selection, controls, modules = {}, {}, {}, {}
 local time, writes, saves, pixel = 0, 0, 0, 1.25
-local menu, command, beat, drag, tooltip, warning, zoom, sync
+local menu, capturing, command, beat, drag, tooltip, warning, zoom, sync
 local pauses, switches = 0, 0
 local function Noop() end
 local function Property(value)
@@ -125,7 +125,7 @@ modules['/lua/ui/game/gamemain.lua']={OriginalFocusArmy=1, GetStatusCluster=func
     ObserveSelection={AddObserver=Noop}, AddBeatFunction=function(fn) beat=fn end,
     RemoveBeatFunction=function(fn) assert(fn==beat); beat=nil end}
 local strings = env.import('/mods/ClaretUI/modules/LocalizationStrings.lua').Strings.ru
-env.ReUI={UI={FloorLayouter=Layout}, ClaretCore={IsKeyCaptureActive=Noop, IsMenuOpen=function() return menu end,
+env.ReUI={UI={FloorLayouter=Layout}, ClaretCore={IsKeyCaptureActive=function() return capturing end, IsMenuOpen=function() return menu end,
     Localization={Subscribe=Noop, Unsubscribe=Noop, Text=function(key, arg)
         local text=assert(strings[key],key)
         return arg and string.format(text,arg) or text
@@ -242,6 +242,8 @@ options.economyTooltips:Set(true)
 project:HandleEvent({Type='MouseEnter'})
 assert(tooltip and tooltip.body=='ЛКМ — пауза\n'..selectionHint, 'enabling hints restores them on hover')
 project:HandleEvent({Type='MouseExit'})
+menu=true; Tick()
+assert(header.hit and project.hit,'opening Claret leaves the live Spending header and rows interactive')
 Click(project,'ButtonDClick',{Right=true})
 assert(zoom==acu and writes==2)
 local x,y=Press(header)
@@ -252,9 +254,9 @@ local pos=options.economyPosition.saved
 assert(saves==1 and pos.x==92 and pos.y==212 and pos.tag==5 and panel.Left()==115 and panel.Top()==265)
 options.economyScale:Set(150)
 assert(panel.Left()==115 and panel.Top()==265 and header.Width()>300)
-menu=true; Tick()
-assert(#Hits()==0)
-menu=false; command='build'; Tick()
+capturing=true; Tick()
+assert(#Hits()==0,'recording a key disables interactions even with the panel visible')
+capturing=false; command='build'; Tick()
 assert(#Hits()==0)
 command=nil; Tick()
 assert(#Hits()==2)
@@ -271,6 +273,7 @@ options.economyPassive:Set(true)
 assert(#Hits()==0)
 options.economyPassive:Set(false)
 assert(#Hits()==1 and not header.hit and project.hit, 'pass-through does not reset the position lock')
+menu=false
 helper.rates={massRequested=2,massConsumed=3,massProduced=0,energyRequested=10,energyConsumed=10,energyProduced=10}
 Tick()
 assert(#Hits()==1 and HitFor('-10')==HitFor('-50'))
@@ -562,7 +565,7 @@ do
     frame.Width:Set(1920);frame.Height:Set(1080);beat()
     assert(body.Left()==bigX and body.Top()==bigY and options.economyPosition:Get()==pref and saves==startSaves,
         'temporary fitting must not replace the preferred logical position or opaque fields')
-    x,y=Press(h);local old=drag;old:OnMove(x+12,y+10);menu=true;old:OnRelease(x+60,y+40);menu=false
+    x,y=Press(h);local old=drag;old:OnMove(x+12,y+10);capturing=true;old:OnRelease(x+60,y+40);capturing=false
     assert(old.dead and body.Left()==bigX and body.Top()==bigY and saves==startSaves,'foreign input before release discards header move')
     x,y=Press(h);old=drag;options.economyLocked:Set(true);options.economyLocked:Set(false)
     x,y=Press(h);local fresh=drag;fresh:OnMove(x+30,y+20);old:OnCancel()
@@ -641,7 +644,6 @@ do
     end,function() return false end)
     local jobs, events, calls={},0,0
     local lock=env.import('/mods/ClaretHotbuild/modules/SelectionLock.lua').Create({
-        FilterMixed=env.import('/mods/ClaretQoL/modules/SelectionLockFilter.lua').FilterMixed,
         Builder=builder,CanBuildSelection=function() return true end,
         IsIgnored=function() return false end,IsShiftHeld=function() return false end,
         Notify=function() end,Fail=function(err) error(err) end,
@@ -693,6 +695,14 @@ do
     end
     Click(row,nil,{Right=true})
     assert(supplied and calls==0,'UI delegates once, no duplicate native write')
+    local hotbuild=env.ReUI.ClaretHotbuild
+    env.ReUI.ClaretCore.SelectExplicitRosterV1=hotbuild.SelectExplicitRosterV1
+    env.ReUI.ClaretHotbuild=nil
+    supplied=false
+    Click(row,nil,{Right=true})
+    assert(supplied and calls==0,'Core handles explicit rosters without Hotbuild')
+    env.ReUI.ClaretCore.SelectExplicitRosterV1=nil
+    env.ReUI.ClaretHotbuild=hotbuild
     env.ReUI.ClaretHotbuild.SelectExplicitRosterV1=function() return false end
     local previousZoom=zoom
     Click(row,'ButtonDClick',{Right=true})
