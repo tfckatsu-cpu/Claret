@@ -1,7 +1,7 @@
 name = 'Claret Cinema'
 icon = '/mods/ClaretCinema/icon.png'
-uid = 'claret-cinema-041'
-version = 41
+uid = 'claret-cinema-042'
+version = 42
 description = [[
 [EN] Requires Claret Core and ReUI.
 Plan continuous or step-by-step camera flights through up to 16 points. Set shortcuts on the Cinema keyboard and choose what stays visible during a flight.
@@ -12,7 +12,7 @@ AI supported
 ]]
 author = 'Katsu- [FAFMeme]'
 ReUI = 'ClaretCinema=0.1.50'
-requires = {'claret-core-070'}
+requires = {'claret-core-071'}
 ui_only = true
 selectable = true
 enabled = true

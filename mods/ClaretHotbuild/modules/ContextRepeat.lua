@@ -83,6 +83,10 @@ function Create(actions)
             absolute=context.absolute==true,resolvedContext=context.resolvedContext,
             legacyUnits=context.legacyUnits,released=keyEventsAreEdges==true,
             window=window or 1.5,at=GetSystemTimeSeconds()}
+        if action.id=='priority_exact' then
+            quick.blueprint=(GetRolloverInfo() or {}).blueprintId or 'unknown'
+            quick.window=1
+        end
     end
 
     function self:ReleaseQuick(bindingId)
@@ -125,7 +129,12 @@ function Create(actions)
         else
             elapsed=GetSystemTimeSeconds()-(state.at or 0)
         end
-        if elapsed > (state.window or 1.5) then quick=nil; return false end
+        if elapsed<0 or elapsed > (state.window or 1.5) then quick=nil; return false end
+        if state.blueprint then
+            local target=(GetRolloverInfo() or {}).blueprintId or 'unknown'
+            if elapsed>=1 or state.blueprint~=target then quick=nil; return false end
+            context.priorityRepeat=true
+        end
         quick=nil
         pending=nil
         local oldAbsolute,oldResolved,oldLegacy=context.absolute,context.resolvedContext,context.legacyUnits
@@ -133,6 +142,7 @@ function Create(actions)
         context.resolvedContext=state.resolvedContext
         context.legacyUnits=state.legacyUnits
         local called,result=pcall(actions.Execute,state.action,context,bindingId)
+        context.priorityRepeat=nil
         if called and result and state.action.continuation then self:Remember(continuationId or bindingId,state.action,context) end
         context.absolute=oldAbsolute
         context.resolvedContext=oldResolved

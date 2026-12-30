@@ -5,8 +5,6 @@ assert(loadfile('../mods/ClaretCore/modules/SelectionOwnership.lua', 't', owners
 local handoff = setmetatable({import=function() return ownership end}, {__index=_G})
 assert(loadfile('../mods/ClaretCore/modules/SelectionHandoff.lua', 't', handoff),
     'handoff module loads')()
-local filterPolicy = setmetatable({}, {__index=_G})
-assert(loadfile('../mods/ClaretQoL/modules/SelectionLockFilter.lua', 't', filterPolicy))()
 
 local function scenario(useBroker, useBuilder, bounce)
     local selected, jobs, notifications, writes, trace = {}, {}, {}, {}, {}
@@ -40,10 +38,15 @@ local function scenario(useBroker, useBuilder, bounce)
             selection(old, unitsToSelect, {}, {a})
         end,
     }, {__index=_G})
+    lockEnv.import = function(path)
+        assert(path == '/mods/ClaretCore/modules/SelectionService.lua')
+        local core = setmetatable({}, {__index=lockEnv})
+        assert(loadfile('..' .. path, 't', core))()
+        return core
+    end
     assert(loadfile('../mods/ClaretHotbuild/modules/SelectionLock.lua', 't', lockEnv),
         'real selection lock loads')()
     local lock = lockEnv.Create({
-        FilterMixed=filterPolicy.FilterMixed,
         Builder=useBuilder and {
             Capture=function() return {} end,
             IsCurrent=function() return true end,

@@ -55,6 +55,86 @@ end
 
 local fighterCategory = 'AIR HIGHALTAIR ANTIAIR -BOMBER -EXPERIMENTAL'
 local definitions = {
+    {id='priority_common',labelKey='hotbuild.action.priority_common.label',contexts={},global=true,special='priority_common'},
+    {id='priority_exact',labelKey='hotbuild.action.priority_exact.label',contexts={},global=true,special='priority_exact'},
+    -- Keyboard-only FAF variants preserve the original filters, scope and
+    -- targeting mode even when the current selection changes. The importer
+    -- only matches these fixed commands. No preference supplies Lua code.
+    {id='select_faf_air', labelKey='hotbuild.action.select_faf_air.label', contexts={}, global=true, select='UI_SelectByCategory +excludeengineers AIR MOBILE'},
+    {id='select_faf_land', labelKey='hotbuild.action.select_faf_land.label', contexts={}, global=true, select='UI_SelectByCategory +excludeengineers LAND MOBILE'},
+    {id='select_faf_naval', labelKey='hotbuild.action.select_faf_naval.label', contexts={}, global=true, select='UI_SelectByCategory +excludeengineers NAVAL MOBILE'},
+    {id='select_faf_land_screen', labelKey='hotbuild.action.select_faf_land_screen.label', contexts={}, global=true, select='UI_SelectByCategory +inview +excludeengineers MOBILE LAND'},
+    {id='select_faf_air_screen', labelKey='hotbuild.action.select_faf_air_screen.label', contexts={}, global=true, select='UI_SelectByCategory +inview MOBILE AIR'},
+    {id='select_faf_all', labelKey='hotbuild.action.select_faf_all.label', contexts={}, global=true, select='UI_SelectByCategory ALLUNITS'},
+    {id='select_faf_screen', labelKey='hotbuild.action.select_faf_screen.label', contexts={}, global=true, select='UI_SelectByCategory +inview ALLUNITS'},
+    {id='select_faf_factory_screen', labelKey='hotbuild.action.select_faf_factory_screen.label', contexts={}, global=true, select='UI_SelectByCategory +inview FACTORY'},
+    {id='select_faf_factory', labelKey='hotbuild.action.select_faf_factory.label', contexts={}, global=true, select='UI_SelectByCategory +nearest FACTORY'},
+    {id='select_faf_land_factory', labelKey='hotbuild.action.select_faf_land_factory.label', contexts={}, global=true, select='UI_SelectByCategory +nearest LAND FACTORY'},
+    {id='select_faf_air_factory', labelKey='hotbuild.action.select_faf_air_factory.label', contexts={}, global=true, select='UI_SelectByCategory +nearest AIR FACTORY'},
+    {id='select_faf_naval_factory', labelKey='hotbuild.action.select_faf_naval_factory.label', contexts={}, global=true, select='UI_SelectByCategory +nearest NAVAL FACTORY'},
+    {id='select_faf_mobile_factory_screen', labelKey='hotbuild.action.select_faf_mobile_factory_screen.label', contexts={}, global=true, select='UI_SelectByCategory +inview EXTERNALFACTORYUNIT'},
+    {id='select_faf_mobile_factory', labelKey='hotbuild.action.select_faf_mobile_factory.label', contexts={}, global=true, select='UI_SelectByCategory +nearest EXTERNALFACTORYUNIT'},
+    {id='select_faf_land_factories', labelKey='hotbuild.action.select_faf_land_factories.label', contexts={}, global=true, select='UI_SelectByCategory STRUCTURE FACTORY LAND'},
+    {id='select_faf_air_factories', labelKey='hotbuild.action.select_faf_air_factories.label', contexts={}, global=true, select='UI_SelectByCategory STRUCTURE FACTORY AIR'},
+    {id='select_faf_naval_factories', labelKey='hotbuild.action.select_faf_naval_factories.label', contexts={}, global=true, select='UI_SelectByCategory STRUCTURE FACTORY NAVAL'},
+    {id='select_faf_engineers', labelKey='hotbuild.action.select_faf_engineers.label', contexts={}, global=true, select='UI_SelectByCategory ENGINEER'},
+    {id='select_faf_engineers_screen', labelKey='hotbuild.action.select_faf_engineers_screen.label', contexts={}, global=true, select='UI_SelectByCategory +inview ENGINEER'},
+    {id='select_faf_idle_engineers_screen', labelKey='hotbuild.action.select_faf_idle_engineers_screen.label', contexts={}, global=true, select='UI_SelectByCategory +inview +idle ENGINEER'},
+    {id='select_faf_engineers_t1', labelKey='hotbuild.action.select_faf_engineers_t1.label', contexts={}, global=true, select='UI_SelectByCategory LAND TECH1 ENGINEER'},
+    {id='select_faf_idle_engineer', labelKey='hotbuild.action.select_faf_idle_engineer.label', contexts={}, global=true, select='UI_SelectByCategory +nearest +idle ENGINEER'},
+    {id='select_faf_idle_engineer_t1', labelKey='hotbuild.action.select_faf_idle_engineer_t1.label', contexts={}, global=true, select='UI_SelectByCategory +nearest +idle ENGINEER TECH1'},
+    {id='select_faf_goto_engineer', labelKey='hotbuild.action.select_faf_goto_engineer.label', contexts={}, global=true, select='UI_SelectByCategory +nearest +idle +goto ENGINEER'},
+    {id='select_faf_idle_air_scouts', labelKey='hotbuild.action.select_faf_idle_air_scouts.label', contexts={}, global=true, select='UI_SelectByCategory AIR INTELLIGENCE +idle'},
+    {id='select_faf_idle_air_scout', labelKey='hotbuild.action.select_faf_idle_air_scout.label', contexts={}, global=true, select='UI_SelectByCategory AIR INTELLIGENCE +nearest +idle'},
+    {id='select_faf_mex', labelKey='hotbuild.action.select_faf_mex.label', contexts={}, global=true, select='UI_SelectByCategory MASSEXTRACTION'},
+    {id='select_faf_idle_mex_screen', labelKey='hotbuild.action.select_faf_idle_mex_screen.label', contexts={}, global=true, select='UI_SelectByCategory +inview +idle MASSEXTRACTION'},
+    {id='select_faf_torpedo_bombers', labelKey='hotbuild.action.select_faf_torpedo_bombers.label', contexts={}, global=true, select='UI_SelectByCategory AIR BOMBER ANTINAVY'},
+    {id='select_faf_tml', labelKey='hotbuild.action.select_faf_tml.label', contexts={}, global=true, select='UI_SelectByCategory STRUCTURE TACTICALMISSILEPLATFORM'},
+    {id='select_faf_drones', labelKey='hotbuild.action.select_faf_drones.label', contexts={}, global=true, select='UI_SelectByCategory AIR STATIONASSISTPOD'},
+    {id='select_faf_stations', labelKey='hotbuild.action.select_faf_stations.label', contexts={}, global=true, select='UI_SelectByCategory STRUCTURE PODSTAGINGPLATFORM TECH2'},
+    {id='select_faf_air_exp', labelKey='hotbuild.action.select_faf_air_exp.label', contexts={}, global=true, select='UI_SelectByCategory AIR EXPERIMENTAL'},
+    {id='select_faf_subs', labelKey='hotbuild.action.select_faf_subs.label', contexts={}, global=true, select='UI_SelectByCategory SUBMERSIBLE OVERLAYANTINAVY'},
+    {id='select_faf_land_exp', labelKey='hotbuild.action.select_faf_land_exp.label', contexts={}, global=true, select='UI_SelectByCategory LAND MOBILE OVERLAYDIRECTFIRE EXPERIMENTAL'},
+    {id='select_faf_artillery', labelKey='hotbuild.action.select_faf_artillery.label', contexts={}, global=true, select='UI_SelectByCategory LAND OVERLAYINDIRECTFIRE'},
+    {id='select_faf_direct', labelKey='hotbuild.action.select_faf_direct.label', contexts={}, global=true, select='UI_SelectByCategory +excludeengineers LAND OVERLAYDIRECTFIRE'},
+    {id='select_faf_battleships', labelKey='hotbuild.action.select_faf_battleships.label', contexts={}, global=true, select='UI_SelectByCategory NAVAL BATTLESHIP'},
+    {id='select_faf_similar', labelKey='hotbuild.action.select_faf_similar.label', contexts={}, global=true, select='UI_ExpandCurrentSelection'},
+    {id='select_faf_similar_units', labelKey='hotbuild.action.select_faf_similar_units.label', contexts={}, global=true, select='UI_Lua import("/lua/keymap/misckeyactions.lua").GetSimilarUnits()'},
+    {id='select_faf_cycle_engineers', labelKey='hotbuild.action.select_faf_cycle_engineers.label', contexts={}, global=true, select='UI_Lua import("/lua/ui/game/avatars.lua").GetEngineerGeneric()'},
+    {id='select_faf_idle_engineer_no_acu', labelKey='hotbuild.action.select_faf_idle_engineer_no_acu.label', contexts={}, global=true, select='UI_Lua import("/lua/keymap/misckeyactions.lua").GetNearestIdleEngineerNotACU()'},
+    {id='select_faf_idle_mex', labelKey='hotbuild.action.select_faf_idle_mex.label', contexts={}, global=true, select='UI_Lua import("/lua/keymap/misckeyactions.lua").GetNearestIdleLTMex()'},
+    {id='select_faf_upgrading_mex', labelKey='hotbuild.action.select_faf_upgrading_mex.label', contexts={}, global=true, select='UI_Lua import("/lua/keymap/misckeyactions.lua").SelectAllUpgradingExtractors()'},
+    {id='select_faf_building_engineers', labelKey='hotbuild.action.select_faf_building_engineers.label', contexts={}, global=true, select='UI_Lua import("/lua/keymap/misckeyactions.lua").SelectAllBuildingEngineers()'},
+    {id='select_faf_building_engineers_screen', labelKey='hotbuild.action.select_faf_building_engineers_screen.label', contexts={}, global=true, select='UI_Lua import("/lua/keymap/misckeyactions.lua").SelectAllBuildingEngineers(true)'},
+    {id='select_faf_consumers', labelKey='hotbuild.action.select_faf_consumers.label', contexts={}, global=true, select='UI_Lua import("/lua/keymap/misckeyactions.lua").SelectAllResourceConsumers()'},
+    {id='select_faf_consumers_screen', labelKey='hotbuild.action.select_faf_consumers_screen.label', contexts={}, global=true, select='UI_Lua import("/lua/keymap/misckeyactions.lua").SelectAllResourceConsumers(true)'},
+    {id='select_faf_next_land_factory', labelKey='hotbuild.action.select_faf_next_land_factory.label', contexts={}, global=true, select='UI_Lua import("/lua/keymap/misckeyactions.lua").GetNextLandFactory()'},
+    {id='select_faf_next_air_factory', labelKey='hotbuild.action.select_faf_next_air_factory.label', contexts={}, global=true, select='UI_Lua import("/lua/keymap/misckeyactions.lua").GetNextAirFactory()'},
+    {id='select_faf_next_naval_factory', labelKey='hotbuild.action.select_faf_next_naval_factory.label', contexts={}, global=true, select='UI_Lua import("/lua/keymap/misckeyactions.lua").GetNextNavalFactory()'},
+    {id='select_faf_air_no_transport', labelKey='hotbuild.action.select_faf_air_no_transport.label', contexts={}, global=true, select='UI_Lua import("/lua/keymap/misckeyactions.lua").airNoTransports()'},
+    {id='select_faf_air_transport', labelKey='hotbuild.action.select_faf_air_transport.label', contexts={}, global=true, select='UI_Lua import("/lua/keymap/misckeyactions.lua").airTransports()'},
+    {id='select_faf_naval_no_sonar', labelKey='hotbuild.action.select_faf_naval_no_sonar.label', contexts={}, global=true, select='UI_Lua import("/lua/keymap/smartselection.lua").smartSelect("NAVAL MOBILE -MOBILESONAR")'},
+    {id='select_faf_surface_bombers', labelKey='hotbuild.action.select_faf_surface_bombers.label', contexts={}, global=true, select='UI_Lua import("/lua/keymap/smartselection.lua").smartSelect("AIR BOMBER -ANTINAVY -BOMB")'},
+    {id='faf_cycle_fire', labelKey='hotbuild.action.faf_cycle_fire.label', contexts={}, global=true, select='UI_Lua import("/lua/ui/game/orders.lua").CycleRetaliateStateUp()'},
+    {id='faf_tactical', labelKey='hotbuild.action.faf_tactical.label', contexts={}, global=true, order='RULEUCC_Tactical'},
+    {id='faf_nuke', labelKey='hotbuild.action.faf_nuke.label', contexts={}, global=true, order='RULEUCC_Nuke'},
+    {id='faf_context_templates', labelKey='hotbuild.action.faf_context_templates.label', contexts={}, global=true, select='UI_Lua import("/lua/ui/game/hotkeys/context-based-templates.lua").Cycle()'},
+    {id='faf_temporary_template', labelKey='hotbuild.action.faf_temporary_template.label', contexts={}, global=true, select='UI_Lua import("/lua/ui/game/hotkeys/temporary-templates.lua").UseOrCreateTemporaryTemplate()'},
+    {id='faf_create_template', labelKey='hotbuild.action.faf_create_template.label', contexts={}, global=true, select='UI_Lua import("/lua/ui/game/build_templates.lua").CreateBuildTemplate()'},
+    {id='faf_create_factory_template', labelKey='hotbuild.action.faf_create_factory_template.label', contexts={}, global=true, select='UI_Lua import("/lua/keymap/misckeyactions.lua").CreateTemplateFactory()'},
+    {id='faf_reset_priority', labelKey='hotbuild.action.faf_reset_priority.label', contexts={}, global=true, select='UI_LUA import("/lua/keymap/misckeyactions.lua").SetDefaultWeaponPriorities()'},
+    {id='faf_cycle_types', labelKey='hotbuild.action.faf_cycle_types.label', contexts={}, global=true, select='UI_Lua import("/lua/keymap/misckeyactions.lua").CycleUnitTypesInSel()'},
+    {id='faf_hard_move', labelKey='hotbuild.action.faf_hard_move.label', contexts={}, global=true, select='UI_Lua import("/lua/keymap/misckeyactions.lua").ToggleHardMove()'},
+    {id='faf_upgrade', labelKey='hotbuild.action.faf_upgrade.label', contexts={}, global=true, select='UI_LUA import("/lua/ui/game/hotkeys/upgrade-structure.lua").UpgradeStructure()'},
+    {id='faf_upgrade_pause', labelKey='hotbuild.action.faf_upgrade_pause.label', contexts={}, global=true, select='UI_LUA import("/lua/ui/game/hotkeys/upgrade-structure.lua").UpgradeStructure(true)'},
+    {id='faf_build_mode', labelKey='hotbuild.action.faf_build_mode.label', contexts={}, global=true, select='UI_Lua import("/lua/ui/game/buildmode.lua").ToggleBuildMode()'},
+    {id='faf_assist', labelKey='hotbuild.action.faf_assist.label', contexts={}, global=true, select='UI_Lua import("/lua/ui/game/hotkeys/distribute-assisters.lua").DistributeAssisters()'},
+    {id='faf_cap', labelKey='hotbuild.action.faf_cap.label', contexts={}, global=true, select='UI_LUA import("/lua/ui/game/hotkeys/capping.lua").HotkeyToCap(true, true)'},
+    {id='faf_cap_shift', labelKey='hotbuild.action.faf_cap_shift.label', contexts={}, global=true, select='UI_LUA import("/lua/ui/game/hotkeys/capping.lua").HotkeyToCap(true, false)'},
+    {id='faf_dock', labelKey='hotbuild.action.faf_dock.label', contexts={}, global=true, select='UI_Lua import("/lua/ui/game/orders.lua").Dock(true)'},
+    {id='faf_dock_shift', labelKey='hotbuild.action.faf_dock_shift.label', contexts={}, global=true, select='UI_Lua import("/lua/ui/game/orders.lua").Dock(false)'},
+    {id='faf_dock_damaged_shift', labelKey='hotbuild.action.faf_dock_damaged_shift.label', contexts={}, global=true, select='UI_Lua import("/lua/ui/game/hotkeys/dock-damaged.lua").DockDamaged(0.9, false)'},
+    {id='faf_load_clear', labelKey='hotbuild.action.faf_load_clear.label', contexts={}, global=true, select='UI_Lua import("/lua/ui/game/hotkeys/load-in-transport.lua").LoadIntoTransports(true)'},
     {id='select_acu', labelKey='hotbuild.action.select_acu.label', contexts={'empty'}, select='UI_SelectByCategory +nearest +goto COMMAND', selectionPolicy='exclusive'},
     {id='select_acu_only', labelKey='hotbuild.action.select_acu_only.label', contexts={'empty'}, select='UI_SelectByCategory +nearest COMMAND', selectionPolicy='exclusive'},
     {id='select_acu_double', labelKey='hotbuild.action.select_acu_double.label', descriptionKey='hotbuild.action.select_acu_double.description', contexts={'empty','acu'}, select='UI_SelectByCategory +nearest COMMAND', doubleSelect='UI_SelectByCategory +nearest +goto COMMAND', selectionPolicy='double', continuation='double', hidden=true},
@@ -175,6 +255,14 @@ local definitions = {
     {id='claret_strategic_rings_vision', labelKey='hotbuild.action.claret_strategic_rings_vision.label', descriptionKey='hotbuild.action.claret_strategic_rings_vision.description', contexts={'empty'}, special='create_vision_ring'},
     {id='claret_selection_lock', labelKey='hotbuild.action.claret_selection_lock.label', contexts={}},
     {id='claret_selection_lock_hover', labelKey='hotbuild.action.claret_selection_lock_hover.label', contexts={}},
+    {id='claret_select_locked', labelKey='hotbuild.action.claret_select_locked.label', contexts={}},
+    {id='select_idle_factories', labelKey='hotbuild.action.select_idle_factories.label', contexts={}, global=true,
+        select='UI_SelectByCategory +idle FACTORY'},
+    {id='select_nearest_fighter', labelKey='hotbuild.action.select_nearest_fighter.label', contexts={'empty'},
+        select='UI_SelectByCategory +nearest '..fighterCategory, selectionPolicy='exclusive'},
+    {id='select_nearest_bomber', labelKey='hotbuild.action.select_nearest_bomber.label', contexts={'empty'},
+        select='UI_SelectByCategory +nearest AIR BOMBER', selectionPolicy='exclusive'},
+    {id='attack_reclaim', labelKey='hotbuild.action.attack_reclaim.label', contexts={'engineer','factory'}, special='attack_move'},
     {id='reclaim', labelKey='hotbuild.action.reclaim.label', contexts={'acu','sacu','engineer','land','other'}, order='RULEUCC_Reclaim'},
     {id='assist', labelKey='hotbuild.action.assist.label', contexts={'acu','sacu','engineer','factory','transport','scout','silo_nuclear','other'}, order='RULEUCC_Guard'},
     {id='move', labelKey='hotbuild.action.move.label', contexts={'acu','sacu','engineer','factory','transport','scout','silo_nuclear','other'}, order='RULEUCC_Move'},
@@ -233,6 +321,47 @@ for _, domain in ipairs({
         end
     end
 end
+
+-- Evo owns these customizable presets. No action text comes from the profile.
+for _,name in ipairs({'Default','ACU','Power','PD','Units','Shields','EXP','Engies','Arty',
+    'Fighters','SMD','Gunship','Mex','Snipe','Naval','Bships','Destros'}) do
+    local preset=name
+    table.insert(definitions,{id='priority_evo_'..preset,labelKey='hotbuild.action.priority_evo.label',
+        labelFormatter=function() return T('hotbuild.action.priority_evo.label',preset) end,
+        contexts={},global=true,special='priority_evo',priorityName=preset})
+end
+
+-- Imported shortcuts own a fixed FAF fallback. The original, manually assigned
+-- Evo actions above still require the player's named preset and its provider.
+for _,item in ipairs({
+    {'ACU','COMMAND'}, {'Engies','ENGINEER - categories.COMMAND'},
+    {'Mex','MASSEXTRACTION'}, {'Units','MOBILE - categories.COMMAND - categories.ENGINEER - categories.EXPERIMENTAL'},
+    {'Power','ENERGYPRODUCTION * categories.STRUCTURE'},
+    {'PD','STRUCTURE * categories.DEFENSE * categories.DIRECTFIRE'},
+    {'Shields','SHIELD'},
+    {'EXP','EXPERIMENTAL'},
+    {'Arty','ARTILLERY'},
+    {'Fighters','AIR * categories.HIGHALTAIR * categories.ANTIAIR - categories.BOMBER - categories.EXPERIMENTAL'},
+    {'SMD','STRUCTURE * categories.ANTIMISSILE * categories.TECH3'},
+    {'Gunship','AIR * categories.GROUNDATTACK'},
+    {'Naval','NAVAL * categories.MOBILE'},
+    {'Bships','BATTLESHIP'},
+    {'Destros','DESTROYER'},
+}) do
+    table.insert(definitions,{id='priority_import_'..item[1],labelKey='hotbuild.action.priority_import_'..item[1]..'.label',
+        contexts={},global=true,special='priority_import',presetName=item[1],categoryRule='{categories.'..item[2]..'}'})
+end
+for slot=0,9 do
+    local number=slot
+    for _,mode in ipairs({'save','recall'}) do
+        local labelKey='hotbuild.action.camera_'..mode..'.label'
+        table.insert(definitions,{id='camera_'..mode..'_'..slot,labelKey=labelKey,
+            labelFormatter=function() return T(labelKey,number) end,contexts={},global=true,
+            special='camera_slot',saveCamera=mode=='save',slot=number})
+    end
+end
+table.insert(definitions,{id='camera_previous',labelKey='hotbuild.action.camera_previous.label',
+    contexts={},global=true,special='camera_slot'})
 
 -- The parent builder action is limited to commands valid for all three child types.
 local builderActions = {reclaim=true, assist=true, move=true, attack=true, attack_move=true,
@@ -314,6 +443,10 @@ function List()
     return result
 end
 function Get(id) return byId[id] end
+function HasPriorityHook(name)
+    local ok,module=pcall(import,'/lua/keymap/misckeyactions.lua')
+    return ok and type(module)=='table' and type(rawget(module,name))=='function'
+end
 function IsSelection(id)
     local action=byId[id]
     return action and (action.id=='cycle_idle_factories' or (action.select and string.find(action.select, '^UI_SelectByCategory ') ~= nil) or (action.special and
@@ -959,7 +1092,35 @@ function Execute(action, context, bindingId)
         return true
     end
     local special=action.special
-    if special=='object_marker' then return import('/mods/ClaretHotbuild/modules/ObjectMarker.lua').Execute()
+    if special=='camera_slot' then
+        local camera=import('/lua/usercamera.lua')
+        if action.slot==nil then camera.RestorePreviousCameraPosition()
+        elseif action.saveCamera then camera.SaveCameraPosition(action.slot)
+        else camera.RestoreCameraPosition(action.slot) end
+    elseif special=='priority_import' then
+        local misc=import('/lua/keymap/misckeyactions.lua')
+        local hook=rawget(misc,'SetWeaponPrioritiesHotkey')
+        if type(hook)=='function' then hook(action.presetName)
+        else misc.SetWeaponPriorities(action.categoryRule,action.presetName,false) end
+    elseif special=='priority_evo' then
+        local hook=rawget(import('/lua/keymap/misckeyactions.lua'),'SetWeaponPrioritiesHotkey')
+        if type(hook)~='function' then return false end
+        hook(action.priorityName)
+    elseif special=='priority_common' or special=='priority_exact' then
+        local misc=import('/lua/keymap/misckeyactions.lua')
+        local target=(GetRolloverInfo() or {}).blueprintId
+        if target=='unknown' then target=nil end
+        if target and (type(target)~='string' or not string.match(target,'^[%w_]+$') or not __blueprints[target]) then return false end
+        local exact=special=='priority_exact'
+        if not target then
+            if exact and context.priorityRepeat then misc.SetDefaultWeaponPriorities() end
+            return not exact or context.priorityRepeat==true
+        end
+        local hook=rawget(misc,exact and 'SetWeaponPrioritiesSpecificType' or 'SetWeaponPrioritiesSpecificCommon')
+        if type(hook)=='function' then hook()
+        elseif exact then misc.SetWeaponPriorities('{categories.'..target..'}',target,false)
+        else misc.SetWeaponPrioritiesToUnitType() end
+    elseif special=='object_marker' then return import('/mods/ClaretHotbuild/modules/ObjectMarker.lua').Execute()
     elseif special=='context_upgrade' then return import('/mods/ClaretHotbuild/modules/ContextUpgrade.lua').Execute(action.id,context)
     elseif special=='smart_missile' then
         local missileOrder

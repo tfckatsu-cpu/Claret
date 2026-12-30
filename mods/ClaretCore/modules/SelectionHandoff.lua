@@ -148,6 +148,12 @@ function Install(core, isReplay, isReady)
     doscript('/mods/ClaretCore/mod_info.lua', manifest)
     local inspect = import('/mods/ClaretCore/modules/SelectionPreflight.lua').Inspect
     local branch, expected = inspect(roster, isReplay, manifest.uid)
+    if branch == 'none' then
+        return import('/mods/ClaretCore/modules/SelectionStandalone.lua').Install(core, function()
+            return rawequal(rawget(_G, '__active_mods'), roster)
+                and inspect(roster, isReplay, manifest.uid) == 'none'
+        end)
+    end
     if branch ~= 'supported-hotbuild' then return end
     local expectedUid = rawget(expected, 'uid')
     local broker = Create(branch, expected)

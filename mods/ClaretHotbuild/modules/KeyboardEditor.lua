@@ -255,80 +255,120 @@ local function OrganizeChoices(choices, exclusive)
     return result
 end
 
-local function OpenFaf(env,Button,Tooltip)
+-- Measure the rendered label. Character counts alone cannot keep wide mod
+-- names clear of the next column or of the per-key action.
+local function FitCell(label,value,width)
+    if label:GetStringAdvance(value)<=width then return value end
+    local low,high=0,string.len(value)
+    while low<high do
+        local mid=math.ceil((low+high)/2)
+        if label:GetStringAdvance(Short(value,mid))>width then high=mid-1 else low=mid end
+    end
+    return Short(value,low)
+end
+
+local function OpenTransfer(env,Button,Tooltip,decisions,showKept,initialPage)
     env.CloseDialog()
     env.ShowKeyTooltip(nil)
-    local preview,why=env.service:PreviewFaf()
-    if not preview then env.Status(why,true); return end
-    local count=table.getn(preview.rows)
-    if count==0 and preview.added==0 then env.Status('hotbuild.faf.current'); return end
-
-    local state,frame,L,C=env.uiState,env.frame,env.L,env.C
+    decisions=decisions or {}
+    local preview,why=env.service:PreviewTransfer(decisions)
+    local changes=preview and preview.rows or {}
+    local kept=preview and preview.kept or {}
+    local count=table.getn(changes)
+    local state,L,C=env.uiState,env.L,env.C
     local Text,Panel=env.Text,env.Panel
-    if env.embedded and env.embedded.setHeight then env.embedded.setHeight(920) end
-    local overlay=Panel(frame,0,0,1080,920,C.transparent)
-    state.overlay=overlay
-    overlay.Depth:Set(function() return frame.Depth()+80 end)
-    overlay.HandleEvent=function() return true end
-    local box=env.Group(overlay)
-    state.dialog=box
-    L(box):Width(1000):Height(708):AtCenterIn(overlay)
-    env.Theme.AnimateCentered(box,overlay,L)
-    box.Depth:Set(function() return overlay.Depth()+1 end)
-    local back=Panel(box,0,0,1000,708,C.canvas)
-    back.Depth:Set(function() return box.Depth()+1 end)
-    back:DisableHitTest()
-    env.Theme.Outline(box,L,1000,708,C.border)
-    Text(box,'hotbuild.faf.title',24,18,20)
-    Text(box,T('hotbuild.faf.summary',preview.added,count),24,54,15)
-    Text(box,'hotbuild.faf.warning',24,80,14,C.warning)
-    Text(box,'hotbuild.faf.chord',36,118,14,C.muted)
-    Text(box,'hotbuild.faf.before',236,118,14,C.muted)
-    Text(box,'hotbuild.faf.after',608,118,14,C.muted)
-    local page,size=1,16
-    local pages=math.max(1,math.ceil(count/size))
-    local number=Text(box,'',94,658,15)
+    local box=env.Controls.KeyboardDialog(env,'hotbuild.transfer.title',844,true)
+    local warning=Panel(box,24,52,984,36,C.warningSurface)
+    warning:DisableHitTest()
+    Text(warning,'hotbuild.transfer.warning',12,8,16,C.warning)
+    local summary=why or (count==0 and T('hotbuild.transfer.current')
+        or T('hotbuild.transfer.summary',count,preview.added,table.getn(kept)))
+    Text(box,summary,24,100,15,why and C.danger or C.text)
+    Text(box,'hotbuild.transfer.chord',36,150,15,C.muted)
+    if preview and (preview.dependencies or 0)>0 then
+        Text(box,T('hotbuild.transfer.dependencies',preview.dependencies),24,124,14,C.warning)
+    elseif (changes[1] and changes[1].warning) or (kept[1] and kept[1].choice) then
+        Text(box,'hotbuild.transfer.review',24,124,14,C.warning)
+    end
+    Text(box,'hotbuild.transfer.source',196,150,15,C.muted)
+    local heading=Text(box,'',504,150,15,C.muted)
+    local page,size,pages,items=1,16,1,changes
+    local number=Text(box,'',92,792,15)
+    local changeTab,keptTab
     local rows={}
     for index=1,size do
-        local row=Panel(box,24,144+(index-1)*30,952,29,C.surface)
-        local slot={row=row,key=Text(row,'',12,5,14),before=Text(row,'',212,5,14,C.muted),
-            after=Text(row,'',584,5,14)}
+        local row=Panel(box,24,176+(index-1)*36,984,35,C.surface)
+        local slot={row=row,key=Text(row,'',12,7,16),before=Text(row,'',172,7,16,C.muted),
+            after=Text(row,'',480,7,16)}
+        slot.toggle=Button(row,'',852,1,128,32,function()
+            local item=slot.item
+            if not item or not item.choice then return end
+            decisions[item.choice]=items==kept
+            OpenTransfer(env,Button,Tooltip,decisions,items==kept,page)
+        end,false,nil,nil,function() return state.dialog==box and not IsDestroyed(box) end)
         Tooltip.AddAutoUpdatedControlTooltip(row,function() return slot.item and slot.item.chord or '' end,
             function()
                 if not slot.item then return '' end
+                local details=slot.item.details
                 return (slot.item.previous~='' and slot.item.previous or '—')..' → '..slot.item.name
+                    ..(details and details~='' and ('\n'..details) or '')
             end)
         rows[index]=slot
     end
-    local function Draw(value)
+    local function SelectTab(tab,active)
+        tab:SetBaseStyle(active and C.selected or C.raised,active and C.selectedBorder or C.border)
+        tab:SetTextColor(active and C.accentText or C.text)
+    end
+    local function Draw(value,list)
+        items=list or items
+        if changeTab then
+            SelectTab(changeTab,items==changes)
+            SelectTab(keptTab,items==kept)
+        end
+        heading:SetText(items==changes and T('hotbuild.faf.after') or T('hotbuild.transfer.reason'))
+        pages=math.max(1,math.ceil(table.getn(items)/size))
         page=math.max(1,math.min(pages,value))
         number:SetText(page..' / '..pages)
         for i,slot in ipairs(rows) do
-            local item=preview.rows[(page-1)*size+i]
+            local item=items[(page-1)*size+i]
             slot.item=item
             if item then
-                slot.key:SetText(item.chord)
-                slot.before:SetText(item.previous~='' and Short(item.previous,40) or '—')
-                slot.after:SetText(Short(item.name,40))
                 slot.row:Show()
+                local toggle=item.choice and item.choice==item.chord
+                local before=item.warning or (item.previous~='' and item.previous or '—')
+                slot.key:SetText(FitCell(slot.key,item.chord,L:ScaleNumber(148)))
+                slot.before:SetText(FitCell(slot.before,before,L:ScaleNumber(296)))
+                slot.before:SetColor(item.warning and C.warning or C.muted)
+                slot.after:SetText(FitCell(slot.after,item.name,L:ScaleNumber(toggle and 360 or 492)))
+                slot.after:SetColor(item.dependency and C.warning or C.text)
+                if toggle then
+                    slot.toggle:SetLabel(T(items==kept and 'hotbuild.transfer.include' or 'hotbuild.transfer.skip'))
+                    slot.toggle:Show()
+                else slot.toggle:Hide() end
             else slot.row:Hide() end
         end
     end
-    Draw(1)
-    Button(box,'<',24,652,48,36,function() Draw(page-1) end)
-    Button(box,'>',164,652,48,36,function() Draw(page+1) end)
-    if next(preview.skipped) then
-        Text(box,Short(T('hotbuild.faf.missing',table.concat(preview.skipped,', ')),52),232,660,14,C.muted)
+    if preview then
+        Text(box,'hotbuild.transfer.rules',24,758,14,C.muted)
+        Button(box,'<',24,784,48,36,function() Draw(page-1) end)
+        Button(box,'>',164,784,48,36,function() Draw(page+1) end)
+        if next(kept) and count>0 then
+            changeTab=Button(box,'hotbuild.transfer.changes',236,784,156,36,function() Draw(1,changes) end)
+            keptTab=Button(box,'hotbuild.transfer.kept',400,784,172,36,function() Draw(1,kept) end)
+        end
     end
-    Button(box,'hotbuild.common.cancel',684,652,136,36,env.CloseDialog)
-    Button(box,'hotbuild.faf.apply',832,652,144,36,function()
-        if state.dialog~=box or IsDestroyed(box) then return end
-        local saved,message=preview:Apply()
-        env.CloseDialog()
-        env.LoadAssignments()
-        env.Refresh()
-        env.Status(message,not saved)
-    end,true,nil,nil,function() return state.dialog==box and not IsDestroyed(box) end)
+    Draw(initialPage or 1,(count==0 or (showKept and kept[1] and kept[1].choice)) and kept or changes)
+    Button(box,'hotbuild.common.cancel',864,784,144,36,env.CloseDialog)
+    if count>0 then
+        Button(box,'hotbuild.transfer.apply',588,784,264,36,function()
+            if state.dialog~=box or IsDestroyed(box) then return end
+            local saved,message=preview:Apply()
+            env.CloseDialog()
+            env.LoadAssignments()
+            env.Refresh()
+            env.Status(message,not saved)
+        end,true,nil,nil,function() return state.dialog==box and not IsDestroyed(box) end)
+    end
     state.dialogEscape=function() env.CloseDialog(); return true end
     env.Escape.PushEscapeHandler(state.dialogEscape)
 end
@@ -462,6 +502,10 @@ function Create(parent, service, embedded, perf)
             return b
         end
         local status=Text(frame,'',24,540,13,C.muted)
+        if service.RestoreStatus and service:RestoreStatus() then
+            Text(frame,service:RestoreStatus(),24,54,16,C.warning)
+            return
+        end
         local colorError=false
         local function Status(message,isError,arg1,arg2,arg3)
             if type(message)=='string' and string.sub(message,1,9)=='hotbuild.' then message=T(message,arg1,arg2,arg3) end
@@ -596,16 +640,22 @@ function Create(parent, service, embedded, perf)
         choiceEnv={
             CloseDialog=CloseDialog, ShowKeyTooltip=ShowKeyTooltip, CloneModifiers=CloneModifiers,
             modifier=modifier, embedded=embedded, Panel=Panel, frame=frame, C=C, Group=Group,
-            L=L, Theme=Theme, ComboIndex=ComboIndex, Text=Text,
+            L=L, Theme=Theme, Controls=Controls, ComboIndex=ComboIndex, Text=Text,
             ReUI=ReUI, assignments=assignments, service=service, Escape=Escape,
             LoadAssignments=LoadAssignments, Refresh=function() if Refresh then Refresh() end end,
             Status=Status,
             OrganizeChoices=OrganizeChoices, Short=Short, FormatContext=FormatContext,
-            Fold=Fold, uiState=uiState,
+            Fold=Fold, uiState=uiState, ratio=ratio,
         }
-        Button(frame,'hotbuild.faf.title',808,16,248,36,function()
+        if not lesson and service.BackupCode then
+            Button(frame,'hotbuild.backup.title',584,16,210,36,function()
+                hoverKey=nil
+                import('/mods/ClaretHotbuild/modules/BackupDialog.lua').Open(choiceEnv,Button)
+            end)
+        end
+        Button(frame,'hotbuild.transfer.title',808,16,248,36,function()
             hoverKey=nil
-            OpenFaf(choiceEnv,Button,Tooltip)
+            OpenTransfer(choiceEnv,Button,Tooltip)
         end)
         local function OpenChoices(key,caption)
             local env=choiceEnv
@@ -1136,6 +1186,7 @@ function Create(parent, service, embedded, perf)
         if not colorsEnabled then colorLegend:Hide() end
         UpdateHeight=function()
             local desired=numpadOpen and 850 or 570
+            uiState.keyboardHeight=desired
             L(legend):AtLeftTopIn(frame,24,numpadOpen and 800 or 510)
             L(status):AtLeftTopIn(frame,24,numpadOpen and 824 or 540)
             if embedded and embedded.setHeight then embedded.setHeight(desired) end
@@ -1324,7 +1375,7 @@ function Create(parent, service, embedded, perf)
         Refresh(); DrawModifiers()
         if lesson then
             if lesson.key then OpenChoices(lesson.key,lesson.key)
-            elseif lesson.layout then OpenFaf(choiceEnv,Button,Tooltip) end
+            elseif lesson.layout then OpenTransfer(choiceEnv,Button,Tooltip) end
         end
         local pairProblems
         if service.keyboardBindings and service.keyboardBindings.GetPairWarnings then

@@ -1,9 +1,9 @@
-Version = '0.1.29'
-local BuildStamp = '20261227-1'
+Version = '0.1.33'
+local BuildStamp = '20261230-11'
 LOG('[Claret][build] qol=' .. Version .. ' stamp=' .. BuildStamp)
 
 ReUI.Require {
-    'ClaretCore >= 0.10.41',
+    'ClaretCore >= 0.10.50',
     'ReUI.UI >= 1.0.0',
     'ReUI.Options >= 1.2.0',
     'ReUI.Units >= 1.0.0',
@@ -34,7 +34,8 @@ function Main(isReplay)
             if type(mod) ~= 'table' or type(mod.uid) ~= 'string' or mod.uid == '' then
                 ctrlReason = 'roster'
             else
-                if mod.uid == 'claret-qol-032' or mod.uid == 'claret-qol-026'
+                if mod.uid == 'claret-qol-033' or mod.uid == 'claret-qol-032'
+                    or mod.uid == 'claret-qol-026'
                     or mod.uid == 'claret-qol-025'
                     or mod.uid == 'claret-qol-010'
                     or mod.uid == 'claret-qol-009' or mod.uid == 'claret-qol-008'
@@ -104,7 +105,7 @@ function Main(isReplay)
     if not isReplay then
         local starsOk, starsError = RegisterComponent('assist_stars', function(scope)
             import('/mods/ClaretQoL/modules/AssistStars.lua').Start(scope, options, api.Localization,
-                function() return core.IsMenuOpen() or core.IsKeyCaptureActive() end, markerLayout)
+                core.IsKeyCaptureActive, markerLayout)
         end, options.selectionAssistStars)
         if not starsOk then error('[ClaretQoL] Assist stars registration failed: ' .. tostring(starsError)) end
         local active = false
@@ -211,7 +212,7 @@ function Main(isReplay)
             local takeAssistClick
             if policy.InstallAssistClick then
                 local installed, readClick = pcall(policy.InstallAssistClick, ReUI, function()
-                    return options.selectionSkipAssist:Get() and not core.IsMenuOpen() and not core.IsKeyCaptureActive()
+                    return options.selectionSkipAssist:Get() and not core.IsKeyCaptureActive()
                 end)
                 if installed then takeAssistClick = readClick
                 else WARN('[ClaretQoL] Assist double-click unavailable: ' .. tostring(readClick)) end
@@ -219,16 +220,24 @@ function Main(isReplay)
             local provider = policy.CreateBuilder(
                 function() return ReUI.Options.Mods.ClaretQoL end,
                 function(code) return IsKeyDown(code) end, takeAssistClick)
-            -- Only a running selection host can claim the wheel.
+            -- The menu is nonmodal. SelectionBox only starts on unhandled world presses.
             if options.selectionBoxMethod then
                 provider.AttachBox = function(owner)
                     return import('/mods/ClaretQoL/modules/SelectionBox.lua').Create(owner, options,
-                        function() return core.IsMenuOpen() or core.IsKeyCaptureActive() end)
+                        core.IsKeyCaptureActive)
                 end
             end
             return provider
         end)
-        if ok then builder = provider
+        if ok then
+            builder = provider
+            local register = rawget(core, 'RegisterSelectionPolicyV1')
+            if type(register) == 'function' then
+                local registered, accepted = pcall(register, builder)
+                if not registered or not accepted then
+                    WARN('[ClaretQoL] Smart selection registration failed: ' .. tostring(accepted))
+                end
+            end
         else WARN('[ClaretQoL] Builder selection unavailable: ' .. tostring(provider)) end
     end
     return { RegisterComponent = RegisterComponent, SelectionLockFilterV1 = lockFilter, BuilderSelectionV1 = builder,

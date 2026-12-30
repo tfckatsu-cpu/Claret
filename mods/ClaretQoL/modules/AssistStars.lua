@@ -200,7 +200,7 @@ local function DrawView(owner, state, view, markerScale, now, delta)
     end
 end
 
-function Start(scope, options, localization, menuBlocked, markerLayout)
+function Start(scope, options, localization, isKeyCaptureActive, markerLayout)
     local root = GetFrame(0)
     if not root then return end
     local driver = scope:Own(Group(root))
@@ -288,7 +288,7 @@ function Start(scope, options, localization, menuBlocked, markerLayout)
     scope:Bind(hideFar.OnChanged, applyDisplay)
     scope:Bind(scale.OnChanged, function() owner.scale = Scale.Read(scale:Get()) end)
     local function onKey()
-        if not owner.enabled or not owner.hoverLinks or (menuBlocked and menuBlocked()) or GetInputCapture() then return false end
+        if not owner.enabled or not owner.hoverLinks or (isKeyCaptureActive and isKeyCaptureActive()) or GetInputCapture() then return false end
         if not Links.IsHoveredView(World.viewLeft) and not Links.IsHoveredView(World.viewRight) then return false end
         return Links.Select(owner)
     end

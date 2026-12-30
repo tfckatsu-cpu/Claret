@@ -230,6 +230,9 @@ function Create(isReplay)
     end
     service.model = Model.Create(saved)
     local initialUnsavedPreset=initialPresetMissing and service.model:Export() or nil
+    function service:HasInitialPresets()
+        return initialUnsavedPreset and import('/mods/ClaretHotbuild/modules/ProfileData.lua').Same(initialUnsavedPreset,self.model:Export())
+    end
     service.contextActions = ContextActions
     service.contextModel = ContextModel.Create(Prefs.GetFromCurrentProfile('ClaretHotbuildContexts'), ContextActions)
     local keyboardBindings=KeyboardBindings.Create(service)
@@ -537,6 +540,7 @@ function Create(isReplay)
     end
 
     function service:RefreshKeys()
+        if self.backupRestored then return false,T('hotbuild.backup.blocked') end
         local ok, message = true, nil
         if self.model:CanWrite() then
             local preserved=self.model:GetQuarantinedIds()
@@ -560,6 +564,7 @@ function Create(isReplay)
     end
 
     function service:Start(scope)
+        if self.backupRestored then return end
         scope:Defer(function()
             self.active = false
             continuation:Clear()
@@ -779,11 +784,13 @@ function Create(isReplay)
 
     function service:ExecuteKeyboardAction(actionId,chord)
         if not self.active or self.isReplay or IsKeyCaptureActive() then return false end
-        if actionId=='claret_selection_lock' or actionId=='claret_selection_lock_hover' then
+        if actionId=='claret_selection_lock' or actionId=='claret_selection_lock_hover' or actionId=='claret_select_locked' then
             local available, reason = self:SelectionLockAvailability()
             if not available then return false,T(reason) end
-            local toggle=actionId=='claret_selection_lock_hover' and self.selectionLock.ToggleHovered
-                or self.selectionLock.Toggle
+            local toggle=self.selectionLock.Toggle
+            if actionId=='claret_select_locked' then toggle=self.selectionLock.SelectLocked
+            elseif actionId=='claret_selection_lock_hover' then toggle=self.selectionLock.ToggleHovered end
+            if type(toggle)~='function' then return false,T('hotbuild.selection_lock.unavailable') end
             local ok,toggled=pcall(toggle,self.selectionLock)
             if not ok then
                 if self.selectionLockFail then self.selectionLockFail(toggled) end
@@ -1010,7 +1017,7 @@ function Create(isReplay)
         if not row then return nil,T('hotbuild.keyboard_bindings.s037') end
         local assignments,why=keyboardBindings:DeleteReceipt(kind,id)
         if not assignments then return nil,why end
-        local plain=import('/mods/ClaretHotbuild/modules/FafPreset.lua')
+        local plain=import('/mods/ClaretHotbuild/modules/ProfileData.lua')
         local receipt,known=plain.PlainCopy({kind=kind,id=id,record=row,assignments=assignments,
             saved=Prefs.GetFromCurrentProfile(field)})
         if not known then return nil,T('hotbuild.identity.unreadable') end
@@ -1027,7 +1034,7 @@ function Create(isReplay)
         local live,why=self:PrepareDelete(kind,id)
         if not live then return false,why end
         if receipt~=nil then
-            local plain=import('/mods/ClaretHotbuild/modules/FafPreset.lua')
+            local plain=import('/mods/ClaretHotbuild/modules/ProfileData.lua')
             local copy,known=plain.PlainCopy(receipt)
             if not known or type(copy)~='table' or not plain.Same(copy,live) then return false,T('hotbuild.keyboard_bindings.s037') end
         elseif table.getn(live.assignments.keys)>0 then return false,T('hotbuild.runtime.s025') end
@@ -1035,14 +1042,14 @@ function Create(isReplay)
     end
 
     local function DeleteWrite(field,before,after)
-        local plain=import('/mods/ClaretHotbuild/modules/FafPreset.lua')
+        local plain=import('/mods/ClaretHotbuild/modules/ProfileData.lua')
         local old,oldKnown=plain.PlainCopy(before)
         local proposed,newKnown=plain.PlainCopy(after)
         if not oldKnown or not newKnown then return nil end
         return {field=field,original=before,before=old,after=proposed}
     end
     local function ProfileMatches(write,value)
-        local plain=import('/mods/ClaretHotbuild/modules/FafPreset.lua')
+        local plain=import('/mods/ClaretHotbuild/modules/ProfileData.lua')
         local current,known=plain.PlainCopy(Prefs.GetFromCurrentProfile(write.field))
         return known and plain.Same(current,value)
     end
@@ -1051,7 +1058,7 @@ function Create(isReplay)
             -- Another owner may have changed the profile inside a save hook.
             -- Do not overwrite that third value when compensating our write.
             if not ProfileMatches(write,write.after) then return false end
-            local plain=import('/mods/ClaretHotbuild/modules/FafPreset.lua')
+            local plain=import('/mods/ClaretHotbuild/modules/ProfileData.lua')
             local original,known=plain.PlainCopy(write.original)
             local value=write.before
             if known and plain.Same(original,value) then value=write.original end
@@ -1172,6 +1179,7 @@ function Create(isReplay)
     end
 
     function service:OpenContextEditor(parent,layout,memory)
+        if self.backupRestored then return self:OpenKeyboardEditor(parent,layout) end
         if self.editor and not IsDestroyed(self.editor) then return self.editor end
         continuation:Clear()
         if cycleMenu then cycleMenu:Hide() end
@@ -1192,6 +1200,7 @@ function Create(isReplay)
     end
 
     function service:OpenEditor(parent, layout, memory)
+        if self.backupRestored then return self:OpenKeyboardEditor(parent,layout) end
         if self.editor and not IsDestroyed(self.editor) then return self.editor end
         if keyboardBindings.firstInstalled then
             memory=memory or {}

@@ -35,8 +35,12 @@ Search for the literal fragment, without the changing version or error suffix. T
 | `Leave check failed:` | Core `modules/Menu.lua` caught an exception in the editor's leave check. | Verify `editor.CanLeave(intent, continueCallback)` without `self`. A normal refusal to leave does not produce this warning. |
 | `Inline resize failed:` or `Page language refresh failed:` | An inline editor callback raised. | Compare the [editor signatures](menu.md#sections): resize receives `self`, language refresh does not. |
 | `Selection context failed:` | Hotbuild `modules/Runtime.lua` could not build the selection context. | Inspect `Adapter:Context` and the error suffix. This happens after dispatch begins; a missing assignment follows a [different path](hotbuild.md#diagnose-a-missing-shortcut). |
-| `Selection lock disabled for this match:` | Hotbuild `Main.lua` stopped the lock after an error. | Check the exception and view setup. An absent QoL filter or detected Delis v6 instead takes an early return without this warning. |
-| `Selection lock filter unavailable:` or `Builder selection unavailable:` | QoL `Main.lua` failed to load one optional provider. | Identify which provider failed. The lock needs the filter; the builder policy is a separate export. |
+| `Selection lock disabled for this match:` | Hotbuild `Main.lua` stopped the lock after an error. | Check the exception and view setup. Delis v6 prevents setup without this warning. Hotbuild 0.10.122 can lock units without QoL. |
+| `Selection lock filter unavailable:` or `Builder selection unavailable:` | QoL `Main.lua` failed to load one optional provider. | Only older Hotbuild builds need the QoL lock filter. A builder failure affects QoL Smart Selection with or without Hotbuild. |
+
+## Smart Selection without Hotbuild
+
+Core 0.10.50 logs `Smart selection active without Hotbuild` after attaching the standalone service. This confirms startup only. Check for `Smart selection registration failed`, `Smart selection unavailable` or `Box selection unavailable` if a filter is missing. Verify a physical drag separately.
 
 ## Engine traps
 

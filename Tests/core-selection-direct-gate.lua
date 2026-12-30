@@ -3,7 +3,6 @@ table.getn = table.getn or function(t) return #t end
 local gamePath = '/lua/ui/game/gamemain.lua'
 local filter, selection = 'DeselectSelens', 'OnSelectionChanged'
 local corePath, hotbuildPath = '/mods/ClaretCore/', '/mods/ClaretHotbuild/'
-local filterPath = '/mods/ClaretQoL/modules/SelectionLockFilter.lua'
 local delis = {name='Delis Better Selection Control', uid='delis-better-selection-control-v6'}
 local function noOp() end
 local function yes() return true end
@@ -52,7 +51,7 @@ local function session(config)
         return 'stock-selection'
     end
     local function select(value)
-        local old, added, removed = selected, {}, {}
+        local old, added, removed = selected, value, {}
         selected = value
         return stock[selection](old, value, added, removed)
     end
@@ -63,7 +62,16 @@ local function session(config)
         return u
     end
     local env = setmetatable({
-        __active_mods = {coreInfo, hotbuildInfo},
+        __active_mods = config.noHotbuild and {coreInfo, modInfo('/mods/ClaretQoL/')} or {coreInfo, hotbuildInfo},
+        GetInputCapture=function() return s.capture end,
+        AddOnSyncHashedCallback=function(fn, event, key)
+            assert(event=='FocusArmyChanged')
+            s.focus, s.focusKey = fn, key
+        end,
+        RemoveOnSyncHashedCallback=function(event, key)
+            assert(event=='FocusArmyChanged' and key==s.focusKey)
+            s.focus = nil
+        end,
         ReUI = {
             Require=noOp,
             Core={
@@ -96,7 +104,7 @@ local function session(config)
     env._G, s.env = env, env
     local mocks = {
         [gamePath]=stock, ['/lua/ui/game/tabs.lua']={AddToMenu=noOp},
-        ['/lua/ui/game/worldview.lua']={}, ['/lua/ui/game/commandmode.lua']={},
+        ['/lua/ui/game/worldview.lua']={}, ['/lua/ui/game/commandmode.lua']={GetCommandMode=function() return {s.command} end},
         ['/lua/maui/group.lua']={Group=group}, ['/lua/maui/bitmap.lua']={}, ['/lua/maui/layouthelpers.lua']={},
         [corePath..'modules/Localization.lua']={Localization={Initialize=function(value) return value end,
             Text=function(value) return value end, Register=yes}},
@@ -104,7 +112,7 @@ local function session(config)
         [corePath..'modules/TransportCargo.lua']={Create=function() return {Destroy=noOp} end},
         [corePath..'modules/StrategicRings.lua']={Create=function() return {Destroy=noOp} end},
         [corePath..'modules/MenuKey.lua']={Create=function() return {Initialize=noOp, Start=noOp, Destroy=noOp} end},
-        [corePath..'modules/Menu.lua']={Create=function() return {Register=yes, RegisterOfficial=yes, Destroy=noOp} end},
+        [corePath..'modules/Menu.lua']={Create=function() return {Register=yes, RegisterOfficial=yes, IsKeyCaptureActive=noOp, Destroy=noOp} end},
         [corePath..'modules/Minimap.lua']={Create=function() return {Start=function()
             if config.coreFailure then error('Core owner initialization failed') end
             return noOp
@@ -144,16 +152,31 @@ local function session(config)
         if config.noQoL then return end
         if config.oldQoL then qol = {}; return end
         if config.badQoL then qol = {SelectionLockFilterV1=true}; return end
-        local policy = env.import(filterPath).FilterMixed
-        if config.filterFailure then policy = function() error('filter callback fault') end end
-        qol = {SelectionLockFilterV1=policy}
+        local builder = {
+            Capture=function() if s.builder then return {} end end,
+            Apply=function(units) return {units[2]} end,
+            IsCurrent=yes,
+            AttachBox=function(owner)
+                assert(owner and not s.attached)
+                s.attached = true
+                return {
+                    Take=function() local gesture=s.gesture; s.gesture=nil; return gesture end,
+                    Apply=function(units) return {units[1]} end,
+                    CancelGesture=function() s.gesture=nil end,
+                    Destroy=function() s.detached=true end,
+                }
+            end,
+        }
+        qol = {BuilderSelectionV1=builder}
+        local register=env.ReUI.ClaretCore.RegisterSelectionPolicyV1
+        if register then assert(register(builder) and not register(builder)) end
     end
     if config.denseDelis then table.insert(env.__active_mods, delis) end
     local replay = config.replay or false
     local core = env.import(corePath..'Main.lua').Main(replay)
     env.ReUI.ClaretCore = core
     local claim = core.ClaimSelectionGateV1
-    if config.partial or config.replay or config.denseDelis then assert(claim == nil) end
+    if config.partial or config.replay or config.denseDelis or config.noHotbuild then assert(claim == nil) end
     if claim and not config.oldCore then
         assert(not claim(env.__active_mods, copy(hotbuildInfo)), 'cloned record must not claim')
         s.claim = claim
@@ -176,7 +199,7 @@ local function session(config)
         env.ReUI.Core.Hook(gamePath, filter, function(original) return function(...) return original(...) end end)
     end
     if config.qolFirst then PublishQoL() end
-    if not config.oldHotbuild then env.import(hotbuildPath..'Main.lua').Main(replay) end
+    if not config.oldHotbuild and not config.noHotbuild then env.import(hotbuildPath..'Main.lua').Main(replay) end
     if not config.qolFirst then PublishQoL() end
     if s.gate then assert(not claim(env.__active_mods, hotbuildInfo), 'claim is single-use') end
     -- Same ordering for the two real factories as ReUI, with unrelated engine hooks omitted.
@@ -234,7 +257,7 @@ for _, config in ipairs({
     {oldCore=true}, {oldHotbuild=true}, {partial=true}, {replaceAtClaim=true}, {replaceAtCommit=true},
     {duplicateAtCommit=true}, {interpose=true}, {replaceOuter=true}, {delisAtClaim=true}, {delisAtCommit=true},
     {throwBind='BindFilter'}, {throwBind='BindSelection'}, {coreFailure=true}, {viewFailure=true},
-    {inactive=true}, {army=0}, {replay=true}, {denseDelis=true}, {noQoL=true}, {oldQoL=true}, {badQoL=true},
+    {inactive=true}, {army=0}, {replay=true}, {denseDelis=true},
 }) do
     local s = session(config)
     s.start()
@@ -243,12 +266,8 @@ for _, config in ipairs({
     assert(s.routed == 0 and s.routedFilter == 0 and (not s.gate or not s.gate.IsActive()))
     assert(s.quick == (config.oldHotbuild and 0 or 1), 'each installed legacy wrapper stays functional')
     if config.replay or config.denseDelis or config.viewFailure or config.army or config.inactive or config.coreFailure
-        or config.noQoL or config.oldQoL or config.badQoL then
+        or config.delisAtClaim then
         assert(not s.runtime.selectionLock)
-    end
-    if config.noQoL or config.oldQoL or config.badQoL then
-        assert(s.runtime.active and s.runtime.selectionLockReason == 'hotbuild.selection_lock.requires_qol',
-            'no compatible QoL disarms the lock but not Hotbuild')
     end
 end
 
@@ -263,6 +282,54 @@ local function withPendingCorrection(config, legacy)
     assert(#s.jobs == 1 and s.quick == 1)
     return s, a, b
 end
+for _, config in ipairs({{noQoL=true},{oldQoL=true},{badQoL=true}}) do
+    local s, _, free = withPendingCorrection(config)
+    s.jobs[1]()
+    assert(not s.attached and s.writes==1 and s.lastQuick[1]==free,'Hotbuild locks work without QoL')
+end
+
+local solo = session({noHotbuild=true})
+local tank, plane = solo.unit(11), solo.unit(12)
+assert(not solo.attached and not solo.runtime)
+solo.start()
+assert(solo.attached and solo.focus and not solo.runtime)
+solo.gesture = {}
+solo.select({tank, plane})
+assert(#solo.jobs==1 and solo.stock==1 and solo.stockFilter==1)
+table.remove(solo.jobs,1)()
+assert(solo.writes==1 and solo.last[2][1]==tank and not solo.last[2][2])
+solo.select({})
+solo.builder = true
+solo.select({tank,plane})
+table.remove(solo.jobs,1)()
+assert(solo.writes==2 and solo.last[2][1]==plane and not solo.last[2][2])
+solo.gesture = {}
+assert(solo.env.ReUI.ClaretCore.SelectExplicitRosterV1(1,{tank,plane}))
+assert(not solo.gesture and #solo.jobs==0 and solo.writes==3)
+solo.capture = true
+solo.select({tank,plane})
+assert(#solo.jobs==0)
+solo.capture = false
+solo.select({tank,plane})
+solo.focus({new=2})
+solo.focus({new=1})
+table.remove(solo.jobs,1)()
+assert(solo.writes==3)
+solo.select({tank,plane})
+solo.groups[1]:Destroy()
+table.remove(solo.jobs,1)()
+assert(solo.detached and not solo.focus and solo.writes==3)
+solo.select({tank,plane})
+assert(#solo.jobs==0)
+for _, config in ipairs({{replay=true},{denseDelis=true},{noQoL=true},{army=0},
+    {coreFailure=true},{delisAtCommit=true},{replaceAtCommit=true}}) do
+    config.noHotbuild=true
+    local s=session(config)
+    s.start()
+    s.select({s.unit(10),s.unit(11)})
+    assert(not s.attached and not s.focus and #s.jobs==0 and s.stock==1 and s.stockFilter==1)
+end
+
 local correction, _, unlocked = withPendingCorrection()
 correction.jobs[1]()
 assert(correction.writes == 1 and correction.stock == 3 and correction.quick == 2
@@ -284,11 +351,12 @@ pending.jobs[1]()
 assert(pending.writes == 1 and #pending.jobs == 1,
     'an unseen event with the same live roster cannot cancel the existing correction')
 
-local broken = session({filterFailure=true})
+local broken = session()
 broken.start()
 local p, q = broken.unit(1), broken.unit(2)
 broken.select({p})
 assert(broken.runtime.selectionLock:Toggle())
+p.IsDead = function() error('locked unit validation fault') end
 broken.select({p, q})
 assert(not broken.runtime.selectionLock and not broken.gate.IsActive() and broken.runtime.active
     and #broken.jobs == 0 and broken.writes == 0, 'a faulty filter revokes only the lock and its gate')

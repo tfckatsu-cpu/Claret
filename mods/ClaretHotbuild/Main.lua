@@ -1,10 +1,10 @@
-Version = '0.10.116'
+Version = '0.10.122'
 -- Bump for every Hotbuild code change so the loaded build is identifiable.
-local BuildStamp = '20261227-3'
+local BuildStamp = '20261230-8'
 LOG('[Claret][build] hotbuild='..Version..' stamp='..BuildStamp)
 
 ReUI.Require {
-    'ClaretCore >= 0.10.45',
+    'ClaretCore >= 0.10.50',
     'ReUI.Core >= 1.7.0',
     'ReUI.UI >= 1.0.0',
     'ReUI.Options >= 1.2.0',
@@ -265,44 +265,22 @@ function Main(isReplay)
                     runtime.selectionLockReason = 'hotbuild.selection_lock.delis'
                     return
                 end
-                -- ReUI has run every module's Main before PostCreateUI. No
-                -- hard dependency or import of an inactive QoL installation.
-                local loaded, filter, builder = pcall(function()
-                    local qol = ReUI.ClaretQoL
-                    return rawget(qol, 'SelectionLockFilterV1'), rawget(qol, 'BuilderSelectionV1')
+                -- QoL is optional. Its absence never disables Hotbuild locks.
+                local loaded, builder = pcall(function()
+                    return rawget(ReUI.ClaretQoL, 'BuilderSelectionV1')
                 end)
-                if not loaded or type(filter) ~= 'function' then
-                    runtime.selectionLockReason = 'hotbuild.selection_lock.requires_qol'
-                    return
-                end
+                if not loaded then builder = nil end
                 if not runtime.active then return end
                 local gameMain = import('/lua/ui/game/gamemain.lua')
                 local ignored = rawget(gameMain, 'IsIgnoredSelection')
                 if type(ignored) ~= 'function' or GetFocusArmy() < 1 then return end
                 local world = import('/lua/ui/game/worldview.lua')
                 local commands = import('/lua/ui/game/commandmode.lua')
-                selectionLock = Lock.Create({
-                    FilterMixed = filter,
+                local selection = import('/mods/ClaretCore/modules/SelectionService.lua')
+                selectionLock = Lock.Create(selection.Configure(core, gameMain, commands, {
                     Builder = builder,
                     Owner = owner,
-                    IsShiftHeld = function() return IsKeyDown(16) end,
-                    CanBuildSelection = function()
-                        return not gameMain.gameUIHidden and not GetInputCapture()
-                            and not (core.IsKeyCaptureActive and core.IsKeyCaptureActive())
-                            and not commands.GetCommandMode()[1]
-                    end,
                     Notify = Notify,
-                    IsIgnored = ignored,
-                    Schedule = function(callback, nextFrame)
-                        if nextFrame then
-                            ForkThread(function()
-                                WaitFrames(1)
-                                callback()
-                            end)
-                        else
-                            ForkThread(callback)
-                        end
-                    end,
                     Fail = Fail,
                     CanHover = function()
                         if gameMain.gameUIHidden then return false end
@@ -320,7 +298,7 @@ function Main(isReplay)
                             and view:HitTest(event.MouseX, event.MouseY) and not view:IsInputLocked()
                             and not gameMain.gameUIHidden and not GetInputCapture() and not commands.GetCommandMode()[1]
                     end,
-                })
+                }))
                 local view = import('/mods/ClaretHotbuild/modules/SelectionLockView.lua')
                 lockView = view.Create(owner, gameMain, selectionLock, Fail, selectionGate and RevokeGate, markerLayout, lockScale)
                 runtime.selectionLock, runtime.selectionLockView, runtime.selectionLockFail = selectionLock, lockView, Fail

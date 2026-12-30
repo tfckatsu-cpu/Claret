@@ -50,13 +50,16 @@ local mod = setmetatable({
         else Choose(units, nil, reentryAdded) end
     end,
 }, {__index = _G})
+mod.import = function(path)
+    assert(path == '/mods/ClaretCore/modules/SelectionService.lua')
+    local core = setmetatable({}, {__index=mod})
+    assert(loadfile('..' .. path, 't', core))()
+    return core
+end
 local loaded, loadError = loadfile('../mods/ClaretHotbuild/modules/SelectionLock.lua', 't', mod)
 assert(loaded, loadError or 'selection lock loads')
 loaded()
-local filter = setmetatable({}, {__index=_G})
-assert(loadfile('../mods/ClaretQoL/modules/SelectionLockFilter.lua', 't', filter))()
 local cfg = {
-    FilterMixed = filter.FilterMixed,
     IsShiftHeld = function() return shiftHeld end,
     IsIgnored = function() return suppressed end,
     Schedule = function(job) table.insert(jobs, job) end,
@@ -131,7 +134,7 @@ cfg.Builder = {Capture=function() end, IsCurrent=function() return true end, App
 function view:Project(position) return {x=position[1],y=position[3]} end
 local sensors
 do
-local function active()
+local function active(standalone)
     if lock then lock:Destroy() end
     driver={sensors={},DisableHitTest=function() end,SetNeedsFrameUpdate=function(self,v) self.awake=v end}
     function driver:Destroy() self.destroyed=true;self:OnDestroy() end
@@ -142,7 +145,8 @@ local function active()
     options.selectionBoxMethod.value,options.selectionBoxLandFirst.value,options.selectionBoxLeft.value='off',true,'air'
     box.UnitData={}
     box.GetIdleEngineers=function() return {} end
-    lock=mod.Create(cfg)
+    if standalone then lock=mod.import('/mods/ClaretCore/modules/SelectionService.lua').Create(cfg)
+    else lock=mod.Create(cfg) end
 end
 local function model(id,px,py,classes)
     local u=Unit(id,px,classes.SACU_BEHAVIOR and 'alternate' or 'unit-'..id)
@@ -200,6 +204,25 @@ end
 local function expect(actual,expected,description)
     n=n+1
     assert(keys(actual)==expected,description..': expected ['..expected..'] got ['..keys(actual)..']')
+end
+-- Core and real QoL without a lock adapter, using the Standard + land priority profile.
+do
+    local tank, plane = model(101,120,128,land), model(102,132,126,air)
+    for _, method in ipairs({'off','direction','wheel'}) do
+        active(true)
+        assert(not lock.Toggle and not lock:HasLocks())
+        selected={}
+        press({method=method})
+        edge(150,150)
+        if method=='wheel' then
+            assert(view:HandleEvent({Type='WheelRotation',WheelRotation=1,MouseX=150,MouseY=150,Modifiers={Left=true}}))
+        end
+        receipt(150,150)
+        native({tank,plane})
+        drain()
+        expect(selected,method=='wheel' and '102' or '101','standalone '..method)
+        assert(#writes==1, 'one correction without Hotbuild')
+    end
 end
 local mask=function(m,i) return math.floor(m/2^i)%2==1 end
 local mismatches,first=0,''

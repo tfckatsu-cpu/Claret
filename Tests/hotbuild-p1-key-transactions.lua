@@ -218,15 +218,15 @@ F.Case('batch transaction one-time flush failure restores pairs, saved prefs, de
     w.frame:Destroy(); w:Restart()
     assert(not w.kb:GetPair('J') and not w.kb:GetPair('Shift-J')); w:Close()
 end)
--- Exercise real OpenFaf and Button handlers, while keeping the confirmed plan
--- inert: if it calls Apply, the counter is the evidence. PreviewFaf's actual
--- profile transaction is separately covered by hotbuild-profile-corruption.
+-- Exercise real OpenTransfer and Button handlers, while keeping the confirmed plan
+-- inert: if it calls Apply, the counter is the evidence. PreviewTransfer's actual
+-- profile transaction is separately covered by hotbuild-transfer.
 local function OpenImport(w)
     local count=0
-    w.kb.PreviewFaf=function() return {rows={{chord='J',previous='Old',name='New'}},added=1,skipped={},
+    w.kb.PreviewTransfer=function() return {rows={{chord='J',previous='Old',name='New'}},added=1,kept={},
         Apply=function() count=count+1; return true,'applied' end} end
-    w:OpenEditor(); w:Click('Раскладка FAF Hotbuild')
-    return w:Button('Применить'),function() return count end
+    w:OpenEditor(); w:Click('Перенести мои бинды')
+    return w:Button('Копия есть, перенести'),function() return count end
 end
 local function Event(control,kind,mods,key,x,y)
     local button=key or (mods and mods.Right and 'RBUTTON') or (mods and mods.Middle and 'MBUTTON') or 'LBUTTON'
@@ -255,7 +255,7 @@ for _,name in ipairs({'Right','Middle'}) do
     F.Case('bulk Apply rejects '..name..' button',function()
         local w=F.New(); w:Open(); local button,applied=OpenImport(w)
         Event(button,'ButtonPress',{[name]=true}); Event(button,'ButtonRelease',{[name]=true})
-        assert(applied()==0,name..' click does not authorize applying layout')
+        assert(applied()==0,name..' click does not authorize transferring assignments')
         Event(button,'ButtonPress',{Left=true}); Event(button,'ButtonRelease',{Left=true}); assert(applied()==1,'subsequent deliberate left click works')
         w.frame:Destroy(); w:Close()
     end)
@@ -267,7 +267,7 @@ F.Case('bulk Apply drag-out and stale modal release cannot commit',function()
     Event(button,'ButtonPress',{Left=true})
     assert(w.escape[#w.escape](),'Escape consumes the open preview')
     Event(button,'ButtonRelease',{Left=true}); assert(applied()==0,'closed modal cannot apply')
-    w:Click('Раскладка FAF Hotbuild'); local nextButton=w:Button('Применить')
+    w:Click('Перенести мои бинды'); local nextButton=w:Button('Копия есть, перенести')
     Event(button,'ButtonRelease',{Left=true}); assert(applied()==0,'old button cannot apply a reopened modal')
     Event(nextButton,'ButtonPress',{Left=true}); Event(nextButton,'ButtonRelease'); assert(applied()==1)
     w.frame:Destroy(); w:Close()

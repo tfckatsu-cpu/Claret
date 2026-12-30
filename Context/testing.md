@@ -70,8 +70,11 @@ From a clone run `node Tests/check-core.cjs --target repo --only core-smoke.lua`
 | A callback survives a restart or one overlay takes down others | Core `modules/Lifecycle.lua`; UI `modules/Runtime.lua` | `core-lifecycle-isolation.lua`, `claret-ui-isolation.lua` |
 | Factory template label disappears | Hotbuild `Main.lua`, `modules/BuildKeyLabels.lua` | `hotbuild-build-key-label-integration.lua` |
 | Broken profile row or wrong key replaced | Hotbuild `modules/KeyboardBindings.lua`, `KeyboardMaps.lua` | `hotbuild-profile-corruption.lua`, `hotbuild-keyboard-editor.lua` |
+| Active hotkey transfer, mod groups, backup warning or rollback | Hotbuild `modules/BindingTransfer.lua`, `TransferActions.lua`, `TransferPresets.lua`, `KeyboardBindings.lua` | `hotbuild-transfer.lua`, `hotbuild-p1-key-transactions.lua` |
+| Gameplay backup code, restore, validation or restart | Hotbuild `modules/BackupCode.lua`, `ProfileBackup.lua`, `BackupDialog.lua`, `KeyboardBindings.lua`, `Runtime.lua` | `hotbuild-backup.lua` |
 | Missing FAF command, technical picker or native key assignment | Hotbuild `modules/FafActions.lua`, `KeyboardEditor.lua`, `KeyboardBindings.lua` | `hotbuild-keyboard-editor.lua`, `hotbuild-context-runtime.lua` |
-| Selection changes twice or old units disappear | Core `modules/SelectionHandoff.lua`; Hotbuild `modules/SelectionLock.lua`; QoL `modules/SmartSelectionEngine.lua` | `core-selection-handoff-lock.lua`, `claret-qol-smart-pipeline.lua` |
+| Box selection stops when Hotbuild is disabled | Core `modules/SelectionStandalone.lua`, QoL `Main.lua` and `modules/SelectionBox.lua` | `core-selection-direct-gate.lua`, `hotbuild-selection-integration.lua` |
+| Selection changes twice or old units disappear | Core `modules/SelectionService.lua` and `modules/SelectionHandoff.lua`; Hotbuild `modules/SelectionLock.lua`; QoL `modules/SmartSelectionEngine.lua` | `core-selection-handoff-lock.lua`, `claret-qol-smart-pipeline.lua` |
 | Unit missing before a selection filter | QoL `modules/SelectionTrace.lua` · [hotkey, box or builder?](hotbuild-rules.md#missing-sacu-in-a-mixed-selection) | `claret-qol-selection-trace.lua` for the probe, not the live gesture |
 | Ctrl-Move installs in a replay or chooses the wrong provider | QoL `Main.lua` | `claret-qol-ownership.lua` (installation and replay gate; `CtrlInput.Install` is stubbed) |
 | Ctrl-Move starts twice, or fails to rearm on a selection change | QoL `modules/CtrlInput.lua` | `hotbuild-ctrl-input.lua` (real Lua handler with recorded `StartCommandMode` calls) |

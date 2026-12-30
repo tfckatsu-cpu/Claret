@@ -8,7 +8,7 @@ local regions={
     saveSet={888,96,168,36},
     clear={748,158,144,24}, choice={552,460,476,36}, protect={344,168,396,36},
     modes={536,244,520,112}, groups={184,324,692,150}, locks={184,324,692,78},
-    layout={808,16,248,36}, compare={64,220,952,122},
+    layout={808,16,248,36}, compare={48,182,984,144},
 }
 
 -- Named assignments return to their diagram; numbered topics return to the

@@ -816,7 +816,7 @@ do
     assert(service.keyboardBindings:Set(lock,'F5',{}))
     assert(service.keyboardBindings:Set({kind='preset',id='legacy'},'F5',{}))
     assert(service.keyboardBindings:Set(hover,'F6',{}))
-    service.SelectionLockAvailability=function() return false,'hotbuild.selection_lock.requires_qol' end
+    service.SelectionLockAvailability=function() return false,'hotbuild.selection_lock.delis' end
     local before=saveCount
     for _,ref in ipairs({lock,hover}) do
         local valid,reason,details=service.keyboardBindings:Validate(ref,'B',{})
@@ -831,7 +831,7 @@ do
         if row.key=='F5' then paired=row.linkedLabel end
         if row.key=='F6' then standalone=row.label end
     end
-    assert(paired and paired:find('Claret QoL',1,true) and standalone and standalone:find('Claret QoL',1,true),
+    assert(paired and paired:find('Delis Better Selection Control',1,true) and standalone and standalone:find('Delis Better Selection Control',1,true),
         'paired and standalone saved locks show the inactive reason')
     assert(service.keyboardBindings:Clear(lock,'F5',{}) and service.keyboardBindings:GetPair('F5').preset=='legacy')
     assert(service.keyboardBindings:Clear(hover,'F6',{}) and not preferences.UserKeyMap.F6)

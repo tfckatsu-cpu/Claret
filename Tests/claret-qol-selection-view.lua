@@ -133,10 +133,68 @@ local function Drag(box,v)
     assert(not box.Take(),'release is consumed only once')
     return gesture
 end
+-- Use the gameplay entry point here. A constant "not blocked" stub would miss
+-- the launcher that stays open after the settings panel is dismissed.
+local menuOpen,capturing=false,false
+local startStars,groupBlocked,allowDoubleClick
+local modOptions=setmetatable({selectionSkipAssist=option(true)},{__index=options})
+local core={
+    HasCapability=function() return true end,
+    IsMenuOpen=function() return menuOpen end,
+    IsKeyCaptureActive=function() return capturing end,
+    APIv1={Localization={Register=function() return true end},RegisterFeature=function(id,start)
+        if id=='claretqol.assist_stars' then startStars=start end
+        return true
+    end},
+}
+local main=setmetatable({
+    ReUI={Require=function() end,ClaretCore=core,Options={Mods={ClaretQoL=modOptions}}},
+    import=function(path)
+        if path=='/mods/ClaretQoL/modules/SelectionBox.lua' then return env end
+        if path=='/mods/ClaretCore/modules/OfficialModules.lua' then return {RegisterQoL=function() return true end} end
+        if path=='/mods/ClaretQoL/modules/Localization.lua' then return {Strings={}} end
+        if path=='/mods/ClaretQoL/modules/SelectionLockFilter.lua' then return {FilterMixed=function() end} end
+        if path=='/mods/ClaretQoL/modules/SmartSelectionPolicy.lua' then return {
+            InstallAssistClick=function(_,allowed) allowDoubleClick=allowed end,
+            CreateBuilder=function() return {} end,
+        } end
+        if path=='/mods/ClaretQoL/modules/AssistStars.lua' then return {
+            Start=function(scope,opts,localization,blocked) groupBlocked=blocked end,
+        } end
+        if path:match('/MixedEngineerAssist.lua$') or path:match('/StartupFactory.lua$') then
+            return {Install=function() return function() end end}
+        end
+        error(path)
+    end,
+},{__index=env})
+assert(loadfile('../mods/ClaretQoL/Main.lua','t',main))()
 local owner=control(nil,'owner')
-local box=assert(env.Create(owner,options,function() return false end))
+local box=assert(main.Main(false).BuilderSelectionV1.AttachBox(owner))
 local old=world.viewLeft
 ListenerCount(1)
+Drag(box,old)
+menuOpen=true
+startStars({})
+assert(not groupBlocked() and allowDoubleClick(),'a visible menu permits both assist actions over the map')
+modOptions.selectionSkipAssist:Set(false)
+assert(not allowDoubleClick(),'the assist option still controls double-click')
+modOptions.selectionSkipAssist:Set(true)
+options.selectionBoxMethod:Set('direction')
+assert(not Press(old))
+mouseX,down=10,false
+local direction=assert(box.Take(),'the visible Claret menu must not suppress a world drag after editing options')
+local result=assert(box.Apply(roster,direction))
+assert(#result==1 and result[1]==air,'the next leftward drag uses the new method')
+options.selectionBoxMethod:Set('wheel')
+Drag(box,old)
+capturing=true
+assert(groupBlocked() and not allowDoubleClick(),'key capture blocks both assist actions')
+assert(not Press(old) and not Scroll(old),'key capture still blocks a new box')
+down=false; assert(not box.Take())
+capturing=false
+assert(not groupBlocked() and allowDoubleClick(),'ending capture restores assist actions without closing Claret')
+Drag(box,old)
+menuOpen=false
 local stale=Drag(box,old)
 assert(box.IsCurrentGesture(stale,roster),'the captured gesture is current before replacement')
 assert(CountLive('sensor')==5 and CountLive('driver')==1)
