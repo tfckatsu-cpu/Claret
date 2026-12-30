@@ -39,11 +39,15 @@ def arguments(argv):
     parser.add_argument('--claret-cinema', metavar='MODS_DIR', help='Load ReUI, ClaretCore and ClaretCinema')
     parser.add_argument('--record', action='store_true', help='Record the game client as silent MJPEG AVI')
     parser.add_argument('--capture', action='store_true', help='Capture PNG samples')
+    parser.add_argument('--manual', action='store_true', help='Pause at the opening camera and leave control to the player')
+    parser.add_argument('--cheats', action='store_true', help='Enable native debug controls for a manual offline session')
     parser.add_argument('--qualified-test-session', action='store_true')
     parser.add_argument('--allow-shared-cache', action='store_true')
     a = parser.parse_args(argv)
     fa.require(a.command != 'run' or a.qualified_test_session, 'qualified_test_session_required')
     fa.require(not (a.fullscreen and (a.record or a.capture)), 'capture_requires_windowed_client')
+    fa.require(not (a.manual and (a.record or a.capture)), 'manual_session_requires_no_capture')
+    fa.require(not a.cheats or a.manual, 'cheats_require_manual_session')
     fa.require(a.engine != 'draiget' or a.allow_shared_cache, 'draiget_requires_shared_cache_consent')
     return a
 
@@ -80,6 +84,8 @@ def prepare(host, options):
     with fa.input_file(terrain) as f:
         size = scene.terrain_size(f.read(24))
     spec = scene.parse(fa.bounded_bytes(recipe, fa.HEADER_LIMIT), size)
+    if options.manual:
+        fa.require('overhead' not in spec and 'cinema' not in spec, 'manual_requires_plain_camera')
     shadow_limit = 4096 if draiget else 2048
     tracks = scene.check_cinema(spec, options.claret_cinema, shadow_limit)
     scene.check_units(spec, Path(args.faf_root) / 'gamedata/units.nx2')
@@ -97,12 +103,20 @@ def prepare(host, options):
                 executable=runtime.EXE if draiget else Path('bin') / fa.EXE,
                 terrain=terrain, baseline=baseline, spec=spec, size=size, args=args, tracks=tracks,
                 summary=dict(map_size=size, terrain_sha256=baseline[terrain], scene_sha256=baseline[recipe],
-                             events=len(spec['events']), ticks=spec['camera'][-1][0], settle=scene.SETTLE,
+                             events=len(spec['events']), ticks=scene.duration(spec), settle=scene.SETTLE,
                              engine=options.engine, ui_mods=uids, shadow_resolution=shadow_limit,
                              borderless=options.borderless, fullscreen=options.fullscreen,
                              record=options.record, capture=options.capture))
     if tracks:
         plan['summary']['cinema'] = spec['cinema']
+    if options.manual:
+        plan['summary']['manual'] = True
+        plan['summary']['cheats'] = options.cheats
+    if 'overhead' in spec:
+        plan['summary']['overhead'] = scene.overhead_camera(spec)
+    held = scene.hold_fire_groups(spec)
+    if held:
+        plan['summary']['hold_fire'] = held
     return plan
 
 
@@ -121,7 +135,8 @@ def stage(job, plan):
     fa.write_new(folder / (scene.MAP + '_scenario.lua'), scenario)
     fa.write_new(folder / (scene.MAP + '_save.lua'), save)
     fa.write_new(folder / (scene.MAP + '_script.lua'), script + fa.bounded_bytes(ASSETS / 'battle.lua', fa.HEADER_LIMIT))
-    fa.write_new(job / 'vault/mods/Camera/route.lua', camera)
+    manual = b'manual = true\n' if plan['summary'].get('manual') else b'manual = false\n'
+    fa.write_new(job / 'vault/mods/Camera/route.lua', camera + manual)
     fa.require(fa.snapshot(plan['guards']) == plan['baseline'], 'inputs_changed_during_stage')
 
 
@@ -167,32 +182,49 @@ def verify_visuals(data, tracks):
                    and all(opened < m.start() < finished for m in markers[1:]), 'cinema_timeline_incomplete')
 
 
+def playback_seconds(summary):
+    speed = summary.get('overhead', {}).get('speed', 0)
+    return summary['ticks'] / (10 * 10 ** (speed / 10))
+
+
+def verify_overhead(data, shot):
+    match = re.search(rb'FAF-CINE overhead speed=(-?\d+) zoom=(\d+) ticksPerSecond=(\d+(?:\.\d+)?)\r?\n', data)
+    fa.require(match and 0 <= data.find(b'FAF-CINE camera ') < match.start() < data.find(b'FAF-CINE complete ')
+               and int(match[1]) == shot['speed'] and int(match[2]) == shot['zoom']
+               and float(match[3]) > 0, 'unexpected_overhead_settings')
+    return dict(measured_ticks_per_second=float(match[3]))
+
+
 def monitor(child, job, options, plan, mode, cancelled):
     log = job / 'game.log'
     active = fa.ActiveMods()
-    deadline = time.monotonic() + 60 + plan['summary']['ticks'] / 5
+    seconds = playback_seconds(plan['summary'])
+    deadline = time.monotonic() + 60 + 2 * seconds
     recording = None
     window = plan.get('window', (1600, 900))
     fitted = False
+    manual_ready = False
     try:
         if options.capture or options.record:
             from faf_movie import Capture
-            recording = Capture(job, child.pid, options, plan['summary']['ticks'], window)
+            recording = Capture(job, child.pid, options, seconds, window)
         while child.poll() is None:
             fa.require(not cancelled[0], 'cancelled')
-            fa.require(time.monotonic() < deadline, 'cinematic_timeout')
+            fa.require(manual_ready or time.monotonic() < deadline, 'cinematic_timeout')
             if log.exists():
                 size = fa.plain(log, stat.S_ISREG).st_size
                 fa.require(size <= fa.LOG_LIMIT, 'log_size_limit')
                 offset = active.offset
                 fa.require(not active.unexpected(log, size, set(plan['uids'])), 'unexpected_active_mod')
-                if (recording or options.borderless) and active.offset > offset:
+                if (recording or options.borderless or options.manual) and active.offset > offset:
                     # Send only new complete lines to the capture controller.
                     with fa.input_file(log) as stream:
                         stream.seek(offset)
                         lines = stream.read(active.offset - offset)
                     if options.borderless and b'FAF-CINE camera ' in lines:
                         fitted = plan['borderless_ready'].is_set()
+                    if options.manual and b'FAF-CINE manual ready' in lines:
+                        manual_ready = True
                     if recording:
                         recording.poll(lines)
             time.sleep(.025 if recording else .1)
@@ -213,7 +245,12 @@ def monitor(child, job, options, plan, mode, cancelled):
         if options.claret_cinema:
             fa.require(b'[ClaretCinema] Shooting drawer ready' in data, 'claret_cinema_not_ready')
             verify_visuals(data, plan['tracks'])
+        if options.manual:
+            fa.require(b'FAF-CINE manual ready' in data, 'manual_session_incomplete')
+            return dict(status='manual_exit')
         result = verify(data, plan['summary']['events'], mode, window)
+        if 'overhead' in plan['summary']:
+            result.update(verify_overhead(data, plan['summary']['overhead']))
         quality = 'shadows={} quality=3 fidelity=2'.format(plan['summary']['shadow_resolution'])
         fa.require(quality.encode() in data, 'unexpected_graphics_settings')
         if recording:
@@ -226,7 +263,10 @@ def monitor(child, job, options, plan, mode, cancelled):
 
 def preferences(plan, mode, fullscreen):
     data = fa.prefs_bytes(plan['profile'], plan['uids'], 1).replace(b'windowed', mode.encode())
-    renderer = "graphics_api = 'vulkan', shadow_cascades = 3, " if plan['executable'] == runtime.EXE else ''
+    if plan['summary'].get('cheats'):
+        data += b'debug = { enable_debug_facilities = true }\n'
+    cascades = 0 if 'overhead' in plan['summary'] else 3
+    renderer = f"graphics_api = 'vulkan', shadow_cascades = {cascades}, " if plan['executable'] == runtime.EXE else ''
     return data.replace(b'master_volume = 0,', (
         'fidelity_presets = 2, fidelity = 2, shadow_quality = 3, texture_level = 0, level_of_detail = 2, '
         f"shadow_resolution = {plan['summary']['shadow_resolution']}, bloom_render = 0, "

@@ -9,6 +9,11 @@ function OnPopulate()
     ScenarioUtils.InitializeArmies()
 end
 
+local function HoldFire(unit, name)
+    unit:SetFireState(Fire.HOLD_FIRE)
+    assert(unit:GetFireState() == Fire.HOLD_FIRE, 'Cinematic hold fire failed ' .. name)
+end
+
 local function Spawn(e, opening)
     local group = {}
     local count = e.count or 1
@@ -30,6 +35,8 @@ local function Spawn(e, opening)
                 local tz = math.max(4, math.min(ScenarioInfo.size[2] - 4, z + 48 * math.cos(heading)))
                 IssueMove({unit}, {tx, GetSurfaceHeight(tx, tz), tz})
             end
+        elseif holdFire[e.name] then
+            HoldFire(unit, e.name)
         end
         group[i + 1] = unit
     end
@@ -69,7 +76,8 @@ local function Battle()
         if brain.Civilian and brain.Name == 'ARMY_17' and IsEnemy(1, index) then armies.red = index end
     end
     assert(armies.red, 'Missing opposing army')
-    SetArmyColor(1, 21, 152, 255)
+    if whiteArmy then SetArmyColor(1, 255, 255, 255)
+    else SetArmyColor(1, 21, 152, 255) end
     SetArmyColor(armies.red, 250, 57, 14)
     SetAlliance(1, armies.red, 'Neutral')
     SetAlliance(armies.red, 1, 'Neutral')
@@ -90,7 +98,8 @@ local function Battle()
     for name, group in pairs(groups) do
         for _, unit in ipairs(group) do
             IssueClearCommands({unit})
-            unit:SetFireState(Fire.GROUND_FIRE)
+            if holdFire[name] then HoldFire(unit, name)
+            else unit:SetFireState(Fire.GROUND_FIRE) end
         end
         local pos = group[1]:GetPosition()
         LOG('FAF-CINE ready ' .. name .. ' altitude=' .. (pos[2] - GetSurfaceHeight(pos[1], pos[3])))

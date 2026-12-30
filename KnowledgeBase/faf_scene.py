@@ -66,16 +66,40 @@ def check_cinema(spec, enabled, max_shadow):
     return tracks
 
 
-def parse(data, size):
-    try:
-        scene = json.loads(data.decode('utf-8-sig'), object_pairs_hook=unique)
-    except (ValueError, RecursionError):
-        raise Invalid('invalid_scene_json') from None
-    check(isinstance(scene, dict) and set(scene) - {'cinema'} == {'version', 'camera', 'events', 'start'}
-          and number(scene['version'], 1, 1), 'invalid_scene_schema')
-    start = scene['start']
-    check(type(start) is list and len(start) == 2 and point(*start, size), 'invalid_start')
-    camera = scene['camera']
+def duration(scene):
+    if 'overhead' in scene:
+        return scene['overhead']['ticks']
+    return scene['camera'][-1][0]
+
+
+def overhead_camera(scene):
+    """Bind the camera to a validated order, including any lead-in before the walk."""
+    shot = scene['overhead']
+    cues = [e for e in scene['events'] if e['name'] == shot['commander']]
+    check(len(cues) == 2, 'invalid_overhead_orders')
+    start, move = cues
+    check(start['op'] == 'spawn' and start['tick'] == 0 and start['unit'] == 'uel0001'
+          and start['army'] == 'blue' and start.get('count', 1) == 1
+          and start.get('altitude', 0) == 0 and start.get('heading', 0) == 0,
+          'invalid_overhead_commander')
+    # Leave room to keep walking at 0.17 map units per tick past the cut.
+    check(move['op'] == 'move' and move['x'] == start['x']
+          and move['z'] - start['z'] >= 2 + (shot['ticks'] - move['tick']) * .17,
+          'invalid_overhead_path')
+    return dict(x=start['x'], y=shot['focusY'], z=start['z'], zoom=80,
+                moveTick=move['tick'], ticks=shot['ticks'], speed=shot.get('speed', -2))
+
+
+def check_camera(scene, size):
+    if 'overhead' in scene:
+        shot = scene['overhead']
+        check('camera' not in scene and 'cinema' not in scene, 'conflicting_camera_modes')
+        check(type(shot) is dict and set(shot) - {'speed'} == {'commander', 'focusY', 'ticks'}
+              and isinstance(shot['commander'], str) and number(shot['focusY'], 0, 512)
+              and number(shot['ticks'], 20, 1200) and number(shot.get('speed', -2), -6, 0),
+              'invalid_overhead')
+        return shot['ticks']
+    camera = scene.get('camera')
     check(type(camera) is list and 2 <= len(camera) <= 64, 'invalid_camera')
     last = -1
     for key in camera:
@@ -88,6 +112,25 @@ def parse(data, size):
     check(camera[0][0] == 0 and last >= 20, 'invalid_duration')
     if 'cinema' in scene:
         visual_tracks(scene['cinema'], last)
+    return last
+
+
+def hold_fire_groups(scene):
+    lead = scene.get('overhead', {}).get('commander')
+    return [e['name'] for e in scene['events']
+            if e['op'] == 'spawn' and e.get('holdFire', e['name'] == lead)]
+
+
+def parse(data, size):
+    try:
+        scene = json.loads(data.decode('utf-8-sig'), object_pairs_hook=unique)
+    except (ValueError, RecursionError):
+        raise Invalid('invalid_scene_json') from None
+    check(isinstance(scene, dict) and set(scene) - {'camera', 'cinema', 'overhead'} == {'version', 'events', 'start'}
+          and number(scene['version'], 1, 1), 'invalid_scene_schema')
+    start = scene['start']
+    check(type(start) is list and len(start) == 2 and point(*start, size), 'invalid_start')
+    last = check_camera(scene, size)
     events = scene['events']
     check(type(events) is list and 1 <= len(events) <= 512, 'invalid_event_count')
     groups = {}
@@ -99,7 +142,8 @@ def parse(data, size):
         check(isinstance(name, str) and re.fullmatch('[a-z][a-z0-9_]{0,23}', name), 'invalid_group')
         fields = set(event) - {'op', 'name', 'tick'}
         if op == 'spawn':
-            check(fields <= {'unit', 'army', 'x', 'z', 'heading', 'altitude', 'count', 'columns', 'dx', 'dz'}
+            check(fields <= {'unit', 'army', 'x', 'z', 'heading', 'altitude', 'count', 'columns', 'dx', 'dz', 'holdFire'}
+                  and type(event.get('holdFire', False)) is bool
                   and name not in groups and event.get('army') in ('blue', 'red')
                   and isinstance(event.get('unit'), str) and re.fullmatch('[a-z]{3}[0-9]{4}', event['unit'])
                   and number(event.get('heading', 0), -360, 360)
@@ -125,6 +169,11 @@ def parse(data, size):
                 check(op in ('move', 'advance', 'patrol') and fields == {'x', 'z'}
                       and point(event['x'], event['z'], size), 'invalid_order')
     check(events[0]['tick'] == 0, 'missing_opening')
+    if 'overhead' in scene:
+        overhead_camera(scene)
+    held = set(hold_fire_groups(scene))
+    check(all(e['name'] not in held or e['op'] not in ('attack', 'advance') for e in events),
+          'conflicting_hold_fire_order')
     return scene
 
 
@@ -169,11 +218,19 @@ Scenario = {{
     Armies = {{ARMY_1 = Army(), ARMY_17 = Army(), NEUTRAL_CIVILIAN = Army()}}
 }}
 """
-    events = ['{' + ','.join(k + '=' + literal(v) for k, v in e.items()) + '}' for e in scene['events']]
+    held = ','.join('[' + literal(name) + ']=true' for name in hold_fire_groups(scene))
+    events = ['{' + ','.join(k + '=' + literal(v) for k, v in e.items() if k != 'holdFire') + '}'
+              for e in scene['events']]
     script = (f"local expectedProfile = '{profile}'\nlocal settleTicks = {SETTLE}\n"
+              + f'local holdFire = {{{held}}}\n'
+              + 'local whiteArmy = ' + ('true' if 'overhead' in scene else 'false') + '\n'
               + 'local events = {\n' + ',\n'.join(events) + '\n}\n')
-    keys = ['{' + ','.join(map(str, key)) + '}' for key in scene['camera']]
-    camera = 'route = {\n' + ',\n'.join(keys) + '\n}\n'
+    if 'overhead' in scene:
+        fields = overhead_camera(scene)
+        camera = 'route = false\noverhead = {' + ','.join(k + '=' + literal(v) for k, v in fields.items()) + '}\n'
+    else:
+        keys = ['{' + ','.join(map(str, key)) + '}' for key in scene['camera']]
+        camera = 'route = {\n' + ',\n'.join(keys) + '\n}\noverhead = false\n'
     if 'cinema' in scene:
         tracks = visual_tracks(scene['cinema'], scene['camera'][-1][0])
         camera += 'cinema = {\n'

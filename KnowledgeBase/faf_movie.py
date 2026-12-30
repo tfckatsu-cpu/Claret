@@ -59,12 +59,12 @@ class Movie:
         self.file.write(header(self.w, self.h, len(self.index), self.peak, self.payload))
 
 
-def sample(job, pid, w, h, ticks, record, capture, stop):
+def sample(job, pid, w, h, seconds, record, capture, stop):
     from contextlib import nullcontext
     if record:
         from PIL import Image
     path = job / 'review.avi.part'
-    shots = [ticks / 10 * fraction for fraction in (.01, .19, .38, .57, .76, .94)] if capture else []
+    shots = [seconds * fraction for fraction in (.01, .19, .38, .57, .76, .94)] if capture else []
     frames, samples, previous, changed = [], 0, None, False
     start = time.monotonic()
     with (path.open('xb') if record else nullcontext()) as file:
@@ -107,7 +107,7 @@ def sample(job, pid, w, h, ticks, record, capture, stop):
         if shots:
             raise Invalid('missing_samples')
         if movie:
-            if not changed or len(movie.index) < ticks * FPS / 12:
+            if not changed or len(movie.index) < seconds * FPS * 5 / 6:
                 raise Invalid('short_or_static_video')
             movie.finish()
     result = dict(samples=frames)
@@ -116,12 +116,12 @@ def sample(job, pid, w, h, ticks, record, capture, stop):
     return result
 
 
-def worker(pipe, stop, job, pid, ticks, record, capture):
+def worker(pipe, stop, job, pid, seconds, record, capture):
     try:
         if record:
             check_encoder()
         size = pipe.recv()
-        pipe.send(sample(job, pid, *size, ticks, record, capture, stop))
+        pipe.send(sample(job, pid, *size, seconds, record, capture, stop))
     except Invalid as exc:
         pipe.send(str(exc))
     except (OSError, ValueError, MemoryError):
@@ -132,14 +132,14 @@ def worker(pipe, stop, job, pid, ticks, record, capture):
 
 class Capture:
     """Keep synchronous PrintWindow in a child so it cannot own the deadline."""
-    def __init__(self, job, pid, options, ticks, window):
+    def __init__(self, job, pid, options, seconds, window):
         self.window = window
         self.job = job
         self.started = False
         self.stop = mp.Event()
         self.pipe, other = mp.Pipe()
         self.process = mp.Process(target=worker,
-            args=(other, self.stop, job, pid, ticks, options.record, options.capture), daemon=True)
+            args=(other, self.stop, job, pid, seconds, options.record, options.capture), daemon=True)
         self.process.start()
         other.close()
 
